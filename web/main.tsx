@@ -47,7 +47,7 @@ function prepareServiceWorkerRegistration() {
     void navigator.serviceWorker.register(`${APP_BASE}/sw.js`, {
       scope: `${APP_BASE || ""}/`,
       updateViaCache: "none",
-    }).catch(() => {
+    }).then(registration => registration.update()).catch(() => {
       // Offline support is optional for the current online page.
     });
   };
