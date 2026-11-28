@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { LANGUAGE_CHOICES, REGION_LANGUAGES, languageDirection } from '../app/region-language.ts';
 import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {jpegDimensions} from './jpeg-dimensions.mjs';
 import {assertPublicDocumentReferences} from './public-document-references.mjs';
 
 const readJson=async name=>JSON.parse(await readFile(new URL('../app/'+name+'.json',import.meta.url),'utf8'));
@@ -13,6 +15,14 @@ const route=(language,page)=>(page==='home'?'/':'/'+page)+(language==='en'?'':'?
 /** Independent document contract: edition and language vary independently;
  * complete authored disclosures and working local navigation remain required. */
 export async function verifyPublicLocales(output) {
+  const coverHashes = new Set();
+  for (const language of REGION_LANGUAGES) {
+    const image = await readFile(new URL(`social-preview/${language}.jpg`, output));
+    assert.deepEqual(jpegDimensions(image), [1200, 630], language + ': share cover dimensions');
+    const hash = createHash('sha256').update(image).digest('hex');
+    assert.ok(!coverHashes.has(hash), language + ': share cover must be unique');
+    coverHashes.add(hash);
+  }
   let verified=0;
   assert.deepEqual(Object.keys(copy).sort(), [...REGION_LANGUAGES].sort());
   for(const [language,baseCopy]of Object.entries(copy))for(const page of pages) {
@@ -21,6 +31,35 @@ export async function verifyPublicLocales(output) {
     const html=await readFile(new URL(directory+(page==='home'?'index':page)+'.html',output),'utf8');
     const label=language+'/'+page,body=html.split('<body>')[1]?.split('</body>')[0];assert.ok(body,label);
     assert.ok(html.includes('<html lang="'+language+'" dir="'+languageDirection(language)+'"'),label+': document language and direction');
+    const head = html.match(/<head>([\s\S]*?)<\/head>/i)?.[1];
+    assert.ok(head, label + ': head');
+    const title = head.match(/<title>([^<]+)<\/title>/)?.[1];
+    const description = head.match(/<meta name="description" content="([^"]+)"/)?.[1];
+    assert.ok(title && description, label + ': localized title and description');
+    const cover = `https://genesiscalendar.com/social-preview/${language}.jpg`;
+    const coverAlt = escape(pageCopy[language].title + ' · Genesis Tasker');
+    for (const [attribute, name, value] of [
+      ['property', 'og:type', 'website'],
+      ['property', 'og:url', 'https://genesiscalendar.com' + route(language, page)],
+      ['property', 'og:title', title],
+      ['property', 'og:description', description],
+      ['property', 'og:image', cover],
+      ['property', 'og:image:alt', coverAlt],
+      ['property', 'og:image:type', 'image/jpeg'],
+      ['property', 'og:image:width', '1200'],
+      ['property', 'og:image:height', '630'],
+      ['name', 'twitter:card', 'summary_large_image'],
+      ['name', 'twitter:title', title],
+      ['name', 'twitter:description', description],
+      ['name', 'twitter:image', cover],
+      ['name', 'twitter:image:alt', coverAlt],
+    ]) {
+      const tag = `<meta ${attribute}="${name}" content="${value}" />`;
+      const offset = head.indexOf(tag);
+      assert.ok(offset >= 0 && head.lastIndexOf(tag) === offset, label + ': unique ' + name);
+      const offsetInHtml = html.indexOf(head) + offset;
+      assert.ok(Buffer.byteLength(html.slice(0, offsetInHtml) + tag) <= 50 * 1024, label + ': early ' + name);
+    }
     for (const code of REGION_LANGUAGES) {
       const target = (page === 'home' ? '/' : '/' + page) + '?lang=' + code;
       const {country,name} = LANGUAGE_CHOICES[code];
@@ -62,5 +101,5 @@ export async function verifyPublicLocales(output) {
   }
   const sitemap=await readFile(new URL('sitemap.xml',output),'utf8');
   for(const language of Object.keys(copy))for(const page of pages.filter(page=>page!=='login'))assert.ok(sitemap.includes('<loc>https://genesiscalendar.com'+route(language,page)+'</loc>'),'sitemap '+language+'/'+page);
-  console.log('Public locales: '+verified+' HTML variants, ' + Object.keys(copy).length + ' languages on one website, pricing, canonical/alternate/sitemap and complete privacy disclosures PASS.');
+  console.log('Public locales: '+verified+' HTML variants, ' + Object.keys(copy).length + ' languages on one website, pricing, social previews, canonical/alternate/sitemap and complete privacy disclosures PASS.');
 }
