@@ -8,7 +8,7 @@ import ru.genesis.calendar.BuildConfig
 /** Close the actual IME without a Back event that could dismiss the editor. */
 internal fun ComposeTestRule.dismissValidationKeyboard() {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
-    check(BuildConfig.DEBUG && instrumentation.targetContext.packageName in setOf("ru.genesis.calendar.v313.debug", "ru.genesis.calendar.qa1103.debug", "ru.genesis.calendar.qa322.debug"))
+    check(BuildConfig.DEBUG && instrumentation.targetContext.packageName in setOf("ru.genesis.calendar.v313.debug", "ru.genesis.calendar.qa1103.debug", "ru.genesis.calendar.qa322.debug", "ru.genesis.calendar.qa338.debug"))
     waitForIdle()
     Espresso.closeSoftKeyboard()
     waitForIdle()

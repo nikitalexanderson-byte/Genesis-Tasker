@@ -617,14 +617,23 @@ class DiaryScreenTest {
     @Test fun roomEntryPointsShareOneJournalAndPersistOnlyCiphertext() {
         val database = androidx.room.Room.inMemoryDatabaseBuilder(compose.activity, GenesisDatabase::class.java).build()
         try {
-            val one = DiaryRepository.room(database, "diary-room-fixture", "diary-ui-fixture", gateway)
-            val two = DiaryRepository.room(database, "diary-room-fixture", "diary-ui-fixture", gateway)
+            val one = DiaryRepository.room(database, "diary-room-fixture", "diary-ui-fixture", 1L to 1L, gateway)
+            val two = DiaryRepository.room(database, "diary-room-fixture", "diary-ui-fixture", 1L to 1L, gateway)
             assertSame(one, two)
             runBlocking {
                 one.keepDraft(DiaryNote.create("Never plaintext in Room or WAL", "Private Room fixture"))
                 val row = database.dao().document("diary-room-fixture", "diary-v1")
                 assertNotNull(row); assertFalse(row!!.encrypted.contains("Never plaintext"))
                 assertTrue(two.state.value.records.single().draft)
+                val currentGateway = DiaryUiGateway()
+                val reopened = DiaryRepository.room(database, "diary-room-fixture", "diary-ui-fixture", 2L to 1L, currentGateway)
+                assertNotSame(one, reopened)
+                assertSame(reopened, DiaryRepository.room(database, "diary-room-fixture", "diary-ui-fixture", 2L to 1L, currentGateway))
+                val latest = DiaryNote.create("New session record")
+                currentGateway.request("/diary/${latest.id}", DiaryProtocol.seal("diary-ui-fixture", latest, 0, currentGateway.key))
+                reopened.refresh()
+                assertEquals(setOf("Never plaintext in Room or WAL", "New session record"),
+                    reopened.state.value.records.map { it.note.body }.toSet())
             }
         } finally { database.close() }
     }

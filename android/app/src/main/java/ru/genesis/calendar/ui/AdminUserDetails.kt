@@ -52,7 +52,7 @@ internal fun AdminSubscriptionControl(gateway: AdminGateway?, user: JSONObject, 
         Text(genesisTranslate("Текущий тариф") + ": " + if (current == "elite_plus") "Elite+" else if (current == "premium4life") "Elite" else current, style = MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.weight(1f)) {
-                OutlinedButton(onClick = { open = true }, enabled = gateway != null && !disabled && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                OutlinedButton(onClick = { open = true }, enabled = gateway != null && !disabled && !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).menuAnchorBackground(open)) {
                     Text(if (selected == "elite_plus") "Elite+" else if (selected == "premium4life") "Elite" else selected, Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND)
                 }
                 DropdownMenu(open, { open = false }) { AdminProtocol.plans.forEach { plan ->

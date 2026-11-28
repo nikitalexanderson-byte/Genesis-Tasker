@@ -134,6 +134,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
     var projectTrail by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var taskId by rememberSaveable { mutableStateOf("") }
     var taskEditing by rememberSaveable(projectId, taskId) { mutableStateOf(false) }
+    var pendingDestinationEdit by rememberSaveable(destination) { mutableStateOf(destination?.editTask == true) }
     val taskExtensions = rememberSaveable(controller, saver = SharedTaskExtensionsUiState.saver) { SharedTaskExtensionsUiState() }
     taskExtensions.account = LocalGenesisUserId.current
     var actionsOpen by remember { mutableStateOf(false) }
@@ -422,6 +423,13 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
     val selectedTask = openedTask?.takeIf { it.optString("id") == taskId && it.optString("projectId") == projectId } ?: tasks.firstOrNull { it.optString("id") == taskId }
     val taskArchived = selectedTask?.optString("archivedAt")?.let { it.isNotBlank() && it != "null" } == true
     val canEditTask = sharedTaskCanEdit(project) && !taskArchived
+    LaunchedEffect(pendingDestinationEdit, openedTask, projectId, taskId, canEditTask) {
+        if (pendingDestinationEdit && destination != null && projectId == destination.projectId &&
+            taskId == destination.taskId && openedTask?.optString("id") == taskId && project != null) {
+            taskEditing = canEditTask
+            pendingDestinationEdit = false
+        }
+    }
     val planningEnabled = project?.optJSONObject("planning")?.optBoolean("enabled") == true
     val taskPending = sharedTaskHasPending(taskId, pendingTasks)
     val canOrganize = project?.optBoolean("canOrganizeTasks") == true
@@ -1491,7 +1499,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
         if (taskId.isBlank() && projectToolbar) {
             SharedProjectMenu.entries.forEach { menu -> Box {
                 AffairsIconButton(menu.title, menu.action, { projectMenu = menu }, Modifier.testTag(menu.tag),
-                    selected = projectMenu == menu, tonal = false)
+                    menuOpen = projectMenu == menu, tonal = false)
                 DropdownMenu(projectMenu == menu, { closeActions() }) { actionItems(menu) }
             } }
         } else if (spaceToolbar) {
@@ -1499,14 +1507,14 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                 AffairsIconButton(if (menu == SharedProjectMenu.TEAM) "Команда" else "Данные и архивы",
                     if (menu == SharedProjectMenu.TEAM) AffairsAction.TEAM else AffairsAction.ARCHIVE,
                     { projectMenu = menu }, Modifier.testTag(if (menu == SharedProjectMenu.TEAM) "shared-space-team" else "shared-space-data"),
-                    selected = projectMenu == menu, tonal = false)
+                    menuOpen = projectMenu == menu, tonal = false)
                 DropdownMenu(projectMenu == menu, { closeActions() }) { actionItems(menu) }
             } }
         } else if (taskId.isBlank()) Box {
             if (inShell && spacesHeaderInShell) WorkspaceHeaderButton(genesisTranslate("Дополнительные действия"),
-                "shared-actions", onClick = { actionsOpen = true }) { GenesisLucideIcon("ellipsis") }
+                "shared-actions", onClick = { actionsOpen = true }, menuOpen = actionsOpen) { GenesisLucideIcon("ellipsis") }
             else AffairsIconButton("Дополнительные действия", AffairsAction.MORE, { actionsOpen = true },
-                Modifier.testTag("shared-actions"))
+                Modifier.testTag("shared-actions"), menuOpen = actionsOpen)
             DropdownMenu(actionsOpen, { closeActions() }) { actionItems(null) }
         }
     }
@@ -1528,14 +1536,40 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
         if (!projectToolbar && !spaceToolbar) headerActions(true)
     }
 
-    WorkspaceDragHost(Modifier.fillMaxSize().onGloballyPositioned {
-        rootPosition = it.boundsInWindow().topLeft
-        listViewport = it.boundsInWindow()
-    }) {
-    Column(Modifier.fillMaxSize().imePadding()) {
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(pageScroll).padding(AffairsLayout.gutter).padding(bottom=if(projectId.isNotBlank()&&taskId.isBlank())112.dp else 0.dp)
-        .testTag("shared-projects-screen"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!headerInShell) AffairsPageHeader(
+    val projectActions: @Composable () -> Unit = {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = AffairsLayout.gutter)) {
+            val canCreateTask = canEditTask && statuses.isNotEmpty()
+            val buttonCount = 2 + SharedProjectMenu.entries.size +
+                (if (canWrite) 1 else 0) + (if (canCreateTask || canWrite) 1 else 0)
+            val touchSize = AffairsLayout.touchTarget
+            val gap = if (maxWidth >= touchSize * buttonCount + 2.dp * (buttonCount - 1)) 2.dp else 0.dp
+            val buttonsPerRow = if (maxWidth >= touchSize * buttonCount) buttonCount else (buttonCount + 1) / 2
+            CompositionLocalProvider(LocalAffairsControlWidth provides touchSize,
+                LocalGenesisIconButtonTonal provides false) {
+                FlowRow(Modifier.fillMaxWidth().testTag("shared-create-actions"),
+                    horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    maxItemsInEachRow = buttonsPerRow) {
+                    SharedMindmapButton { taskExtensions.mindmapsOpen = true }
+                    SharedWorkspaceViewChoice(activeView, { viewOverride = it }, compact = true)
+                    SharedWorkspaceCreateMenu(!busy, canCreateTask, canWrite,
+                        onTask = { kind ->
+                            newTaskEntryType = kind; newTaskStatusId = ""
+                            newTaskCategoryId = ""; newTaskAssigneeId = ""; createCustomProjectId = projectId; createModal = "task"
+                        }, onContainer = { kind ->
+                            createKind = kind; parentId = projectId; parentBoardId = ""; createModal = "project"
+                        })
+                    if (canWrite) AffairsIconButton("Создать доску", AffairsAction.CREATE_BOARD, { createModal = "status" },
+                        Modifier.testTag("shared-create-board"), enabled = !busy && statuses.size < 30,
+                        selected = createModal == "status")
+                    headerActions(false)
+                }
+            }
+        }
+    }
+
+    val localHeader: @Composable () -> Unit = {
+        AffairsPageHeader(
             title = when {
                 taskId.isNotBlank() -> if (en) "Task" else "Задача"
                 projectId.isNotBlank() -> project?.optString("title").orEmpty()
@@ -1551,6 +1585,19 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
             onBack = if (spaceId.isNotBlank()) ({ navigateBack() }) else null, backEnabled = !busy,
             titleIsUserContent = taskId.isBlank() && spaceId.isNotBlank(), contextIsUserContent = projectId.isNotBlank(),
             actions = { if (!projectToolbar && !spaceToolbar) headerActions(false) })
+    }
+    WorkspaceDragHost(Modifier.fillMaxSize().onGloballyPositioned {
+        rootPosition = it.boundsInWindow().topLeft
+    }) {
+    Column(Modifier.fillMaxSize().imePadding()) {
+    if (projectToolbar) {
+        if (!headerInShell) Box(Modifier.padding(horizontal = AffairsLayout.gutter)) { localHeader() }
+        projectActions()
+    }
+    Column(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { listViewport = it.boundsInWindow() }
+        .verticalScroll(pageScroll).padding(AffairsLayout.gutter).padding(bottom=if(projectId.isNotBlank()&&taskId.isBlank())112.dp else 0.dp)
+        .testTag("shared-projects-screen"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!headerInShell && !projectToolbar) localHeader()
         if (offlineSnapshot) Text(if (en) "Offline: showing the last protected team snapshot."
             else "Нет связи: показана последняя защищённая копия команды.",
             modifier = Modifier.fillMaxWidth().testTag("shared-offline-status"),
@@ -1651,34 +1698,6 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
         if (projectId.isNotBlank() && project == null) AffairsLoading()
         if (project != null) {
             if (taskId.isBlank() && project.optInt("isInbox")==0) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val buttonCount = 5 + (if (canWrite) 1 else 0) + (if (canEditTask && statuses.isNotEmpty() || canWrite) 1 else 0)
-                val buttonGap = 6.dp
-                val buttonWidth = maxOf(48.dp, with(LocalDensity.current) {
-                    kotlin.math.floor((maxWidth.toPx() - buttonGap.toPx() * (buttonCount - 1)) / buttonCount).toDp()
-                })
-                CompositionLocalProvider(LocalAffairsControlWidth provides buttonWidth,
-                    LocalGenesisIconButtonTonal provides false,
-                    LocalMinimumInteractiveComponentSize provides 0.dp) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).testTag("shared-create-actions"),
-                    horizontalArrangement = Arrangement.spacedBy(buttonGap, androidx.compose.ui.Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    SharedMindmapButton { taskExtensions.mindmapsOpen = true }
-                    SharedWorkspaceViewChoice(activeView, { viewOverride = it }, compact = true)
-                    SharedWorkspaceCreateMenu(!busy, canEditTask && statuses.isNotEmpty(), canWrite,
-                        onTask = { kind ->
-                            newTaskEntryType = kind; newTaskStatusId = ""
-                            newTaskCategoryId = ""; newTaskAssigneeId = ""; createCustomProjectId = projectId; createModal = "task"
-                        }, onContainer = { kind ->
-                            createKind = kind; parentId = projectId; parentBoardId = ""; createModal = "project"
-                        })
-                    if (canWrite) AffairsIconButton("Создать доску", AffairsAction.CREATE_BOARD, { createModal = "status" },
-                        Modifier.testTag("shared-create-board"), enabled = !busy && statuses.size < 30,
-                        selected = createModal == "status")
-                    headerActions(false)
-                }
-                }
-                }
 
                 SharedTaskListQueryStatus(listContext.reader, listContext.valid)
                 SharedTaskFieldCriteria(listContext.query.criteria, listContext.catalog.fields, listContext.query.calendar) { listContext.query.remove(it) }
@@ -2102,9 +2121,9 @@ internal fun SharedWorkspaceViewChoice(value: String, onChange: (String) -> Unit
     }
     Box(modifier.testTag("shared-view-actions")) {
         if (compact) AffairsIconButton(choices.firstOrNull { it.first == value }?.second ?: "Список", icon(value),
-            { open = true }, Modifier.testTag("shared-view-selector"), selected = open)
+            { open = true }, Modifier.testTag("shared-view-selector"), menuOpen = open)
         else OutlinedButton(onClick = { open = true }, shape = AffairsLayout.controlShape,
-            modifier = Modifier.heightIn(min = 48.dp).testTag("shared-view-selector"), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+            modifier = Modifier.heightIn(min = 48.dp).testTag("shared-view-selector").menuAnchorBackground(open), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
             Text(choices.firstOrNull { it.first == value }?.second ?: "Список")
             Spacer(Modifier.width(8.dp))
             AffairsActionIcon(AffairsAction.EXPAND)
@@ -2127,7 +2146,7 @@ internal fun SharedWorkspaceCreateMenu(enabled: Boolean, canCreateTask: Boolean,
     var open by remember { mutableStateOf(false) }
     Box {
         AffairsIconButton("Создать", AffairsAction.ADD, { open = true }, Modifier.testTag("shared-create-task"),
-            enabled = enabled, selected = open)
+            enabled = enabled, menuOpen = open)
         DropdownMenu(open, { open = false }) {
             listOf("task" to "Создать задачу", "event" to "Создать событие", "task-list" to "Создать список задач",
                 "meeting" to "Создать встречу", "project" to "Создать подпроект").forEach { (kind, label) ->
@@ -2198,7 +2217,7 @@ internal fun SharedTaskCard(task: JSONObject, statuses: List<JSONObject>, canOrg
         onComplete = if (canOrganize && toggleStatus != null) ({ onMove(toggleStatus.getString("id")) }) else null,
         actions = if (canOrganize) ({ Box {
             AffairsIconButton("Изменить статус", AffairsAction.MORE, { actionsOpen = true },
-                Modifier.testTag("shared-task-actions-${task.optString("id")}"), enabled = !busy, outlined = false)
+                Modifier.testTag("shared-task-actions-${task.optString("id")}"), enabled = !busy, outlined = false, menuOpen = actionsOpen)
             DropdownMenu(actionsOpen, { actionsOpen = false }) {
                 DropdownMenuItem(text = { Text("Хаос-бокс проекта") }, enabled = !busy && currentStatus != null,
                     onClick = { actionsOpen = false; onMove("") })
@@ -2254,7 +2273,7 @@ private fun SharedStatusHeader(status: JSONObject, en: Boolean, canManage: Boole
         } else Text(sharedStatusLabel(status.getString("title"), en), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         if (canManage || canCreate) Box {
             AffairsIconButton("Действия с доской", AffairsAction.SETTINGS, { open = true },
-                Modifier.testTag("shared-status-actions-${status.optString("id")}"), enabled = !busy, outlined = false)
+                Modifier.testTag("shared-status-actions-${status.optString("id")}"), enabled = !busy, outlined = false, menuOpen = open)
             DropdownMenu(open, { open = false }) {
                 if (canManage) DropdownMenuItem(text = { Text("Настройки доски") }, leadingIcon = { AffairsActionIcon(AffairsAction.SETTINGS) },
                     modifier = Modifier.testTag("shared-board-settings-${status.optString("id")}"), onClick = { open = false; onSettings() })
@@ -2312,7 +2331,7 @@ private fun SharedContainerBoardMenu(child: JSONObject, statuses: List<JSONObjec
     busy: Boolean, onMove: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        TextButton(onClick = { open = true }, enabled = !busy) { Text(if (en) "Move to board" else "Переместить на доску") }
+        TextButton(onClick = { open = true }, enabled = !busy, modifier = Modifier.menuAnchorBackground(open)) { Text(if (en) "Move to board" else "Переместить на доску") }
         DropdownMenu(open, onDismissRequest = { open = false }) {
             statuses.forEach { status -> DropdownMenuItem(text = { Text(status.optString("title")) },
                 onClick = { open = false; onMove(status.getString("id")) }) }

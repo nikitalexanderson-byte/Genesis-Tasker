@@ -33,7 +33,7 @@ import androidx.compose.ui.window.DialogProperties
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
-            OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag), enabled = enabled) {
+            OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).menuAnchorBackground(expanded), enabled = enabled) {
                 Text(sharedRoleLabel(value, en), Modifier.weight(1f))
                 AffairsActionIcon(AffairsAction.EXPAND)
             }

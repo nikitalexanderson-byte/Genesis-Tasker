@@ -1203,37 +1203,37 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         }
     }
 
-    internal fun diaryGateway(uid: String): DiaryGateway {
-      val capturedGeneration=client.currentGeneration();val capturedEpoch=app.workspaceEpoch;val accountScope=CloudAccountSnapshot.scopeFor(uid)
+    internal fun diaryGateway(uid: String, lifetime: Pair<Long, Long>): DiaryGateway {
+      val (capturedGeneration, capturedEpoch) = lifetime
+      val accountScope = CloudAccountSnapshot.scopeFor(uid)
       return object : DiaryGateway {
         override fun featureAccess(): FeatureAccess = mutableState.value.accountSettings?.featureAccess ?: FeatureAccess()
         override fun check() {
             ru.genesis.calendar.security.UpdateGate.requireOpen()
-            check(client.isCurrent(capturedGeneration)&&app.workspaceEpoch==capturedEpoch&&mutableState.value.user?.uid == uid && app.workspaceScope == accountScope) {
-                "Сессия дневника завершена. Черновик сохранён на устройстве."
+            if (!client.isCurrent(capturedGeneration) || app.workspaceEpoch != capturedEpoch ||
+                mutableState.value.user?.uid != uid || app.workspaceScope != accountScope) {
+                throw CancellationException("DIARY_SESSION_CLOSED")
             }
         }
         override suspend fun <T> withLegacyOperation(operation:suspend ()->T):T =
             ru.genesis.calendar.data.NativeLegacyOperationPermit.run(app.database,accountScope,::check,operation)
         override suspend fun workspace(): JSONObject {
             check(); check(!mutableState.value.requiresSignIn)
-            val generation = client.currentGeneration()
-            return withContext(Dispatchers.IO) { client.workspace(generation) }.also { check() }
+            return withContext(Dispatchers.IO) { check(); client.workspace(capturedGeneration) }.also { check() }
         }
         override suspend fun request(path: String, body: JSONObject?): JSONObject {
             check(); check(!mutableState.value.requiresSignIn)
-            val generation = client.currentGeneration()
-            return withContext(Dispatchers.IO) { client.diary(generation, path, body) }.also { check() }
+            return withContext(Dispatchers.IO) { check(); client.diary(capturedGeneration, path, body) }.also { check() }
         }
         override suspend fun privateService(service:String,timeZone:String?):JSONObject{
             check();check(!mutableState.value.requiresSignIn)
             val account=ru.genesis.calendar.security.NativePrivateProducts.account(accountScope,uid);account.requireOpen();check(!account.offline){"DIARY_ONLINE_REQUIRED"}
-            val generation=client.currentGeneration();return withContext(Dispatchers.IO){client.privateService(generation,service,timeZone)}.also{check();account.requireOpen()}
+            return withContext(Dispatchers.IO) { check(); client.privateService(capturedGeneration, service, timeZone) }
+                .also { check(); account.requireOpen() }
         }
         override suspend fun remove(id: String, expectedRevision: Long): JSONObject {
             check(); check(!mutableState.value.requiresSignIn)
-            val generation = client.currentGeneration()
-            return withContext(Dispatchers.IO) { client.diary(generation, "/diary/$id", JSONObject().put("expectedRevision", expectedRevision), "DELETE") }.also { check() }
+            return withContext(Dispatchers.IO) { check(); client.diary(capturedGeneration, "/diary/$id", JSONObject().put("expectedRevision", expectedRevision), "DELETE") }.also { check() }
         }
     }
 

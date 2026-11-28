@@ -142,7 +142,7 @@ import java.util.UUID
     }
     val headerActions: @Composable () -> Unit = {
             Box {
-                WorkspaceHeaderButton(genesisTranslate("Действия"), "messaging-actions", onClick = { more = true }) { GenesisLucideIcon("ellipsis") }
+                WorkspaceHeaderButton(genesisTranslate("Действия"), "messaging-actions", onClick = { more = true }, menuOpen = more) { GenesisLucideIcon("ellipsis") }
                 DropdownMenu(more, { more = false }) {
                     DropdownMenuItem(text = { Text("Обновить") }, leadingIcon = { GenesisLucideIcon("refresh-cw") }, onClick = { more = false; run {
                         if (!state.initialized) repository.initialize() else if (state.selected != null && state.accepted) repository.messages() else repository.refreshInbox()
@@ -278,7 +278,7 @@ import java.util.UUID
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (row.senderId == repository.ownerUid) "Вы" else state.selected!!.peerName, Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                                 if (row.senderId == repository.ownerUid && !row.deleted && !row.failed) Box {
-                                    AffairsIconButton("Действия сообщения", AffairsAction.MORE, { menu = true })
+                                    AffairsIconButton("Действия сообщения", AffairsAction.MORE, { menu = true }, menuOpen = menu)
                                     DropdownMenu(menu, { menu = false }) {
                                         DropdownMenuItem(text = { Text("Редактировать") }, onClick = { menu = false; run { repository.edit(row) } }, enabled = !busy && !state.pending)
                                         DropdownMenuItem(text = { Text("Удалить") }, onClick = { menu = false; deleteConfirm = row }, enabled = !busy && !state.pending)

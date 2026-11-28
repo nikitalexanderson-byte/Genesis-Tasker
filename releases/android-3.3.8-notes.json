@@ -1,0 +1,56 @@
+{
+  "ru": [
+    "Панель общего проекта закреплена, а его название больше не прокручивается. В личных делах Хаос-бокс виден и при поиске. В меню задачи можно изменить, переместить или удалить её. Кнопки меню подсвечиваются, пока оно открыто."
+  ],
+  "en": [
+    "The shared project toolbar stays in place, and its title no longer scrolls. The Chaos box stays visible during personal task search. Use the task menu to edit, move or delete a task. Menu buttons are highlighted while their menus are open."
+  ],
+  "el": [
+    "Η γραμμή εργαλείων του κοινού έργου παραμένει σταθερή και ο τίτλος του δεν κυλά πλέον. Το Κουτί του Χάους παραμένει ορατό στην αναζήτηση προσωπικών εργασιών. Από το μενού εργασίας μπορείτε να την επεξεργαστείτε, να τη μετακινήσετε ή να τη διαγράψετε. Τα κουμπιά μενού τονίζονται όσο το μενού τους είναι ανοιχτό."
+  ],
+  "de": [
+    "Die Werkzeugleiste des gemeinsamen Projekts bleibt an ihrem Platz. Der Projekttitel läuft nicht mehr durch. Die Chaosbox bleibt bei der Suche nach persönlichen Aufgaben sichtbar. Im Aufgabenmenü lassen sich Aufgaben bearbeiten, verschieben oder löschen. Menüschaltflächen sind hervorgehoben, solange ihr Menü geöffnet ist."
+  ],
+  "fr": [
+    "La barre d’outils du projet partagé reste en place et son titre ne défile plus. La boîte du chaos reste visible lors de la recherche de tâches personnelles. Le menu d’une tâche permet de la modifier, de la déplacer ou de la supprimer. Les boutons de menu sont surlignés tant que leur menu est ouvert."
+  ],
+  "es": [
+    "La barra de herramientas del proyecto compartido queda fija y su título deja de desplazarse. La caja del caos sigue visible al buscar tareas personales. El menú de cada tarea permite editarla, moverla o eliminarla. Los botones de menú se resaltan mientras el menú está abierto."
+  ],
+  "it": [
+    "La barra degli strumenti del progetto condiviso resta fissa e il titolo non scorre più. La scatola del caos rimane visibile durante la ricerca delle attività personali. Dal menu di un’attività puoi modificarla, spostarla o eliminarla. I pulsanti dei menu si evidenziano quando il relativo menu è aperto."
+  ],
+  "pt": [
+    "A barra de ferramentas do projeto compartilhado fica fixa e o título não rola mais. A caixa do caos continua visível na busca por tarefas pessoais. No menu da tarefa, você pode editar, mover ou excluir a tarefa. Os botões de menu ficam destacados enquanto seus menus estão abertos."
+  ],
+  "pl": [
+    "Pasek narzędzi wspólnego projektu pozostaje na miejscu, a jego tytuł już się nie przewija. Pudełko chaosu pozostaje widoczne podczas wyszukiwania zadań osobistych. Z menu zadania można je edytować, przenieść lub usunąć. Przyciski menu są podświetlone, gdy ich menu jest otwarte."
+  ],
+  "sr": [
+    "Трака са алаткама заједничког пројекта остаје на месту, а назив пројекта се више не помера. Кутија хаоса остаје видљива током претраге личних задатака. Задатак можете да измените, преместите или обришете из његовог менија. Дугмад менија су истакнута док је њихов мени отворен."
+  ],
+  "uk": [
+    "Панель спільного проєкту закріплено, а назва проєкту більше не прокручується. Хаос-бокс залишається видимим під час пошуку особистих завдань. У меню завдання його можна змінити, перемістити або видалити. Кнопки меню підсвічуються, доки їхнє меню відкрите."
+  ],
+  "zh": [
+    "共享项目的工具栏固定在原位，项目标题不再滚动。搜索个人任务时，混沌箱仍然可见。可在任务菜单中编辑、移动或删除任务。菜单打开时，对应按钮会高亮显示。"
+  ],
+  "tr": [
+    "Paylaşılan projenin araç çubuğu yerinde kalır ve proje başlığı artık kaymaz. Kişisel görevleri ararken Kaos Kutusu görünür kalır. Görev menüsünden görevi düzenleyebilir, taşıyabilir veya silebilirsiniz. Menü düğmeleri, menü açıkken vurgulanır."
+  ],
+  "ja": [
+    "共有プロジェクトのツールバーが固定され、タイトルも流れなくなりました。個人タスクの検索中もカオスボックスが表示されます。タスクのメニューから編集、移動、削除ができます。メニューが開いている間は、そのボタンが強調表示されます。"
+  ],
+  "he": [
+    "סרגל הכלים של הפרויקט המשותף נשאר במקום, וכותרת הפרויקט כבר לא נגללת. תיבת הכאוס נשארת גלויה בחיפוש משימות אישיות. מתפריט המשימה אפשר לערוך, להעביר או למחוק אותה. כפתורי תפריט מודגשים כל עוד התפריט שלהם פתוח."
+  ],
+  "ar": [
+    "يظل شريط أدوات المشروع المشترك ثابتًا، ولم يعد عنوان المشروع يتحرك. يظل صندوق الفوضى ظاهرًا عند البحث عن المهام الشخصية. يمكنك تعديل المهمة أو نقلها أو حذفها من قائمتها. تظهر خلفية خفيفة خلف زر القائمة ما دامت مفتوحة."
+  ],
+  "ko": [
+    "공유 프로젝트의 도구 모음이 고정되고 프로젝트 제목이 더 이상 흐르지 않습니다. 개인 할 일을 검색하는 동안에도 카오스 상자가 표시됩니다. 할 일 메뉴에서 수정, 이동 또는 삭제할 수 있습니다. 메뉴가 열려 있는 동안 해당 버튼이 강조 표시됩니다."
+  ],
+  "nl": [
+    "De werkbalk van het gedeelde project blijft op zijn plaats en de projecttitel schuift niet meer. De chaosbox blijft zichtbaar bij het zoeken naar persoonlijke taken. Via het taakmenu kun je een taak bewerken, verplaatsen of verwijderen. Menuknoppen worden gemarkeerd zolang hun menu open is."
+  ]
+}

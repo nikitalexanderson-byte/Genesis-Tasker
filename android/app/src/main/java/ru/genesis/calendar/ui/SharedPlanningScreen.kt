@@ -206,7 +206,7 @@ import ru.genesis.calendar.data.UiPreferences
         Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             var expanded by remember { mutableStateOf(false) }
             Box {
-                OutlinedButton(onClick = { expanded = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("planning-bucket")) {
+                OutlinedButton(onClick = { expanded = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("planning-bucket").menuAnchorBackground(expanded)) {
                     UntranslatedText(selectedBucket?.optString("title") ?: copy.getString("backlog"), Modifier.weight(1f))
                     AffairsActionIcon(AffairsAction.EXPAND)
                 }
@@ -289,7 +289,7 @@ import ru.genesis.calendar.data.UiPreferences
                         if (stale) UntranslatedText(copy.getString("conflict"), Modifier.testTag("planning-selection-conflict"))
                         var targets by remember { mutableStateOf(false) }
                         Box {
-                            OutlinedButton({ targets = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("planning-destination")) {
+                            OutlinedButton({ targets = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("planning-destination").menuAnchorBackground(targets)) {
                                 UntranslatedText(planningRows(data?.optJSONArray("sprints")).find { it.optString("id") == destination }?.optString("title") ?: copy.getString("backlog"), Modifier.weight(1f))
                                 AffairsActionIcon(AffairsAction.EXPAND)
                             }

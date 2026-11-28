@@ -52,10 +52,10 @@ internal fun orderPersonalTasks(tasks:List<LocalTask>,sort:TaskListSort):List<Lo
     Box(modifier) {
         if (iconOnly) {
             AffairsIconButton(label, AffairsAction.SORT, { open = true },
-                Modifier.testTag("task-sort-control"))
+                Modifier.testTag("task-sort-control"), menuOpen = open)
         } else {
             OutlinedButton(onClick={open=true},modifier=Modifier.heightIn(min=48.dp)
-            .then(if(compact)Modifier.fillMaxWidth() else Modifier).testTag("task-sort-control")
+            .then(if(compact)Modifier.fillMaxWidth() else Modifier).testTag("task-sort-control").menuAnchorBackground(open)
             .semantics { contentDescription=description }) {
                 Text(if(compact)(if(en)value.en else value.ru) else label)
             }

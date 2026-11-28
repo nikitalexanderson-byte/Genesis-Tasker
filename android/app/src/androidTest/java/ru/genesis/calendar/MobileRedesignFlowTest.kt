@@ -630,6 +630,8 @@ class MobileRedesignFlowTest {
         capture("review4-list-and-task-in-subproject")
         drag("drag-block-list-$listId","__genesis_inbox__")
         awaitAssignment { runBlocking { repo.workspace.first().taskListLinks.any { it.taskListId == listId && it.projectId == null } } }
+        drag("drag-task-$inboxTaskId", "__genesis_inbox__")
+        awaitAssignment { runBlocking { app.repository.get(inboxTaskId)?.projectId == "__genesis_inbox__" } }
         assertNotNull(runBlocking { app.repository.get(listTask) })
         saveDragProof()
         checks.put("review4:real-longpress-task-and-whole-list-moves-project-subproject-inbox-no-record-loss")

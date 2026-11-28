@@ -77,7 +77,7 @@ internal val habitActivityLabels = mapOf("completed" to "Выполнено", "a
         HabitAnalysisBlock("Привычка и период", "habit-analysis-controls") {
             if (habit == null) Text("Создайте привычку, чтобы увидеть её историю.") else {
                 Box {
-                    OutlinedButton({ choiceOpen = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("habit-analysis-habit"), shape = AffairsLayout.controlShape) { MaterialText(habitDisplayTitle(habit)) }
+                    OutlinedButton({ choiceOpen = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("habit-analysis-habit").menuAnchorBackground(choiceOpen), shape = AffairsLayout.controlShape) { MaterialText(habitDisplayTitle(habit)) }
                     DropdownMenu(choiceOpen, { choiceOpen = false }) { workspace.habits.forEach { item ->
                         DropdownMenuItem({ MaterialText(habitDisplayTitle(item)) }, { selectedId = item.id; selectedDate = ""; choiceOpen = false })
                     } }

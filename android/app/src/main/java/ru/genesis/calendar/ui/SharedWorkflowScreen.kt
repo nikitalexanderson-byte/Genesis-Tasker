@@ -337,7 +337,7 @@ internal fun workflowMessage(code: String, copy: JSONObject): String? { return c
     val label = if (from.isEmpty()) copy.getString("entry") else statuses.find { it.getString("id") == from }?.getString("title") ?: genesisTranslate("Недоступно")
     Column(Modifier.widthIn(max = AffairsLayout.formMaxWidth).fillMaxWidth().testTag("workflow-transitions"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         UntranslatedText(copy.getString("accessHint"), style = MaterialTheme.typography.bodySmall)
-        Box { OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("workflow-source")) { UntranslatedText(label, Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND) }
+        Box { OutlinedButton({ expanded = true }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("workflow-source").menuAnchorBackground(expanded)) { UntranslatedText(label, Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND) }
             DropdownMenu(expanded, { expanded = false }) {
                 (listOf("" to copy.getString("entry")) + statuses.map { it.getString("id") to it.getString("title") }).forEach { (id, title) ->
                     DropdownMenuItem(text = { UntranslatedText(title) }, modifier = Modifier.testTag("workflow-source-${id.ifEmpty { "entry" }}"), onClick = { if (editable) onSource(id) else viewing = id; expanded = false })

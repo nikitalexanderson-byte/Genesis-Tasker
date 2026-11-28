@@ -23,7 +23,8 @@ import ru.genesis.calendar.data.*
     onDeleteList: suspend (GoogleTaskList) -> Unit,
     initialExpanded: Boolean = false, deleteTaskCount: Int = rows.size, voiceRequest: NativeVoiceAction? = null,
     onVoiceRequestConsumed: () -> Unit = {},
-    taskWrapper: @Composable (LocalTask, @Composable () -> Unit) -> Unit = { _, content -> content() }) {
+    taskWrapper: @Composable (LocalTask, @Composable () -> Unit) -> Unit = { _, content -> content() },
+    taskActions: @Composable ((LocalTask) -> Unit)? = null) {
     var expanded by rememberSaveable(list.accountId, list.id) { mutableStateOf(initialExpanded) }
     var editing by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
@@ -74,7 +75,10 @@ import ru.genesis.calendar.data.*
                     }
                 }
                 if (rows.isEmpty()) Text("В списке пока нет задач.")
-                rows.forEach { task -> taskWrapper(task) { NativeTaskCard(task, use24, structure, onComplete, onOpen) } }
+                rows.forEach { task -> key(task.id) {
+                    val actions: @Composable (() -> Unit)? = taskActions?.let { menu -> { menu(task) } }
+                    taskWrapper(task) { NativeTaskCard(task, use24, structure, onComplete, onOpen, actions) }
+                } }
                 OutlinedButton(onClick = { onCreateTask(list) }, modifier = Modifier.fillMaxWidth()
                     .heightIn(min = 48.dp).testTag("add-list-task-${list.id}")) { Text("Добавить задачу") }
             }

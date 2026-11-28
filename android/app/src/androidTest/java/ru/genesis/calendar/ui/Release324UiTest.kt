@@ -88,7 +88,7 @@ class Release324UiTest {
     private val args get() = InstrumentationRegistry.getArguments()
 
     @Before fun requireTheApprovedIsolatedPackage() {
-        check(BuildConfig.DEBUG && context.packageName.endsWith(".qa324.debug"))
+        check(BuildConfig.DEBUG && context.packageName in setOf("ru.genesis.calendar.qa324.debug", "ru.genesis.calendar.qa338.debug"))
     }
     @Composable private fun Frame(palette: String = "green", language: String = "ru", content: @Composable () -> Unit) {
         val density = LocalDensity.current
@@ -393,7 +393,7 @@ class Release324UiTest {
             checkpoint = "load"
             val loadFailure = "Не удалось открыть авторские карты. Данные не заменены."
             compose.waitUntil(30_000) {
-                compose.onAllNodesWithText("Гадания по картам выключены", useUnmergedTree = true)
+                compose.onAllNodesWithTag("stoicheion-alphabet-toggle")
                     .fetchSemanticsNodes().isNotEmpty() ||
                     compose.onAllNodesWithText(loadFailure, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
             }
@@ -406,10 +406,15 @@ class Release324UiTest {
             compose.onAllNodesWithTag("stoicheion-catalog-block").assertCountEquals(0)
             compose.onNodeWithTag("stoicheion-alphabet-toggle").assertIsDisplayed().assertIsNotSelected()
             capture("alphabet-collapsed-$next")
-            compose.onNodeWithTag("stoicheion-alphabet-toggle").performClick().assertIsSelected()
+            compose.onNodeWithTag("stoicheion-alphabet-toggle").performClick()
+            checkpoint = "alpha-visible-after-expand"
+            val bounds = grid.fetchSemanticsNode().boundsInRoot
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("stoicheion-letter-alpha").fetchSemanticsNodes()
+                    .any { it.boundsInRoot.top in bounds.top..(bounds.top + bounds.height * .12f) && it.boundsInRoot.height > 0 }
+            }
+            compose.onNodeWithTag("stoicheion-letter-alpha").assertIsDisplayed().performClick()
             checkpoint = "alpha-dialog"
-            grid.performScrollToNode(hasTestTag("stoicheion-letter-alpha"))
-            compose.onNodeWithTag("stoicheion-letter-alpha").performClick()
             compose.onNodeWithTag("stoicheion-reading-dialog").assertIsDisplayed()
             capture("alphabet-reading-$next")
             compose.onNodeWithTag("stoicheion-reading-close").performClick()

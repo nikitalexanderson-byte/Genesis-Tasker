@@ -31,7 +31,7 @@ import org.json.JSONObject
             onClick={onChoose(emoji)},onLongClick=if(options.size>1)({open=true})else null,
             onLongClickLabel=if(options.size>1)labels.getString(0)else null)
             .semantics{contentDescription=emoji;this.selected=selected},
-            shape=RoundedCornerShape(10.dp), color=selectedControlContainer(selected,enabled,MaterialTheme.colorScheme.surfaceContainerLow),
+            shape=RoundedCornerShape(10.dp), color=if (open) menuAnchorColor(true) else selectedControlContainer(selected,enabled,MaterialTheme.colorScheme.surfaceContainerLow),
             border=selectedControlBorder(selected,enabled)) {
             Box(contentAlignment=Alignment.Center){UntranslatedText(emoji,fontSize=24.sp)
                 if(options.size>1) GenesisLucideIcon("chevron-down",Modifier.size(10.dp).align(Alignment.BottomEnd).padding(1.dp))}

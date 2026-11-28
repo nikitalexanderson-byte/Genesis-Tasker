@@ -170,8 +170,12 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
     }
     val diaryOwner = authState.user?.uid?.takeUnless { testWorkspace }
     val nativeAdminGateway = remember(authController, diaryOwner) { diaryOwner?.let(authController::adminGateway) }
-    val diaryRepository = remember(app, activeScope, diaryOwner) {
-        diaryOwner?.let { DiaryRepository.room(app.database, activeScope, it, authController.diaryGateway(it)) }
+    val workspaceLifetime = authController.workspaceLifetime()
+    val diaryRepository = remember(app, activeScope, diaryOwner, workspaceLifetime) {
+        diaryOwner?.takeIf { ru.genesis.calendar.auth.CloudAccountSnapshot.scopeFor(it) == activeScope }?.let { owner ->
+            DiaryRepository.room(app.database, activeScope, owner, workspaceLifetime,
+                authController.diaryGateway(owner, workspaceLifetime))
+        }
     }
     val prefsStore=remember(app, activeScope) { LocalPreferences(app,activeScope) }
     val savedPrefs by prefsStore.values.collectAsStateWithLifecycle(UiPreferences())
@@ -304,7 +308,6 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
     var newTaskListId by rememberSaveable { mutableStateOf<String?>(null) }
     val mindmapUid=mindmapAccountUid(authState.user?.uid,authState.ready,activeScope)
     val mapsAccess=rememberUpdatedState(authState.accountSettings?.featureAccess ?: ru.genesis.calendar.auth.FeatureAccess())
-    val workspaceLifetime = authController.workspaceLifetime()
     val mapsRepo = remember(mindmapUid, activeScope, workspaceLifetime) {
         mindmapUid?.let { uid -> ru.genesis.calendar.data.MindmapRepository(
             app.database, activeScope, uid, authController.mindmapTransport(uid), { mapsAccess.value }) }
@@ -934,18 +937,28 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                             val missed=if (prefs.showMissedTasksToday)
                                 missedTasksForToday(tasks,todayDate) else emptyList()
                             add(TodayBlock("tasks", "Задачи дня") {
+                                fun openSharedTask(task: SharedCalendarEntry, edit: Boolean) {
+                                    sharedTaskOpenRequest++
+                                    invitationDestination = SharedInvitationDestination(task.spaceId, task.projectId, task.id, editTask = edit)
+                                    menuSwipeState.projectArea = "shared"; tab = "Проекты"; menuSwipeState.personalView = "projects"
+                                }
                                 TodayTasksPanel(shown, missed, todayPageDate, prefs.use24, structure,
                                 onCreate = { selected=todayPageDate;creating=true;editId=null;newTaskProjectId=null;newTaskListId=null },
                                 onComplete = model::complete,
                                 onMoveToToday = { task -> model.save(task.copy(date=todayDate.toString())) {} },
                                 onOpen = { taskId -> selected=todayPageDate;editId=taskId;creating=false },
+                                onDelete = model::delete,
+                                onMoveTask = { task, projectId ->
+                                    val project = structure.projects.firstOrNull { it.id == projectId }
+                                    if (projectId == inboxDropId || project != null) {
+                                        model.save(task.copy(projectId = projectId, project = project?.title.orEmpty(),
+                                            categoryId = project?.categoryId)) {}
+                                    }
+                                },
                                 showCreate = "quickCreate" !in uiVisibility.hiddenTodayBlocks,
                                 sharedController = authController.takeIf { sharedProjectsEnabled },
-                                onOpenShared = { task ->
-                                    sharedTaskOpenRequest++
-                                    invitationDestination = SharedInvitationDestination(task.spaceId, task.projectId, task.id)
-                                    menuSwipeState.projectArea="shared"; tab="Проекты"; menuSwipeState.personalView="projects"
-                                })
+                                onOpenShared = { openSharedTask(it, edit = false) },
+                                onEditShared = { openSharedTask(it, edit = true) })
                             })
                             add(TodayBlock("habits", "Трекер привычек") { TodayHabitTrackerBlock {
                                 if (habitTrackingEnabled) TodayHabitsContent(app, todayDate, habitWorkspace,
@@ -1083,7 +1096,16 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
     onMoveToToday: (LocalTask) -> Unit, onOpen: (String) -> Unit,
     showCreate: Boolean = true,
     sharedController: ru.genesis.calendar.auth.SharedWorkspaceGateway? = null,
-    onOpenShared: (SharedCalendarEntry) -> Unit = {}) {
+    onOpenShared: (SharedCalendarEntry) -> Unit = {},
+    onEditShared: ((SharedCalendarEntry) -> Unit)? = null,
+    onDelete: ((LocalTask) -> Unit)? = null,
+    onMoveTask: ((LocalTask, String) -> Unit)? = null) {
+    var deleteCandidate by remember { mutableStateOf<LocalTask?>(null) }
+    val personalActions: @Composable ((LocalTask) -> Unit)? =
+        if (onDelete != null && onMoveTask != null) { task ->
+            TaskDestinationMenu(task, structure, { _, projectId -> onMoveTask(task, projectId) },
+                onEdit = { onOpen(task.id) }, onDelete = { deleteCandidate = task })
+        } else null
     val sharedReader = sharedController?.let { controller ->
         rememberSharedTaskListReader(controller).also { reader ->
             ObserveSharedTaskList(reader, JSONObject().put("dueFrom", selected).put("dueTo", selected)
@@ -1113,9 +1135,10 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
             if (tasks.isEmpty()) {
                 TodayTaskEmptyState(if (hasShared) "${genesisTranslate("Личные")} · 0" else
                     "На сегодня задач нет. Можно оставить день свободным или создать задачу.")
-            } else tasks.forEach { task ->
+            } else tasks.forEach { task -> key(task.id) {
+                val actions: @Composable (() -> Unit)? = personalActions?.let { menu -> { menu(task) } }
                 TodayTaskRow(task.done, { onOpen(task.id) }, Modifier.testTag("task-${task.id}"),
-                    onComplete = { onComplete(task) }) {
+                    onComplete = { onComplete(task) }, actions = actions) {
                             TaskTitle(task, Modifier.testTag("task-title-${task.id}"),
                                 style = MaterialTheme.typography.titleMedium,occurrenceDate=LocalDate.parse(selected))
                             Text("$selected ${timeLabel(task.time, use24)} · Приоритет ${task.priority}" +
@@ -1129,11 +1152,15 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
                                     color = if (task.done) completedTaskInk else MaterialTheme.colorScheme.primary)
                             }
                 }
+            } }
+            TodayMissedTasksCard(missedTasks, onComplete, onMoveToToday, personalActions)
             }
-            TodayMissedTasksCard(missedTasks, onComplete, onMoveToToday)
-            }
-            sharedReader?.let { TodaySharedTasks(it, selected, onOpenShared) }
+            sharedReader?.let { TodaySharedTasks(it, selected, onOpenShared, sharedController, onEditShared) }
         }
+    }
+    if (onDelete != null) deleteCandidate?.let { task ->
+        PersonalTaskDeleteConfirmation(task, onDismiss = { deleteCandidate = null },
+            onDelete = { deleteCandidate = null; onDelete(task) })
     }
 }
 
@@ -1491,7 +1518,7 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                     EditorSection("Список задач") {
                     var choosingList by remember { mutableStateOf(false) }
                     Box {
-                        OutlinedButton({choosingList=true},Modifier.fillMaxWidth().testTag("task-list-picker")) {
+                        OutlinedButton({choosingList=true},Modifier.fillMaxWidth().testTag("task-list-picker").menuAnchorBackground(choosingList)) {
                             Text(selectedList?.title ?: "Не добавлять в список задач")
                         }
                         DropdownMenu(choosingList,{choosingList=false}) {

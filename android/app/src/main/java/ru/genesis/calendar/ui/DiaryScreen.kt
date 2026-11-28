@@ -113,7 +113,7 @@ import java.time.Instant
                 enabled = state.ready && !state.protected && !busy,
                 onClick = { category = "personal"; editing = null; newEditor = true }) { GenesisLucideIcon("plus") }
             Box {
-                WorkspaceHeaderButton(genesisTranslate("Действия дневника"), "diary-actions", onClick = { more = true }) { GenesisLucideIcon("ellipsis") }
+                WorkspaceHeaderButton(genesisTranslate("Действия дневника"), "diary-actions", onClick = { more = true }, menuOpen = more) { GenesisLucideIcon("ellipsis") }
                 DropdownMenu(more, { more = false }) {
                     DropdownMenuItem(text = { Text(diaryText("settings")) }, leadingIcon = { GenesisLucideIcon("settings") },
                         modifier = Modifier.testTag("diary-settings-open"), onClick = { more = false; settingsOpen = true })

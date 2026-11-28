@@ -223,7 +223,7 @@ internal fun fieldEditorMessage(code: String, hasRecord: Boolean = true): String
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         Box {
-            TemplateOutlinedButton({ open = true }, Modifier.fillMaxWidth().testTag(tag), enabled) {
+            TemplateOutlinedButton({ open = true }, Modifier.fillMaxWidth().testTag(tag).menuAnchorBackground(open), enabled) {
                 Text(title(value), Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND)
             }
             DropdownMenu(open, { open = false }) { options.forEach { option -> DropdownMenuItem(text = { Text(title(option)) }, modifier = Modifier.heightIn(min = 48.dp).testTag("$tag-$option"), onClick = { open = false; onChange(option) }) } }

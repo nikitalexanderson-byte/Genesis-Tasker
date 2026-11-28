@@ -18,6 +18,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import ru.genesis.calendar.BuildConfig
+import ru.genesis.calendar.GenesisApplication
 import ru.genesis.calendar.PagerTestActivity
 import ru.genesis.calendar.captureNativeWindow
 import ru.genesis.calendar.auth.DiaryGateway
@@ -30,11 +31,16 @@ import java.util.Base64
 
 private class DreamQaGateway:DiaryGateway {
     val key=ByteArray(32){(it+19).toByte()};val rows=mutableMapOf<String,JSONObject>()
+    var historyReads = 0
     override fun check()=Unit
     override suspend fun workspace()=JSONObject().put("workspace",JSONObject().put("keyMode","account").put("key",Base64.getEncoder().encodeToString(key)))
     override suspend fun request(path:String,body:JSONObject?):JSONObject {
         if(path.startsWith("/diary/dream-clock"))return JSONObject().put("today",LocalDate.now().toString()).put("timeZone",java.net.URLDecoder.decode(path.substringAfter("timeZone="),"UTF-8"))
-        if(body==null)return JSONObject().put("notes",JSONArray(rows.values.toList()))
+        if (body == null) {
+            if (path == "/diary") historyReads++
+            return JSONObject().put("notes", JSONArray(rows.values.toList()))
+                .put("dreamSettings", DreamSettings("all-day", 1).json())
+        }
         val id=path.substringAfterLast('/');check((rows[id]?.optLong("revision")?:0L)==body.getLong("expectedRevision"))
         val revision=body.getLong("expectedRevision")+1;val now=java.time.Instant.now().toString()
         rows[id]=JSONObject(body.toString()).put("id",id).put("revision",revision).put("updatedAt",now)
@@ -55,6 +61,28 @@ class Release321UiTest {
     @get:Rule val compose=createAndroidComposeRule<PagerTestActivity>()
     private val args get()=InstrumentationRegistry.getArguments()
     private fun capture(name:String){captureNativeWindow(File(compose.activity.getExternalFilesDir(null),"release321-$name.png"))}
+    @Test fun todayLoadsDreamSettingsThenOpensHistoryWithOneRefresh() {
+        val gateway = DreamQaGateway()
+        val repository = DiaryRepository("synthetic-today-dream-338", gateway, DreamQaStore(), DreamQaCipher())
+        val note = DiaryNote.create("Synthetic sleep history", "Проверка истории снов").changed {
+            put("dream", JSONObject().put("day", LocalDate.now().toString()).put("timeZone", "UTC").put("lucid", false))
+        }
+        runBlocking { repository.save(note) }
+        val priorReads = gateway.historyReads
+        val app = compose.activity.application as GenesisApplication
+        compose.setContent {
+            CompositionLocalProvider(LocalGenesisLanguage provides "ru") {
+                MaterialTheme(colorScheme = standart) {
+                    TodayDreamJournal(app, repository, CalendarMode.PROFANE)
+                }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("dream-history").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("dream-history").performClick()
+        compose.onNodeWithTag("dream-entry-${note.id}").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(priorReads + 1, gateway.historyReads) }
+    }
+
     @Test fun emptyDreamHistoryWrapsContentInBothSchemes331() {
         val repository=DiaryRepository("synthetic-empty-dream-331",DreamQaGateway(),DreamQaStore(),DreamQaCipher())
         runBlocking { repository.refresh() }

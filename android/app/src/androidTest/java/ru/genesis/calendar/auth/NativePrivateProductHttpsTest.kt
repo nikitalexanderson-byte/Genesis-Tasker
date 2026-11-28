@@ -68,6 +68,7 @@ class NativePrivateProductHttpsTest {
     private var cookie=""
     private var cookieExpiresAt = 0L
     private var csrf=""
+    private val recoveryFixturePackage = "ru.genesis.calendar.qa338recovery.debug"
     private fun request(path:String,method:String="GET",body:JSONObject?=null,expected:Int=200):JSONObject {
         check(path.startsWith("/api/")&&!path.contains(".."))
         val connection=URL("$AUTH_ORIGIN$path").openConnection() as HttpsURLConnection
@@ -87,23 +88,55 @@ class NativePrivateProductHttpsTest {
             return JSONObject((if(expected in 200..299)connection.inputStream else connection.errorStream).bufferedReader().use{it.readText()})
         }finally{connection.disconnect()}
     }
+    private fun installFixtureTrust(args: Bundle): javax.net.ssl.SSLSocketFactory {
+        val certificate = CertificateFactory.getInstance("X.509").generateCertificate(
+            ByteArrayInputStream(Base64.getDecoder().decode(requireNotNull(args.getString("genesisFixtureCa"))))
+        )
+        val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null)
+            setCertificateEntry("owned-loopback", certificate)
+        }
+        val managers = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trust) }
+        val previous = HttpsURLConnection.getDefaultSSLSocketFactory()
+        HttpsURLConnection.setDefaultSSLSocketFactory(
+            SSLContext.getInstance("TLS").apply { init(null, managers.trustManagers, null) }.socketFactory
+        )
+        return previous
+    }
+
+    private fun signInFixtureAccount(): String {
+        assertTrue(request("/api/qa/login?tier=business").getBoolean("synthetic"))
+        val session = request("/api/session")
+        val user = session.getJSONObject("user")
+        assertTrue(user.getString("email").endsWith("@example.invalid"))
+        assertFalse(user.optBoolean("isAdmin"))
+        csrf = AuthProtocol.csrf(session.getString("csrf"))
+        check(cookie.isNotBlank() && cookieExpiresAt > System.currentTimeMillis())
+        val saved = JSONObject().put("cookie", cookie).put("csrf", csrf).put("expiresAt", cookieExpiresAt)
+        check(app.getSharedPreferences("genesis.native.auth.v1", Context.MODE_PRIVATE).edit()
+            .putString("session", LocalCipher().encrypt(saved.toString(), "genesis.native.auth.v2")).commit())
+        return user.getString("uid")
+    }
+
+    private fun assertRecoveryFixture(args: Bundle) {
+        val runId = requireNotNull(args.getString("genesisRecoveryRunId"))
+        check(BuildConfig.DEBUG && app.packageName == recoveryFixturePackage && AUTH_ORIGIN == "https://localhost:4443")
+        check(runId.matches(Regex("release338-recovery-[a-z0-9-]+")))
+        val fixture = request("/api/qa/identity")
+        check(fixture.getBoolean("synthetic") && fixture.getString("runId") == runId)
+    }
+
     @Test fun personalAndSharedControllerMigrationRetainsNormalEditsThroughLockAndColdUnlock()=runBlocking {
         val args=InstrumentationRegistry.getArguments()
-        check(args.getString("genesisFullQaHttps")=="true"&&BuildConfig.DEBUG&&app.packageName=="ru.genesis.calendar.qa1103.debug"&&AUTH_ORIGIN=="https://localhost:4443")
-        val certificate=CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(Base64.getDecoder().decode(requireNotNull(args.getString("genesisFixtureCa")))))
-        val trust=KeyStore.getInstance(KeyStore.getDefaultType()).apply{load(null);setCertificateEntry("owned-loopback",certificate)}
-        val managers=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply{init(trust)}
-        val previous=HttpsURLConnection.getDefaultSSLSocketFactory()
-        HttpsURLConnection.setDefaultSSLSocketFactory(SSLContext.getInstance("TLS").apply{init(null,managers.trustManagers,null)}.socketFactory)
+        val seedRecovery = args.getString("genesisRecoveryRunId") != null
+        check(args.getString("genesisFullQaHttps") == "true" && BuildConfig.DEBUG && AUTH_ORIGIN == "https://localhost:4443")
+        check(app.packageName == if (seedRecovery) recoveryFixturePackage else "ru.genesis.calendar.qa1103.debug")
+        val previous = installFixtureTrust(args)
         var recovery:E2eeKeys.RecoveryState?=null
         var controller:AuthController?=null
         try {
-            assertTrue(request("/api/qa/login?tier=business").getBoolean("synthetic"))
-            val session=request("/api/session");val user=session.getJSONObject("user");val owner=user.getString("uid")
-            assertTrue(user.getString("email").endsWith("@example.invalid"));assertFalse(user.optBoolean("isAdmin"));csrf=AuthProtocol.csrf(session.getString("csrf"))
-            check(cookie.isNotBlank() && cookieExpiresAt > System.currentTimeMillis())
-            val saved=JSONObject().put("cookie",cookie).put("csrf",csrf).put("expiresAt",cookieExpiresAt)
-            check(app.getSharedPreferences("genesis.native.auth.v1",Context.MODE_PRIVATE).edit().putString("session",LocalCipher().encrypt(saved.toString(),"genesis.native.auth.v2")).commit())
+            if (seedRecovery) assertRecoveryFixture(args)
+            val owner = signInFixtureAccount()
             val canary="NATIVE PRIVATE ${UUID.randomUUID()}"
             val verifySharedRecords = args.getString("genesisVerifyRetainedSharedRecords") == "true"
             val fixtureFile = if (verifySharedRecords) ByteArray(1300 * 1024) { (32 + it % 90).toByte() } else null
@@ -171,7 +204,9 @@ class NativePrivateProductHttpsTest {
                 }
                 assertTrue("Observed system PIN field",ui.wait(Until.hasObject(credentialField),20000))
                 ui.dumpWindowHierarchy(File(app.getExternalFilesDir(null),"genesis-owned-unlock-prompt.xml"))
-                val fingerprint=java.security.MessageDigest.getInstance("SHA-256").digest(certificate.encoded).joinToString(""){"%02X".format(it)}
+                val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(Base64.getDecoder().decode(requireNotNull(args.getString("genesisFixtureCa"))))
+                    .joinToString("") { "%02X".format(it) }
                 File(app.getExternalFilesDir(null),"genesis-controller-pin-ready.json").writeText(JSONObject().put("fixture",fingerprint).put("request",attempt).toString())
                 try{withTimeout(120000){outcome.await()}?.let{throw it}}
                 finally{credential.close();host.scenario.onActivity{it.setContent{}}}
@@ -243,6 +278,22 @@ class NativePrivateProductHttpsTest {
             }
             assertFalse("The migrated account still requires a cold credential unlock",NativePrivateProducts.isOpen(accountScope))
             assertFalse("The locked private identity must not expose ready content",auth.state.value.ready)
+            if (seedRecovery) {
+                // The fixture runner has just verified the owned emulator's
+                // screen credential. The existing UI entry is exercised by the
+                // regular end-to-end test below.
+                auth.unlockPrivateVaultMaterial(material.secret, material.kit, false, false, auth.privateUiOwnerGuard(owner))
+                val task = verifyPrivateTaskEdits(accountScope)
+                verifyPrivateTaskSync(auth, accountScope, task)
+                File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
+                File(app.filesDir, "qa-recovery-kit.json").writeText(
+                    JSONObject().put("kit", material.kit)
+                        .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
+                        .put("taskId", task.id).put("title", task.title)
+                        .put("description", requireNotNull(app.repository.get(task.id)).description).toString()
+                )
+                return@runBlocking
+            }
             coldUnlock()
             withTimeout(120000){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title==localProject.title}}}
             val privateTask = verifyPrivateTaskEdits(accountScope)
@@ -330,6 +381,74 @@ class NativePrivateProductHttpsTest {
         } finally {
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
             controller?.onTrialBackground();recovery?.secret?.fill(0);HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    @Test fun cleanClientRecoversPrivateTaskWithSeparateSecret() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        val previous = installFixtureTrust(args)
+        var auth: AuthController? = null
+        var secret: ByteArray? = null
+        try {
+            assertRecoveryFixture(args)
+            val owner = signInFixtureAccount()
+            val scope = CloudAccountSnapshot.scopeFor(owner)
+            val vault = E2eeDeviceVault(app, owner)
+            assertFalse("No previously enrolled device vault", vault.exists())
+            val reference = JSONObject(File(app.filesDir, "qa-recovery-kit.json").readText())
+            val secretFile = File(app.filesDir, "qa-recovery-secret")
+            val recoverySecret = E2eeEnvelope.decode(secretFile.readText(), 32)
+            secret = recoverySecret
+            assertTrue(secretFile.delete())
+            val kit = reference.getJSONObject("kit")
+            val taskId = reference.getString("taskId")
+            assertNull(app.database.dao().task(scope, taskId))
+            val controller = AuthController.get(app)
+            auth = controller
+            controller.onTrialForeground()
+            controller.checkSession()
+            withTimeout(120_000) {
+                controller.state.first { it.user?.uid == owner && it.user?.privateVault == true && !it.busy && !it.requiresSignIn }
+            }
+            val guard = controller.privateUiOwnerGuard(owner)
+            fun assertLocked() {
+                assertFalse(controller.state.value.ready)
+                assertFalse(NativePrivateProducts.isOpen(scope))
+                assertFalse(vault.exists())
+            }
+            assertLocked()
+            val missing = runCatching { controller.unlockPrivateVaultMaterial(null, kit, false, false, guard) }.exceptionOrNull()
+            assertEquals("E2EE_RECOVERY_KIT_REQUIRED", missing?.message)
+            assertLocked()
+            val wrong = recoverySecret.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            try {
+                val error = runCatching { controller.unlockPrivateVaultMaterial(wrong, kit, false, false, guard) }
+                    .exceptionOrNull()
+                assertEquals("E2EE_UNLOCK_REQUIRED", error?.message)
+                assertLocked()
+            } finally {
+                wrong.fill(0)
+            }
+            controller.unlockPrivateVaultMaterial(recoverySecret, kit, false, false, guard)
+            suspend fun assertTask() {
+                assertTrue(controller.state.value.ready)
+                assertTrue(vault.exists())
+                assertNotEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
+                val task = requireNotNull(app.repository.get(taskId))
+                assertEquals(reference.getString("title"), task.title)
+                assertEquals(reference.getString("description"), task.description)
+                assertTrue(task.done)
+            }
+            assertTask()
+            controller.onTrialBackground()
+            assertFalse(NativePrivateProducts.isOpen(scope))
+            controller.onTrialForeground()
+            controller.unlockPrivateVaultMaterial(null, null, false, false, controller.privateUiOwnerGuard(owner))
+            assertTask()
+        } finally {
+            auth?.onTrialBackground()
+            secret?.fill(0)
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
     }
 

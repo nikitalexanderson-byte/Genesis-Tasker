@@ -340,8 +340,12 @@ class SharedChaosBoxFlowTest {
         val buttons = tags.map { compose.onNodeWithTag(it).fetchSemanticsNode().boundsInRoot }
         assertEquals(7, buttons.size)
         buttons.forEach { assertTrue(it.left >= row.left - 1 && it.right <= row.right + 1); assertEquals(buttons.first().width, it.width, 2f) }
+        val viewSelector = compose.onNodeWithTag("shared-view-selector")
+        viewSelector.assertIsNotSelected()
         click("shared-view-selector"); click("shared-view-board")
+        viewSelector.assertIsNotSelected()
         compose.onNodeWithTag("shared-boards").performScrollTo()
+        assertEquals(row, compose.onNodeWithTag("shared-create-actions").fetchSemanticsNode().boundsInRoot)
         await("shared-task-project-a-1")
         try {
             beginHeldTask()

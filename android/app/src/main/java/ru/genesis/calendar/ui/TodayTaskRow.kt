@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 /** Both task scopes use the same card; shared completion remains governed by its workflow. */
 @Composable internal fun TodayTaskRow(completed: Boolean, onOpen: () -> Unit,
     modifier: Modifier = Modifier, onComplete: (() -> Unit)? = null,
+    actions: @Composable (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth().clickable(onClick = onOpen), shape = AffairsLayout.shape,
         color = if (completed) completedTaskSurface else if (LocalEveningTheme.current)
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
                 modifier = Modifier.size(48.dp), colors = CheckboxDefaults.colors(checkedColor = completedTaskInk))
             Column(Modifier.weight(1f).padding(4.dp).heightIn(min = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp), content = content)
+            actions?.invoke()
         }
     }
 }

@@ -269,7 +269,7 @@ internal fun eveningSurfaceTone(color: Color, base: Color = evening.surface,
                 var expanded by remember { mutableStateOf(false) }
                 Text(copy.getString("label"), style=MaterialTheme.typography.labelLarge)
                 Box {
-                    OutlinedButton({ expanded=true }, Modifier.fillMaxWidth().testTag("appearance-palette")) {
+                    OutlinedButton({ expanded=true }, Modifier.fillMaxWidth().testTag("appearance-palette").menuAnchorBackground(expanded)) {
                         Text(copy.getString(if(effective=="blue"&&!LocalEveningTheme.current) "blueLight" else effective), Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND)
                     }
                     DropdownMenu(expanded, { expanded=false }) {

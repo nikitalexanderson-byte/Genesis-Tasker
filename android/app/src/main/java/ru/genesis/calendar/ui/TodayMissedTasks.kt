@@ -29,7 +29,7 @@ internal fun missedTasksForToday(tasks: List<LocalTask>, today: LocalDate,
 
 @Composable
 internal fun TodayMissedTasksCard(tasks: List<LocalTask>, onComplete: (LocalTask) -> Unit,
-    onMoveToToday: (LocalTask) -> Unit) {
+    onMoveToToday: (LocalTask) -> Unit, actions: @Composable ((LocalTask) -> Unit)? = null) {
     if (tasks.isEmpty()) return
     val dark = LocalEveningTheme.current
     val overdueSurface = if (dark) Color(0xff49232d) else Color(0xfffce8e9)
@@ -57,6 +57,7 @@ internal fun TodayMissedTasksCard(tasks: List<LocalTask>, onComplete: (LocalTask
                                 Text(task.date, style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
+                            actions?.invoke(task)
                         }
                         @Composable fun moveAction(modifier: Modifier = Modifier) {
                             OutlinedButton(onClick = { onMoveToToday(task) },

@@ -49,7 +49,7 @@ internal fun habitLifecycleFailure(code: String?) = when (code) {
     Column(Modifier.fillMaxWidth().testTag("habit-lifecycle-filters"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.fillMaxWidth()) {
             OutlinedButton(onClick = { menuOpen = true }, shape=AffairsLayout.controlShape, modifier = Modifier.fillMaxWidth().heightIn(min=48.dp)
-                .testTag("habit-state-choice").semantics { contentDescription = displayLabel; stateDescription = selectedLabel }) {
+                .testTag("habit-state-choice").menuAnchorBackground(menuOpen).semantics { contentDescription = displayLabel; stateDescription = selectedLabel }) {
                 Text(selectedLabel, Modifier.weight(1f))
                 Spacer(Modifier.width(8.dp))
                 AffairsActionIcon(if (menuOpen) AffairsAction.COLLAPSE else AffairsAction.EXPAND)
@@ -77,7 +77,7 @@ internal fun habitLifecycleFailure(code: String?) = when (code) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (scheduled && habit.timerEnabled) AffairsIconButton("Таймер", AffairsAction.TIMER, onTimer, Modifier.testTag("habit-timer-open-${habit.id}"), enabled, outlined = false)
         Box {
-            AffairsIconButton("Действия привычки", AffairsAction.MORE, { expanded = true }, Modifier.testTag("habit-actions-${habit.id}"), enabled, outlined = false)
+            AffairsIconButton("Действия привычки", AffairsAction.MORE, { expanded = true }, Modifier.testTag("habit-actions-${habit.id}"), enabled, outlined = false, menuOpen = expanded)
             DropdownMenu(expanded, { expanded = false }) {
                 DropdownMenuItem(text = { Text("Изменить") }, leadingIcon = { GenesisLucideIcon("pencil") },
                     onClick = { expanded = false; onEdit() }, modifier = Modifier.testTag("edit-habit-${habit.id}"))

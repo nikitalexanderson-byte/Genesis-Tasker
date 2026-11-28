@@ -297,7 +297,7 @@ class Release331UiTest {
         reader.pageState.value = org.json.JSONObject().put("total",2).put("hasMore",false).put("tasks",rows)
         var palette by mutableStateOf("blue")
         compose.setContent { Frame(palette=palette,dark=true) {
-            Column(Modifier.padding(8.dp)) { TodaySharedTasks(reader,day) {} }
+            Column(Modifier.padding(8.dp)) { TodaySharedTasks(reader, day, onOpen = {}) }
         } }
         for (p in palettes) {
             compose.runOnIdle { palette=p }

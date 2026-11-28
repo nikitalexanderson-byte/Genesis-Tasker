@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
 
 /** Selection is a bright outline plus a tonal fill, independent of an ordinary primary CTA. */
@@ -26,6 +28,13 @@ internal fun genesisSelectionColors(scheme: ColorScheme, dark: Boolean): Genesis
 @Composable internal fun selectedControlColors(): GenesisSelectionColors = MaterialTheme.colorScheme.let {
     genesisSelectionColors(it, it.surface.luminance() < .5f)
 }
+
+@Composable internal fun menuAnchorColor(open: Boolean): Color =
+    if (open) MaterialTheme.colorScheme.primary.copy(alpha = .12f) else Color.Transparent
+
+@Composable internal fun Modifier.menuAnchorBackground(open: Boolean,
+    shape: androidx.compose.ui.graphics.Shape = AffairsLayout.controlShape): Modifier =
+    background(menuAnchorColor(open), shape).semantics { selected = open }
 
 @Composable internal fun selectedControlBorder(selected: Boolean, enabled: Boolean = true,
     fallback: BorderStroke? = null, background: Color? = null): BorderStroke? {

@@ -353,14 +353,17 @@ internal class DiaryRepository(private val owner: String, private val gateway: D
         }
     }
     companion object {
-        // One journal/mutex/StateFlow per Room account, including multiple navigation entry points.
-        // Weak values release an inactive workspace; no key or plaintext is kept in a process singleton.
-        private val roomInstances = java.util.WeakHashMap<GenesisDatabase, MutableMap<String, java.lang.ref.WeakReference<DiaryRepository>>>()
-        fun room(database: GenesisDatabase, scope: String, owner: String, gateway: DiaryGateway): DiaryRepository = synchronized(roomInstances) {
+        // All entry points share one journal per active account session.
+        private data class RoomEntry(val lifetime: Pair<Long, Long>, val repository: java.lang.ref.WeakReference<DiaryRepository>)
+        private val roomInstances = java.util.WeakHashMap<GenesisDatabase, MutableMap<String, RoomEntry>>()
+
+        fun room(database: GenesisDatabase, scope: String, owner: String,
+            lifetime: Pair<Long, Long>, gateway: DiaryGateway): DiaryRepository = synchronized(roomInstances) {
             val account = "$scope\u0000$owner"
             val entries = roomInstances.getOrPut(database) { mutableMapOf() }
-            entries[account]?.get() ?: DiaryRepository(owner, gateway, DiaryRoomStore(database, scope), DiaryKeystoreCipher(scope, owner))
-                .also { entries[account] = java.lang.ref.WeakReference(it) }
+            entries[account]?.takeIf { it.lifetime == lifetime }?.repository?.get()
+                ?: DiaryRepository(owner, gateway, DiaryRoomStore(database, scope), DiaryKeystoreCipher(scope, owner))
+                    .also { entries[account] = RoomEntry(lifetime, java.lang.ref.WeakReference(it)) }
         }
     }
 }

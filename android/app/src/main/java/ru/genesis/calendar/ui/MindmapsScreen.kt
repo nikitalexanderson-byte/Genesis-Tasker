@@ -145,8 +145,9 @@ internal fun MindmapsScreen(repo:MindmapRepository,tasks:List<LocalTask>,project
     } else "${map.nodes.size} узлов · "+if(record.unsynced)"Сохранено на устройстве" else "Синхронизировано"
     val headerActions: @Composable (Modifier) -> Unit = { actionsModifier ->
             Box(actionsModifier) {
-                if (map == null) WorkspaceHeaderButton("Действия с картой", "mindmaps-actions", onClick={files=true}) { AffairsActionIcon(AffairsAction.MORE) }
-                else GenesisIconButton(onClick={exportMenu=true}, enabled=!busy && canExchange, selected=exportMenu,
+                if (map == null) WorkspaceHeaderButton("Действия с картой", "mindmaps-actions",
+                    onClick = { files = true }, menuOpen = files) { AffairsActionIcon(AffairsAction.MORE) }
+                else GenesisIconButton(onClick={exportMenu=true}, enabled=!busy && canExchange, menuOpen=exportMenu,
                     modifier=Modifier.size(48.dp).testTag("mindmap-export-menu")
                         .semantics { contentDescription=exportLabel }) {
                     GenesisLucideIcon("download")
@@ -207,7 +208,8 @@ internal fun MindmapsScreen(repo:MindmapRepository,tasks:List<LocalTask>,project
                                 if(r.unsynced||r.document.pinned) Text(if(r.unsynced)"Черновик на устройстве" else "Закреплена",style=MaterialTheme.typography.labelSmall,color=MaterialTheme.colorScheme.secondary)
                             }
                             Box {
-                                AffairsIconButton("Действия с картой",AffairsAction.MORE,{mapActionsOpen=true},outlined=false)
+                                AffairsIconButton("Действия с картой", AffairsAction.MORE, { mapActionsOpen = true },
+                                    menuOpen = mapActionsOpen, outlined = false)
                                 DropdownMenu(mapActionsOpen,{mapActionsOpen=false}) {
                                     DropdownMenuItem(text={Text(if(r.document.pinned)"Открепить" else "Закрепить")},enabled=!busy&&!readOnly,onClick={mapActionsOpen=false;save(r.document.copy(pinned=!r.document.pinned))})
                                     DropdownMenuItem(text={Text(if(archived)"Восстановить" else "Архивировать")},enabled=!busy&&!readOnly,onClick={mapActionsOpen=false;save(r.document.copy(archived=!r.document.archived))})
@@ -219,7 +221,7 @@ internal fun MindmapsScreen(repo:MindmapRepository,tasks:List<LocalTask>,project
             }
         } else {
             BoxWithConstraints(Modifier.fillMaxWidth().testTag("mindmap-toolbar-viewport")) {
-            CompositionLocalProvider(LocalGenesisIconButtonTonal provides true) {
+            CompositionLocalProvider(LocalGenesisIconButtonTonal provides false) {
             Row(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = maxWidth).height(IntrinsicSize.Min)
                 .testTag("mindmap-toolbar"),horizontalArrangement=Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment=Alignment.CenterVertically) {
@@ -230,7 +232,7 @@ internal fun MindmapsScreen(repo:MindmapRepository,tasks:List<LocalTask>,project
                     }, Modifier.testTag("mindmap-mode-toggle"), selected=structure) }
                 Box {
                     AffairsIconButton("Добавить",AffairsAction.ADD,{addMenu=true},enabled=!busy&&!readOnly,
-                        modifier=Modifier.testTag("mindmap-add-node"), selected=addMenu)
+                        modifier=Modifier.testTag("mindmap-add-node"), menuOpen=addMenu)
                     DropdownMenu(addMenu,{addMenu=false}) {
                         DropdownMenuItem(text={Text("Добавить мысль")},leadingIcon={AffairsActionIcon(AffairsAction.ADD)},
                             modifier=Modifier.testTag("mindmap-add-thought"),onClick={addMenu=false;add()})

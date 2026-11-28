@@ -168,7 +168,7 @@ internal typealias DataExportPicker = (String, String, (DataExportDestination?) 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.titleSmall)
         Box {
-            OutlinedButton({ open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) {
+            OutlinedButton({ open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).menuAnchorBackground(open)) {
                 Text(choices.first { it.first == value }.second, Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND)
             }
             DropdownMenu(open, { open = false }) { choices.forEach { (id, title) ->

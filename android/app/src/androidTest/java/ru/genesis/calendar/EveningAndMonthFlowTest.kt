@@ -98,7 +98,10 @@ class EveningAndMonthFlowTest {
                 dayHabits={day -> TodayHabitsContent(app,day,workspace,{}) })
         }
         try {
-            compose.onNodeWithTag("calendar-inline-edit-inline-check").performScrollTo().performClick()
+            compose.onNodeWithTag("calendar-inline-edit-inline-check").assertDoesNotExist()
+            compose.onNodeWithTag("calendar-inline-actions-inline-check").performScrollTo().performClick().assertIsSelected()
+            captureNativeWindow(File(app.getExternalFilesDir(null), "release338-calendar-menu-$width-$dark.png"))
+            compose.onNodeWithTag("calendar-inline-edit-inline-check").performClick()
             assertEquals("inline-check",edited)
             val stored = runBlocking { repo.workspace.first().habits.single { it.id == id } }
             assertTrue("Fixture must be scheduled today", HabitEngine(GenesisCalendar()).isScheduled(stored, date))
@@ -116,9 +119,11 @@ class EveningAndMonthFlowTest {
             }
             compose.onNodeWithTag("today-habit-check-$id").assertIsOn()
             capture("month-actions-and-habits")
-            compose.onNodeWithTag("calendar-inline-delete-inline-check").performScrollTo().performClick()
-            compose.onNodeWithTag("calendar-inline-delete-confirm").performClick()
             compose.onNodeWithTag("calendar-inline-delete-inline-check").assertDoesNotExist()
+            compose.onNodeWithTag("calendar-inline-actions-inline-check").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithTag("calendar-inline-delete-inline-check").performClick()
+            compose.onNodeWithTag("calendar-inline-delete-confirm").performClick()
+            compose.onNodeWithTag("calendar-inline-actions-inline-check").assertDoesNotExist()
         } finally { runBlocking { repo.delete(id) } }
     }
 

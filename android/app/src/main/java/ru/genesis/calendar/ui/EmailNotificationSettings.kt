@@ -67,7 +67,7 @@ import ru.genesis.calendar.auth.rebaseNotificationSettings
             } }
             val frequencies=listOf(Triple("immediate","Сразу","Immediately"),Triple("hourly","Раз в час","Hourly"),Triple("daily","Ежедневная сводка","Daily"))
             Box(Modifier.fillMaxWidth()){
-                OutlinedButton(onClick={frequencyMenu=true},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text((if(en)"Frequency: " else "Частота отправки: ")+frequencies.first { it.first==settings.optString("frequency") }.let { if(en)it.third else it.second })}
+                OutlinedButton(onClick={frequencyMenu=true},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp).menuAnchorBackground(frequencyMenu)){Text((if(en)"Frequency: " else "Частота отправки: ")+frequencies.first { it.first==settings.optString("frequency") }.let { if(en)it.third else it.second })}
                 DropdownMenu(expanded=frequencyMenu,onDismissRequest={frequencyMenu=false}){frequencies.forEach { (value,ru,english)->DropdownMenuItem(text={Text(if(en)english else ru)},onClick={update { it.put("frequency",value) };frequencyMenu=false}) }}
             }
             if(settings.optString("frequency")=="daily"){

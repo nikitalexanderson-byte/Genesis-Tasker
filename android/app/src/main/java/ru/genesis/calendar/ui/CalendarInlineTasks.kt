@@ -2,12 +2,14 @@ package ru.genesis.calendar.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -44,22 +46,44 @@ internal fun calendarModeLabel(mode: CalendarMode): String = when(mode) {
             Surface(Modifier.fillMaxWidth(),shape=AffairsLayout.shape,
                 color=if(task.done) completedTaskSurface else MaterialTheme.colorScheme.surfaceContainerLowest,
                 border=BorderStroke(1.dp,MaterialTheme.colorScheme.outlineVariant)) {
-                Column(Modifier.padding(8.dp)) {
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Checkbox(task.done,{onComplete(task)},modifier=Modifier.testTag("calendar-inline-complete-${task.id}"))
-                        Column(Modifier.weight(1f)) {
-                            TaskTitle(task,style=MaterialTheme.typography.titleSmall,occurrenceDate=date)
-                            if(task.time.isNotEmpty()) Text(timeLabel(task.time,use24),style=MaterialTheme.typography.bodySmall)
-                        }
+                Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(task.done, { onComplete(task) },
+                        modifier = Modifier.testTag("calendar-inline-complete-${task.id}"))
+                    Column(Modifier.weight(1f)) {
+                        TaskTitle(task, style = MaterialTheme.typography.titleSmall, occurrenceDate = date)
+                        if (task.time.isNotEmpty()) Text(timeLabel(task.time, use24), style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        TextButton({onEdit(task)},Modifier.weight(1f).heightIn(min=48.dp).testTag("calendar-inline-edit-${task.id}")) {
-                            Text("Редактировать") }
-                        TextButton({onDelete(task)},Modifier.weight(1f).heightIn(min=48.dp).testTag("calendar-inline-delete-${task.id}"),
-                            colors=ButtonDefaults.textButtonColors(contentColor=MaterialTheme.colorScheme.error)) { Text("Удалить") }
-                    }
+                    CalendarTaskActions(task, "calendar-inline", { onEdit(task) }, { onDelete(task) })
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun CalendarTaskActions(task: LocalTask, tagPrefix: String, onEdit: () -> Unit, onDelete: () -> Unit) {
+    var menuOpen by remember(task.id) { mutableStateOf(false) }
+    Box {
+        AffairsIconButton(genesisTranslate("Действия с задачей") + ": " + task.title,
+            AffairsAction.TASK_MENU, { menuOpen = true }, Modifier.testTag("$tagPrefix-actions-${task.id}"),
+            translate = false, menuOpen = menuOpen)
+        DropdownMenu(menuOpen, { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("Редактировать") },
+                leadingIcon = { AffairsActionIcon(AffairsAction.EDIT) },
+                modifier = Modifier.testTag("$tagPrefix-edit-${task.id}"),
+                onClick = {
+                    menuOpen = false
+                    onEdit()
+                })
+            DropdownMenuItem(
+                text = { Text("Удалить", color = MaterialTheme.colorScheme.error) },
+                leadingIcon = { AffairsActionIcon(AffairsAction.DELETE) },
+                modifier = Modifier.testTag("$tagPrefix-delete-${task.id}"),
+                onClick = {
+                    menuOpen = false
+                    onDelete()
+                })
         }
     }
 }
