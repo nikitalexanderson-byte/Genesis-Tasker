@@ -956,8 +956,7 @@ private fun CalendarTaskListDialog(date: LocalDate, tasks: List<LocalTask>, use2
                             "Вернуть в работу" else "Выполнить задачу") + ": " + task.title
                         Surface(Modifier.fillMaxWidth().testTag("calendar-task-${task.id}"), shape = AffairsLayout.shape,
                             color = if (task.done) completedTaskSurface else Color(0xfff4ecdc)) {
-                            Column {
-                            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 8.dp),
+                            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = task.done, onCheckedChange = { onComplete(task) },
@@ -978,19 +977,7 @@ private fun CalendarTaskListDialog(date: LocalDate, tasks: List<LocalTask>, use2
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (task.done) calendarCompletedColor else calendarIncompleteColor)
                                 }
-                            }
-                            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { onEdit(task) }, modifier = Modifier.weight(1f)
-                                    .heightIn(min = 48.dp).testTag("calendar-task-edit-${task.id}")) {
-                                    Text("Редактировать")
-                                }
-                                TextButton(onClick = { deletingId = task.id }, modifier = Modifier.weight(1f)
-                                    .heightIn(min = 48.dp).testTag("calendar-task-delete-${task.id}"),
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                                    Text("Удалить")
-                                }
-                            }
+                                CalendarTaskActions(task, "calendar-task", { onEdit(task) }, { deletingId = task.id })
                             }
                         }
                     }

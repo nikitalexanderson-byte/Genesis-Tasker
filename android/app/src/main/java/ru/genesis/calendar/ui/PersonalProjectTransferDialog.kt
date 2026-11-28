@@ -152,7 +152,7 @@ internal fun PersonalProjectTransferDialog(root: GenesisProject, structure: Work
         text = { Column(Modifier.heightIn(max = 540.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box {
-                TextButton(onClick = { menuOpen = true }, enabled = !busy && spaces.isNotEmpty()) {
+                TextButton(onClick = { menuOpen = true }, enabled = !busy && spaces.isNotEmpty(), modifier = Modifier.menuAnchorBackground(menuOpen)) {
                     Text(spaces.firstOrNull { it.optString("id") == spaceId }?.optString("title")
                         ?: if (en) "Create a shared space first" else "Сначала создайте общее пространство")
                 }
@@ -162,7 +162,7 @@ internal fun PersonalProjectTransferDialog(root: GenesisProject, structure: Work
                 }
             }
             Box {
-                OutlinedButton(onClick = { destinationMenu = true }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { destinationMenu = true }, enabled = !busy, modifier = Modifier.fillMaxWidth().menuAnchorBackground(destinationMenu)) {
                     Text(destinations.firstOrNull { it.optString("id") == targetParentId }?.optString("title")
                         ?: if (en) "Top level of the workspace" else "Верхний уровень пространства")
                 }

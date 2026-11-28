@@ -252,7 +252,7 @@ private fun startEdit(sprint: JSONObject, data: JSONObject) = JSONObject().put("
     val copy = sharedPlanningCopy(); var open by remember { mutableStateOf(false) }
     val title = when (selected) { "backlog" -> copy.getString("backlog"); "" -> label; else -> sprints.find { it.getString("id") == selected }?.getString("title") ?: label }
     Box(modifier.fillMaxWidth()) {
-        OutlinedButton({ open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        OutlinedButton({ open = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).menuAnchorBackground(open)) {
             UntranslatedText(title, Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND)
         }
         DropdownMenu(open, { open = false }) {

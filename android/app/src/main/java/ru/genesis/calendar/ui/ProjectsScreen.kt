@@ -49,7 +49,7 @@ import ru.genesis.calendar.auth.AccountSettings
 import ru.genesis.calendar.auth.AuthController
 import ru.genesis.calendar.data.*
 
-private const val inboxDropId = "__genesis_inbox__"
+internal const val inboxDropId = "__genesis_inbox__"
 
 @Composable private fun categoryAccent(value: String): Color {
     val original=runCatching { android.graphics.Color.parseColor(value) }.getOrDefault(0xff2d6c68.toInt())
@@ -290,6 +290,8 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
         if (searchQuery.isBlank()) emptyList()
         else searchPersonalAffairs(orderedTasks, structure, knownLists, searchQuery, selectedCategory)
     }
+    val searching = searchQuery.isNotBlank()
+    val inboxSearchIds = if (searching && !inboxLayout.hidden) inbox.mapTo(mutableSetOf()) { it.id } else emptySet()
     LaunchedEffect(initialProjectId,structure) {
         val target=structure.projects.firstOrNull {it.id==initialProjectId} ?: return@LaunchedEffect
         searchQuery = ""
@@ -356,7 +358,7 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
         }
     }
     val onPickup: (LocalTask, Offset) -> Unit = { task, point ->
-        pickup = TaskPickup(task.id, task.title, task.projectId, point)
+        pickup = TaskPickup(task.id, task.title, personalTaskProjectId(task, structure), point)
     }
     val onDrag: (Offset) -> Unit = { delta -> pickup = pickup?.let { it.copy(position = it.position + delta) } }
     val onRelease: (Boolean) -> Unit = { cancelled ->
@@ -366,7 +368,7 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
             }.toSet()
             val viewport = Rect(workspaceBounds.left, workspaceBounds.top, workspaceBounds.right,
                 workspaceBounds.bottom - searchDockHeight)
-            dropBounds.entries.filter { (id, bounds) -> id in visibleDropIds &&
+            dropBounds.entries.filter { (id, bounds) -> id in visibleDropIds && id != (held.originId ?: inboxDropId) &&
                 viewport.contains(held.position) && bounds.contains(held.position) }
                 .minByOrNull { (_, bounds) -> bounds.width * bounds.height }?.let { (id, _) ->
                 if (held.list == null) moveTask(held.id, id) else {
@@ -401,6 +403,16 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
         pickup = null
     }
 
+    val taskActions: @Composable (LocalTask) -> Unit = { task ->
+        TaskDestinationMenu(task, structure, moveTask, onEdit = { onOpenTask(task.id) },
+            onDelete = { deleteTaskCandidate = task })
+    }
+    val searchTaskCard: @Composable (LocalTask) -> Unit = { task ->
+        DraggableWorkspaceBlock(task.id, task.title, pickup?.id == task.id,
+            { onPickup(task, it) }, onDrag, onRelease) {
+            NativeTaskCard(task, use24, structure, onCompleteTask, onOpenTask, actions = { taskActions(task) })
+        }
+    }
     val listCard: @Composable (GoogleTaskList) -> Unit = { list ->
         DraggableWorkspaceBlock("list-${list.id}", list.title, pickup?.list?.id == list.id,
             onStart = { point ->
@@ -415,7 +427,7 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
             taskWrapper = { task, content ->
                 DraggableWorkspaceBlock(task.id, task.title, pickup?.id == task.id,
                     { onPickup(task, it) }, onDrag, onRelease, content)
-            })
+            }, taskActions = taskActions)
         }
     }
 
@@ -425,7 +437,7 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
                     }
                     Box {
                         WorkspaceHeaderButton(genesisTranslate("Создать или открыть"), "personal-actions",
-                            onClick = { createActionsOpen = true }) { GenesisLucideIcon("plus") }
+                            onClick = { createActionsOpen = true }, menuOpen = createActionsOpen) { GenesisLucideIcon("plus") }
                         DropdownMenu(createActionsOpen, { createActionsOpen = false }) {
                             val order = if (structure.projects.isEmpty()) listOf("project", "task", "list", "event", "meeting")
                                 else listOf("task", "list", "event", "meeting", "project")
@@ -453,17 +465,22 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
     val inboxContent: @Composable () -> Unit = {
         DisposableEffect(Unit) { onDispose { dropBounds.remove(inboxDropId) } }
         Box(Modifier.fillMaxWidth().onGloballyPositioned { dropBounds[inboxDropId]=it.boundsInRoot() }) {
-        InboxProjectCard(inbox, structure.projects, experimental, pickup?.id,
+        InboxProjectCard(if (searching) searchResults.filter { it.id in inboxSearchIds } else inbox,
+            structure, experimental, pickup?.id,
             onPickup, onDrag, onRelease, onOpenTask, moveTask,
             onDeleteClick = { deleteTaskCandidate = it }, onCompleteTask = onCompleteTask, listCount = inboxLists.size,
+            searchCard = if (searching) searchTaskCard else null,
             atBottom = inboxLayout.atBottom,
             onMove = {
                 val atBottom = !inboxLayout.atBottom
                 setInboxLayout(inboxLayout.copy(atBottom = atBottom))
-                listState.requestScrollToItem(if (atBottom) 1 + maxOf(1, visible.size) else 1)
+                val precedingItems = if (searching) {
+                    if (searchResults.isEmpty()) 1 else searchResults.count { it.id !in inboxSearchIds }
+                } else maxOf(1, visible.size)
+                listState.requestScrollToItem(if (atBottom) 1 + precedingItems else 1)
             },
             onHide = { setInboxLayout(inboxLayout.copy(hidden = true)) }) {
-            inboxLists.forEach { list -> key(list.accountId, list.id) { listCard(list) } }
+            if (!searching) inboxLists.forEach { list -> key(list.accountId, list.id) { listCard(list) } }
         }
     }
     }
@@ -548,17 +565,18 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
                 }
             }
         }
-        if (searchQuery.isNotBlank()) {
+        if (!inboxLayout.hidden && !inboxLayout.atBottom) item(key = "personal-inbox") { inboxContent() }
+        if (searching) {
             if (searchResults.isEmpty()) item {
                 Text("Ничего не найдено. Измените запрос.", Modifier.testTag("personal-search-empty"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            items(searchResults, key = { "search-${it.id}" }) { task ->
-                NativeTaskCard(task, use24, structure, onCompleteTask, onOpenTask)
+            items(searchResults.filterNot { it.id in inboxSearchIds }, key = { "search-${it.id}" }) { task ->
+                searchTaskCard(task)
             }
-        } else {
-        if (!inboxLayout.hidden && !inboxLayout.atBottom) item(key = "personal-inbox") { inboxContent() }
-        if (visible.isEmpty()) item { Text("В этом разделе пока нет проектов.") }
+        }
+        if (!searching || pickup != null) {
+        if (!searching && visible.isEmpty()) item { Text("В этом разделе пока нет проектов.") }
         items(visible, key = { it.first.id }) { (project, depth) ->
             val count = tasksByProject[project.id].orEmpty().size
             DisposableEffect(project.id) { onDispose { dropBounds.remove(project.id) } }
@@ -603,7 +621,7 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
                     }
                     if (category == null || projectStatus != null) Text(projectStatus ?: "Без категории",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (selectedProject == project.id) {
+                    if (!searching && selectedProject == project.id) {
                         if (project.description.isNotBlank()) Text(project.description, style = MaterialTheme.typography.bodyMedium)
                         val projectLists = knownLists.filter { listProjectId(it) == project.id }
                         projectLists.forEach { list -> key(list.accountId, list.id) { listCard(list) } }
@@ -620,8 +638,7 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
-                                TaskDestinationMenu(task, structure.projects, moveTask,
-                                    onDelete = { deleteTaskCandidate = task })
+                                taskActions(task)
                             }
                         }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -633,7 +650,8 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
                             }
                             var projectActionsOpen by remember(project.id) { mutableStateOf(false) }
                             Box {
-                                AffairsIconButton("Действия с проектом", AffairsAction.MORE, { projectActionsOpen = true }, outlined = false)
+                                AffairsIconButton("Действия с проектом", AffairsAction.MORE, { projectActionsOpen = true },
+                                    menuOpen = projectActionsOpen, outlined = false)
                                 DropdownMenu(projectActionsOpen, { projectActionsOpen = false }) {
                                     DropdownMenuItem(text = { Text("Майндмепы проекта") }, onClick = { projectActionsOpen = false; onMindmaps(project.id) },
                                         leadingIcon = { AffairsActionIcon(AffairsAction.MINDMAP) })
@@ -655,8 +673,8 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
                 }
             }
         }
-        if (!inboxLayout.hidden && inboxLayout.atBottom) item(key = "personal-inbox") { inboxContent() }
         }
+        if (!inboxLayout.hidden && inboxLayout.atBottom) item(key = "personal-inbox") { inboxContent() }
         error?.let { message -> item { Column {
             NativeAccessMessage(message, "personal-projects")
             retryMove?.let { (id,target) -> TextButton({ moveTask(id,target) }) { Text("Повторить") } }
@@ -740,17 +758,8 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
             dismissButton = { TextButton(onClick = { deleteCandidate = null }) { Text("Отмена") } })
     }
     deleteTaskCandidate?.let { task ->
-        AlertDialog(onDismissRequest = { deleteTaskCandidate = null },
-            title = { Text("Удалить задачу?") },
-            text = { Text("«${task.title}» будет удалена из проекта и всех разделов. Если задача повторяется, удалится вся серия.") },
-            confirmButton = {
-                TextButton(onClick = { deleteTaskCandidate = null; onDeleteTask(task) },
-                    modifier = Modifier.testTag("confirm-project-task-delete"),
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                    Text("Удалить")
-                }
-            },
-            dismissButton = { TextButton(onClick = { deleteTaskCandidate = null }) { Text("Отмена") } })
+        PersonalTaskDeleteConfirmation(task, onDismiss = { deleteTaskCandidate = null },
+            onDelete = { deleteTaskCandidate = null; onDeleteTask(task) })
     }
     deleteCategoryCandidate?.let { category ->
         AlertDialog(onDismissRequest = { deleteCategoryCandidate = null },
@@ -784,12 +793,13 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
 }
 
 @Composable
-private fun InboxProjectCard(inbox: List<LocalTask>, projects: List<GenesisProject>, experimental: Boolean,
+private fun InboxProjectCard(inbox: List<LocalTask>, structure: WorkspaceStructure, experimental: Boolean,
     pickedUpId: String?,
     onPickup: (LocalTask, Offset) -> Unit, onDrag: (Offset) -> Unit, onRelease: (Boolean) -> Unit,
     onOpenTask: (String) -> Unit,
     onMoveTask: (String, String) -> Unit, onDeleteClick: (LocalTask) -> Unit, onCompleteTask: (LocalTask) -> Unit,
     listCount: Int = 0, atBottom: Boolean, onMove: () -> Unit, onHide: () -> Unit,
+    searchCard: @Composable ((LocalTask) -> Unit)? = null,
     listsContent: @Composable () -> Unit = {}) {
     val background = chaosBoxColor()
     val foreground = MaterialTheme.colorScheme.onSurface
@@ -821,10 +831,11 @@ private fun InboxProjectCard(inbox: List<LocalTask>, projects: List<GenesisProje
             if (experimental) Text("Удерживайте задачу для переноса в проект.",
                 color = secondary, style = MaterialTheme.typography.bodySmall)
             run {
-                if (inbox.isEmpty() && listCount == 0) Text("Задач без проекта пока нет.", color = secondary,
+                if (searchCard == null && inbox.isEmpty() && listCount == 0) Text("Задач без проекта пока нет.", color = secondary,
                     style = MaterialTheme.typography.bodyMedium)
                 inbox.forEach { task ->
-                    DraggableTaskRow(task, pickedUpId == task.id, onPickup, onDrag, onRelease) {
+                    if (searchCard != null) searchCard(task)
+                    else DraggableTaskRow(task, pickedUpId == task.id, onPickup, onDrag, onRelease) {
                         val completionLabel = genesisTranslate(if (task.done) "Вернуть задачу" else "Выполнить задачу")
                         Checkbox(task.done, { onCompleteTask(task) }, Modifier.size(48.dp)
                             .semantics { contentDescription = completionLabel })
@@ -834,7 +845,8 @@ private fun InboxProjectCard(inbox: List<LocalTask>, projects: List<GenesisProje
                             TaskTitle(task, modifier = Modifier.fillMaxWidth(), maxLines = 2,
                                 completedColor = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        TaskDestinationMenu(task, projects, onMoveTask, foreground, onDelete = { onDeleteClick(task) })
+                        TaskDestinationMenu(task, structure, onMoveTask, foreground,
+                            onEdit = { onOpenTask(task.id) }, onDelete = { onDeleteClick(task) })
                     }
                 }
                 listsContent()
@@ -844,20 +856,40 @@ private fun InboxProjectCard(inbox: List<LocalTask>, projects: List<GenesisProje
 }
 
 @Composable
-private fun TaskDestinationMenu(task: LocalTask, projects: List<GenesisProject>,
+internal fun PersonalTaskDeleteConfirmation(task: LocalTask, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Удалить задачу?") },
+        text = { Text("«${task.title}» будет удалена из проекта и всех разделов. Если задача повторяется, удалится вся серия.") },
+        confirmButton = {
+            TextButton(onClick = onDelete, modifier = Modifier.testTag("confirm-project-task-delete"),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                Text("Удалить")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } })
+}
+
+@Composable
+internal fun TaskDestinationMenu(task: LocalTask, structure: WorkspaceStructure,
     onMoveTask: (String, String) -> Unit, tint: Color = MaterialTheme.colorScheme.primary,
-    onDelete: (() -> Unit)? = null) {
+    onEdit: () -> Unit, onDelete: () -> Unit) {
     var open by remember(task.id) { mutableStateOf(false) }
     var actionsOpen by remember(task.id) { mutableStateOf(false) }
     var query by remember(task.id) { mutableStateOf("") }
     val taskActionsLabel = genesisTranslate("Действия с задачей") + ": " + task.title
+    val projectId = personalTaskProjectId(task, structure)
+    val projects = structure.projects
     Box {
-        AffairsIconButton(taskActionsLabel, AffairsAction.MORE, { actionsOpen = true }, contentColor = tint, outlined = false)
+        AffairsIconButton(taskActionsLabel, AffairsAction.TASK_MENU, { actionsOpen = true },
+            Modifier.testTag("project-task-actions-${task.id}"), menuOpen = actionsOpen, contentColor = tint,
+            outlined = false, translate = false)
         DropdownMenu(actionsOpen, { actionsOpen = false }) {
+            DropdownMenuItem(text = { Text("Редактировать задачу") }, leadingIcon = { AffairsActionIcon(AffairsAction.EDIT) },
+                modifier = Modifier.testTag("project-edit-task-${task.id}"),
+                onClick = { actionsOpen = false; onEdit() })
             DropdownMenuItem(text = { Text("Переместить задачу") }, leadingIcon = { AffairsActionIcon(AffairsAction.MOVE) },
                 modifier = Modifier.testTag("move-task-${task.id}"),
                 onClick = { actionsOpen = false; query = ""; open = true })
-            if (onDelete != null) DropdownMenuItem(text = { Text("Удалить задачу", color = MaterialTheme.colorScheme.error) },
+            DropdownMenuItem(text = { Text("Удалить задачу", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { AffairsActionIcon(AffairsAction.DELETE) },
                 modifier = Modifier.testTag("project-delete-task-${task.id}"),
                 onClick = { actionsOpen = false; onDelete() })
@@ -873,14 +905,14 @@ private fun TaskDestinationMenu(task: LocalTask, projects: List<GenesisProject>,
                     singleLine = true, modifier = Modifier.fillMaxWidth().testTag("project-destination-search"))
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                     .testTag("project-destination-list")) {
-                    if (task.projectId != null && (query.isBlank() || "Хаос-бокс".contains(query, true))) {
+                    if (projectId != null && (query.isBlank() || "Хаос-бокс".contains(query, true))) {
                         TextButton(onClick = { open = false; onMoveTask(task.id, inboxDropId) },
                             modifier = Modifier.fillMaxWidth().testTag("project-menu-target-$inboxDropId")) {
                             Text("Хаос-бокс")
                         }
                     }
                     WorkspaceStructureCodec.ordered(WorkspaceStructure(projects = projects))
-                        .filterNot { (project, _) -> project.id == task.projectId }
+                        .filterNot { (project, _) -> project.id == projectId }
                         .filter { (project, _) -> query.isBlank() ||
                             projectBreadcrumb(projects, project.id).contains(query, true) }
                         .forEach { (project, depth) ->

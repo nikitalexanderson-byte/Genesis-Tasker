@@ -73,7 +73,7 @@ import java.util.UUID
     val inboxActions: @Composable () -> Unit = {
         Box {
             var menu by remember { mutableStateOf(false) }
-            WorkspaceHeaderButton(c("actions"), "messenger-actions", onClick={menu=true}) { GenesisLucideIcon("ellipsis") }
+            WorkspaceHeaderButton(c("actions"), "messenger-actions", onClick={menu=true},menuOpen=menu) { GenesisLucideIcon("ellipsis") }
             DropdownMenu(menu,{menu=false}) {
                 DropdownMenuItem(text={Text(c("newChat"))},leadingIcon={GenesisLucideIcon("message-circle")},enabled=!busy,
                     onClick={menu=false;modal="new";creationId=UUID.randomUUID().toString();run{projects=repository.projects()}})
@@ -93,7 +93,7 @@ import java.util.UUID
             inboxActions()
         } else {
         WorkspaceHeaderButton(c("members"),"messenger-members",onClick={modal="members"}){GenesisLucideIcon("users-round")}
-        Box{var menu by remember{mutableStateOf(false)};WorkspaceHeaderButton(c("actions"),"messenger-actions",onClick={menu=true}){GenesisLucideIcon("ellipsis")}
+        Box{var menu by remember{mutableStateOf(false)};WorkspaceHeaderButton(c("actions"),"messenger-actions",onClick={menu=true},menuOpen=menu){GenesisLucideIcon("ellipsis")}
             DropdownMenu(menu,{menu=false}){
                 DropdownMenuItem(text={Text(c("refresh"))},onClick={menu=false;run{repository.refresh()}})
                 DropdownMenuItem(text={Text(c("devices"))},onClick={menu=false;run{devices=repository.devices();modal="devices"}})
@@ -176,7 +176,7 @@ import java.util.UUID
                 items(state.rows,key={it.id}){row->Row(Modifier.fillMaxWidth(),horizontalArrangement=if(row.senderId==repository.owner)Arrangement.End else Arrangement.Start){Surface(color=if(row.senderId==repository.owner)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth(.94f)){
                     Column(Modifier.padding(12.dp)){
                         Row(verticalAlignment=Alignment.CenterVertically){Text(if(row.senderId==repository.owner)c("you")else current.members.firstOrNull{it.userId==row.senderId}?.name?:"",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
-                            if(!row.deleted&&row.senderId==repository.owner){var more by remember{mutableStateOf(false)};Box{AffairsIconButton(c("actions"),AffairsAction.MORE,{more=true},enabled=!busy&&!state.pending,outlined=false);DropdownMenu(more,{more=false}){DropdownMenuItem(text={Text(c("edit"))},onClick={more=false;run{repository.edit(row)}},enabled=!row.failed);DropdownMenuItem(text={Text(c("delete"))},onClick={more=false;delete=row})}}}}
+                            if(!row.deleted&&row.senderId==repository.owner){var more by remember{mutableStateOf(false)};Box{AffairsIconButton(c("actions"),AffairsAction.MORE,{more=true},enabled=!busy&&!state.pending,outlined=false,menuOpen=more);DropdownMenu(more,{more=false}){DropdownMenuItem(text={Text(c("edit"))},onClick={more=false;run{repository.edit(row)}},enabled=!row.failed);DropdownMenuItem(text={Text(c("delete"))},onClick={more=false;delete=row})}}}}
                         SelectionContainer{UntranslatedText(if(row.deleted)c("deleted")else if(row.failed)c("decryptError")else row.text,style=MaterialTheme.typography.bodyLarge)}
                     }
                 }}}

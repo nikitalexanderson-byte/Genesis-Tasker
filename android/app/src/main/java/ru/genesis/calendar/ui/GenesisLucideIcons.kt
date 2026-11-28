@@ -45,6 +45,7 @@ internal fun genesisLucideResource(name: String): Int = when (name.replace('_', 
     "chevron-down" -> R.drawable.lucide_chevron_down
     "chevron-up" -> R.drawable.lucide_chevron_up
     "ellipsis" -> R.drawable.lucide_ellipsis
+    "ellipsis-vertical" -> R.drawable.lucide_ellipsis_vertical
     "search" -> R.drawable.lucide_search
     "sliders-horizontal" -> R.drawable.lucide_sliders_horizontal
     "arrow-up-down" -> R.drawable.lucide_arrow_up_down
@@ -136,6 +137,7 @@ internal fun AffairsAction.lucideName(): String = when (this) {
     AffairsAction.BACK -> "chevron-left"
     AffairsAction.NEXT -> "chevron-right"
     AffairsAction.MORE -> "ellipsis"
+    AffairsAction.TASK_MENU -> "ellipsis-vertical"
     AffairsAction.CENTER -> "focus"
     AffairsAction.CLOSE -> "x"
     AffairsAction.SEARCH -> "search"

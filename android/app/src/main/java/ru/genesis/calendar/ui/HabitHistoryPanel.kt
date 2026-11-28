@@ -100,7 +100,7 @@ import ru.genesis.calendar.domain.habits.*
     var open by remember { mutableStateOf(false) }
     Column {
         Text(label, style = MaterialTheme.typography.labelLarge)
-        OutlinedButton(onClick = { open = true }, shape = AffairsLayout.controlShape, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { if(userContent) MaterialText(selected) else Text(selected) }
+        OutlinedButton(onClick = { open = true }, shape = AffairsLayout.controlShape, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).menuAnchorBackground(open)) { if(userContent) MaterialText(selected) else Text(selected) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             choices.forEach { (id, title) -> DropdownMenuItem(text = { if(userContent) MaterialText(title) else Text(title) }, onClick = { open = false; onChange(id) }) }
         }

@@ -39,7 +39,7 @@ internal fun importMapValue(map: JSONObject?, key: String, fallback: String = "@
         }
         Box {
             OutlinedButton({ search = ""; limit = 50; open = true }, enabled = enabled,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).semantics { contentDescription = description }) {
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).menuAnchorBackground(open).semantics { contentDescription = description }) {
                 UntranslatedText(selected, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 AffairsActionIcon(AffairsAction.EXPAND)
             }

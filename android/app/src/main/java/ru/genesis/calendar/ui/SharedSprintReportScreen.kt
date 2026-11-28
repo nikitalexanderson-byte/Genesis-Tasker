@@ -267,7 +267,7 @@ import java.util.Locale
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         UntranslatedText(label, style = MaterialTheme.typography.labelLarge)
         Box {
-            OutlinedButton({ expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)) {
+            OutlinedButton({ expanded = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag).menuAnchorBackground(expanded)) {
                 UntranslatedText(choices.find { it.first == selected }?.second ?: label, Modifier.weight(1f))
                 AffairsActionIcon(AffairsAction.EXPAND)
             }

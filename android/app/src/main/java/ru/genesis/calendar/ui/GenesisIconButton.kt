@@ -27,13 +27,14 @@ internal val LocalGenesisIconButtonTonal = compositionLocalOf { false }
 @Composable internal fun GenesisIconButton(onClick: () -> Unit, modifier: Modifier = Modifier,
     enabled: Boolean = true, selected: Boolean? = null, tonal: Boolean = LocalGenesisIconButtonTonal.current,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    interactionSource: MutableInteractionSource? = null, content: @Composable () -> Unit) {
+    interactionSource: MutableInteractionSource? = null, menuOpen: Boolean? = null, content: @Composable () -> Unit) {
     val interactions = interactionSource ?: remember { MutableInteractionSource() }
     val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
     val hovered by interactions.collectIsHoveredAsState()
     val colors = MaterialTheme.colorScheme
     val container = when {
+        menuOpen != null -> menuAnchorColor(menuOpen)
         !tonal -> Color.Transparent
         pressed || focused -> colors.onSurface.copy(alpha = .12f)
         hovered -> colors.onSurface.copy(alpha = .08f)
@@ -48,11 +49,12 @@ internal val LocalGenesisIconButtonTonal = compositionLocalOf { false }
     CompositionLocalProvider(LocalRippleConfiguration provides if (tonal) LocalRippleConfiguration.current else null) {
         androidx.compose.material3.OutlinedIconButton(onClick = onClick, enabled = enabled,
             modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                .semantics { if (selected != null) this.selected = selected },
+                .semantics { (menuOpen ?: selected)?.let { this.selected = it } },
             shape = AffairsLayout.controlShape,
             border = if (!tonal && focused && enabled) BorderStroke(2.dp, colors.primary) else null,
             colors = IconButtonDefaults.outlinedIconButtonColors(containerColor = container, contentColor = ink,
-                disabledContainerColor = if (tonal) colors.scrim.copy(alpha = .025f) else Color.Transparent,
+                disabledContainerColor = if (menuOpen != null) container
+                    else if (tonal) colors.scrim.copy(alpha = .025f) else Color.Transparent,
                 disabledContentColor = colors.onSurface.copy(alpha = .38f)),
             interactionSource = interactions, content = content)
     }

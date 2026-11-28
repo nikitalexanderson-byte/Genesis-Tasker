@@ -119,13 +119,14 @@ fun StoicheionScreen(app: GenesisApplication, divinationDisabled: Boolean,
     var alphabetExpanded by rememberSaveable { mutableStateOf(false) }
     var alphabetReveal by remember { mutableIntStateOf(0) }
     val gridState = rememberLazyGridState()
-    LaunchedEffect(alphabetReveal, alphabetExpanded) {
-        if (alphabetReveal > 0 && alphabetExpanded) {
-            // Two full-width items precede the catalogue; wait for the expanded grid to lay out.
-            snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > 3 }
-            if (android.animation.ValueAnimator.areAnimatorsEnabled()) gridState.animateScrollToItem(2)
-            else gridState.scrollToItem(2)
-        }
+    LaunchedEffect(alphabetReveal, alphabetExpanded, letters?.size) {
+        val letterCount = letters?.size ?: return@LaunchedEffect
+        if (alphabetReveal == 0 || !alphabetExpanded || letterCount == 0) return@LaunchedEffect
+        // Letter cards form the final contiguous block in the grid.
+        val total = snapshotFlow { gridState.layoutInfo.totalItemsCount }.first { it > letterCount }
+        val firstLetter = total - letterCount
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) gridState.animateScrollToItem(firstLetter)
+        else gridState.scrollToItem(firstLetter)
     }
     var restorationOpen by remember { mutableStateOf(false) }
     var restorationSource by remember { mutableStateOf<RestorationSource?>(null) }

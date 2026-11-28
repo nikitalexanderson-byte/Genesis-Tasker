@@ -3,7 +3,6 @@ package ru.genesis.calendar.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -213,7 +212,7 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 4.dp, vertical = 6.dp)
                     .testTag("app-header"), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { scope.launch { drawer.open() } },
+                    GenesisIconButton(onClick = { scope.launch { drawer.open() } }, menuOpen = drawer.isOpen,
                         modifier = Modifier.size(48.dp).testTag("workspace-menu")
                             .semantics { contentDescription = menuLabel }) {
                         GenesisLucideIcon("menu", Modifier.size(24.dp))
@@ -227,8 +226,7 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
                         val currentSubtitle = if (screenHeader.value != null) screenHeader.value?.subtitle?.value else subtitle
                         UntranslatedText(
                             if (screenHeader.value?.titleIsUserContent?.value == true) currentTitle else genesisTranslate(currentTitle),
-                            Modifier.testTag("workspace-title").then(if (compactTitle && android.animation.ValueAnimator.areAnimatorsEnabled())
-                                Modifier.basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1800) else Modifier),
+                            Modifier.testTag("workspace-title"),
                             maxLines = if (compactTitle || !currentSubtitle.isNullOrBlank()) 1 else 2,
                             overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                         currentSubtitle?.takeIf { it.isNotBlank() }?.let { Text(it, Modifier.testTag("workspace-subtitle"),
@@ -264,9 +262,9 @@ internal fun WorkspaceAccountRefreshButton(description: String, enabled: Boolean
 
 @Composable
 internal fun WorkspaceHeaderButton(description: String, tag: String, enabled: Boolean = true,
-    onClick: () -> Unit, content: @Composable () -> Unit) {
+    onClick: () -> Unit, menuOpen: Boolean? = null, content: @Composable () -> Unit) {
     val localizedDescription = genesisTranslate(description)
-    GenesisIconButton(onClick = onClick, enabled = enabled, tonal = false,
+    GenesisIconButton(onClick = onClick, enabled = enabled, tonal = false, menuOpen = menuOpen,
         modifier = Modifier.size(48.dp).testTag(tag).semantics { contentDescription = localizedDescription },
         contentColor = MaterialTheme.colorScheme.onSurface, content = content)
 }

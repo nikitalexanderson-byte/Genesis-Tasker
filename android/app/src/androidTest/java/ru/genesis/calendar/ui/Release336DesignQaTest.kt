@@ -34,6 +34,7 @@ import ru.genesis.calendar.PagerTestActivity
 import ru.genesis.calendar.captureNativeWindow
 import ru.genesis.calendar.auth.SharedWorkspaceGateway
 import ru.genesis.calendar.data.LocalHabitWorkspace
+import ru.genesis.calendar.data.LocalTask
 import ru.genesis.calendar.data.WorkspaceStructure
 import ru.genesis.calendar.domain.CalendarMode
 import java.io.File
@@ -52,6 +53,75 @@ class Release336DesignQaTest {
     private val emptyShared = object : SharedWorkspaceGateway {
         override suspend fun querySharedTasks(filter: JSONObject, cursor: String?) = JSONObject()
             .put("tasks", JSONArray()).put("total", 0).put("hasMore", false).put("queryVersion", "qa336")
+    }
+
+    @Test fun todayTaskMenusRespectSharedPermissionsAndOpenExistingActions() {
+        val date = LocalDate.now().toString()
+        var organize = true
+        var personalOpened = ""
+        var personalDeleted = ""
+        var sharedEdited = ""
+        var movedStatus = ""
+        val shared = JSONObject().put("id", "shared-one").put("projectId", "project-one").put("spaceId", "space-one")
+            .put("title", "Общая проверка").put("dueDate", date).put("completedAt", JSONObject.NULL)
+            .put("statusId", "todo").put("revision", 1)
+        val gateway = object : SharedWorkspaceGateway {
+            override suspend fun querySharedTasks(filter: JSONObject, cursor: String?) = JSONObject()
+                .put("tasks", JSONArray().put(shared)).put("total", 1).put("hasMore", false).put("queryVersion", "qa338")
+            override suspend fun sharedProject(projectId: String) = JSONObject()
+                .put("project", JSONObject().put("canOrganizeTasks", organize)
+                    .put("permissions", JSONObject().put("editTasks", organize)))
+                .put("statuses", JSONArray().put(JSONObject().put("id", "next").put("title", "Другая доска")))
+            override suspend fun sharedTask(projectId: String, taskId: String) = JSONObject().put("task", shared)
+            override suspend fun moveSharedTask(projectId: String, taskId: String, changes: JSONObject): JSONObject {
+                assertEquals("project-one", projectId)
+                assertEquals("shared-one", taskId)
+                assertEquals(1, changes.getInt("expectedRevision"))
+                movedStatus = changes.getString("statusId")
+                shared.put("statusId", movedStatus).put("revision", 2)
+                return JSONObject().put("task", shared)
+            }
+        }
+        val personal = LocalTask(id = "personal-one", title = "Личная проверка", date = date)
+        compose.setContent { Frame(360, "blue", false, "ru") {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TodayTasksPanel(listOf(personal), emptyList(), date, true, WorkspaceStructure(),
+                    {}, {}, {}, { personalOpened = it }, sharedController = gateway,
+                    onEditShared = { sharedEdited = it.id }, onDelete = { personalDeleted = it.id },
+                    onMoveTask = { _, _ -> })
+            }
+        } }
+        val personalMenu = compose.onNodeWithTag("project-task-actions-personal-one", useUnmergedTree = true)
+        personalMenu.assertIsNotSelected().performClick()
+        personalMenu.assertIsSelected()
+        compose.onNodeWithTag("project-edit-task-personal-one").performClick()
+        assertEquals(personal.id, personalOpened)
+        personalMenu.performClick()
+        compose.onNodeWithTag("project-delete-task-personal-one").performClick()
+        compose.onNodeWithTag("confirm-project-task-delete").performClick()
+        assertEquals(personal.id, personalDeleted)
+        personalMenu.assertIsNotSelected()
+        val sharedMenu = compose.onNodeWithTag("today-shared-actions-shared-one", useUnmergedTree = true)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("today-shared-task-shared-one").fetchSemanticsNodes().isNotEmpty() }
+        sharedMenu.performScrollTo().assertIsNotSelected().performClick()
+        sharedMenu.assertIsSelected()
+        shot("today-shared-menu")
+        compose.onNodeWithTag("today-shared-edit-shared-one").performClick()
+        assertEquals("shared-one", sharedEdited)
+        sharedMenu.assertIsNotSelected().performClick()
+        compose.onNodeWithTag("today-shared-move-shared-one").performClick()
+        compose.onNodeWithText("Другая доска").assertIsDisplayed().performClick()
+        compose.waitUntil(10_000) { movedStatus == "next" }
+        sharedMenu.performClick()
+        compose.onNodeWithTag("today-shared-trash-shared-one").performClick()
+        compose.onNodeWithText("Переместить в корзину?").assertIsDisplayed()
+        compose.onNodeWithText("Отмена").performClick()
+        compose.runOnIdle { organize = false }
+        sharedMenu.performClick()
+        compose.onNodeWithText("Нет доступа").assertIsDisplayed()
+        compose.onNodeWithTag("today-shared-edit-shared-one").assertDoesNotExist()
+        compose.onNodeWithTag("today-shared-trash-shared-one").assertDoesNotExist()
+        compose.onNodeWithTag("today-shared-move-shared-one").assertDoesNotExist()
     }
 
     private fun shot(name: String) {

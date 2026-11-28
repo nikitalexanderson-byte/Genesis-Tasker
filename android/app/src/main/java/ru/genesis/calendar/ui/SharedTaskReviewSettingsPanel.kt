@@ -66,7 +66,7 @@ internal fun SharedTaskReviewSettingsPanel(gateway: SharedTaskReviewGateway, pro
                 var open by remember(kind) { mutableStateOf(false) }
                 Text(when (kind) { "checked" -> "Кто проверяет выполнение"; "confirmed" -> "Кто подтверждает выполнение"; else -> "Кто разрешает удаление" }, style = MaterialTheme.typography.titleSmall)
                 Box {
-                    OutlinedButton(onClick = { open = true }, enabled = editable && policy.getBoolean("enabled"), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { open = true }, enabled = editable && policy.getBoolean("enabled"), modifier = Modifier.fillMaxWidth().menuAnchorBackground(open)) {
                         Text(options.first { it.first == rule.getString("group") }.second, Modifier.weight(1f)); AffairsActionIcon(AffairsAction.EXPAND)
                     }
                     DropdownMenu(open, { open = false }) { options.forEach { (id, title) -> DropdownMenuItem(text = { Text(title) }, onClick = {

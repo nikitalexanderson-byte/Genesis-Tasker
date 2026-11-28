@@ -224,7 +224,7 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
             onClick = { edit = null; editorOpen = true }) { GenesisLucideIcon("plus") }
         Box {
             WorkspaceHeaderButton("Разделы и действия привычек", "habit-workspace-menu",
-                onClick = { screenMenuOpen = true }) { GenesisLucideIcon("ellipsis") }
+                onClick = { screenMenuOpen = true }, menuOpen = screenMenuOpen) { GenesisLucideIcon("ellipsis") }
             DropdownMenu(screenMenuOpen, { screenMenuOpen = false }) {
                 listOf(
                     Triple("library", "Все привычки", "list-checks"),

@@ -78,7 +78,7 @@ internal fun AbstinenceScreen(app: GenesisApplication, onBack: () -> Unit) {
         WorkspaceHeaderButton("Добавить трекер воздержания", "abstinence-create", enabled = ready && !busy,
             onClick = create) { GenesisLucideIcon("plus") }
         Box {
-            WorkspaceHeaderButton("Действия", "abstinence-actions", onClick = { actionsOpen = true }) { GenesisLucideIcon("ellipsis") }
+            WorkspaceHeaderButton("Действия", "abstinence-actions", onClick = { actionsOpen = true }, menuOpen = actionsOpen) { GenesisLucideIcon("ellipsis") }
             DropdownMenu(actionsOpen, { actionsOpen = false }) {
                 DropdownMenuItem(text = { Text("Добавить трекер воздержания") }, leadingIcon = { GenesisLucideIcon("plus") },
                     enabled = ready && !busy, onClick = { actionsOpen = false; create() },

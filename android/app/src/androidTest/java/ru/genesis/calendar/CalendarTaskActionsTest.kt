@@ -61,6 +61,7 @@ class CalendarTaskActionsTest {
             compose.onNodeWithTag("calendar-task-complete-${task.id}").assertIsOn()
             compose.onNodeWithTag("calendar-task-complete-${task.id}").performClick()
             compose.waitUntil(10_000) { runBlocking { app.repository.get(task.id)?.done == false } }
+            compose.onNodeWithTag("calendar-task-actions-${task.id}").assertIsNotSelected().performClick().assertIsSelected()
             compose.onNodeWithTag("calendar-task-edit-${task.id}").performClick()
             compose.onNodeWithTag("calendar-task-list-dialog").assertDoesNotExist()
             compose.onNodeWithTag("task-title").performTextReplacement("Mobile task edited")
@@ -74,9 +75,11 @@ class CalendarTaskActionsTest {
             assertEquals(date.toString(), runBlocking { app.repository.get(task.id) }!!.date)
             compose.onNodeWithTag("calendar-task-count-$date").performScrollTo().performClick()
             compose.onNode(hasText("Mobile task edited") and hasAnyAncestor(hasTestTag("calendar-task-list-dialog"))).assertExists()
+            compose.onNodeWithTag("calendar-task-actions-${task.id}").assertIsNotSelected().performClick().assertIsSelected()
             compose.onNodeWithTag("calendar-task-delete-${task.id}").performClick()
             compose.onNodeWithText("Отмена").performClick()
             assertNotNull(runBlocking { app.repository.get(task.id) })
+            compose.onNodeWithTag("calendar-task-actions-${task.id}").assertIsNotSelected().performClick().assertIsSelected()
             compose.onNodeWithTag("calendar-task-delete-${task.id}").performClick()
             compose.onNodeWithTag("calendar-delete-confirm").performClick()
             compose.waitUntil(10_000) { runBlocking { app.repository.get(task.id) == null } }
@@ -103,6 +106,7 @@ class CalendarTaskActionsTest {
             runBlocking { preferences.set("display", "profane"); app.repository.save(task) }
             openPage("Календарь")
             compose.onNodeWithTag("calendar-task-count-$date").performScrollTo().performClick()
+            compose.onNodeWithTag("calendar-task-actions-${task.id}").assertIsNotSelected().performClick().assertIsSelected()
             compose.onNodeWithTag("calendar-task-delete-${task.id}").performClick()
             compose.onNodeWithTag("calendar-delete-occurrence").performClick()
             compose.waitUntil(10_000) { runBlocking {
@@ -113,12 +117,14 @@ class CalendarTaskActionsTest {
             assertTrue(TaskOccurrences.occursOn(remaining, next))
             compose.onNodeWithContentDescription("Закрыть").performClick()
             compose.onNodeWithTag("calendar-task-count-$next").performScrollTo().performClick()
+            compose.onNodeWithTag("calendar-task-actions-${task.id}").assertIsNotSelected().performClick().assertIsSelected()
             compose.onNodeWithTag("calendar-task-edit-${task.id}").performClick()
             compose.onNodeWithTag("task-options-toggle").performScrollTo().performClick()
             compose.onNodeWithText("При удалении можно выбрать только $next.", substring = true).performScrollTo()
             compose.onNodeWithText("При удалении можно выбрать только $next.", substring = true).assertExists()
             compose.onNodeWithText("Отмена").performClick()
             compose.onNodeWithTag("calendar-task-count-$next").performScrollTo().performClick()
+            compose.onNodeWithTag("calendar-task-actions-${task.id}").assertIsNotSelected().performClick().assertIsSelected()
             compose.onNodeWithTag("calendar-task-delete-${task.id}").performClick()
             compose.onNodeWithTag("calendar-delete-confirm").performClick()
             compose.waitUntil(10_000) { runBlocking { app.repository.get(task.id) == null } }

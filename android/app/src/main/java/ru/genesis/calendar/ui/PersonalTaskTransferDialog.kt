@@ -106,7 +106,7 @@ internal fun PersonalTaskTransferDialog(task: LocalTask, controller: AuthControl
             Text(if (en) "Review what project members will see. Shared data is processed by the GENESIS server."
                 else "Проверьте, что увидят участники. Общие данные обрабатываются сервером GENESIS.")
             Box {
-                TextButton(onClick = { menuOpen = true }, enabled = !busy && projects.isNotEmpty()) {
+                TextButton(onClick = { menuOpen = true }, enabled = !busy && projects.isNotEmpty(), modifier = Modifier.menuAnchorBackground(menuOpen)) {
                     Text(projects.firstOrNull { it.optString("id") == projectId }?.optString("title")
                         ?: if (en) "Create a shared project first" else "Сначала создайте общий проект")
                 }

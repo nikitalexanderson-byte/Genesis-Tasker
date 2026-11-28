@@ -66,22 +66,29 @@ internal val LocalDreamRepository=staticCompositionLocalOf<DiaryRepository?> { n
     LaunchedEffect(trackers) {
         try { trackers.workspace.collect { data = it } } catch(cancel:CancellationException){throw cancel}catch(_:Exception){data=null}
     }
-    LaunchedEffect(repository) {
-        try { repository.loadCached(); repository.refresh() } catch(cancel: CancellationException) { throw cancel } catch(_: Exception) { }
-    }
     LaunchedEffect(Unit) { while(true) { delay(30_000); now=Instant.now() } }
     val window = DreamJournalModel.morning(data?.sleepPlans.orEmpty(), data?.sleepEntries.orEmpty(), now)
-    if(LocalDreamJournalEnabled.current && (state.dreamSettings.todayMode == "all-day" || state.dreamSettings.todayMode == "morning" && window.visible))
-        DreamJournal(repository, LocalDate.now(), mode, compact=true, wakeSource=if(state.dreamSettings.todayMode=="morning")window.source else null)
+    val visible = state.dreamSettings.todayMode == "all-day" ||
+        state.dreamSettings.todayMode == "morning" && window.visible
+    DreamJournal(repository, LocalDate.now(), mode, compact = true,
+        wakeSource = window.source.takeIf { state.dreamSettings.todayMode == "morning" }, visible = visible)
 }
 
-@Composable internal fun DreamJournal(repository: DiaryRepository, date: LocalDate, mode: CalendarMode, compact:Boolean=false, wakeSource:String?=null, onDateChange:(LocalDate)->Unit={}) {
-    if(!LocalDreamJournalEnabled.current)return
+@Composable internal fun DreamJournal(repository: DiaryRepository, date: LocalDate, mode: CalendarMode,
+    compact: Boolean = false, wakeSource: String? = null, visible: Boolean = true, onDateChange: (LocalDate) -> Unit = {}) {
+    if (!LocalDreamJournalEnabled.current) return
+    var failed by remember(repository) { mutableStateOf(false) }
+    LaunchedEffect(repository) {
+        try { repository.loadCached(); repository.refresh(); failed = false }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { failed = true }
+    }
+    if (!visible) return
     val state by repository.state.collectAsStateWithLifecycle()
     val scope=rememberCoroutineScope();val text=dreamCopy();val common=dreamDiaryCopy()
     val access=LocalFeatureAccess.current;val upgrade=LocalNativeUpgrade.current
     var open by remember { mutableStateOf(false) };var record by remember { mutableStateOf<DiaryRecord?>(null) }
-    var history by rememberSaveable { mutableStateOf(false) };var failed by remember { mutableStateOf(false) }
+    var history by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf("all") };var query by rememberSaveable { mutableStateOf("") }
     var historyDay by rememberSaveable { mutableStateOf(date.toString()) }
     var showStats by rememberSaveable { mutableStateOf(false) };var showDrafts by rememberSaveable { mutableStateOf(false) }
@@ -95,8 +102,6 @@ internal val LocalDreamRepository=staticCompositionLocalOf<DiaryRepository?> { n
     }
     val dreams=DreamJournalModel.uniqueDreams(state.records)
     val otherDrafts=state.records.filter { row -> row.note.dreamDay!=null&&row.draft&&dreams.none { it.draftKey==row.draftKey } }
-    LaunchedEffect(repository) { try { repository.loadCached();repository.refresh();failed=false }
-        catch(cancel:CancellationException){throw cancel}catch(_:Exception){failed=true} }
     Surface(Modifier.fillMaxWidth().testTag("dream-journal"),shape=AffairsLayout.shape,color=MaterialTheme.colorScheme.surfaceContainerLow) {
         Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Text(text.getString("title"),style=MaterialTheme.typography.titleLarge)

@@ -197,7 +197,8 @@ import ru.genesis.calendar.data.*
 }
 
 @Composable internal fun NativeTaskCard(task: LocalTask, use24: Boolean, structure: WorkspaceStructure,
-    onComplete: (LocalTask) -> Unit, onOpen: (String) -> Unit) {
+    onComplete: (LocalTask) -> Unit, onOpen: (String) -> Unit,
+    actions: @Composable (() -> Unit)? = null) {
     val metadata = listOfNotNull(
         listOf(task.date, timeLabel(task.time,use24)).filter { it.isNotBlank() }.joinToString(" · ").takeIf { it.isNotBlank() },
         task.priority.takeIf { it > 0 }?.let { "${genesisTranslate("Приоритет")} $it" },
@@ -205,6 +206,7 @@ import ru.genesis.calendar.data.*
         structure.projects.firstOrNull { it.id == id }?.title ?: task.project.ifBlank { genesisTranslate("Проект") } })
     AffairsTaskRow(task.title, task.done, { onOpen(task.id) }, Modifier.testTag("task-${task.id}"),
         metadata = metadata, unreadComments = personalUnreadComments(task), onComplete = { onComplete(task) },
+        actions = actions,
         titleContent = { TaskTitle(task, Modifier.testTag("task-title-${task.id}"), style = MaterialTheme.typography.titleSmall,
             completedColor = if (LocalEveningTheme.current) MaterialTheme.colorScheme.onSurfaceVariant else completedTaskInk) })
 }

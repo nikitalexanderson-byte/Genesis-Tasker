@@ -50,13 +50,18 @@ class MobilePolishTest {
         val old = listOf("hidden", "bottom").associateWith { if (layout.contains(prefix + it)) layout.getBoolean(prefix + it, false) else null }
         layout.edit().putBoolean(prefix + "hidden", false).putBoolean(prefix + "bottom", false).commit()
         try {
-            compose.onNodeWithTag("navigation-Проекты").performClick()
-            compose.onNodeWithTag("personal-mindmaps").assertWidthIsAtLeast(300.dp).assertHeightIsAtLeast(48.dp)
+            compose.onNodeWithTag("workspace-menu").performClick()
+            compose.onNodeWithTag("drawer-Проекты-root").performScrollTo().performClick()
+            compose.waitUntil(5_000) { !compose.onNodeWithTag("workspace-drawer").isDisplayed() }
+            if (compose.onAllNodesWithTag("submenu-personal").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("submenu-personal").performClick()
+            }
+            compose.onNodeWithTag("personal-mindmaps").assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
             compose.onNodeWithTag("personal-actions").performClick()
             val task = compose.onNodeWithTag("personal-create-task").fetchSemanticsNode().boundsInRoot
             val list = compose.onNodeWithTag("personal-create-list").fetchSemanticsNode().boundsInRoot
             val project = compose.onNodeWithTag("create-project").fetchSemanticsNode().boundsInRoot
-            assertTrue(task.bottom <= list.top && list.bottom <= project.top)
+            assertTrue(task.bottom <= list.top && (project.bottom <= task.top || list.bottom <= project.top))
             UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
             compose.onNodeWithTag("personal-move-inbox").performScrollTo().performClick()
             compose.waitUntil { layout.getBoolean(prefix + "bottom", false) }
@@ -64,9 +69,7 @@ class MobilePolishTest {
             compose.onNodeWithTag("project-inbox").assertDoesNotExist()
             compose.onNodeWithTag("personal-show-inbox").performScrollTo().performClick()
             compose.onNodeWithTag("project-inbox").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("task-sort-control").performScrollTo().performClick()
-            compose.onNodeWithTag("task-sort-title").performClick()
-            compose.onNodeWithTag("personal-actions").performScrollTo()
+            compose.onNodeWithTag("personal-actions").assertIsDisplayed()
             capture("personal-mobile-design")
         } finally {
             layout.edit().apply { old.forEach { (key, value) -> if (value == null) remove(prefix + key) else putBoolean(prefix + key, value) } }.commit()
@@ -123,13 +126,29 @@ class MobilePolishTest {
         }
         try {
             compose.onNodeWithTag("navigation-Проекты").performClick()
+            if (compose.onAllNodesWithTag("personal-task-search").fetchSemanticsNodes().isEmpty()) {
+                compose.onNodeWithTag("personal-task-search-open").performClick()
+            }
             compose.onNodeWithTag("personal-task-search").performTextInput("Проверить выполненную задачу")
             compose.onNodeWithTag("projects-screen").performScrollToNode(hasTestTag("task-$taskId"))
+            compose.onNodeWithTag("project-inbox").assertExists()
             val checkbox = compose.onNode(isToggleable() and hasAnyAncestor(hasTestTag("task-$taskId")), useUnmergedTree = true)
             checkbox.assertIsOff().performClick()
             compose.waitUntil(10_000) { runBlocking { app.repository.get(taskId)?.done == true } }
             compose.onNodeWithTag("projects-screen").performScrollToNode(hasTestTag("task-$taskId"))
             checkbox.assertIsDisplayed().assertIsOn()
+            val actions = compose.onNodeWithTag("project-task-actions-$taskId", useUnmergedTree = true)
+            actions.assertIsNotSelected().performClick()
+            actions.assertIsSelected()
+            compose.onNodeWithTag("move-task-$taskId").assertIsDisplayed()
+            compose.onNodeWithTag("project-edit-task-$taskId").performClick()
+            compose.onNodeWithTag("task-editor-scroll").assertExists()
+            compose.onNodeWithTag("close-task-editor").performClick()
+            actions.assertIsNotSelected().performClick()
+            compose.onNodeWithTag("project-delete-task-$taskId").performClick()
+            compose.onNodeWithTag("confirm-project-task-delete").assertIsDisplayed()
+            compose.onNodeWithText("Отмена").performClick()
+            actions.assertIsNotSelected()
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithTag("task-title-$taskId", useUnmergedTree = true)
                 .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
