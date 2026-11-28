@@ -103,6 +103,7 @@ function publicLegalDocuments(): Plugin {
       const root = /<div id="root">[\s\S]*<\/div>/;
       if (!root.test(template)) this.error("Public homepage root is missing.");
       const urls:string[]=[];
+      const shareImage = `${PUBLIC_ORIGIN}${base}og-image.png`;
       for(const edition of ['domestic'] as const)for(const language of REGION_LANGUAGES) {
         const translate=(text:string)=>translateText(text,language);
         const backup=JSON.parse(readFileSync(path.join(projectRoot,'app/backup-locales',`${language}.json`),'utf8')) as Record<string,string>;
@@ -110,14 +111,31 @@ function publicLegalDocuments(): Plugin {
           const canonical=publicPagePath(language,page,base,edition);
           const legal=page!=='home'&&page!=='login'?publicLegalHtml(page,language,translate,text=>backup[text]??translate(text),base,edition):null;
           const markup=legal?.markup??publicHomeHtml(language,translate,base,edition,page === "login" ? "login" : "home");
-          const title=legal?.title??publicPageCopy[language].title;
+          const title = `${legal?.title ?? publicPageCopy[language].title} · Genesis Tasker`;
           const description=legal?.description??translate('GENESIS — календарь задач и менеджер проектов с планом дня, напоминаниями и необязательной синхронизацией Google Calendar и Google Tasks.');
           const alternates=publicPageAlternates(page,base,edition).map(row=>`<link rel="alternate" hreflang="${row.language}" href="${PUBLIC_ORIGIN}${row.path}" />`).join('\n');
+          const shareTags = [
+            '<meta property="og:type" content="website" />',
+            '<meta property="og:site_name" content="Genesis Tasker" />',
+            `<meta property="og:url" content="${escape(PUBLIC_ORIGIN + canonical)}" />`,
+            `<meta property="og:title" content="${escape(title)}" />`,
+            `<meta property="og:description" content="${escape(description)}" />`,
+            `<meta property="og:image" content="${escape(shareImage)}" />`,
+            '<meta property="og:image:type" content="image/png" />',
+            '<meta property="og:image:width" content="1200" />',
+            '<meta property="og:image:height" content="630" />',
+            '<meta property="og:image:alt" content="GENESIS" />',
+            '<meta name="twitter:card" content="summary_large_image" />',
+            `<meta name="twitter:title" content="${escape(title)}" />`,
+            `<meta name="twitter:description" content="${escape(description)}" />`,
+            `<meta name="twitter:image" content="${escape(shareImage)}" />`,
+            '<meta name="twitter:image:alt" content="GENESIS" />',
+          ].join('\n');
           const source=template.replace(root,`<div id="root">${markup}</div>`)
             .replace(/(<link rel="manifest" href=")[^"]*(")/, (_match, start, end) => `${start}${base}${languageManifest(language)}${end}`)
             .replace(/<html lang="[^"]+"/,`<html lang="${language}" dir="${languageDirection(language)}"`)
-            .replace(/<title>[^<]*<\/title>/,`<title>${escape(title)} · Genesis Tasker</title>`)
-            .replace(/(<meta name="description" content=")[^"]*("\s*\/?\s*>)/,(_match,start,end)=>`${start}${escape(description)}${end}`)
+            .replace(/<title>[^<]*<\/title>/,`<title>${escape(title)}</title>`)
+            .replace(/(<meta name="description" content=")[^"]*("\s*\/?\s*>)/,(_match,start,end)=>`${start}${escape(description)}${end}\n${shareTags}`)
             .replace(/<link rel="canonical"[^>]*>/,`<link rel="canonical" href="${PUBLIC_ORIGIN}${canonical}" />\n${alternates}`);
           const directory=language==='en'?'':`_public-locales/${language}/`;const filename=`${directory}${page==='home'?'index':page}.html`;
           if(filename==='index.html')index.source=source;else this.emitFile({type:'asset',fileName:filename,source});
