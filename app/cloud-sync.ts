@@ -3264,9 +3264,12 @@ export function observeCloudTasks(
       check();
       const result = await api<{ tasks: GenesisTask[]; deletedTaskIds?: string[]; taskLists?: GoogleTaskList[]; syncWarning?: string | null }>("/sync/tasks");
       check();
+      if (!active) return;
       rememberDeletedTasks(result.deletedTaskIds ?? []);
+      const recovered = await loadRecoveredTasks(_uid);
+      check();
       if (active) listener(
-        [...result.tasks.filter((task) => !isCloudTaskDeleted(task.id)).map((task) => normalizeTask(task)), ...await loadRecoveredTasks(_uid)],
+        [...result.tasks.filter((task) => !isCloudTaskDeleted(task.id)).map((task) => normalizeTask(task)), ...recovered],
         Array.isArray(result.taskLists) ? result.taskLists : [],
         !navigator.onLine,
         result.syncWarning ?? null,

@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { GenesisCalendar } from "../app/GenesisCalendar";
+import { browserLanguage, prepareLanguage } from "../app/i18n";
 import { AppUrlCleaner } from "../app/AppUrlCleaner";
 import { ButtonTooltips } from "../app/ButtonTooltips";
 import { DialogDismissal } from "../app/DialogDismissal";
@@ -34,17 +35,28 @@ const APP_BASE = (process.env.NEXT_PUBLIC_GENESIS_BASE_PATH?.trim() || "").repla
 document.documentElement.dataset.genesisWeb = "true";
 installWebBrandIcon(APP_BASE);
 
-function registerProductionServiceWorker() {
+function prepareServiceWorkerRegistration() {
   const isLocalPreview = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
   if (process.env.NODE_ENV !== "production" || isLocalPreview || !("serviceWorker" in navigator)) return;
 
-  void navigator.serviceWorker.register(`${APP_BASE}/sw.js`, {
-    scope: `${APP_BASE || ""}/`,
-    updateViaCache: "none",
-  }).then((registration) => registration.update());
+  let started = false;
+  const register = () => {
+    if (started) return;
+    started = true;
+    window.clearTimeout(fallback);
+    void navigator.serviceWorker.register(`${APP_BASE}/sw.js`, {
+      scope: `${APP_BASE || ""}/`,
+      updateViaCache: "none",
+    }).catch(() => {
+      // Offline support is optional for the current online page.
+    });
+  };
+  // A locked or unavailable workspace still needs the worker for recovery flows.
+  const fallback = window.setTimeout(register, 15_000);
+  return () => { window.setTimeout(register, 700); };
 }
 
-registerProductionServiceWorker();
+const onStartupReady = prepareServiceWorkerRegistration();
 
 const root = document.getElementById("root");
 
@@ -52,19 +64,21 @@ if (!root) {
   throw new Error("GENESIS root element is missing.");
 }
 
-createRoot(root).render(
-  <StrictMode>
-    <AppUrlCleaner />
-    <ButtonTooltips />
-    <DialogDismissal />
-    <DialogHeaderActions />
-    <div id="genesis-app-content">
-      <PrivateProductBoundary><GenesisCalendar /></PrivateProductBoundary>
-    </div>
-    <PrivateVaultGate />
-    <PrivateMigrationGate />
-    <PrivateMembershipGate />
-  </StrictMode>,
-);
+void prepareLanguage(browserLanguage()).catch(() => undefined).then(() => {
+  createRoot(root).render(
+    <StrictMode>
+      <AppUrlCleaner />
+      <ButtonTooltips />
+      <DialogDismissal />
+      <DialogHeaderActions />
+      <div id="genesis-app-content">
+        <PrivateProductBoundary><GenesisCalendar onStartupReady={onStartupReady} /></PrivateProductBoundary>
+      </div>
+      <PrivateVaultGate />
+      <PrivateMigrationGate />
+      <PrivateMembershipGate />
+    </StrictMode>,
+  );
+});
 
 import './project-calendar-contrast.css';

@@ -11,7 +11,7 @@ async function verifyDictionary(chunkName, source) {
   assert.equal(chunks.length, 1, `Missing or ambiguous transport for ${source}`);
   const expected = JSON.parse(await readFile(source, 'utf8'));
   const exports = await import(pathToFileURL(resolve(assets, chunks[0])).href);
-  const actual = Object.values(exports).find(value => value && typeof value === 'object' && Object.hasOwn(value, Object.keys(expected)[0]));
+  const actual = Object.values(exports).map(value => value?.default ?? value).find(value => value && typeof value === 'object' && Object.hasOwn(value, Object.keys(expected)[0]));
   assert.deepEqual(actual, expected, `Built dictionary differs from ${source}`);
 }
 

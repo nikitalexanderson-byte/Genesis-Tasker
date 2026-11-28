@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
-import englishTranslations from "./translations.en.json";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { getLocaleSources, prepareLocaleSources, type LocaleSources, type TranslatedLanguage, type TranslationCatalog } from "./i18n-locale-sources";
 import backupEnglish from './backup-copy.en.json';
 import physisEnglish from "./physis/copy.en.json";
 import facePullCopy from "./physis/exercise-face-pull-copy.json";
@@ -11,82 +11,6 @@ import affairsTranslations from "./native-affairs-translations.json";
 import habitReportTranslations from "./habit-report-translations.json";
 import dailyAdviceCopy from "./daily-advice-copy.json";
 import billingTrialCopy from "./billing-trial-copy.json";
-import work_en from "./shared-work-translations/en.json";
-import work_el from "./shared-work-translations/el.json";
-import work_de from "./shared-work-translations/de.json";
-import work_fr from "./shared-work-translations/fr.json";
-import work_es from "./shared-work-translations/es.json";
-import work_it from "./shared-work-translations/it.json";
-import work_pt from "./shared-work-translations/pt.json";
-import work_pl from "./shared-work-translations/pl.json";
-import work_sr from "./shared-work-translations/sr.json";
-import work_uk from "./shared-work-translations/uk.json";
-import work_zh from "./shared-work-translations/zh.json";
-import work_tr from "./shared-work-translations/tr.json";
-import work_ja from "./shared-work-translations/ja.json";
-import ui_en from "./ui-translations/en.json";
-import ui_el from "./ui-translations/el.json";
-import ui_de from "./ui-translations/de.json";
-import ui_fr from "./ui-translations/fr.json";
-import ui_es from "./ui-translations/es.json";
-import ui_it from "./ui-translations/it.json";
-import ui_pt from "./ui-translations/pt.json";
-import ui_pl from "./ui-translations/pl.json";
-import ui_sr from "./ui-translations/sr.json";
-import ui_uk from "./ui-translations/uk.json";
-import ui_zh from "./ui-translations/zh.json";
-import ui_tr from "./ui-translations/tr.json";
-import ui_ja from "./ui-translations/ja.json";
-import greekTranslationsA from "./translations.el.a.json";
-import greekTranslationsB from "./translations.el.b.json";
-import germanTranslations from "./translations.de.json";
-import germanSecurityTranslations from "./translations.de.b.json";
-import frenchTranslations from "./translations.fr.json";
-import frenchSecurityTranslations from "./translations.fr.b.json";
-import spanishTranslations from "./translations.es.json";
-import spanishLegalTranslations from "./translations.es.b.json";
-import italianTranslations from "./translations.it.json";
-import italianLegalTranslations from "./translations.it.b.json";
-import portugueseTranslations from "./translations.pt.json";
-import polishTranslations from "./translations.pl.json";
-import polishLegalTranslations from "./translations.pl.b.json";
-import serbianTranslationsA from "./translations.sr.a.json";
-import serbianTranslationsB from "./translations.sr.b.json";
-import ukrainianTranslationsA from "./translations.uk.a.json";
-import ukrainianTranslationsB from "./translations.uk.b.json";
-import chineseTranslations from "./translations.zh.json";
-import turkishTranslations from "./translations.tr.json";
-import japaneseTranslations from "./translations.ja.json";
-import japaneseYandexTranslations from "./translations.ja.b.json";
-import englishYear from "./year-translations/en.json";
-import greekYear from "./year-translations/el.json";
-import germanYear from "./year-translations/de.json";
-import frenchYear from "./year-translations/fr.json";
-import spanishYear from "./year-translations/es.json";
-import italianYear from "./year-translations/it.json";
-import portugueseYear from "./year-translations/pt.json";
-import polishYear from "./year-translations/pl.json";
-import serbianYear from "./year-translations/sr.json";
-import ukrainianYear from "./year-translations/uk.json";
-import chineseYear from "./year-translations/zh.json";
-import turkishYear from "./year-translations/tr.json";
-import japaneseYear from "./year-translations/ja.json";
-import hebrewTranslations from "./translations.he.json";
-import ui_he from "./ui-translations/he.json";
-import work_he from "./shared-work-translations/he.json";
-import hebrewYear from "./year-translations/he.json";
-import arabicTranslations from "./translations.ar.json";
-import ui_ar from "./ui-translations/ar.json";
-import work_ar from "./shared-work-translations/ar.json";
-import arabicYear from "./year-translations/ar.json";
-import koreanTranslations from "./translations.ko.json";
-import ui_ko from "./ui-translations/ko.json";
-import work_ko from "./shared-work-translations/ko.json";
-import koreanYear from "./year-translations/ko.json";
-import dutchTranslations from "./translations.nl.json";
-import ui_nl from "./ui-translations/nl.json";
-import work_nl from "./shared-work-translations/nl.json";
-import dutchYear from "./year-translations/nl.json";
 import { languageDirection, languageForRegion, languageManifest, regionFromLocales, REGION_LANGUAGES, LANGUAGE_CHOICES, type RegionLanguage } from "./region-language";
 import {publicRouteForPath,publicPagePath,publicPageAlternates} from './public-route';
 
@@ -947,81 +871,106 @@ const curatedTranslations: Record<string, string> = {
   "Удалить пространство": "Delete workspace",
 };
 
-const englishCatalog: Record<string, string> = {
-  ...backupEnglish,
-  ...physisEnglish,
-  ...solarModelEnglish,
-  ...(englishTranslations as Record<string, string>),
-  ...ui_en,
-  ...refinementCopy.en,
-  ...curatedTranslations,
-  ...englishYear,
-};
-
-const rawCatalogs: Record<Exclude<Language, "ru">, Record<string, string>> = {
-  he: { ...hebrewTranslations, ...ui_he, ...hebrewYear },
-  ar: { ...arabicTranslations, ...ui_ar, ...arabicYear },
-  ko: { ...koreanTranslations, ...ui_ko, ...koreanYear },
-  nl: { ...dutchTranslations, ...ui_nl, ...dutchYear },
-  en: englishCatalog, el: { ...greekTranslationsA, ...greekTranslationsB, ...ui_el, ...greekYear }, de: { ...germanTranslations, ...germanSecurityTranslations, ...ui_de, ...germanYear },
-  fr: { ...frenchTranslations, ...frenchSecurityTranslations, ...ui_fr, ...frenchYear }, es: { ...spanishTranslations, ...spanishLegalTranslations, ...ui_es, ...spanishYear }, it: { ...italianTranslations, ...italianLegalTranslations, ...ui_it, ...italianYear }, pt: { ...portugueseTranslations, ...ui_pt, ...portugueseYear },
-  pl: { ...polishTranslations, ...polishLegalTranslations, ...ui_pl, ...polishYear }, sr: { ...serbianTranslationsA, ...serbianTranslationsB, ...ui_sr, ...serbianYear },
-  uk: { ...ukrainianTranslationsA, ...ukrainianTranslationsB, ...ui_uk, ...ukrainianYear },
-  zh: { ...chineseTranslations, ...ui_zh, ...chineseYear }, tr: { ...turkishTranslations, ...ui_tr, ...turkishYear }, ja: { ...japaneseTranslations, ...japaneseYandexTranslations, ...ui_ja, ...japaneseYear },
-};
-const sharedWorkTranslations = { en:work_en, el:work_el, de:work_de, fr:work_fr, es:work_es, it:work_it, pt:work_pt,
-  pl:work_pl, sr:work_sr, uk:work_uk, zh:work_zh, tr:work_tr, ja:work_ja, he:work_he, ar:work_ar, ko:work_ko, nl:work_nl };
-for (const language of Object.keys(rawCatalogs) as Exclude<Language, "ru">[]) {
+function buildCatalog(language: TranslatedLanguage, sources: LocaleSources): TranslationCatalog {
+  const catalog = language === "en"
+    ? Object.assign({}, backupEnglish, physisEnglish, solarModelEnglish, ...sources.base,
+      sources.ui, refinementCopy.en, curatedTranslations, sources.year)
+    : Object.assign({}, ...sources.base, sources.ui, sources.year);
   // Prepared 3.2.2 backup surfaces currently provide RU/EN; other locales use English.
-  for (const [source, translated] of Object.entries(backupEnglish)) if (!(source in rawCatalogs[language])) rawCatalogs[language][source]=translated;
-  Object.assign(rawCatalogs[language], refinementCopy[language]);
+  for (const [source, translated] of Object.entries(backupEnglish)) if (!(source in catalog)) catalog[source]=translated;
+  Object.assign(catalog, refinementCopy[language]);
   // Physis is a web-only RU/EN pilot. Preserve existing translations elsewhere;
   // languages without a Physis translation use its reviewed English copy.
   for (const [source, translated] of Object.entries(physisEnglish)) {
-    if (!(source in rawCatalogs[language])) rawCatalogs[language][source] = translated;
+    if (!(source in catalog)) catalog[source] = translated;
   }
   for (const field of ["name", "purpose", "mistakes", "trapezius"] as const) {
-    rawCatalogs[language][facePullCopy.ru[field]] = facePullCopy[language][field];
+    catalog[facePullCopy.ru[field]] = facePullCopy[language][field];
   }
-  facePullCopy.ru.steps.forEach((source, index) => { rawCatalogs[language][source] = facePullCopy[language].steps[index]; });
+  facePullCopy.ru.steps.forEach((source, index) => { catalog[source] = facePullCopy[language].steps[index]; });
   for (const [source, translated] of Object.entries(solarModelEnglish)) {
-    if (!(source in rawCatalogs[language])) rawCatalogs[language][source] = translated;
+    if (!(source in catalog)) catalog[source] = translated;
   }
-  Object.assign(rawCatalogs[language], habitReportTranslations[language]);
+  Object.assign(catalog, habitReportTranslations[language]);
   // Trial privacy notices are shared with native; ordinary short UI copy stays scoped.
-  for (const key of ['privacyTitle','privacyNotice','updatedAt'] as const) rawCatalogs[language][billingTrialCopy.ru[key]]=billingTrialCopy[language][key];
+  for (const key of ['privacyTitle','privacyNotice','updatedAt'] as const) catalog[billingTrialCopy.ru[key]]=billingTrialCopy[language][key];
   // Legal pages and account settings share the same localized advice provenance.
-  rawCatalogs[language][dailyAdviceCopy.ru.privacyTitle] = dailyAdviceCopy[language].privacyTitle;
-  rawCatalogs[language][dailyAdviceCopy.ru.privacyNotice] = dailyAdviceCopy[language].privacyNotice;
-  rawCatalogs[language][dailyAdviceCopy.ru.dataTitle] = dailyAdviceCopy[language].dataTitle;
-  rawCatalogs[language][dailyAdviceCopy.ru.dataNotice] = dailyAdviceCopy[language].dataNotice;
-  Object.assign(rawCatalogs[language], sharedWorkTranslations[language]);
+  catalog[dailyAdviceCopy.ru.privacyTitle] = dailyAdviceCopy[language].privacyTitle;
+  catalog[dailyAdviceCopy.ru.privacyNotice] = dailyAdviceCopy[language].privacyNotice;
+  catalog[dailyAdviceCopy.ru.dataTitle] = dailyAdviceCopy[language].dataTitle;
+  catalog[dailyAdviceCopy.ru.dataNotice] = dailyAdviceCopy[language].dataNotice;
+  Object.assign(catalog, sources.work);
+  const englishUi = getLocaleSources("en")?.ui;
   for (const [source, translated] of Object.entries(affairsTranslations[language])) {
-    if (source in ui_en && !(source in rawCatalogs[language])) rawCatalogs[language][source] = translated;
+    if (englishUi && source in englishUi && !(source in catalog)) catalog[source] = translated;
   }
+  return catalog;
 }
-const catalogs = Object.fromEntries(Object.entries(rawCatalogs).map(([language, catalog]) => [language, Object.fromEntries(Object.entries(catalog).map(([key,value]) => [normalizedText(key),value]))])) as typeof rawCatalogs;
-const yearCatalogs: Record<Exclude<Language, "ru">, Record<string, string>> = {
-  en: englishYear, el: greekYear, de: germanYear, fr: frenchYear, es: spanishYear,
-  it: italianYear, pt: portugueseYear, pl: polishYear, sr: serbianYear,
-  uk: ukrainianYear, zh: chineseYear, tr: turkishYear, ja: japaneseYear,
-  he: hebrewYear, ar: arabicYear, ko: koreanYear, nl: dutchYear,
-};
+
+const normalizedCatalogs = new Map<TranslatedLanguage, TranslationCatalog>();
+function catalogFor(language: TranslatedLanguage): TranslationCatalog | undefined {
+  let catalog = normalizedCatalogs.get(language);
+  if (!catalog) {
+    const sources = getLocaleSources(language);
+    if (!sources || !getLocaleSources("en")) return undefined;
+    catalog = Object.fromEntries(Object.entries(buildCatalog(language, sources)).map(([key, value]) => [normalizedText(key), value]));
+    normalizedCatalogs.set(language, catalog);
+  }
+  return catalog;
+}
+export function prepareLanguage(language: Language): Promise<void> {
+  if (language === "ru") return Promise.resolve();
+  if (language === "en") return prepareLocaleSources("en");
+  // English phrases on some screens still need the existing reverse lookup.
+  return Promise.all([prepareLocaleSources(language), prepareLocaleSources("en")]).then(() => undefined);
+}
+
+function languageReady(language: Language) {
+  return language === "ru" || Boolean(getLocaleSources(language) && getLocaleSources("en"));
+}
+
+export function useReadyLanguage(language: Language): Language {
+  const [previous, setPrevious] = useState<Language>(() => languageReady(language) ? language : "ru");
+  useEffect(() => {
+    let current = true;
+    void prepareLanguage(language).then(() => {
+      if (current) setPrevious(language);
+    }, () => {
+      // Keep the previous language when the requested catalog is unavailable.
+    });
+    return () => { current = false; };
+  }, [language]);
+  return languageReady(language) ? language : previous;
+}
 
 export function lunarYearStartText(date: string, months: number, language: Language): string {
-  const template = language === "ru"
-    ? "Год начинается {date} — в день первого точного новолуния после весеннего равноденствия — и включает {months} лунных месяцев по 29 или 30 суток."
-    : yearCatalogs[language].__lunarStartTemplate;
+  const fallback = "Год начинается {date} — в день первого точного новолуния после весеннего равноденствия — и включает {months} лунных месяцев по 29 или 30 суток.";
+  const template = language === "ru" ? fallback : getLocaleSources(language)?.year.__lunarStartTemplate ?? fallback;
   return template.replace("{date}", date).replace("{months}", String(months));
 }
-const englishToRussian = new Map(Object.entries(englishCatalog).map(([ru, en]) => [normalizedText(en), normalizedText(ru)]));
-const partialTranslations = Object.fromEntries(Object.entries(catalogs).map(([language, catalog]) => [
-  language,
-  Object.entries(catalog)
-    .map(([source, translated]) => [source.trim(), (catalog[source.trim()] ?? translated).trim()] as [string, string])
-    .filter(([source, translated]) => source.length >= 2 && source.length <= 180 && source !== translated)
-    .sort(([left], [right]) => right.length - left.length),
-])) as Record<Exclude<Language, "ru">, [string, string][]>;
+
+let englishToRussian: Map<string, string> | undefined;
+function russianSourceFor(english: string): string | undefined {
+  if (!englishToRussian) {
+    const sources = getLocaleSources("en");
+    if (!sources) return undefined;
+    englishToRussian = new Map(Object.entries(buildCatalog("en", sources)).map(([ru, en]) => [normalizedText(en), normalizedText(ru)]));
+  }
+  return englishToRussian.get(english);
+}
+
+const fragmentCatalogs = new Map<TranslatedLanguage, [string, string][]>();
+function fragmentsFor(language: TranslatedLanguage, catalog: TranslationCatalog): [string, string][] {
+  let fragments = fragmentCatalogs.get(language);
+  if (!fragments) {
+    fragments = Object.entries(catalog)
+      .map(([source, translated]) => [source.trim(), (catalog[source.trim()] ?? translated).trim()] as [string, string])
+      .filter(([source, translated]) => source.length >= 2 && source.length <= 180 && source !== translated)
+      .sort(([left], [right]) => right.length - left.length);
+    fragmentCatalogs.set(language, fragments);
+  }
+  return fragments;
+}
 
 let runtimeLanguage: Language = "ru";
 const subscribeHydration = () => () => undefined;
@@ -1091,7 +1040,7 @@ export function getRuntimeLanguage() {
 export function localizeCategoryName(category: { id: string; name: string }, language: Language = runtimeLanguage) {
   const builtInNames = BUILT_IN_CATEGORY_NAMES[category.id];
   if (!builtInNames || !Object.values(builtInNames).includes(category.name)) return category.name;
-  return language === "ru" ? builtInNames.ru : catalogs[language][builtInNames.ru] ?? builtInNames.en;
+  return language === "ru" ? builtInNames.ru : catalogFor(language)?.[builtInNames.ru] ?? builtInNames.en;
 }
 
 const FORMATTER_LOCALES: Record<Language, string> = {
@@ -1107,8 +1056,9 @@ export function runtimeLocale(language: string = runtimeLanguage) {
 export function translateText(source: string, language: Language = runtimeLanguage, allowPartial = false) {
   if (language === "ru") return source;
   const normalized = normalizedText(source);
-  const catalog = catalogs[language];
-  const russianSource = CYRILLIC.test(normalized) ? normalized : englishToRussian.get(normalized);
+  const catalog = catalogFor(language);
+  if (!catalog) return source;
+  const russianSource = CYRILLIC.test(normalized) ? normalized : russianSourceFor(normalized);
   const exact = russianSource ? catalog[russianSource] : undefined;
   if (exact) return preserveOuterWhitespace(source, exact);
   if (!allowPartial || !CYRILLIC.test(normalized)) return source;
@@ -1116,7 +1066,7 @@ export function translateText(source: string, language: Language = runtimeLangua
   // Inspect untranslated source pieces rather than the target script: Serbian and
   // Ukrainian translations legitimately contain Cyrillic letters.
   let pieces: { text: string; translated: boolean }[] = [{ text: normalized, translated: false }];
-  for (const [fragment, replacement] of partialTranslations[language]) {
+  for (const [fragment, replacement] of fragmentsFor(language, catalog)) {
     pieces = pieces.flatMap(piece => {
       if (piece.translated || !piece.text.includes(fragment)) return [piece];
       const parts = fragment.length < 4

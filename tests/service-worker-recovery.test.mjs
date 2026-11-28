@@ -7,14 +7,14 @@ const source = await readFile(new URL("../public/sw.js", import.meta.url), "utf8
 const origin = "https://genesiscalendar.com/";
 const assetUrl = `${origin}assets/account.js`;
 
-function worker({ assetHtml = false, cachedHtml = false, networkHtml = false, networkStatus=200, offline=false } = {}) {
+function worker({ assetHtml = false, assetHtmlOnlyFromHttpCache = false, cachedHtml = false, networkHtml = false, networkStatus=200, offline=false } = {}) {
   const events = new Map();
   const records = new Map();
   let networkRequests = 0;
   const cache = {
     async addAll(requests) {
       for (const request of requests) records.set(request.url, new Response("content", {
-        headers: { "Content-Type": request.url === assetUrl && assetHtml ? "text/html" : "application/javascript" },
+        headers: { "Content-Type": request.url === assetUrl && (assetHtml || assetHtmlOnlyFromHttpCache && request.cache !== "reload") ? "text/html" : "application/javascript" },
       }));
     },
     async match(request,options) { const key=typeof request === "string" ? request : request.url;return (records.get(key)??(options?.ignoreSearch?records.get(key.split('?')[0]):undefined))?.clone(); },
@@ -40,6 +40,14 @@ test("offline installation rejects HTML masquerading as a hashed JavaScript modu
   fixture.events.get("install")({ waitUntil: promise => { installation = promise; } });
   await assert.rejects(installation, /HTML fallback/);
   assert.equal(fixture.records.has(assetUrl), false);
+});
+
+test("offline installation replaces a cached HTML fallback with fresh JavaScript", async () => {
+  const fixture = worker({ assetHtmlOnlyFromHttpCache: true });
+  let installation;
+  fixture.events.get("install")({ waitUntil: promise => { installation = promise; } });
+  await installation;
+  assert.equal(fixture.records.get(assetUrl)?.headers.get("Content-Type"), "application/javascript");
 });
 
 test("a poisoned module cache recovers from the network instead of returning HTML", async () => {
