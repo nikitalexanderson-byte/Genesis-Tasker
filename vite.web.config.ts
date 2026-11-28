@@ -103,9 +103,10 @@ function publicLegalDocuments(): Plugin {
       const root = /<div id="root">[\s\S]*<\/div>/;
       if (!root.test(template)) this.error("Public homepage root is missing.");
       const urls:string[]=[];
-      const shareImage = `${PUBLIC_ORIGIN}${base}og-image.png`;
       for(const edition of ['domestic'] as const)for(const language of REGION_LANGUAGES) {
         const translate=(text:string)=>translateText(text,language);
+        const shareImage = `${PUBLIC_ORIGIN}${base}social-preview/${language}.jpg`;
+        const shareImageAlt = escape(`${publicPageCopy[language].title} · Genesis Tasker`);
         const backup=JSON.parse(readFileSync(path.join(projectRoot,'app/backup-locales',`${language}.json`),'utf8')) as Record<string,string>;
         for(const page of PUBLIC_PAGES) {
           const canonical=publicPagePath(language,page,base,edition);
@@ -121,15 +122,15 @@ function publicLegalDocuments(): Plugin {
             `<meta property="og:title" content="${escape(title)}" />`,
             `<meta property="og:description" content="${escape(description)}" />`,
             `<meta property="og:image" content="${escape(shareImage)}" />`,
-            '<meta property="og:image:type" content="image/png" />',
+            '<meta property="og:image:type" content="image/jpeg" />',
             '<meta property="og:image:width" content="1200" />',
             '<meta property="og:image:height" content="630" />',
-            '<meta property="og:image:alt" content="GENESIS" />',
+            `<meta property="og:image:alt" content="${shareImageAlt}" />`,
             '<meta name="twitter:card" content="summary_large_image" />',
             `<meta name="twitter:title" content="${escape(title)}" />`,
             `<meta name="twitter:description" content="${escape(description)}" />`,
             `<meta name="twitter:image" content="${escape(shareImage)}" />`,
-            '<meta name="twitter:image:alt" content="GENESIS" />',
+            `<meta name="twitter:image:alt" content="${shareImageAlt}" />`,
           ].join('\n');
           const source=template.replace(root,`<div id="root">${markup}</div>`)
             .replace(/(<link rel="manifest" href=")[^"]*(")/, (_match, start, end) => `${start}${base}${languageManifest(language)}${end}`)

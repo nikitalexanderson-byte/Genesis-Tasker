@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { LANGUAGE_CHOICES, REGION_LANGUAGES, languageDirection } from '../app/region-language.ts';
 import {readFile} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import {jpegDimensions} from './jpeg-dimensions.mjs';
 import {assertPublicDocumentReferences} from './public-document-references.mjs';
 
 const readJson=async name=>JSON.parse(await readFile(new URL('../app/'+name+'.json',import.meta.url),'utf8'));
@@ -13,10 +15,14 @@ const route=(language,page)=>(page==='home'?'/':'/'+page)+(language==='en'?'':'?
 /** Independent document contract: edition and language vary independently;
  * complete authored disclosures and working local navigation remain required. */
 export async function verifyPublicLocales(output) {
-  const image = await readFile(new URL('og-image.png', output));
-  assert.equal(image.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Share cover must be PNG');
-  assert.equal(image.subarray(12, 16).toString(), 'IHDR', 'Share cover must declare its dimensions');
-  assert.deepEqual([image.readUInt32BE(16), image.readUInt32BE(20)], [1200, 630], 'Share cover dimensions');
+  const coverHashes = new Set();
+  for (const language of REGION_LANGUAGES) {
+    const image = await readFile(new URL(`social-preview/${language}.jpg`, output));
+    assert.deepEqual(jpegDimensions(image), [1200, 630], language + ': share cover dimensions');
+    const hash = createHash('sha256').update(image).digest('hex');
+    assert.ok(!coverHashes.has(hash), language + ': share cover must be unique');
+    coverHashes.add(hash);
+  }
   let verified=0;
   assert.deepEqual(Object.keys(copy).sort(), [...REGION_LANGUAGES].sort());
   for(const [language,baseCopy]of Object.entries(copy))for(const page of pages) {
@@ -30,19 +36,23 @@ export async function verifyPublicLocales(output) {
     const title = head.match(/<title>([^<]+)<\/title>/)?.[1];
     const description = head.match(/<meta name="description" content="([^"]+)"/)?.[1];
     assert.ok(title && description, label + ': localized title and description');
+    const cover = `https://genesiscalendar.com/social-preview/${language}.jpg`;
+    const coverAlt = escape(pageCopy[language].title + ' · Genesis Tasker');
     for (const [attribute, name, value] of [
       ['property', 'og:type', 'website'],
       ['property', 'og:url', 'https://genesiscalendar.com' + route(language, page)],
       ['property', 'og:title', title],
       ['property', 'og:description', description],
-      ['property', 'og:image', 'https://genesiscalendar.com/og-image.png'],
-      ['property', 'og:image:type', 'image/png'],
+      ['property', 'og:image', cover],
+      ['property', 'og:image:alt', coverAlt],
+      ['property', 'og:image:type', 'image/jpeg'],
       ['property', 'og:image:width', '1200'],
       ['property', 'og:image:height', '630'],
       ['name', 'twitter:card', 'summary_large_image'],
       ['name', 'twitter:title', title],
       ['name', 'twitter:description', description],
-      ['name', 'twitter:image', 'https://genesiscalendar.com/og-image.png'],
+      ['name', 'twitter:image', cover],
+      ['name', 'twitter:image:alt', coverAlt],
     ]) {
       const tag = `<meta ${attribute}="${name}" content="${value}" />`;
       const offset = head.indexOf(tag);
