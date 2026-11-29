@@ -29,7 +29,7 @@ class LanguageAndIpTest {
             compose.waitUntil(20_000) { menu.isDisplayed() }
             menu.performClick()
             val today = hasTestTag("drawer-Сегодня-root")
-            val projects = compose.onNodeWithTag("drawer-Проекты-root")
+            val projects = compose.onNodeWithTag("drawer-Проекты-personal-projects")
             val titles = mapOf("pl" to "Dzisiaj", "ja" to "今日", "he" to "היום",
                 "ar" to "اليوم", "ko" to "오늘", "nl" to "Vandaag")
             for ((code, title) in titles) {

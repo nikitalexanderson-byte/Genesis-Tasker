@@ -459,7 +459,7 @@ internal fun ProjectsScreen(app: GenesisApplication, tasks: List<LocalTask>, exp
                         }
                     }
     }
-    val headerInShell = WorkspaceScreenHeader("Личные дела", projectSummary, expandSubtitle = true, actions = headerActions)
+    val headerInShell = WorkspaceScreenHeader("Дела личные", projectSummary, expandSubtitle = true, actions = headerActions)
 
     WorkspaceDragHost(Modifier.fillMaxSize().onGloballyPositioned { workspaceBounds = it.boundsInRoot() }) {
     val inboxContent: @Composable () -> Unit = {

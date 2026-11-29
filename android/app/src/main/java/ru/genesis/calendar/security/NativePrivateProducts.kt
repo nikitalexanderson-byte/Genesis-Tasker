@@ -66,6 +66,23 @@ internal object NativePrivateProducts{
     fun contentRevision(scope:String):Long=entry(scope).product.contentRevision()
     fun hasPendingPersonalChanges(scope: String): Boolean = entry(scope).product.hasPendingChanges()
     fun snapshots(scope:String)=revision.map{if(isProtected(scope))snapshot(scope)else null}
+    suspend fun <T> withPersonalRestore(account: E2eeProductAccount, operation: (E2eePersonalProduct) -> T): T {
+        val scope = CloudAccountSnapshot.scopeFor(account.ownerId)
+        val held = entry(scope)
+        return held.mutex.withLock {
+            account.requireOpen()
+            check(entry(scope) === held && held.account === account) { "E2EE_ACCOUNT_CHANGED" }
+            val previousRevision = held.product.contentRevision()
+            val previouslyPending = held.product.hasPendingChanges()
+            val result = operation(held.product)
+            account.requireOpen()
+            check(entry(scope) === held) { "E2EE_ACCOUNT_CHANGED" }
+            if (held.product.contentRevision() != previousRevision || held.product.hasPendingChanges() != previouslyPending) {
+                changed(scope)
+            }
+            result
+        }
+    }
     suspend fun <T> mutate(scope:String,change:suspend(JSONObject)->Pair<JSONObject,T>):T=withContext(Dispatchers.IO){val value=entry(scope)
         value.mutex.withLock{value.account.requireOpen();val before=value.product.snapshot();val original=before.toString();val (next,result)=change(before);value.account.requireOpen();
             if(next.toString()!=original){value.product.stageSnapshot(next);value.account.requireOpen();revision.value++};result}}

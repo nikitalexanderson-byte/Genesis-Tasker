@@ -75,12 +75,12 @@ class MobileRedesignFlowTest {
     private val orientation get() = if (compose.activity.resources.displayMetrics.widthPixels > compose.activity.resources.displayMetrics.heightPixels) "landscape" else "portrait"
     private val suffix get() = "${width}-${if (dark) "dark" else "light"}-font${(fontScale * 100).toInt()}-$orientation"
     private data class Route(val page: String, val section: String?, val title: String) {
-        val tag get() = "drawer-$page-${if (page in listOf("Календарь", "Сакральное", "Проекты")) "root" else section ?: "root"}"
+        val tag get() = "drawer-$page-${if (page in listOf("Календарь", "Сакральное")) "root" else section ?: "root"}"
     }
     private val todayRoute = Route("Сегодня", null, "Сегодня")
     private val monthRoute = Route("Календарь", "month", "Календарь")
     private val yearRoute = Route("Календарь", "year", "Календарь")
-    private val personalRoute = Route("Проекты", "personal-projects", "Дела — личные")
+    private val personalRoute = Route("Проекты", "personal-projects", "Дела личные")
     private val routes = listOf(todayRoute, monthRoute, yearRoute, personalRoute,
         Route("Привычки", "Привычки", "Привычки"),
         Route("Привычки", "Сон и настроение", "Сон и настроение"),
@@ -181,13 +181,14 @@ class MobileRedesignFlowTest {
         openDrawer()
         compose.onNodeWithTag(route.tag).performScrollTo().performClick()
         drawerClosed()
-        if (route.page in listOf("Календарь", "Сакральное") && route.section != null)
-            compose.onNodeWithTag("submenu-${route.section}").performClick()
-        if (route.page == "Проекты" && exists("submenu-personal"))
-            compose.onNodeWithTag("submenu-personal").performClick()
+        if (route.page == "Календарь" && route.section == "year")
+            compose.onNodeWithTag("calendar-view-switch").performClick()
+        if (route.page == "Сакральное" && route.section != null) {
+            val title = if (route.section == "theokyklos") "Оракул · Теокиклос" else "Оракул · Стойхейон"
+            if (text("workspace-title") != title) compose.onNodeWithTag("oracle-view-switch").performClick()
+        }
         val expectedTitle = when (route.page) {
             "Календарь" -> "Календарь"
-            "Проекты" -> "Личные дела"
             "Сакральное" -> if (route.section == "theokyklos") "Оракул · Теокиклос" else "Оракул · Стойхейон"
             "Настройки" -> "Настройки\n${route.title.removePrefix("Настройки ")}"
             else -> route.title
@@ -249,6 +250,34 @@ class MobileRedesignFlowTest {
         if (compose.onAllNodesWithText("Синтетический проект для проверки возвращения в контекст").fetchSemanticsNodes().isEmpty())
             projectCard().performClick()
         compose.onNodeWithText("Синтетический проект для проверки возвращения в контекст").assertExists()
+    }
+
+    @Test fun taskAndHabitActionsShareWidthAndRightEdge() {
+        fun bounds(tag: String) = compose.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        fun verifyPair(create: androidx.compose.ui.geometry.Rect, open: androidx.compose.ui.geometry.Rect) {
+            assertEquals(create.width, open.width, 1f)
+            assertEquals(create.right, open.right, 1f)
+        }
+        scrollToTodayNode(hasTestTag("create-task"))
+        val todayCreate = bounds("create-task")
+        scrollToTodayNode(hasTestTag("today-habits-open"))
+        verifyPair(todayCreate, bounds("today-habits-open"))
+        capture("340-today-matched-actions")
+
+        navigate(monthRoute)
+        compose.onNodeWithTag("calendar-create-task").performScrollTo()
+        val calendarCreate = bounds("calendar-create-task")
+        compose.onNodeWithTag("today-habits-open").performScrollTo()
+        verifyPair(calendarCreate, bounds("today-habits-open"))
+        capture("340-calendar-matched-actions")
+        compose.onNodeWithTag("calendar-view-switch").performClick()
+        await("calendar-year-solar-card")
+        val navigation = bounds("calendar-year-navigation-card")
+        val solar = bounds("calendar-year-solar-card")
+        assertEquals(navigation.left, solar.left, 1f)
+        assertEquals(navigation.right, solar.right, 1f)
+        assertEquals(navigation.bottom, solar.top, 1f)
+        capture("340-calendar-year-flush-header")
     }
 
     @Test fun sharedCalendarHeaderAndAlwaysVisibleDayKnowledge() {

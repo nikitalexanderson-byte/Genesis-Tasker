@@ -84,7 +84,7 @@ internal fun TodayHabitsContent(app: GenesisApplication, date: LocalDate,
                 Text("$completed из ${scheduled.size} выполнено", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Button(onClick=onOpenHabits,modifier=Modifier.heightIn(min=48.dp).testTag("today-habits-open")) { Text("Открыть") }
+            DaySectionAction("Открыть", "today-habits-open", onOpenHabits)
         }
         if (scheduled.isNotEmpty()) LinearProgressIndicator(
             progress = { completed.toFloat() / scheduled.size }, modifier = Modifier.fillMaxWidth())

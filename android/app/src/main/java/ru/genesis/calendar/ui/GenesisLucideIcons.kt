@@ -80,6 +80,8 @@ internal fun genesisLucideResource(name: String): Int = when (name.replace('_', 
     "archive-restore" -> R.drawable.lucide_archive_restore
     "history" -> R.drawable.lucide_history
     "eye" -> R.drawable.lucide_eye
+    "eight-sectors" -> R.drawable.genesis_eight_sectors
+    "expand-canvas" -> R.drawable.genesis_expand_canvas
     "eye-off" -> R.drawable.lucide_eye_off
     "move" -> R.drawable.lucide_move
     "arrow-up" -> R.drawable.lucide_arrow_up
@@ -119,10 +121,10 @@ internal fun GenesisPageIcon.lucideName(): String = when (this) {
     GenesisPageIcon.YEAR -> "calendar-range"
     GenesisPageIcon.HABITS, GenesisPageIcon.SETTINGS_HABITS -> "check-check"
     GenesisPageIcon.SACRED -> "sparkles"
-    GenesisPageIcon.ORACLE -> "eye"
-    GenesisPageIcon.STOICHEION, GenesisPageIcon.DIARY -> "book-open"
+    GenesisPageIcon.ORACLE, GenesisPageIcon.STOICHEION -> "eye"
+    GenesisPageIcon.DIARY -> "book-open"
     GenesisPageIcon.FUTURE_MODELING -> "future-modeling"
-    GenesisPageIcon.THEOKYKLOS -> "sun"
+    GenesisPageIcon.THEOKYKLOS -> "eight-sectors"
     GenesisPageIcon.SETTINGS -> "settings"
     GenesisPageIcon.TRACKERS -> "heart-pulse"
     GenesisPageIcon.SETTINGS_APPEARANCE -> "palette"

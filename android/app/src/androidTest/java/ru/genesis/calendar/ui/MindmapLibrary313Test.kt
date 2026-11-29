@@ -169,6 +169,13 @@ class MindmapLibrary313Test {
             val id = created.document.id
             assertEquals(1, created.document.nodes.size)
             assertEquals(1, transport.writes.get())
+            val inlineCanvas = ready("mindmap-canvas").fetchSemanticsNode().boundsInRoot
+            ready("mindmap-fullscreen").performClick()
+            ready("mindmap-fullscreen").assertContentDescriptionEquals("Свернуть")
+            val expandedCanvas = ready("mindmap-canvas").fetchSemanticsNode().boundsInRoot
+            assertTrue(expandedCanvas.height > inlineCanvas.height)
+            ready("mindmap-fullscreen").performClick()
+            ready("mindmap-title-description").assertIsDisplayed()
             ready("mindmap-title-description").performClick()
             titleField().assertTextContains(title).performTextReplacement(renamed)
             compose.onNodeWithText("Сохранить", substring = false).assertIsEnabled().performClick()

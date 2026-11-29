@@ -7,7 +7,7 @@ import ru.genesis.calendar.auth.UiVisibility
 class MenuVisibilityOptionsTest {
     @Test fun optionsFollowTheDrawerAndIncludeDiaryAndMessagesWithoutSharedProjects() {
         val options = menuVisibilityDestinations()
-        assertEquals(listOf("Сегодня", "Календарь", "Дела", "Дневник", "Личные сообщения", "Привычки", "Сон и настроение", "Оракул", "Настройки"), options.map { it.title })
+        assertEquals(listOf("Сегодня", "Календарь", "Дела личные", "Дела общие", "Личные сообщения", "Дневник", "Привычки", "Сон и настроение", "Оракул", "Настройки"), options.map { it.title })
         val pages = options.map { it.page }.distinct()
         assertTrue(mobileDestinations(pages, UiVisibility(), false, false).any { it.page == "Сообщения" })
         for (page in listOf("Дневник", "Сообщения")) {
@@ -17,6 +17,19 @@ class MenuVisibilityOptionsTest {
             assertFalse(mobileDestinations(pages, hidden, false, false).any { it.page == page })
             assertTrue(menuDestinationVisible(destination, setMenuDestinationVisible(destination, hidden, true)))
         }
+    }
+    @Test fun sharedAndPersonalAffairsAreAdjacentAndUseIndependentRoutes() {
+        val options = menuVisibilityDestinations()
+        val personal = options.single { it.section == "personal-projects" }
+        val shared = options.single { it.section == "shared" }
+        assertEquals(options.indexOf(personal) + 1, options.indexOf(shared))
+        assertFalse(menuVisibilityDestinations(false).any { it.section == "shared" })
+
+        val hiddenShared = setMenuDestinationVisible(shared, UiVisibility(), false)
+        assertFalse(menuDestinationVisible(shared, hiddenShared))
+        assertTrue(menuDestinationVisible(personal, hiddenShared))
+        val pages = options.map { it.page }.distinct()
+        assertFalse(mobileDestinations(pages, hiddenShared, true, false).any { it.section == "shared" })
     }
     @Test fun habitsAndSleepCanBeHiddenIndependentlyWithoutBreakingLegacySubmenuConstraints() {
         val options = menuVisibilityDestinations()

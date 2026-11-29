@@ -51,7 +51,7 @@ class MobilePolishTest {
         layout.edit().putBoolean(prefix + "hidden", false).putBoolean(prefix + "bottom", false).commit()
         try {
             compose.onNodeWithTag("workspace-menu").performClick()
-            compose.onNodeWithTag("drawer-Проекты-root").performScrollTo().performClick()
+            compose.onNodeWithTag("drawer-Проекты-personal-projects").performScrollTo().performClick()
             compose.waitUntil(5_000) { !compose.onNodeWithTag("workspace-drawer").isDisplayed() }
             if (compose.onAllNodesWithTag("submenu-personal").fetchSemanticsNodes().isNotEmpty()) {
                 compose.onNodeWithTag("submenu-personal").performClick()

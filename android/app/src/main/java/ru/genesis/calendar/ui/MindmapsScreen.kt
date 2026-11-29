@@ -65,6 +65,7 @@ internal fun MindmapsScreen(repo:MindmapRepository,tasks:List<LocalTask>,project
     val canExchange = LocalFeatureAccess.current.allows("data-export")
     fun defaultLabel(source:String)=translateGenesisText(mapContext,source,mapLanguage)
     var mapId by rememberSaveable { mutableStateOf<String?>(null) };var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var fullCanvas by rememberSaveable(mapId) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) };var busy by remember { mutableStateOf(false) };var query by rememberSaveable { mutableStateOf("") }
     var loadFailed by remember { mutableStateOf(false) }
     var archived by rememberSaveable { mutableStateOf(false) };var create by rememberSaveable { mutableStateOf(false) };var title by rememberSaveable { mutableStateOf("") };var description by rememberSaveable {mutableStateOf("")}
@@ -256,8 +257,49 @@ internal fun MindmapsScreen(repo:MindmapRepository,tasks:List<LocalTask>,project
             if(view.optString("focus").isNotBlank()&&view.optString("focus")!="null")TextButton(onClick={changeView(JSONObject(view.toString()).removeFocus())}){Text("Вся карта")}
             val collapsed=view.optJSONArray("collapsed")?.let { a->(0 until a.length()).map {a.optString(it)}.toSet() } ?: emptySet()
             val rows=map.rows(collapsed,view.optString("focus").takeIf {it.isNotBlank()&&it!="null"})
-            if(view.optString("mode")=="map"&&query.isBlank()) NativeMindmapCanvas(map,rows,view,::label,{id->selected=id;text=map.nodes.first {it.id==id}.text;note=map.nodes.first {it.id==id}.note;editing=id},::changeView,{add(point=it)},{from,to->if(!map.links.any {it.from==from&&it.to==to||it.from==to&&it.to==from})save(map.copy(links=map.links+MindmapLink(UUID.randomUUID().toString(),from,to,"Связано с")))},Modifier.weight(1f),readOnly,resetCanvas,
-                onAffair={picker=true},onHome={resetCanvas++;changeView(JSONObject(view.toString()).removeFocus().put("zoom",1.0))})
+            if (view.optString("mode") == "map" && query.isBlank()) {
+                val canvas: @Composable (Modifier, Boolean) -> Unit = { modifier, expanded ->
+                    Box(modifier) {
+                        NativeMindmapCanvas(map, rows, view, ::label, { id ->
+                            val nodeToEdit = map.nodes.first { it.id == id }
+                            selected = id
+                            text = nodeToEdit.text
+                            note = nodeToEdit.note
+                            editing = id
+                        }, ::changeView, { add(point = it) }, { from, to ->
+                            if (map.links.none { it.from == from && it.to == to || it.from == to && it.to == from })
+                                save(map.copy(links = map.links + MindmapLink(UUID.randomUUID().toString(), from, to, "Связано с")))
+                        }, Modifier.fillMaxSize(), readOnly, resetCanvas,
+                            onAffair = { picker = true },
+                            onHome = { resetCanvas++; changeView(JSONObject(view.toString()).removeFocus().put("zoom", 1.0)) })
+                        val description = genesisTranslate(if (expanded) "Свернуть" else "Развернуть")
+                        FilledTonalIconButton(onClick = { fullCanvas = !expanded },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp)
+                                .testTag("mindmap-fullscreen").semantics { contentDescription = description },
+                            shape = AffairsLayout.controlShape) {
+                            GenesisLucideIcon(if (expanded) "x" else "expand-canvas")
+                        }
+                    }
+                }
+                // Keep the canvas composition and its viewport while moving between layouts.
+                val movableCanvas = remember(map.id) {
+                    movableContentOf<@Composable (Modifier, Boolean) -> Unit, Modifier, Boolean> { content, modifier, expanded ->
+                        content(modifier, expanded)
+                    }
+                }
+                if (fullCanvas) {
+                    Spacer(Modifier.weight(1f))
+                    androidx.compose.ui.window.Dialog(onDismissRequest = { fullCanvas = false },
+                        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false,
+                            decorFitsSystemWindows = false)) {
+                        Surface(Modifier.fillMaxSize()) {
+                            movableCanvas(canvas, Modifier.fillMaxSize().safeDrawingPadding(), true)
+                        }
+                    }
+                } else {
+                    movableCanvas(canvas, Modifier.weight(1f).fillMaxWidth(), false)
+                }
+            }
             else LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(bottom=88.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 items(rows.filter {label(it.first).contains(query,true)||it.first.note.contains(query,true)},key={it.first.id}) { (n,depth)->
                     val fill=mapColor(n.style?.optString("fill"),MaterialTheme.colorScheme.surface)

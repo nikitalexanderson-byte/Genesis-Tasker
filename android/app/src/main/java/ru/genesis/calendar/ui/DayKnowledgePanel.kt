@@ -332,7 +332,7 @@ internal fun CalendarSelectedDayFacts(date: LocalDate, calendar: GenesisCalendar
         when (mode) {
         CalendarMode.SACRED -> CalendarFactCard("calendar-selected-sacred", month.symbol, "Сакральный календарь",
             "${sacred.day} · ${month.name} (${month.roman})", "${day.name}. ${day.description}",
-            parchmentSoft, ink, mutedInk, gold)
+            parchmentSoft, ink, mutedInk, gold, standardDarkInk = true)
         CalendarMode.PROFANE -> CalendarFactCard("calendar-selected-gregorian", "☼", "Григорианский календарь",
             date.format(DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", locale)).replaceFirstChar { it.titlecase(locale) },
             "${date.dayOfYear}-й из ${date.lengthOfYear()} дней года · ${date.lengthOfMonth()} дней в месяце",
@@ -373,18 +373,23 @@ internal fun CalendarSelectedDayFacts(date: LocalDate, calendar: GenesisCalendar
 @Composable
 private fun CalendarFactCard(tag: String, symbol: String, heading: String, title: String, body: String,
     background: Color, foreground: Color, secondary: Color, accent: Color,
+    standardDarkInk: Boolean = false,
     extra: (@Composable ColumnScope.() -> Unit)? = null) {
+    val useThemeInk = standardDarkInk && LocalEveningTheme.current
+    val titleInk = if (useThemeInk) MaterialTheme.colorScheme.onSurface else foreground
+    val bodyInk = if (useThemeInk) MaterialTheme.colorScheme.onSurface else secondary
+    val headingInk = if (useThemeInk) MaterialTheme.colorScheme.primary else accent
     Surface(Modifier.fillMaxWidth().testTag(tag), shape = RoundedCornerShape(16.dp), color = background,
         border = BorderStroke(1.dp, accent.copy(alpha = .25f))) {
         Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top) {
-            Text(symbol, style = MaterialTheme.typography.headlineSmall, color = accent,
-                fontFamily = GenesisHeadingFont)
+            Text(symbol, style = MaterialTheme.typography.headlineSmall, color = headingInk,
+                fontFamily = GenesisHeadingFont, adjustInk = !useThemeInk)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(heading, style = MaterialTheme.typography.labelMedium, color = accent,
-                    fontWeight = FontWeight.Bold)
-                Text(title, style = MaterialTheme.typography.titleSmall, color = foreground)
-                Text(body, style = MaterialTheme.typography.bodySmall, color = secondary)
+                Text(heading, style = MaterialTheme.typography.labelMedium, color = headingInk,
+                    fontWeight = FontWeight.Bold, adjustInk = !useThemeInk)
+                Text(title, style = MaterialTheme.typography.titleSmall, color = titleInk, adjustInk = !useThemeInk)
+                Text(body, style = MaterialTheme.typography.bodySmall, color = bodyInk, adjustInk = !useThemeInk)
                 extra?.invoke(this)
             }
         }
