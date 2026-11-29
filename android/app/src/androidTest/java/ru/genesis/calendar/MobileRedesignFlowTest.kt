@@ -181,13 +181,14 @@ class MobileRedesignFlowTest {
         openDrawer()
         compose.onNodeWithTag(route.tag).performScrollTo().performClick()
         drawerClosed()
-        if (route.page in listOf("Календарь", "Сакральное") && route.section != null)
-            compose.onNodeWithTag("submenu-${route.section}").performClick()
-        if (route.page == "Проекты" && exists("submenu-personal"))
-            compose.onNodeWithTag("submenu-personal").performClick()
+        if (route.page == "Календарь" && route.section == "year")
+            compose.onNodeWithTag("calendar-view-switch").performClick()
+        if (route.page == "Сакральное" && route.section != null) {
+            val title = if (route.section == "theokyklos") "Оракул · Теокиклос" else "Оракул · Стойхейон"
+            if (text("workspace-title") != title) compose.onNodeWithTag("oracle-view-switch").performClick()
+        }
         val expectedTitle = when (route.page) {
             "Календарь" -> "Календарь"
-            "Проекты" -> "Личные дела"
             "Сакральное" -> if (route.section == "theokyklos") "Оракул · Теокиклос" else "Оракул · Стойхейон"
             "Настройки" -> "Настройки\n${route.title.removePrefix("Настройки ")}"
             else -> route.title
@@ -269,6 +270,14 @@ class MobileRedesignFlowTest {
         compose.onNodeWithTag("today-habits-open").performScrollTo()
         verifyPair(calendarCreate, bounds("today-habits-open"))
         capture("340-calendar-matched-actions")
+        compose.onNodeWithTag("calendar-view-switch").performClick()
+        await("calendar-year-solar-card")
+        val navigation = bounds("calendar-year-navigation-card")
+        val solar = bounds("calendar-year-solar-card")
+        assertEquals(navigation.left, solar.left, 1f)
+        assertEquals(navigation.right, solar.right, 1f)
+        assertEquals(navigation.bottom, solar.top, 1f)
+        capture("340-calendar-year-flush-header")
     }
 
     @Test fun sharedCalendarHeaderAndAlwaysVisibleDayKnowledge() {
