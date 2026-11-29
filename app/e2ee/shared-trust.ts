@@ -45,8 +45,13 @@ export class E2eeSharedTrust{
   await this.#document.write({...view.document,scopes});await this.#document.flush();
  });this.#serial=task;return task;
  }
- async open(scopeId:string){assertTechnical(scopeId);const account=requirePrivateAccount(this.ownerId),trust=(await this.list()).find(row=>row.scopeId===scopeId);
-  if(!trust)throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');account.requireOpen();
-  return account.openScope({scopeId,kind:trust.kind,resourceId:trust.resourceId,state:'active'},trust.authority,trust.ownerId);
+ async #openMatching(matches:(row:SharedScopeTrust)=>boolean){
+  const account=requirePrivateAccount(this.ownerId),candidates=(await this.list()).filter(matches);
+  account.requireOpen();
+  if(candidates.length!==1)throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');
+  const {scopeId,kind,resourceId,authority,ownerId}=candidates[0];
+  return account.openScope({scopeId,kind,resourceId,state:'active'},authority,ownerId);
  }
+ async open(scopeId:string){assertTechnical(scopeId);return this.#openMatching(row=>row.scopeId===scopeId);}
+ async openResource(kind:'project'|'space',resourceId:string){assertTechnical(resourceId);return this.#openMatching(row=>row.kind===kind&&row.resourceId===resourceId);}
 }

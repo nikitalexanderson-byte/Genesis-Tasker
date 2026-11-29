@@ -93,11 +93,11 @@ class WebSharedLive{
  }
 }
 async function open(ownerId:string,kind:'project'|'space',resourceId:string){
- const account=requirePrivateAccount(ownerId),trust=new E2eeSharedTrust(ownerId),scopes=await trust.list();account.requireOpen();
- const candidates=scopes.filter(row=>row.kind===kind&&row.resourceId===resourceId);if(candidates.length!==1)throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');
- const candidate=candidates[0];await trust.open(candidate.scopeId);account.requireOpen();let cache=models.get(account);if(!cache){cache=new Map();models.set(account,cache);}
- const existing=cache.get(candidate.scopeId);if(existing)return existing;const {records}=await account.sharedRecords(candidate.scopeId,kind,resourceId);account.requireOpen();
- const concurrent=cache.get(candidate.scopeId);if(concurrent)return concurrent;const value=new WebSharedLive(account,records);cache.set(candidate.scopeId,value);return value;
+ const account=requirePrivateAccount(ownerId),{directory}=await new E2eeSharedTrust(ownerId).openResource(kind,resourceId);account.requireOpen();
+ const {scopeId}=directory;
+ let cache=models.get(account);if(!cache){cache=new Map();models.set(account,cache);}
+ const existing=cache.get(scopeId);if(existing)return existing;const {records}=await account.sharedRecords(scopeId,kind,resourceId);account.requireOpen();
+ const concurrent=cache.get(scopeId);if(concurrent)return concurrent;const value=new WebSharedLive(account,records);cache.set(scopeId,value);return value;
 }
 /** Resolve the actual CURRENT resource through normal trust and membership.
  * Archive scope IDs never select a cached writer or supply authorization. */
