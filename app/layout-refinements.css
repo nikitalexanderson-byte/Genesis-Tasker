@@ -1288,7 +1288,7 @@ html[data-genesis-theme] .genesis-app .task-editor-actions > .task-editor-action
   height: 48px;
   min-height: 48px;
   padding: 8px;
-  border: 1px solid transparent;
+  border: 1px solid var(--task-action-border, transparent);
   border-radius: var(--ui-radius);
   color: var(--task-action-ink);
   background: var(--task-action-fill);
@@ -1300,7 +1300,11 @@ html[data-genesis-theme] .genesis-app .task-editor-actions > .task-editor-action
 .genesis-app .task-editor-action-transfer { --task-action-fill: var(--teal); --task-action-ink: var(--white); }
 .genesis-app .task-editor-action-cancel { --task-action-fill: color-mix(in srgb, var(--ink) 10%, var(--surface)); --task-action-ink: var(--ink); }
 .genesis-app .task-editor-action-save { --task-action-fill: var(--gold-light); --task-action-ink: var(--palette-accent, #12241c); }
-html[data-genesis-theme="standart-dark"] .genesis-app .task-editor-action-delete { --task-action-fill: var(--dark-danger, #ed9b8a); --task-action-ink: var(--palette-accent, #12241c); }
+html[data-genesis-theme="standart-dark"] .genesis-app .task-editor-action-delete {
+  --task-action-fill: var(--dark-danger-surface);
+  --task-action-ink: var(--dark-danger);
+  --task-action-border: color-mix(in srgb, var(--dark-danger) 56%, var(--dark-danger-surface));
+}
 html[data-genesis-theme] .genesis-app .task-editor-action:not(:disabled):hover { background: color-mix(in srgb, var(--task-action-fill) 90%, var(--task-action-ink)); }
 html[data-genesis-theme] .genesis-app .task-editor-action:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 html[data-genesis-theme] .genesis-app .task-editor-action:disabled { opacity: .5; cursor: not-allowed; }

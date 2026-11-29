@@ -136,3 +136,9 @@ RewriteRule . index.html [L]
     Header set Cache-Control "public, max-age=300, must-revalidate"
   </IfModule>
 </FilesMatch>
+<Files "GENESIS-Android-Native-3.3.8.apk">
+  <IfModule mod_headers.c>
+    Header set Content-Disposition "attachment; filename=GENESIS-Android-Native-3.3.8.apk"
+    Header set Cache-Control "public, max-age=604800, immutable"
+  </IfModule>
+</Files>

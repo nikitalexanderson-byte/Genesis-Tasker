@@ -6,12 +6,15 @@ import { pathToFileURL } from 'node:url';
 // The compact transport must reconstruct every source dictionary exactly, including long legal copy.
 const assets = resolve('dist-web/public_html/assets');
 const files = await readdir(assets);
+const entryHtml = await readFile(resolve('dist-web/public_html/index.html'), 'utf8');
+assert.doesNotMatch(entryHtml, /<link\b[^>]*\bhref="[^"]*\/locale-(?:ui-|parts-ui-)[^"]+\.js"/i,
+  'Workspace language dictionaries must stay out of the initial document preload list');
 async function verifyDictionary(chunkName, source) {
   const chunks = files.filter(name => name.startsWith(`${chunkName}-`) && name.endsWith('.js'));
   assert.equal(chunks.length, 1, `Missing or ambiguous transport for ${source}`);
   const expected = JSON.parse(await readFile(source, 'utf8'));
   const exports = await import(pathToFileURL(resolve(assets, chunks[0])).href);
-  const actual = Object.values(exports).find(value => value && typeof value === 'object' && Object.hasOwn(value, Object.keys(expected)[0]));
+  const actual = Object.values(exports).map(value => value?.default ?? value).find(value => value && typeof value === 'object' && Object.hasOwn(value, Object.keys(expected)[0]));
   assert.deepEqual(actual, expected, `Built dictionary differs from ${source}`);
 }
 

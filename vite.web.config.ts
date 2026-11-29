@@ -85,6 +85,17 @@ function compactLocaleTransport() {
 
 const localeTransport = compactLocaleTransport();
 
+const webLocaleSources: Plugin = {
+  name: "genesis-web-locale-sources",
+  enforce: "pre",
+  resolveId(source, importer) {
+    if (source === "./i18n-locale-sources" && importer &&
+        path.normalize(importer) === path.join(projectRoot, "app", "i18n.ts")) {
+      return path.join(projectRoot, "web", "i18n-locale-sources.ts");
+    }
+  },
+};
+
 function publicLegalDocuments(): Plugin {
   const escape = (text: string) => text.replace(/[&<>"']/g, (character) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -203,7 +214,7 @@ export default defineConfig({
   root: path.join(projectRoot, "web"),
   base,
   publicDir: path.join(projectRoot, "public"),
-  plugins: [localeTransport.plugin, react(), offlinePrecacheManifest(base), publicLegalDocuments(), advicePublicAssets(projectRoot)],
+  plugins: [webLocaleSources, localeTransport.plugin, react(), offlinePrecacheManifest(base), publicLegalDocuments(), advicePublicAssets(projectRoot)],
   define: {
     "process.env.NEXT_PUBLIC_GENESIS_MINDMAPS": JSON.stringify(process.env.GENESIS_MINDMAPS === "true" ? "true" : "false"),
     "process.env.NEXT_PUBLIC_GENESIS_API_URL": JSON.stringify(apiUrl),

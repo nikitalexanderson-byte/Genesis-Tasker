@@ -384,12 +384,24 @@ const REQUIRED_SHELL = [...new Set([...CORE, ...PRECACHE.map((path) => new URL(p
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll(REQUIRED_SHELL.map((url) => new Request(url, { cache: "reload" })));
+    const batchSize = 12;
+    for (let offset = 0; offset < REQUIRED_SHELL.length; offset += batchSize) {
+      const batch = REQUIRED_SHELL.slice(offset, offset + batchSize).map((url) => {
+        // Hashed bundles can reuse bytes already fetched by the opening page.
+        const cache = new URL(url).pathname.startsWith(ASSETS_PATH) ? "default" : "reload";
+        return new Request(url, { cache });
+      });
+      await cache.addAll(batch);
+    }
     // SPA fallback can return HTTP 200 HTML while hashed assets are being deployed.
     // Such a response must never become an installed offline JavaScript module.
     for (const url of REQUIRED_SHELL.filter((url) => new URL(url).pathname.startsWith(ASSETS_PATH))) {
       const response = await cache.match(url);
-      if (!response || response.headers.get("Content-Type")?.includes("text/html")) {
+      if (response && !response.headers.get("Content-Type")?.includes("text/html")) continue;
+      await cache.delete(url);
+      await cache.addAll([new Request(url, { cache: "reload" })]);
+      const fresh = await cache.match(url);
+      if (!fresh || fresh.headers.get("Content-Type")?.includes("text/html")) {
         await cache.delete(url);
         throw new Error("GENESIS asset precache received an HTML fallback");
       }

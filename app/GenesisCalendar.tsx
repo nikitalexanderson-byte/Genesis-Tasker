@@ -275,6 +275,7 @@ import {
   translateText,
   type Language,
   useDocumentLanguage,
+  useReadyLanguage,
 } from "./i18n";
 import {
   buildRecurrenceDates,
@@ -1227,7 +1228,7 @@ function DayRhythmPanel({ timeFormat }: { timeFormat: TimeFormat }) {
   );
 }
 
-export function GenesisCalendar() {
+export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => void } = {}) {
   const mobileLayout = useMobileLayout();
   const compactHeader = useCompactHeader();
   const compactHeaderRef = useHeaderControlSize(compactHeader);
@@ -1236,7 +1237,7 @@ export function GenesisCalendar() {
   const initial = useMemo(() => getSacredDate(new Date()), []);
   const [preferredLanguage, setLanguage] = useState<Language>(browserLanguage);
   const [linkLanguage, setLinkLanguage] = useState(linkedPageLanguage);
-  const language = linkLanguage ?? preferredLanguage;
+  const language = useReadyLanguage(linkLanguage ?? preferredLanguage);
   const [today, setToday] = useState(() => new Date());
   const [view, setView] = useState<ViewName>("today");
   const [requestedTheokyklosSector, setRequestedTheokyklosSector] = useState<SacredPracticeSectorId | null>(null);
@@ -1382,6 +1383,10 @@ export function GenesisCalendar() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("loading");
   const [syncError, setSyncError] = useState("");
   const [workspaceReadyOwner, setWorkspaceReadyOwner] = useState<string | null>(null);
+  const startupOwner = cloudUser?.uid;
+  useEffect(() => {
+    if (hydrated && authResolved && (!startupOwner || workspaceReadyOwner === startupOwner)) onStartupReady?.();
+  }, [authResolved, hydrated, onStartupReady, startupOwner, workspaceReadyOwner]);
   const [workspaceRecoveryKey, setWorkspaceRecoveryKey] = useState<string | null>(null);
   const [notificationHeaderTarget, setNotificationHeaderTarget] = useState<HTMLDivElement | null>(null);
   const loadLocalWorkspace = (key: string) => {
@@ -1543,7 +1548,8 @@ export function GenesisCalendar() {
   const projectEditorDialogRef = useDialogAccessibility<HTMLFormElement>(() => setEditingProject(null), Boolean(editingProject));
   const themeAccountId = cloudUser?.uid ?? null;
   useMoonReminders(themeAccountId, language === "en");
-  useDocumentLanguage(legalPage ? browserLanguage() : language);
+  const documentLanguage = useReadyLanguage(legalPage ? browserLanguage() : language);
+  useDocumentLanguage(documentLanguage);
 
   useEffect(() => {
     cloudUserRef.current = accountUser;
@@ -2372,6 +2378,7 @@ export function GenesisCalendar() {
     let loadedUserId = "";
     let workspaceReady = false;
     let loadedCalendarConnected = false;
+    let calendarReconnect: symbol | undefined;
     const startCloudTasks = (user: GenesisUser) => {
       stopTasks?.();
       stopTasks = observeCloudTasks(
@@ -2398,9 +2405,10 @@ export function GenesisCalendar() {
     const stopUser = observeGenesisUser((user, readOrder) => {
       if (privateDeviceAccessBlocked()) user = null;
       setAuthResolved(true);
-      setSyncError("");
 
       if (!user) {
+        setSyncError("");
+        calendarReconnect = undefined;
         latestCalendarWrite.current = null;
         setAuthResolved(true);
         workspaceReady = false;
@@ -2442,27 +2450,48 @@ export function GenesisCalendar() {
       }
       if (loadedUserId === user.uid) {
         if (!workspaceReady) return;
-        if (!loadedCalendarConnected && (user.calendarConnected)) {
-          loadedCalendarConnected = true;
+        if (usesPrivateProductStorage(user.uid)) return;
+        if (!user.calendarConnected) {
+          if (loadedCalendarConnected || calendarReconnect) {
+            calendarReconnect = undefined;
+            loadedCalendarConnected = false;
+            stopTasks?.();
+            stopTasks = undefined;
+            setSyncError("");
+            setSyncStatus("local");
+          }
+        } else if (!loadedCalendarConnected && !calendarReconnect) {
+          const attempt = Symbol();
+          calendarReconnect = attempt;
+          const isCurrent = () => active && loadedUserId === user.uid && calendarReconnect === attempt;
+          setSyncError("");
           setSyncStatus("syncing");
           void mergeLocalWorkspace(user.uid, {
             tasks: tasksRef.current, projects: projectsRef.current,
             categories: categoriesRef.current, taskListLinks: taskListLinksRef.current,
             taskLists: taskListsRef.current, ...habitWorkspaceRef.current,
-          }).then(() => {
-            if (active && loadedUserId === user.uid) startCloudTasks(user);
+          }).then((workspace) => {
+            if (!isCurrent()) return;
+            if (workspace?.user.calendarConnected === false) {
+              setSyncStatus("local");
+              return;
+            }
+            startCloudTasks(user);
+            loadedCalendarConnected = true;
+            setSyncError(workspace?.syncWarning ?? "");
+            setSyncStatus(workspace?.syncWarning ? "error" : "synced");
           }).catch((error: Error) => {
-            if (!active) return;
+            if (!isCurrent()) return;
             setSyncError(error.message);
             setSyncStatus(navigator.onLine ? "error" : "offline");
+          }).finally(() => {
+            if (calendarReconnect === attempt) calendarReconnect = undefined;
           });
-        } else if (loadedCalendarConnected && !user.calendarConnected&&!usesPrivateProductStorage(user.uid)) {
-          loadedCalendarConnected = false;
-          stopTasks?.();
-          stopTasks = undefined;
         }
         return;
       }
+      calendarReconnect = undefined;
+      setSyncError("");
       stopTasks?.();
       stopTasks = undefined;
       stopWorkspace?.();
@@ -2535,6 +2564,7 @@ export function GenesisCalendar() {
           setNewProjectCategory(nextCategories[0]?.id ?? "");
           workspaceReady = true;
           setWorkspaceReadyOwner(user.uid);
+          loadedCalendarConnected = workspace.user.calendarConnected;
           setCloudUser({
             ...workspace.user, language: effectiveLanguage,
             calendarMode: calendarForRead(workspace.user, workspaceReadOrder),
