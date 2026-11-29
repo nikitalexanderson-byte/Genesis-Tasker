@@ -140,14 +140,16 @@ class AppLockEntryTest {
                     .format(android.icu.util.Measure(1, android.icu.util.MeasureUnit.MINUTE))
                 tap(By.text(immediate))
                 tap(By.text(oneMinute))
-                assertTrue(settings.getInt("timeoutMinutes", 0) == 1)
+                instrumentation.waitForIdleSync()
+                assertTrue("One-minute option persisted", settings.getInt("timeoutMinutes", 0) == 1)
                 returnFromRecents()
                 grantedSettings()
                 fingerprint()
                 grantedSettings()
                 tap(By.text(oneMinute))
                 tap(By.text(immediate))
-                assertTrue(settings.getInt("timeoutMinutes", -1) == 0)
+                instrumentation.waitForIdleSync()
+                assertTrue("Immediate option persisted", settings.getInt("timeoutMinutes", -1) == 0)
             }
 
             tap(By.text(copy.lockNow))

@@ -30,6 +30,25 @@ class TaskerDrawerTest {
     private val dark get() = args.getString("genesisDark") == "true"
     private val font get() = args.getString("genesisFontScale")?.toFloatOrNull() ?: 1f
 
+    @Test fun oneTapLeavesTheDrawerOpenAndDoubleTapRequestsLock() {
+        var lockRequests = 0
+        compose.setContent {
+            MaterialTheme {
+                MobileWorkspaceShell("Сегодня", null, emptyList(), "", true,
+                    onNavigate = {}, actions = {}, onBrandDoubleTap = { lockRequests++ }) {
+                    Text("Synthetic workspace")
+                }
+            }
+        }
+        compose.onNodeWithTag("workspace-menu").performClick()
+        val logo = compose.onNodeWithTag("drawer-brand-logo").assertIsDisplayed()
+        logo.performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(400)
+        compose.runOnIdle { assertEquals(0, lockRequests) }
+        logo.performTouchInput { doubleClick() }
+        compose.runOnIdle { assertEquals(1, lockRequests) }
+    }
+
     @Test fun everyLanguageFitsAndRefreshBelongsToAccount() {
         var language by mutableStateOf("ru")
         var refreshes = 0

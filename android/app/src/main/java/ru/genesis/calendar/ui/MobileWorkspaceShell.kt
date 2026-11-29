@@ -126,7 +126,7 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         val logoAction = if (onBrandDoubleTap == null) Modifier else
                             Modifier.pointerInput(Unit) { detectTapGestures(onDoubleTap = { brandDoubleTap?.invoke() }) }
-                        Box(Modifier.size(48.dp).then(logoAction).testTag("drawer-brand-logo"),
+                        Box(Modifier.size(48.dp).then(logoAction),
                             contentAlignment = Alignment.Center) {
                             GenesisBrandLogo(Modifier.size(36.dp))
                         }
