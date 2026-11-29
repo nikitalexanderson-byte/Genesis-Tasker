@@ -24,7 +24,6 @@ class CalendarTaskActionsTest {
         compose.onNodeWithTag("workspace-menu").performClick()
         compose.onNodeWithTag("drawer-$page-root").performScrollTo().performClick()
         compose.waitUntil(5_000) { !compose.onNodeWithTag("workspace-drawer").isDisplayed() }
-        if (page == "Календарь") compose.onNodeWithTag("submenu-month").performClick()
         if (page == "Проекты" && compose.onAllNodesWithTag("submenu-personal").fetchSemanticsNodes().isNotEmpty())
             compose.onNodeWithTag("submenu-personal").performClick()
     }

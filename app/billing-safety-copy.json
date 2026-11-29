@@ -1,5 +1,6 @@
 {
   "ru": {
+    "playReferencePrices": "Цены указаны для справки. Итоговую сумму перед покупкой показывает Google Play.",
     "lifetimeCreditUnavailable": "Переход на пожизненный доступ с зачётом остатка временно недоступен. Полная сумма автоматически не списывается.",
     "quoteError": "Не удалось рассчитать сумму. Обновите расчёт перед оплатой.",
     "currencyCreditUnavailable": "Зачёт между разными валютами пока недоступен. Полная стоимость не подставляется автоматически.",
@@ -19,6 +20,7 @@
     "paddleWebsiteError": "Не удалось открыть браузер. Проверьте, что браузер установлен."
   },
   "en": {
+    "playReferencePrices": "Prices are for reference. Google Play shows the final price before purchase.",
     "lifetimeCreditUnavailable": "Upgrading to lifetime access with unused-period credit is temporarily unavailable. The full price will not be charged automatically.",
     "quoteError": "Could not calculate the amount. Refresh the quote before payment.",
     "currencyCreditUnavailable": "Credit between different currencies is currently unavailable. The full price will not be substituted automatically.",
@@ -38,6 +40,7 @@
     "paddleWebsiteError": "Could not open the browser. Check that you have a browser installed."
   },
   "el": {
+    "playReferencePrices": "Οι τιμές είναι ενδεικτικές. Το Google Play εμφανίζει την τελική τιμή πριν από την αγορά.",
     "lifetimeCreditUnavailable": "Η μετάβαση σε ισόβια πρόσβαση με συμψηφισμό του υπολοίπου δεν είναι προσωρινά διαθέσιμη. Δεν θα χρεωθεί αυτόματα ολόκληρο το ποσό.",
     "quoteError": "Δεν ήταν δυνατός ο υπολογισμός του ποσού. Ανανεώστε τον υπολογισμό πριν από την πληρωμή.",
     "currencyCreditUnavailable": "Ο συμψηφισμός μεταξύ διαφορετικών νομισμάτων δεν είναι προς το παρόν διαθέσιμος. Δεν θα αντικατασταθεί αυτόματα από την πλήρη τιμή.",
@@ -57,6 +60,7 @@
     "paddleWebsiteError": "Δεν ήταν δυνατό να ανοίξει το πρόγραμμα περιήγησης. Βεβαιωθείτε ότι έχετε εγκαταστήσει ένα πρόγραμμα περιήγησης."
   },
   "de": {
+    "playReferencePrices": "Die Preise dienen zur Orientierung. Google Play zeigt den endgültigen Preis vor dem Kauf an.",
     "lifetimeCreditUnavailable": "Der Wechsel zu lebenslangem Zugang mit Anrechnung des Restguthabens ist vorübergehend nicht verfügbar. Der volle Preis wird nicht automatisch berechnet.",
     "quoteError": "Der Betrag konnte nicht berechnet werden. Aktualisieren Sie die Berechnung vor der Zahlung.",
     "currencyCreditUnavailable": "Eine Gutschrift zwischen verschiedenen Währungen ist derzeit nicht möglich. Der volle Preis wird nicht automatisch eingesetzt.",
@@ -76,6 +80,7 @@
     "paddleWebsiteError": "Der Browser konnte nicht geöffnet werden. Prüfen Sie, ob ein Browser installiert ist."
   },
   "fr": {
+    "playReferencePrices": "Les prix sont indicatifs. Google Play affiche le prix final avant l’achat.",
     "lifetimeCreditUnavailable": "Le passage à un accès à vie avec déduction du crédit restant est temporairement indisponible. Le prix total ne sera pas débité automatiquement.",
     "quoteError": "Impossible de calculer le montant. Actualisez le calcul avant de payer.",
     "currencyCreditUnavailable": "Le transfert de crédit entre différentes devises est actuellement indisponible. Le prix total ne sera pas appliqué automatiquement.",
@@ -95,6 +100,7 @@
     "paddleWebsiteError": "Impossible d’ouvrir le navigateur. Vérifiez qu’un navigateur est installé."
   },
   "es": {
+    "playReferencePrices": "Los precios son orientativos. Google Play muestra el precio final antes de la compra.",
     "lifetimeCreditUnavailable": "El cambio al acceso de por vida con descuento del saldo restante no está disponible temporalmente. No se cobrará el precio completo automáticamente.",
     "quoteError": "No se pudo calcular el importe. Actualiza el cálculo antes de pagar.",
     "currencyCreditUnavailable": "El saldo no puede aplicarse entre distintas monedas por ahora. No se sustituirá automáticamente por el precio completo.",
@@ -114,6 +120,7 @@
     "paddleWebsiteError": "No se pudo abrir el navegador. Comprueba que tienes un navegador instalado."
   },
   "it": {
+    "playReferencePrices": "I prezzi sono indicativi. Google Play mostra il prezzo finale prima dell’acquisto.",
     "lifetimeCreditUnavailable": "Il passaggio all’accesso a vita con accredito del periodo non utilizzato è temporaneamente indisponibile. Il prezzo intero non verrà addebitato automaticamente.",
     "quoteError": "Impossibile calcolare l’importo. Aggiorna il calcolo prima del pagamento.",
     "currencyCreditUnavailable": "Al momento non è possibile utilizzare il credito tra valute diverse. Il prezzo intero non verrà applicato automaticamente.",
@@ -133,6 +140,7 @@
     "paddleWebsiteError": "Impossibile aprire il browser. Verifica che sia installato un browser."
   },
   "pt": {
+    "playReferencePrices": "Os preços são indicativos. O Google Play mostra o preço final antes da compra.",
     "lifetimeCreditUnavailable": "A mudança para acesso vitalício com abatimento do saldo restante está temporariamente indisponível. O valor integral não será cobrado automaticamente.",
     "quoteError": "Não foi possível calcular o valor. Atualize o cálculo antes de pagar.",
     "currencyCreditUnavailable": "No momento, não é possível usar crédito entre moedas diferentes. O preço integral não será aplicado automaticamente.",
@@ -152,6 +160,7 @@
     "paddleWebsiteError": "Não foi possível abrir o navegador. Verifique se tem um navegador instalado."
   },
   "pl": {
+    "playReferencePrices": "Ceny mają charakter orientacyjny. Google Play wyświetli ostateczną cenę przed zakupem.",
     "lifetimeCreditUnavailable": "Przejście na dostęp dożywotni z zaliczeniem niewykorzystanego salda jest chwilowo niedostępne. Pełna kwota nie zostanie pobrana automatycznie.",
     "quoteError": "Nie udało się obliczyć kwoty. Odśwież wycenę przed płatnością.",
     "currencyCreditUnavailable": "Zaliczenie salda między różnymi walutami jest obecnie niedostępne. Pełna cena nie zostanie podstawiona automatycznie.",
@@ -171,6 +180,7 @@
     "paddleWebsiteError": "Nie udało się otworzyć przeglądarki. Sprawdź, czy masz zainstalowaną przeglądarkę."
   },
   "sr": {
+    "playReferencePrices": "Цене су информативне. Google Play приказује коначну цену пре куповине.",
     "lifetimeCreditUnavailable": "Прелазак на доживотни приступ уз урачунавање преосталог износа привремено није доступан. Пуна цена неће бити аутоматски наплаћена.",
     "quoteError": "Није могуће израчунати износ. Освежите обрачун пре плаћања.",
     "currencyCreditUnavailable": "Урачунавање износа између различитих валута тренутно није доступно. Пуна цена неће бити аутоматски примењена.",
@@ -190,6 +200,7 @@
     "paddleWebsiteError": "Прегледач није могао да се отвори. Проверите да ли имате инсталиран прегледач."
   },
   "uk": {
+    "playReferencePrices": "Ціни наведено для довідки. Остаточну ціну перед покупкою показує Google Play.",
     "lifetimeCreditUnavailable": "Перехід на довічний доступ із зарахуванням залишку тимчасово недоступний. Повна сума автоматично не списується.",
     "quoteError": "Не вдалося розрахувати суму. Оновіть розрахунок перед оплатою.",
     "currencyCreditUnavailable": "Зарахування між різними валютами поки недоступне. Повна вартість не підставляється автоматично.",
@@ -209,6 +220,7 @@
     "paddleWebsiteError": "Не вдалося відкрити браузер. Перевірте, чи встановлено браузер."
   },
   "zh": {
+    "playReferencePrices": "价格仅供参考。Google Play 会在购买前显示最终价格。",
     "lifetimeCreditUnavailable": "暂时无法使用剩余金额抵扣升级为终身访问。系统不会自动收取全额费用。",
     "quoteError": "无法计算金额。请在付款前刷新报价。",
     "currencyCreditUnavailable": "暂时无法跨币种抵扣余额。系统不会自动改为全价。",
@@ -228,6 +240,7 @@
     "paddleWebsiteError": "无法打开浏览器。请确认已安装浏览器。"
   },
   "tr": {
+    "playReferencePrices": "Fiyatlar bilgilendirme amaçlıdır. Google Play, son fiyatı satın almadan önce gösterir.",
     "lifetimeCreditUnavailable": "Kalan tutarı mahsup ederek ömür boyu erişime yükseltme geçici olarak kullanılamıyor. Tam ücret otomatik olarak alınmayacak.",
     "quoteError": "Tutar hesaplanamadı. Ödeme yapmadan önce hesaplamayı yenileyin.",
     "currencyCreditUnavailable": "Farklı para birimleri arasında bakiye mahsup işlemi şu anda kullanılamıyor. Tam fiyat otomatik olarak uygulanmayacak.",
@@ -247,6 +260,7 @@
     "paddleWebsiteError": "Tarayıcı açılamadı. Yüklü bir tarayıcı olup olmadığını kontrol edin."
   },
   "ja": {
+    "playReferencePrices": "表示価格は参考価格です。購入前に Google Play で最終価格が表示されます。",
     "lifetimeCreditUnavailable": "未使用期間の残額を充当して永久アクセスへ変更する機能は、一時的に利用できません。全額が自動的に請求されることはありません。",
     "quoteError": "金額を計算できませんでした。支払い前に見積もりを更新してください。",
     "currencyCreditUnavailable": "現在、異なる通貨間で残額を充当することはできません。全額料金に自動で切り替わることはありません。",
@@ -266,6 +280,7 @@
     "paddleWebsiteError": "ブラウザを開けませんでした。ブラウザがインストールされているか確認してください。"
   },
   "he": {
+    "playReferencePrices": "המחירים מוצגים לעיון. המחיר הסופי יוצג ב-Google Play לפני הרכישה.",
     "lifetimeCreditUnavailable": "השדרוג לגישה לכל החיים בזיכוי על התקופה שלא נוצלה אינו זמין זמנית. המחיר המלא לא ייגבה אוטומטית.",
     "quoteError": "לא ניתן לחשב את הסכום. יש לרענן את הצעת המחיר לפני התשלום.",
     "currencyCreditUnavailable": "כרגע אי אפשר לקזז זיכוי בין מטבעות שונים. המחיר המלא לא יחליף אוטומטית את הסכום לאחר הזיכוי.",
@@ -285,6 +300,7 @@
     "paddleWebsiteError": "לא ניתן לפתוח את הדפדפן. יש לבדוק שמותקן במכשיר דפדפן."
   },
   "ar": {
+    "playReferencePrices": "الأسعار المعروضة استرشادية. يعرض Google Play السعر النهائي قبل الشراء.",
     "lifetimeCreditUnavailable": "الترقية إلى وصول مدى الحياة مع خصم رصيد المدة غير المستخدمة غير متاحة مؤقتًا. لن يُحصّل السعر الكامل تلقائيًا.",
     "quoteError": "تعذّر حساب المبلغ. حدّث عرض السعر قبل الدفع.",
     "currencyCreditUnavailable": "لا يمكن حاليًا احتساب الرصيد بين عملتين مختلفتين. ولن يُستعاض تلقائيًا عن المبلغ بعد الخصم بالسعر الكامل.",
@@ -304,6 +320,7 @@
     "paddleWebsiteError": "تعذّر فتح المتصفح. تحقّق من وجود متصفح مثبّت على جهازك."
   },
   "ko": {
+    "playReferencePrices": "표시된 가격은 참고용입니다. 최종 가격은 구매 전에 Google Play에 표시됩니다.",
     "lifetimeCreditUnavailable": "미사용 기간의 금액을 차감해 평생 이용권으로 업그레이드하는 기능은 일시적으로 이용할 수 없습니다. 정가가 자동 청구되지는 않습니다.",
     "quoteError": "금액을 계산할 수 없습니다. 결제 전에 견적을 새로고침하세요.",
     "currencyCreditUnavailable": "현재 서로 다른 통화 간에는 잔여 금액을 상계할 수 없습니다. 결제 금액이 정가로 자동 대체되지는 않습니다.",
@@ -323,6 +340,7 @@
     "paddleWebsiteError": "브라우저를 열 수 없습니다. 기기에 브라우저가 설치되어 있는지 확인하세요."
   },
   "nl": {
+    "playReferencePrices": "De prijzen zijn indicatief. Google Play toont de definitieve prijs vóór aankoop.",
     "lifetimeCreditUnavailable": "Upgraden naar levenslange toegang met verrekening van de ongebruikte periode is tijdelijk niet mogelijk. De volledige prijs wordt niet automatisch in rekening gebracht.",
     "quoteError": "Kan het bedrag niet berekenen. Vernieuw de prijsopgave voordat je betaalt.",
     "currencyCreditUnavailable": "Verrekening tussen verschillende valuta is momenteel niet mogelijk. Het te betalen bedrag wordt niet automatisch vervangen door de volledige prijs.",

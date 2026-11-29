@@ -37,6 +37,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -46,6 +47,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -292,6 +295,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
     var requestedHeroPath by rememberSaveable { mutableStateOf(false) }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var transferTask by remember { mutableStateOf<LocalTask?>(null) }
+    var sharedTransferEpoch by remember { mutableIntStateOf(0) }
     var creating by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(activeAdviceRequest?.nonce) {
         if (activeAdviceRequest != null) { tab = "Сегодня"; creating = false; editId = null }
@@ -617,6 +621,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                     genesisTranslate("Защищенная локальная копия.").trimEnd('.')) else null,
                 calendarMode = prefs.display,
                 gesturesEnabled = !mindmapsOpen,
+                onBrandDoubleTap = deviceAppLock?.takeIf { it.enabled }?.let { it::lockNow },
                 onNavigate = { destination ->
                     if (destination.page == "Календарь") {
                         calendarEntryRequest++
@@ -656,6 +661,10 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                     WorkspaceAccountRefreshButton(genesisTranslate(if (refreshBusy)
                         "Получаем изменения с сервера…" else "$saveStatus. Обновить аккаунт"),
                         enabled = !refreshBusy, onClick = { if (!testWorkspace) authController.refresh() })
+                    WorkspaceHeaderButton(appLockCopy(language).lockNow, "drawer-lock-now",
+                        enabled = deviceAppLock?.enabled == true, onClick = { deviceAppLock?.lockNow() }) {
+                        GenesisLucideIcon("lock-keyhole", Modifier.size(22.dp))
+                    }
                 }, footerDetails = {
                     if (prefs.updateRemindersEnabled) AndroidUpdateBanner(compact = true)
                     updateCheckMessage?.let { WorkspaceStatusNotice(it,
@@ -740,21 +749,34 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                         onHeroPathOpened={requestedHeroPath=false},
                         hiddenSubmenus=uiVisibility.hiddenSubmenus, reminderRequest=openedHabit, diaryRepository=diaryRepository)
                     "Сакральное" -> Column(Modifier.fillMaxSize()) {
-                        val sacredSubmenus = listOf(
-                            SubmenuItem("stoicheion", if (prefs.language == "en") "Stoicheion" else "Стойхейон"),
-                            SubmenuItem("theokyklos", if (prefs.language == "en") "Theokyklos" else "Теокиклос"))
-                            .filter { "sacred.${it.id}" !in uiVisibility.hiddenSubmenus &&
-                                it.id !in uiVisibility.hiddenMenuItems }
-                        if (sacredSubmenus.size > 1) ConnectedSubmenu(sacredSubmenus,
-                            visibleSwipeState.sacred, { menuSwipeState.sacred = it },
-                            Modifier.testTag("sacred-submenu"))
-                        if (visibleSwipeState.sacred == "theokyklos")
+                        val pages = listOf("stoicheion", "theokyklos").filter {
+                            "sacred.$it" !in uiVisibility.hiddenSubmenus && it !in uiVisibility.hiddenMenuItems
+                        }
+                        val theokyklos = visibleSwipeState.sacred == "theokyklos"
+                        WorkspaceScreenHeader(
+                            if (theokyklos) "Оракул · Теокиклос" else "Оракул · Стойхейон",
+                            if (theokyklos) "Круг божественных сил" else "Гно · Метэр · Базилея",
+                            actions = {
+                                if (pages.size > 1) WorkspaceHeaderButton(
+                                    if (theokyklos) "Стойхейон" else "Теокиклос", "oracle-view-switch",
+                                    onClick = { menuSwipeState.sacred = if (theokyklos) "stoicheion" else "theokyklos" }) {
+                                    WorkspacePageTransition(theokyklos) { circle ->
+                                        GenesisVectorIcon(if (circle) GenesisPageIcon.THEOKYKLOS else GenesisPageIcon.STOICHEION,
+                                            Modifier.size(24.dp))
+                                    }
+                                }
+                            })
+                        val oracleState = rememberSaveableStateHolder()
+                        WorkspacePageTransition(theokyklos, Modifier.fillMaxSize()) { showCircle ->
+                        oracleState.SaveableStateProvider(showCircle) {
+                        if (showCircle)
                             TheokyklosScreen(app, prefs.input,
                                 onOpenHabits = { requestedSacredHabits = true; tab = "Привычки" },
                                 initialSectorId = requestedTheokyklosSector,
                                 onInitialSectorConsumed = { requestedTheokyklosSector = null },
                                 onOpenStoicheion = { menuSwipeState.sacred = "stoicheion" },
-                                onOpenStoicheionCard = { id -> requestedStoicheionCard = id; menuSwipeState.sacred = "stoicheion" })
+                                onOpenStoicheionCard = { id -> requestedStoicheionCard = id; menuSwipeState.sacred = "stoicheion" },
+                                headerManagedByParent = true)
                         else StoicheionScreen(app, prefs.divinationDisabled,
                             inputCalendarMode = prefs.input,
                             onModelingTask = { request ->
@@ -771,7 +793,9 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                             onOpenTheokyklosSector = { sectorId ->
                                 requestedTheokyklosSector = sectorId
                                 menuSwipeState.sacred = "theokyklos"; tab = "Сакральное"
-                            })
+                            }, headerManagedByParent = true)
+                        }
+                        }
                     }
                     "Проекты" -> Column(Modifier.fillMaxSize()) {
                         val projectSubmenus = listOf(
@@ -958,7 +982,10 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                                 showCreate = "quickCreate" !in uiVisibility.hiddenTodayBlocks,
                                 sharedController = authController.takeIf { sharedProjectsEnabled },
                                 onOpenShared = { openSharedTask(it, edit = false) },
-                                onEditShared = { openSharedTask(it, edit = true) })
+                                onEditShared = { openSharedTask(it, edit = true) },
+                                onTransferToShared = if (sharedProjectsEnabled && !editingTodayBlocks)
+                                    { task -> transferTask = task } else null,
+                                sharedTransferEpoch = sharedTransferEpoch)
                             })
                             add(TodayBlock("habits", "Трекер привычек") { TodayHabitTrackerBlock {
                                 if (habitTrackingEnabled) TodayHabitsContent(app, todayDate, habitWorkspace,
@@ -1030,9 +1057,16 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                 saveError=error, saving=savingTask, initialEntryType=newTaskEntryType)
             if (creatingSharedTask && sharedProjectsEnabled) SharedTaskCreateDialog(authController,prefs.language,
                 onDismiss={creatingSharedTask=false}, onSwitchToPersonal={creatingSharedTask=false;creating=true})
-            transferTask?.let { privateTask ->
-                PersonalTaskTransferDialog(privateTask,authController,authState.accountSettings,prefs.language,
-                    onDismiss={transferTask=null},onMoved={ task ->
+            transferTask?.takeIf { sharedProjectsEnabled }?.let { privateTask ->
+                PersonalTaskTransferDialog(privateTask,authController,authController::publishPrivateTask,
+                    authState.accountSettings,prefs.language,
+                    moveAllowed = !ru.genesis.calendar.security.NativePrivateProducts.isProtected(activeScope),
+                    onDismiss={transferTask=null}, onPublished={ sharedTransferEpoch++ },
+                    beforeMove={ task ->
+                        require(app.workspaceScope == activeScope && app.repository.get(task.id)?.revision == task.revision) {
+                            "Запись изменилась. Откройте её заново."
+                        }
+                    }, onMoved={ task ->
                         require(app.workspaceScope==activeScope) { "Аккаунт изменился. Откройте форму заново." }
                         app.repository.delete(task.id,task.revision)
                     })
@@ -1099,12 +1133,18 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
     onOpenShared: (SharedCalendarEntry) -> Unit = {},
     onEditShared: ((SharedCalendarEntry) -> Unit)? = null,
     onDelete: ((LocalTask) -> Unit)? = null,
-    onMoveTask: ((LocalTask, String) -> Unit)? = null) {
+    onMoveTask: ((LocalTask, String) -> Unit)? = null,
+    onTransferToShared: ((LocalTask) -> Unit)? = null,
+    sharedTransferEpoch: Int = 0) {
     var deleteCandidate by remember { mutableStateOf<LocalTask?>(null) }
+    var sharedBounds by remember { mutableStateOf(Rect.Zero) }
+    val localDragPoint = remember { mutableStateOf<Offset?>(null) }
+    var dragPoint by LocalTodayTaskDragPoint.current ?: localDragPoint
     val personalActions: @Composable ((LocalTask) -> Unit)? =
         if (onDelete != null && onMoveTask != null) { task ->
             TaskDestinationMenu(task, structure, { _, projectId -> onMoveTask(task, projectId) },
-                onEdit = { onOpen(task.id) }, onDelete = { deleteCandidate = task })
+                onEdit = { onOpen(task.id) }, onDelete = { deleteCandidate = task },
+                onMoveToShared = onTransferToShared?.let { transfer -> { transfer(task) } })
         } else null
     val sharedReader = sharedController?.let { controller ->
         rememberSharedTaskListReader(controller).also { reader ->
@@ -1112,12 +1152,15 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
                 .put("completion", "any"), "position", "today:$selected", true, true) {}
         }
     }
+    LaunchedEffect(sharedReader, sharedTransferEpoch) {
+        if (sharedTransferEpoch > 0) sharedReader?.refresh()
+    }
     val hasShared = (sharedReader?.pageState?.value?.optInt("total") ?: 0) > 0
     Card(Modifier.fillMaxWidth().testTag("today-tasks-section"), shape = AffairsLayout.shape,
         colors = CardDefaults.cardColors(containerColor = if (LocalEveningTheme.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(AffairsLayout.gutter), verticalArrangement = Arrangement.spacedBy((10f / 1.5f).dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+                verticalAlignment = Alignment.Top) {
                 TodaySectionIcon(GenesisPageIcon.TASKS, "today-tasks-section-icon")
                 Column(Modifier.weight(1f)) {
                     Text("Задачи дня", style = MaterialTheme.typography.titleLarge)
@@ -1130,15 +1173,24 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
                     Text("Создать")
                 }
             }
-            TodayTaskGroup("Личные", Modifier.testTag("today-personal-tasks"),
+            TodayTaskGroup("${genesisTranslate("Личные")} · ${tasks.size}", Modifier.testTag("today-personal-tasks"),
                 titleModifier = Modifier.testTag("today-personal-tasks-title")) {
             if (tasks.isEmpty()) {
-                TodayTaskEmptyState(if (hasShared) "${genesisTranslate("Личные")} · 0" else
-                    "На сегодня задач нет. Можно оставить день свободным или создать задачу.")
+                TodayTaskEmptyState("На сегодня задач нет. Можно оставить день свободным или создать задачу.")
             } else tasks.forEach { task -> key(task.id) {
                 val actions: @Composable (() -> Unit)? = personalActions?.let { menu -> { menu(task) } }
+                var origin by remember { mutableStateOf(Offset.Zero) }
+                val dragSource = if (onTransferToShared == null || sharedReader == null) Modifier else
+                    Modifier.onGloballyPositioned { origin = it.boundsInRoot().topLeft }
+                        .workspaceDragSource("today-task-${task.id}", onStart = { dragPoint = origin + it },
+                            onMove = { delta -> dragPoint = dragPoint?.plus(delta) },
+                            onFinish = { cancelled ->
+                                val point = dragPoint
+                                dragPoint = null
+                                if (!cancelled && point != null && sharedBounds.contains(point)) onTransferToShared(task)
+                            })
                 TodayTaskRow(task.done, { onOpen(task.id) }, Modifier.testTag("task-${task.id}"),
-                    onComplete = { onComplete(task) }, actions = actions) {
+                    onComplete = { onComplete(task) }, actions = actions, contentModifier = dragSource) {
                             TaskTitle(task, Modifier.testTag("task-title-${task.id}"),
                                 style = MaterialTheme.typography.titleMedium,occurrenceDate=LocalDate.parse(selected))
                             Text("$selected ${timeLabel(task.time, use24)} · Приоритет ${task.priority}" +
@@ -1155,7 +1207,11 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
             } }
             TodayMissedTasksCard(missedTasks, onComplete, onMoveToToday, personalActions)
             }
-            sharedReader?.let { TodaySharedTasks(it, selected, onOpenShared, sharedController, onEditShared) }
+            sharedReader?.let {
+                TodaySharedTasks(it, selected, onOpenShared, sharedController, onEditShared,
+                    modifier = Modifier.onGloballyPositioned { sharedBounds = it.boundsInRoot() },
+                    dropHighlighted = dragPoint?.let(sharedBounds::contains) == true)
+            }
         }
     }
     if (onDelete != null) deleteCandidate?.let { task ->
@@ -1165,10 +1221,11 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
 }
 
 @Composable
-internal fun TodayHabitTrackerBlock(content: @Composable ColumnScope.() -> Unit) {
+internal fun TodayHabitTrackerBlock(contentPadding: androidx.compose.ui.unit.Dp = AffairsLayout.gutter,
+    content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth().testTag("today-habit-tracker-block"), shape = AffairsLayout.shape,
         color = if (LocalEveningTheme.current) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.secondaryContainer) {
-        Column(Modifier.padding(AffairsLayout.gutter), verticalArrangement = Arrangement.spacedBy((10f / 1.5f).dp), content = content)
+        Column(Modifier.padding(contentPadding), verticalArrangement = Arrangement.spacedBy((10f / 1.5f).dp), content = content)
     }
 }
 
@@ -1271,7 +1328,8 @@ internal fun DayHeader(date: LocalDate, mode: CalendarMode, explicitSeasonZone: 
                                     }
                                     moon?.let {
                                         Box(Modifier.size(80.dp).testTag("today-lunar-phase"), contentAlignment = Alignment.Center) {
-                                            MoonPhaseIcon(it.phaseStep, Modifier.testTag("today-lunar-disc"), size = 80.dp)
+                                            MoonPhaseIcon(it.phaseStep, Modifier.testTag("today-lunar-disc"), size = 80.dp,
+                                                litColor = Color(0xffc1a76e))
                                             Text(lunarTriadCopyForDay(it.day).getString("name"),
                                                 Modifier.width(66.dp).testTag("today-lunar-epithet"),
                                                 style = MaterialTheme.typography.labelLarge.copy(

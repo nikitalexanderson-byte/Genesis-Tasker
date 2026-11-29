@@ -102,6 +102,7 @@ class MessagingScreenTest {
         val actions = compose.onNodeWithTag("messaging-actions").fetchSemanticsNode().boundsInRoot
         val calendar = compose.onNodeWithTag("calendar-mode-icon-profane").fetchSemanticsNode().boundsInRoot
         assertTrue(title.right <= actions.left && actions.right <= calendar.left)
+        compose.onNodeWithTag("messaging-actions").performClick()
         compose.onNodeWithTag("messaging-tab-contacts").performClick()
         val search = compose.onNodeWithTag("messaging-contacts-search")
         search.performTextReplacement("Ан")
@@ -131,12 +132,12 @@ class MessagingScreenTest {
     @Test fun inboxChatEncryptedDraftSendAndSecurityCode() {
         compose.setContent { Content() }
         compose.waitUntil(20_000) { repository.state.value.conversations.isNotEmpty() }
-        val tabs = listOf("inbox", "contacts").map { compose.onNodeWithTag("messaging-tab-$it").assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
-        assertTrue("Messaging tabs must have equal widths", kotlin.math.abs(tabs[0].width-tabs[1].width) <= 1f)
-        assertTrue("Messaging tabs must have equal heights", kotlin.math.abs(tabs[0].height-tabs[1].height) <= 1f)
-        val row = compose.onNodeWithTag("messaging-tabs").fetchSemanticsNode().boundsInRoot
-        val density = compose.onNodeWithTag("messaging-tabs").fetchSemanticsNode().layoutInfo.density.density
-        assertTrue("Tabs must span the row with only content padding", tabs.first().left-row.left <= 13*density && row.right-tabs.last().right <= 13*density)
+        compose.onNodeWithTag("messaging-tabs").assertDoesNotExist()
+        compose.onNodeWithTag("messaging-tab-contacts").assertDoesNotExist()
+        compose.onNodeWithText("Анна — длинное имя собеседника").assertExists()
+        compose.onNodeWithTag("messaging-actions").performClick()
+        compose.onNodeWithTag("messaging-tab-contacts").assertIsDisplayed()
+        compose.onNodeWithTag("messaging-tab-inbox").performClick()
         capture("inbox")
         compose.onNodeWithText("Анна — длинное имя собеседника").performClick()
         compose.waitUntil(20_000) { repository.state.value.accepted && compose.onAllNodesWithTag("messaging-composer").fetchSemanticsNodes().isNotEmpty() }

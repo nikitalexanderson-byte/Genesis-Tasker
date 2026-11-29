@@ -75,6 +75,11 @@ import java.util.UUID
             var menu by remember { mutableStateOf(false) }
             WorkspaceHeaderButton(c("actions"), "messenger-actions", onClick={menu=true},menuOpen=menu) { GenesisLucideIcon("ellipsis") }
             DropdownMenu(menu,{menu=false}) {
+                DropdownMenuItem(text={Text(c("chats"))},leadingIcon={GenesisLucideIcon("message-circle")},enabled=!busy,
+                    modifier=Modifier.testTag("messenger-menu-chats"), onClick={menu=false;showHidden=false;tab="chats"})
+                DropdownMenuItem(text={Text(c("contacts"))},leadingIcon={GenesisLucideIcon("users-round")},enabled=!busy,
+                    modifier=Modifier.testTag("messenger-menu-contacts"),
+                    onClick={menu=false;showHidden=false;run{repository.contacts();tab="contacts"}})
                 DropdownMenuItem(text={Text(c("newChat"))},leadingIcon={GenesisLucideIcon("message-circle")},enabled=!busy,
                     onClick={menu=false;modal="new";creationId=UUID.randomUUID().toString();run{projects=repository.projects()}})
                 DropdownMenuItem(text={Text(c("refresh"))},leadingIcon={GenesisLucideIcon("refresh-cw")},enabled=!busy,
@@ -111,9 +116,6 @@ import java.util.UUID
         WorkspaceBackgroundStatus(busy, c("loading"))
         if(failure.isNotBlank())Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){Text(failure,Modifier.weight(1f),color=MaterialTheme.colorScheme.error);AffairsIconButton(c("close"),AffairsAction.CLOSE,{failure=""})}
         if(current==null){
-            ConnectedSubmenu(listOf(SubmenuItem("chats", c("chats")), SubmenuItem("contacts", c("contacts"))),
-                tab, { next -> if (!busy) { showHidden=false; if (next == "contacts") run { repository.contacts(); tab = next } else tab = next } },
-                Modifier.testTag("messenger-submenu"))
             if(tab=="chats" && showHidden)Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically){
                 Text(c("hiddenChats"),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
                 TextButton({showHidden=false},enabled=!busy){Text(c("chats"))}

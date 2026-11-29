@@ -20,7 +20,8 @@ import ru.genesis.calendar.auth.SharedWorkspaceGateway
 @Composable
 internal fun TodaySharedTasks(reader: SharedTaskListReader, date: String,
     onOpen: (SharedCalendarEntry) -> Unit, gateway: SharedWorkspaceGateway? = null,
-    onEdit: ((SharedCalendarEntry) -> Unit)? = null) {
+    onEdit: ((SharedCalendarEntry) -> Unit)? = null, modifier: Modifier = Modifier,
+    dropHighlighted: Boolean = false) {
     val scope = rememberCoroutineScope()
     val page = reader.pageState.value
     val rows = page?.optJSONArray("tasks")
@@ -31,7 +32,7 @@ internal fun TodaySharedTasks(reader: SharedTaskListReader, date: String,
         catch (cancelled: CancellationException) { throw cancelled }
     } }
     TodayTaskGroup("${genesisTranslate("Общие")} · ${page?.optInt("total") ?: 0}",
-        Modifier.testTag("today-shared-tasks")) {
+        modifier.testTag("today-shared-tasks"), dropHighlighted = dropHighlighted) {
             if (reader.busy && page == null) WorkspaceLoadingLine(Modifier.fillMaxWidth())
             else if (page != null && (page.optInt("total") == 0)) TodayTaskEmptyState("На сегодня задач нет")
             for (index in 0 until (rows?.length() ?: 0)) {

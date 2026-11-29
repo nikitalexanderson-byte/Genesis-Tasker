@@ -138,6 +138,32 @@ internal fun AppLockSettings(language: String) {
             androidx.compose.material3.Text(if (host?.enabled == true) copy.disable else copy.enable)
         }
         if (host?.enabled == true) {
+            val (timeoutTitle, immediate) = appLockTimeoutCopy(language)
+            val durationFormat = remember(language) {
+                android.icu.text.MeasureFormat.getInstance(java.util.Locale.forLanguageTag(language),
+                    android.icu.text.MeasureFormat.FormatWidth.SHORT)
+            }
+            fun timeoutLabel(minutes: Int): String = if (minutes == 0) immediate else
+                durationFormat.format(android.icu.util.Measure(minutes, android.icu.util.MeasureUnit.MINUTE))
+
+            var showTimeouts by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth()) {
+                androidx.compose.material3.Text(timeoutTitle, style = MaterialTheme.typography.labelLarge)
+                OutlinedButton(onClick = { showTimeouts = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("app-lock-timeout")) {
+                    androidx.compose.material3.Text(timeoutLabel(host.timeoutMinutes))
+                }
+                DropdownMenu(expanded = showTimeouts, onDismissRequest = { showTimeouts = false },
+                    modifier = Modifier.heightIn(max = 320.dp)) {
+                    (0..30).forEach { minutes ->
+                        DropdownMenuItem(
+                            text = { androidx.compose.material3.Text(timeoutLabel(minutes)) },
+                            onClick = { showTimeouts = false; host.changeTimeout(minutes) },
+                            modifier = Modifier.testTag("app-lock-timeout-$minutes"),
+                        )
+                    }
+                }
+            }
             OutlinedButton(onClick = host::lockNow,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("app-lock-now")) {
                 androidx.compose.material3.Text(copy.lockNow)

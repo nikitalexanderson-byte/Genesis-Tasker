@@ -3,6 +3,7 @@ package ru.genesis.calendar.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -90,10 +92,12 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
     footerActions: @Composable RowScope.() -> Unit = {},
     footerDetails: @Composable () -> Unit = {},
     footerStatusLines: List<String>? = null,
+    onBrandDoubleTap: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     if (drawer.isOpen || drawer.targetValue != DrawerValue.Closed) NativeGuidanceBlockingSurface()
     val scope = rememberCoroutineScope()
+    val brandDoubleTap by rememberUpdatedState(onBrandDoubleTap)
     val backgroundStatuses = remember { mutableStateMapOf<Any, String>() }
     val pageNotices = remember { mutableStateMapOf<Any, WorkspacePageNoticeContent>() }
     val screenHeader = remember(selectedPage, selectedSection) { mutableStateOf<WorkspaceHeaderContent?>(null) }
@@ -120,7 +124,12 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        GenesisBrandLogo(Modifier.size(36.dp))
+                        val logoAction = if (onBrandDoubleTap == null) Modifier else
+                            Modifier.pointerInput(Unit) { detectTapGestures(onDoubleTap = { brandDoubleTap?.invoke() }) }
+                        Box(Modifier.size(48.dp).then(logoAction).testTag("drawer-brand-logo"),
+                            contentAlignment = Alignment.Center) {
+                            GenesisBrandLogo(Modifier.size(36.dp))
+                        }
                         Text("Genesis Tasker", Modifier.weight(1f).padding(start = 8.dp),
                             style = MaterialTheme.typography.titleLarge)
                         val closeLabel = genesisTranslate("Закрыть меню")
@@ -189,8 +198,9 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("drawer-actions"),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Row(Modifier.fillMaxWidth().padding(horizontal = if (width < 248.dp) 4.dp else 16.dp, vertical = 4.dp)
+                        .testTag("drawer-actions"), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(((width - 224.dp) / 3).coerceIn(0.dp, 8.dp)),
                         content = footerActions)
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                         .testTag("drawer-version-row"), verticalAlignment = Alignment.CenterVertically,

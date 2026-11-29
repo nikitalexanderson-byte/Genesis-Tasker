@@ -128,12 +128,12 @@ class Release324UiTest {
             repository.keepDraft(saved.changed { put("title", "QA saved draft") }, 1)
         }
         compose.setContent { Frame { DiaryScreen(repository) {} } }
-        compose.onNodeWithTag("diary-category-personal").assertIsSelected()
         compose.onNodeWithTag("diary-note-${personal.id}").assertExists()
         compose.onAllNodesWithTag("diary-note-${saved.id}").assertCountEquals(0)
         compose.onAllNodesWithText("QA dream").assertCountEquals(0)
         capture("diary-personal")
-        compose.onNodeWithTag("diary-category-saved").performClick()
+        compose.onNodeWithTag("diary-actions").performClick()
+        compose.onNodeWithTag("diary-favorites-open").performClick()
         compose.onNodeWithTag("diary-note-${saved.id}").assertExists()
         compose.onNodeWithTag("diary-note-${philosopher.id}").assertExists()
         compose.onAllNodesWithTag("diary-note-${personal.id}").assertCountEquals(0)
@@ -151,7 +151,6 @@ class Release324UiTest {
         compose.waitUntil(10_000) { repository.state.value.records.any { !it.draft && it.note.title == "QA newly authored" } }
         val created = repository.state.value.records.first { !it.draft && it.note.title == "QA newly authored" }.note
         assertNull(created.adviceId)
-        compose.onNodeWithTag("diary-category-personal").assertIsSelected()
         assertEquals("", compose.onNodeWithTag("diary-search").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
         compose.onNodeWithTag("diary-note-${created.id}").assertExists()
         assertFalse(store.raw.orEmpty().contains("QA newly authored"))
@@ -165,7 +164,8 @@ class Release324UiTest {
         val original = savedAdvice("qa324-conflict", "QA conflict original", "philosophers")
         runBlocking { repository.save(original) }
         compose.setContent { Frame("violet", "en") { DiaryScreen(repository) {} } }
-        compose.onNodeWithTag("diary-category-saved").performClick()
+        compose.onNodeWithTag("diary-actions").performClick()
+        compose.onNodeWithTag("diary-favorites-open").performClick()
         compose.onNodeWithTag("diary-search-open").performClick()
         compose.onNodeWithTag("diary-search").performTextInput("original")
         compose.onNodeWithTag("diary-open-${original.id}").performClick()
@@ -181,7 +181,6 @@ class Release324UiTest {
         val copy = records.first { !it.draft && it.note.title == "QA conflict copy" }.note
         assertEquals("personal", copy.category); assertNull(copy.adviceId); assertNull(copy.reaction)
         assertEquals("saved", records.first { !it.draft && it.note.id == original.id }.note.category)
-        compose.onNodeWithTag("diary-category-personal").assertIsSelected()
         compose.onNodeWithTag("diary-note-${copy.id}").assertExists()
         assertFalse(records.any { it.draft && it.note.id == original.id })
         capture("diary-conflict-personal")

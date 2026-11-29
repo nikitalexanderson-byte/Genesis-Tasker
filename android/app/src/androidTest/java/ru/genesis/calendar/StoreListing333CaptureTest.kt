@@ -135,7 +135,7 @@ class StoreListing333CaptureTest {
             setCaptureTheme(true)
             open("Календарь", "month"); await("calendar-month"); capture("calendar-month")
             setCaptureTheme(false)
-            compose.onNodeWithTag("submenu-year").performClick(); await("calendar-year")
+            compose.onNodeWithTag("calendar-view-switch").performClick(); await("calendar-year")
             // OriginalImage adds its image semantics only after the bundled bitmap has decoded.
             // Compose being idle alone does not wait for that IO work.
             for (month in listOf("01", "02")) {

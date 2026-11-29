@@ -105,7 +105,6 @@ class TaskCompletion313Test {
         compose.onNodeWithTag("drawer-$page-root").performScrollTo().performClick()
         compose.waitUntil(5_000) { !compose.onNodeWithTag("workspace-drawer").isDisplayed() }
         if (page == "Календарь") {
-            compose.onNodeWithTag("submenu-month").performClick()
             compose.onNodeWithTag("calendar-task-count-$today").performScrollTo().performClick()
         }
         if (page == "Проекты") {

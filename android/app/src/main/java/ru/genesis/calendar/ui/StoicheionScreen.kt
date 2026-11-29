@@ -54,7 +54,8 @@ internal data class StoicheionLetter(val id: String, val order: Int, val name: S
 fun StoicheionScreen(app: GenesisApplication, divinationDisabled: Boolean,
     onOpenTheokyklosSector: (String) -> Unit = {}, initialCardId: String? = null,
     onInitialCardOpened: () -> Unit = {}, onOpenHabits: () -> Unit = {},
-    inputCalendarMode: CalendarMode = CalendarMode.SACRED, onModelingTask: (AuroraTaskDraft) -> Unit = {}) {
+    inputCalendarMode: CalendarMode = CalendarMode.SACRED, onModelingTask: (AuroraTaskDraft) -> Unit = {},
+    headerManagedByParent: Boolean = false) {
     val context = LocalContext.current
     val language = LocalGenesisLanguage.current
     val english = language == "en"
@@ -190,7 +191,7 @@ fun StoicheionScreen(app: GenesisApplication, divinationDisabled: Boolean,
     }
     val headerTitle = if (english) "Oracle · Stoicheion" else "Оракул · Стойхейон"
     val headerSubtitle = if (english) "Gno · Meter · Basileia" else "Гно · Метэр · Базилея"
-    val headerInShell = WorkspaceScreenHeader(headerTitle, headerSubtitle)
+    val headerInShell = headerManagedByParent || WorkspaceScreenHeader(headerTitle, headerSubtitle)
     LazyVerticalGrid(columns = GridCells.Adaptive(140.dp), state = gridState, modifier = Modifier.fillMaxSize().testTag("stoicheion-grid"),
         contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {

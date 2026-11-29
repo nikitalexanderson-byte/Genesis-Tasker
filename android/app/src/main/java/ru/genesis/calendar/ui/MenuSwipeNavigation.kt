@@ -22,7 +22,11 @@ import kotlinx.coroutines.flow.drop
 internal data class SwipeDestination(val page: String, val section: String? = null)
 
 internal fun workspaceScreenStateKey(page: String, state: MenuSwipeState): String =
-    if (page == "Календарь") "calendar" else "$page-${state.section(page) ?: "root"}"
+    when (page) {
+        "Календарь" -> "calendar"
+        "Сакральное" -> "oracle"
+        else -> "$page-${state.section(page) ?: "root"}"
+    }
 
 class MenuSwipeState {
     var tasks by mutableStateOf("tasks")

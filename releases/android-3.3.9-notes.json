@@ -1,0 +1,92 @@
+{
+  "ru": [
+    "В «Сегодня» перетащите личную задачу в «Общие», затем выберите пространство и проект. Задача переносится в Хаос-бокс проекта, если её данные поддерживают перенос.",
+    "Кнопки в карточках задач и привычек выровнены. Имя внутри Луны на экране «Сегодня» стало контрастнее.",
+    "Перед открытием установщика GENESIS повторно проверяет целостность скачанного обновления. Повреждённый файл можно скачать заново."
+  ],
+  "en": [
+    "In Today, drag a personal task to Shared, then choose a workspace and project. Eligible tasks go to the project’s Chaos box.",
+    "Aligned the task and habit card buttons and improved the contrast of the name inside the Today moon.",
+    "GENESIS checks the downloaded update again before opening the Android installer. If the file is damaged, you can download it again."
+  ],
+  "el": [
+    "Στο «Σήμερα», σύρετε μια προσωπική εργασία στις κοινές και επιλέξτε χώρο και έργο. Οι επιλέξιμες εργασίες πηγαίνουν στο Κουτί του Χάους του έργου.",
+    "Τα κουμπιά των καρτών εργασιών και συνηθειών ευθυγραμμίστηκαν και το όνομα μέσα στη Σελήνη διαβάζεται πιο εύκολα.",
+    "Το GENESIS ελέγχει ξανά τη ληφθείσα ενημέρωση πριν ανοίξει το πρόγραμμα εγκατάστασης του Android. Αν το αρχείο έχει καταστραφεί, μπορείτε να το κατεβάσετε ξανά."
+  ],
+  "de": [
+    "Ziehen Sie unter „Heute“ eine persönliche Aufgabe zu den gemeinsamen Aufgaben. Wählen Sie Arbeitsbereich und Projekt. Geeignete Aufgaben landen in der Chaosbox des Projekts.",
+    "Die Karten-Schaltflächen sind ausgerichtet und der Name im Mond unter „Heute“ ist lesbarer.",
+    "GENESIS prüft das heruntergeladene Update erneut, bevor das Android-Installationsprogramm geöffnet wird. Ist die Datei beschädigt, können Sie sie erneut herunterladen."
+  ],
+  "fr": [
+    "Dans Aujourd’hui, glissez une tâche personnelle vers les tâches partagées et choisissez un espace puis un projet. Les tâches déplaçables vont dans la boîte du chaos du projet.",
+    "Les boutons des cartes sont alignés. Le nom dans la Lune est plus lisible.",
+    "GENESIS vérifie à nouveau la mise à jour téléchargée avant d’ouvrir le programme d’installation Android. Si le fichier est endommagé, vous pouvez le télécharger à nouveau."
+  ],
+  "es": [
+    "En Hoy, arrastra una tarea personal a las tareas compartidas y elige un espacio y un proyecto. Las tareas que se pueden mover van a la caja del caos del proyecto.",
+    "Se alinearon los botones de las tarjetas. El nombre dentro de la luna se lee mejor.",
+    "GENESIS vuelve a comprobar la actualización descargada antes de abrir el instalador de Android. Si el archivo está dañado, puedes descargarlo de nuevo."
+  ],
+  "it": [
+    "In Oggi trascina un’attività personale tra quelle condivise e scegli uno spazio e un progetto. Le attività trasferibili finiscono nella scatola del caos del progetto.",
+    "I pulsanti delle schede sono allineati. Il nome nella Luna è più leggibile.",
+    "GENESIS verifica di nuovo l’aggiornamento scaricato prima di aprire il programma di installazione di Android. Se il file è danneggiato, puoi scaricarlo di nuovo."
+  ],
+  "pt": [
+    "Em Hoje, arraste uma tarefa pessoal para as compartilhadas e escolha um espaço e um projeto. Tarefas transferíveis vão para a caixa do caos do projeto.",
+    "Os botões dos cartões estão alinhados. O nome na Lua ficou mais legível.",
+    "O GENESIS verifica novamente a atualização baixada antes de abrir o instalador do Android. Se o arquivo estiver danificado, você pode baixá-lo novamente."
+  ],
+  "pl": [
+    "W widoku Dzisiaj przeciągnij zadanie osobiste do wspólnych i wybierz przestrzeń oraz projekt. Zadania, które można przenieść, trafiają do pudełka chaosu projektu.",
+    "Przyciski kart są wyrównane, a nazwa na Księżycu jest czytelniejsza.",
+    "GENESIS ponownie sprawdza pobraną aktualizację przed otwarciem instalatora Androida. Uszkodzony plik możesz pobrać ponownie."
+  ],
+  "sr": [
+    "На екрану „Данас“ превуците лични задатак у заједничке и изаберите простор и пројекат. Преносиви задаци иду у кутију хаоса пројекта.",
+    "Дугмад на картицама су поравната, а назив унутар Месеца је читљивији.",
+    "GENESIS поново проверава преузето ажурирање пре него што отвори инсталациони програм за Android. Ако је датотека оштећена, можете је поново преузети."
+  ],
+  "uk": [
+    "У розділі «Сьогодні» перетягніть особисте завдання до спільних і виберіть простір та проєкт. Завдання, які можна перенести, потраплять до хаос-бокса проєкту.",
+    "Кнопки на картках вирівняно. Ім’я на Місяці стало читабельнішим.",
+    "GENESIS повторно перевіряє завантажене оновлення перед відкриттям інсталятора Android. Якщо файл пошкоджено, його можна завантажити ще раз."
+  ],
+  "zh": [
+    "在「今天」中，将个人任务拖到共享区，再选择空间和项目。可移动的任务会进入项目的混沌箱。",
+    "卡片按钮已对齐，月亮图标内的名字更清晰。",
+    "GENESIS 会在打开 Android 安装程序前再次验证已下载的更新。如果文件损坏，你可以重新下载。"
+  ],
+  "tr": [
+    "Bugün’de kişisel görevi paylaşılan görevlere sürükleyip alanı ve projeyi seçin. Taşınabilen görevler projenin Kaos Kutusu’na gider.",
+    "Kart düğmeleri hizalandı ve Ay simgesindeki ad daha okunaklı.",
+    "GENESIS, Android yükleyicisini açmadan önce indirilen güncellemeyi yeniden doğrular. Dosya hasarlıysa yeniden indirebilirsiniz."
+  ],
+  "ja": [
+    "「今日」で個人タスクを共有欄にドラッグし、ワークスペースとプロジェクトを選びます。移動できるタスクはプロジェクトのカオスボックスに入ります。",
+    "カードのボタンをそろえ、月の中に表示される名前を読みやすくしました。",
+    "GENESIS は Android のインストーラーを開く前に、ダウンロードした更新ファイルを再確認します。ファイルが破損している場合は、再度ダウンロードできます。"
+  ],
+  "he": [
+    "במסך ״היום״ גררו משימה אישית לאזור המשותף ובחרו מרחב עבודה ופרויקט. משימות שניתן להעביר יגיעו לתיבת הכאוס של הפרויקט.",
+    "כפתורי הכרטיסים מיושרים והשם בתוך הירח קריא יותר.",
+    "GENESIS בודקת שוב את העדכון שהורד לפני פתיחת מתקין Android. אם הקובץ פגום, אפשר להוריד אותו מחדש."
+  ],
+  "ar": [
+    "في شاشة «اليوم»، اسحب مهمة شخصية إلى القسم المشترك واختر مساحة عمل ومشروعًا. تنتقل المهام القابلة للنقل إلى صندوق الفوضى في المشروع.",
+    "تمت محاذاة أزرار البطاقات وأصبح الاسم داخل القمر أوضح.",
+    "يتحقق GENESIS مجددًا من التحديث الذي تم تنزيله قبل فتح مثبّت Android. إذا كان الملف تالفًا، يمكنك تنزيله مرة أخرى."
+  ],
+  "ko": [
+    "오늘 화면에서 개인 할 일을 공유 영역으로 끌고 작업 공간과 프로젝트를 선택하세요. 이동 가능한 할 일은 프로젝트의 카오스 상자로 이동합니다.",
+    "카드의 버튼 위치를 맞추고 달 안의 이름을 더 읽기 쉽게 했습니다.",
+    "GENESIS는 Android 설치 프로그램을 열기 전에 다운로드한 업데이트를 다시 확인합니다. 파일이 손상된 경우 다시 다운로드할 수 있습니다."
+  ],
+  "nl": [
+    "Sleep in Vandaag een persoonlijke taak naar Gedeeld en kies een werkruimte en project. Verplaatsbare taken gaan naar de chaosbox van het project.",
+    "De kaartknoppen staan op één lijn en de naam in de maan is beter leesbaar.",
+    "GENESIS controleert de gedownloade update opnieuw voordat het Android-installatieprogramma wordt geopend. Als het bestand beschadigd is, kun je het opnieuw downloaden."
+  ]
+}

@@ -223,16 +223,28 @@ internal fun AndroidUpdateDialog(context: Context, release: AndroidRelease, secu
                             downloadId = 0L; destination = null; downloaded = null
                         }
                         target = latest
-                        val file = downloaded
-                        if (file != null) {
+                        val apkUri = downloaded
+                        if (apkUri != null) {
                             installError = false
                             if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
                                 context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                     Uri.parse("package:${context.packageName}"))
                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                             } else {
+                                val file = destination
+                                val stillValid = withContext(Dispatchers.IO) {
+                                    file != null && runCatching { verifiedApk(file, latest.sha256) }.getOrDefault(false)
+                                }
+                                if (!stillValid) {
+                                    downloads.remove(downloadId)
+                                    downloadId = 0L
+                                    destination = null
+                                    downloaded = null
+                                    error = true
+                                    return@launch
+                                }
                                 runCatching {
-                                    context.startActivity(updateInstallIntent(context, file))
+                                    context.startActivity(updateInstallIntent(context, apkUri))
                                 }.onFailure { installError = true }
                             }
                         } else if (downloadId == 0L || error) {

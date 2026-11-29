@@ -485,6 +485,10 @@ internal data class NativeBillingQuote(val amount: Long, val list: Long, val cre
                             }
                             UpgradeText(copy("Выберите тариф, чтобы посмотреть его возможности.", "Choose a plan to see its features."),
                                 style = MaterialTheme.typography.bodySmall, color = upgradeScheme.onSurfaceVariant)
+                            if (BuildConfig.PLAY_DISTRIBUTION) {
+                                UpgradeText(safetyCopy.getString("playReferencePrices"),
+                                    style = MaterialTheme.typography.bodySmall, color = upgradeScheme.onSurfaceVariant)
+                            }
                             NativeTrialPanel(access,
                                 runCatching { ru.genesis.calendar.auth.TrialAccess.fromJson(catalog?.optJSONObject("trial")) }.getOrNull(),
                                 trialCopy, busy || trialBusy || loading, trialError,
@@ -507,7 +511,7 @@ internal data class NativeBillingQuote(val amount: Long, val list: Long, val cre
                                     access.source != "trial" && (access.lifetimePremium && plan == "premium4life" ||
                                         !access.lifetimePremium && access.currentPlan() == plan),
                                     policy, language, featureCopy, !busy,
-                                    nativeBillingProviderPrice(tierOffer,provider), playPricing = BuildConfig.PLAY_DISTRIBUTION) {
+                                    if (BuildConfig.PLAY_DISTRIBUTION) null else nativeBillingProviderPrice(tierOffer, provider)) {
                                     expanded = if (expanded == plan) null else plan; selected = plan; error = false; quoteChanged = false
                                 }
                             }
@@ -682,7 +686,7 @@ internal data class NativeBillingQuote(val amount: Long, val list: Long, val cre
 
 @Composable internal fun NativeUpgradeTier(plan: String, months: Int, selected: Boolean, expanded: Boolean, current: Boolean,
     policy: JSONObject?, language: String, featureCopy: JSONObject, enabled: Boolean, displayPrice: Pair<Long,String>?,
-    playPricing: Boolean = false, onClick: () -> Unit) {
+    onClick: () -> Unit) {
     val en = language == "en"
     val tint = when (plan) { "free" -> Color(0xff373268); "standart" -> Color(0xff6623a1); "premium" -> Color(0xff8c245f); "business" -> Color(0xff3e42a8); else -> Color(0xff6c286e) }
     androidx.compose.material3.Surface(onClick = onClick, enabled = enabled, shape = AffairsLayout.shape,
@@ -696,11 +700,9 @@ internal data class NativeBillingQuote(val amount: Long, val list: Long, val cre
                     if (current) UpgradeText(if (en) "Current plan" else "Ваш тариф", style = MaterialTheme.typography.labelSmall, color = Color(0xffecd9ff))
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    if (playPricing && plan != "free") {
-                        UpgradeText("Google Play", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    } else {
-                        UpgradeText(nativeBillingMoney(displayPrice?.first ?: nativePlanListAmount(plan, months), language, displayPrice?.second ?: "RUB"), style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    }
+                    val (amount, currency) = displayPrice ?: (nativePlanListAmount(plan, months) to "RUB")
+                    UpgradeText(nativeBillingMoney(amount, language, currency),
+                        style = MaterialTheme.typography.titleMedium, color = Color.White)
                     UpgradeText(when (plan) { "free" -> if (en) "free" else "бесплатно"; "premium4life" -> if (en) "one payment" else "один раз"; else -> if (months == 12) (if (en) "per year" else "за год") else (if (en) "per month" else "за месяц") },
                         style = MaterialTheme.typography.labelSmall, color = Color(0xffecd9ff))
                 }

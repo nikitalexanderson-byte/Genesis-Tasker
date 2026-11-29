@@ -25,6 +25,8 @@ import ru.genesis.calendar.data.normalizeTodayBlockOrder
 
 internal data class TodayBlock(val id: String, val title: String, val content: @Composable () -> Unit)
 
+internal val LocalTodayTaskDragPoint = staticCompositionLocalOf<MutableState<Offset?>?> { null }
+
 /** Stable keys preserve drafts and card state while a viewport-owned gesture moves blocks. */
 @Composable internal fun SortableTodayWorkspace(savedOrder: String, blocks: List<TodayBlock>,
     onOrder: (List<String>) -> Unit, editing: Boolean = false,
@@ -39,6 +41,7 @@ internal data class TodayBlock(val id: String, val title: String, val content: @
     var lastTarget by remember { mutableStateOf<String?>(null) }
     val bounds = remember { mutableMapOf<String, Rect>() }
     val state = rememberLazyGridState()
+    val taskDragPoint = remember { mutableStateOf<Offset?>(null) }
     val visible = order.mapNotNull { id -> blocks.find { it.id == id } }
         .filter { editing || it.id !in hidden }
     fun moveAtPointer() {
@@ -47,13 +50,15 @@ internal data class TodayBlock(val id: String, val title: String, val content: @
         if (target == null) { lastTarget = null; return }
         if (target != lastTarget) { order = moveTodayBlock(order, source, target); lastTarget = target }
     }
-    LaunchedEffect(dragging) {
-        if (dragging == null) return@LaunchedEffect
+    val draggingTask = taskDragPoint.value != null
+    LaunchedEffect(dragging, draggingTask) {
+        if (dragging == null && !draggingTask) return@LaunchedEffect
         while (isActive) {
+            val dragPosition = taskDragPoint.value ?: pointer
             val edge = 72f
             val distance = when {
-                pointer.y < viewport.top + edge -> -18f
-                pointer.y > viewport.bottom - edge -> 18f
+                dragPosition.y < viewport.top + edge -> -18f
+                dragPosition.y > viewport.bottom - edge -> 18f
                 else -> 0f
             }
             if (distance != 0f) { state.scrollBy(distance); moveAtPointer() }
@@ -122,7 +127,11 @@ internal data class TodayBlock(val id: String, val title: String, val content: @
                                 }
                             }
                         }
-                        if (block.id !in hidden) block.content()
+                        if (block.id !in hidden) {
+                            CompositionLocalProvider(LocalTodayTaskDragPoint provides taskDragPoint) {
+                                block.content()
+                            }
+                        }
                     }
                 }
             }

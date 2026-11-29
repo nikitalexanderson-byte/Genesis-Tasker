@@ -77,7 +77,7 @@ internal fun TodayHabitsContent(app: GenesisApplication, date: LocalDate,
     Column(Modifier.fillMaxWidth().testTag("today-habits-section"),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (showTopDivider) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.Top) {
             TodaySectionIcon(GenesisPageIcon.HABITS, "today-habits-section-icon")
             Column(Modifier.weight(1f)) {
                 Text("Трекер привычек", style = MaterialTheme.typography.titleLarge)

@@ -227,6 +227,7 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
                 onClick = { screenMenuOpen = true }, menuOpen = screenMenuOpen) { GenesisLucideIcon("ellipsis") }
             DropdownMenu(screenMenuOpen, { screenMenuOpen = false }) {
                 listOf(
+                    Triple("today", "Сегодня", "calendar-days"),
                     Triple("library", "Все привычки", "list-checks"),
                     Triple("abstinence", "Воздержание", "shield-check"),
                     Triple("history", "История и статистика", "chart-no-axes-column"),
@@ -270,7 +271,6 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
             if (!storageError) WorkspaceLoadingIndicator()
         } else {
             if (area in setOf("today", "library")) {
-                HabitWorkspaceTabs(area, ::openArea)
                 HabitDaySummary(current, today) { openArea("history") }
                 HabitReminderFocus(app, current, repository, reminderRequest)
                 current.habits.filter { HabitRuleHistory.state(it, LocalDate.MAX).conflicts.isNotEmpty() }.forEach { habit ->

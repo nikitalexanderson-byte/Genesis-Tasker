@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
@@ -87,17 +88,27 @@ class AppLockEntryTest {
         device.wait(Until.findObject(By.text("Не сейчас")), 4_000)?.click()
         device.wait(Until.findObject(By.text("Понятно")), 4_000)?.click()
         tap(By.desc("Открыть меню"))
-        repeat(6) {
-            device.findObject(By.desc(copy.section))?.let { it.click(); return }
-            val area = requireNotNull(device.findObject(By.scrollable(true))).visibleBounds
-            device.swipe(area.centerX(), area.bottom - 30, area.centerX(), area.top + 30, 16)
+        repeat(12) {
+            try {
+                val security = device.wait(Until.findObject(By.desc(copy.section)), 500)
+                if (security != null) {
+                    security.click()
+                    return
+                }
+                val drawerScroll = device.findObject(By.pkg(app.packageName).scrollable(true))
+                    ?.visibleBounds ?: return@repeat
+                device.swipe(drawerScroll.centerX(), drawerScroll.bottom - 30,
+                    drawerScroll.centerX(), drawerScroll.top + 30, 16)
+            } catch (_: StaleObjectException) {
+                // Reacquire the drawer node after the opening animation or scroll.
+            }
         }
         error("Security not reachable from the app drawer")
     }
 
     @Test fun settingsBackgroundAndNotificationRequireRealAuthentication() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("genesisAppLockUi") == "true")
-        check(BuildConfig.DEBUG && app.packageName == "ru.genesis.calendar.v337lock.debug")
+        check(BuildConfig.DEBUG && app.packageName in setOf("ru.genesis.calendar.v337lock.debug", "ru.genesis.calendar.qa339.debug"))
         val uid = "app-lock-entry-fixture"
         val taskId = "app-lock-entry-reminder"
         val validation = app.getSharedPreferences("genesis.validation.v1", Context.MODE_PRIVATE)
@@ -121,6 +132,23 @@ class AppLockEntryTest {
             fingerprint()
             grantedSettings()
             assertTrue(settings.getBoolean("enabled", false))
+
+            if (app.packageName == "ru.genesis.calendar.qa339.debug") {
+                val immediate = ru.genesis.calendar.ui.appLockTimeoutCopy("ru").second
+                val oneMinute = android.icu.text.MeasureFormat.getInstance(java.util.Locale.forLanguageTag("ru"),
+                    android.icu.text.MeasureFormat.FormatWidth.SHORT)
+                    .format(android.icu.util.Measure(1, android.icu.util.MeasureUnit.MINUTE))
+                tap(By.text(immediate))
+                tap(By.text(oneMinute))
+                assertTrue(settings.getInt("timeoutMinutes", 0) == 1)
+                returnFromRecents()
+                grantedSettings()
+                fingerprint()
+                grantedSettings()
+                tap(By.text(oneMinute))
+                tap(By.text(immediate))
+                assertTrue(settings.getInt("timeoutMinutes", -1) == 0)
+            }
 
             tap(By.text(copy.lockNow))
             tapGuard()

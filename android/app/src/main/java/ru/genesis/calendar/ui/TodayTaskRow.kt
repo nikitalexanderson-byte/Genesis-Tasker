@@ -14,10 +14,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 @Composable internal fun TodayTaskGroup(title: String, modifier: Modifier = Modifier,
-    titleModifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    titleModifier: Modifier = Modifier, dropHighlighted: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth(), shape = AffairsLayout.shape,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        border = if (dropHighlighted) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+            else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
         Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(AffairsLayout.gap)) {
             Text(title, titleModifier, style = MaterialTheme.typography.titleMedium)
             content()
@@ -36,6 +38,7 @@ import androidx.compose.ui.unit.dp
 @Composable internal fun TodayTaskRow(completed: Boolean, onOpen: () -> Unit,
     modifier: Modifier = Modifier, onComplete: (() -> Unit)? = null,
     actions: @Composable (() -> Unit)? = null,
+    contentModifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit) {
     Surface(modifier.fillMaxWidth().clickable(onClick = onOpen), shape = AffairsLayout.shape,
         color = if (completed) completedTaskSurface else if (LocalEveningTheme.current)
@@ -46,7 +49,7 @@ import androidx.compose.ui.unit.dp
         Row(Modifier.fillMaxWidth().padding(3.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = completed, onCheckedChange = onComplete?.let { complete -> { _: Boolean -> complete() } },
                 modifier = Modifier.size(48.dp), colors = CheckboxDefaults.colors(checkedColor = completedTaskInk))
-            Column(Modifier.weight(1f).padding(4.dp).heightIn(min = 48.dp),
+            Column(Modifier.weight(1f).then(contentModifier).padding(4.dp).heightIn(min = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp), content = content)
             actions?.invoke()
         }

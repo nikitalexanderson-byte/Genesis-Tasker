@@ -123,6 +123,31 @@ class NativeAccountPlan317Test {
         } finally { save("header", result) }
     }
 
+    @Test fun referencePricesAreVisibleForBothPeriodsWithoutAStoreOffer() {
+        val copy = JSONObject(context.assets.open("originals/i18n/billing-feature-copy.json")
+            .bufferedReader().use { it.readText() }).getJSONObject("ru")
+        val plans = listOf("free", "standart", "premium", "business", "premium4life")
+        val expected = mapOf(
+            1 to listOf("0", "333", "555", "777", "12\u00a0900"),
+            12 to listOf("0", "3\u00a0330", "5\u00a0550", "7\u00a0770", "12\u00a0900"),
+        )
+        var months by mutableIntStateOf(1)
+        compose.setContent {
+            Frame(false) {
+                plans.forEach { plan ->
+                    NativeUpgradeTier(plan, months, false, false, false, null, "ru", copy, true, null) {}
+                }
+            }
+        }
+        for ((period, prices) in expected) {
+            compose.runOnIdle { months = period }
+            plans.zip(prices).forEach { (plan, price) ->
+                compose.onNodeWithTag("billing-tier-$plan", useUnmergedTree = true).performScrollTo()
+                    .assert(hasAnyDescendant(hasText("$price ₽", substring = false)))
+            }
+        }
+    }
+
     @Test fun bundledFixedUsdPricesRenderThroughTheExistingNativeTierCards() {
         val bytes = context.assets.open("originals/catalogs/billing-catalog.json").use { it.readBytes() }
         val definition = JSONObject(bytes.toString(Charsets.UTF_8))
