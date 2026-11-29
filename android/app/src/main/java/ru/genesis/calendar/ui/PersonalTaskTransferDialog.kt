@@ -159,7 +159,7 @@ internal fun PersonalTaskTransferDialog(task: LocalTask, gateway: SharedWorkspac
             }
             if (loading) WorkspaceLoadingLine(Modifier.fillMaxWidth())
             else if (error.isBlank() && (spaces.isEmpty() || (spaceId.isNotBlank() && projects.isEmpty()))) {
-                Text(if (en) "No available shared project." else "Нет доступного общего проекта.")
+                Text(if (spaces.isEmpty()) "Нет доступного общего пространства." else "Сначала создайте общий проект")
             }
             if (projectId.isNotBlank()) Text("Хаос-бокс проекта", style = MaterialTheme.typography.labelLarge)
             Text(if (en) "Members will see" else "Участники увидят", style = MaterialTheme.typography.titleSmall)
