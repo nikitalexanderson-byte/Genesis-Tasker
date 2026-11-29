@@ -83,7 +83,7 @@ export function validateMigrationTask(value:unknown):Row&{id:string;title:string
  for(const [name,options]of Object.entries(choices))if(value[name]!==undefined&&!options.includes(value[name] as string))throw new Error('E2EE_TASK_FORMAT_UNSUPPORTED');
  if(value.zoneId!==undefined){text(value.zoneId,128);try{new Intl.DateTimeFormat('en',{timeZone:value.zoneId});}catch{invalid();}}
  if(value.reminders!==undefined){list(value.reminders);for(const row of value.reminders){object(row);if(row.kind==='relative'){exactKeys(row,['kind','minutes']);integer(row.minutes,0,40320);}else if(row.kind==='absolute'){exactKeys(row,['kind','at']);if(typeof row.at==='number')integer(row.at,Number.MIN_SAFE_INTEGER+1);else time(row.at);}else invalid();}}
- if(value.recurrenceContext!==undefined){exactKeys(value.recurrenceContext,['version','timeZone','gregorianYearStart']);const context=value.recurrenceContext;
+ if(value.recurrenceContext!==undefined&&value.recurrenceContext!==null){exactKeys(value.recurrenceContext,['version','timeZone','gregorianYearStart']);const context=value.recurrenceContext;
   if(![1,2].includes(context.version as number)||!['january','march'].includes(context.gregorianYearStart as string))throw new Error('E2EE_TASK_FORMAT_UNSUPPORTED');
   text(context.timeZone,128);try{new Intl.DateTimeFormat('en',{timeZone:context.timeZone});}catch{invalid();}}
  if(value.googleLinks!==undefined){object(value.googleLinks);for(const link of Object.values(value.googleLinks)){allowed(link,['eventId','taskId','taskListId','taskListTitle']);for(const item of Object.values(link))if(item!==null)text(item);}}

@@ -213,3 +213,10 @@ test('authenticated source factory captures actual owner cache/key and mounted t
  const snapshot=decode(await source.captureLocal());assert.equal(snapshot.memory.ownerId,tab.userId);assert.deepEqual(snapshot.memory.tasks,current.tasks);assert.equal(tab.requests.length,calls);assert.deepEqual([...tab.storage.data],before);
  await assert.rejects(tab.client.createPersonalTasksMigrationSource('foreign','personal:foreign',{legacyTasks(){}},()=>current),/SCOPE_BINDING_MISMATCH/);
 });
+
+
+test('retains an absent recurrence context explicitly serialized as null by Android',()=>{
+ const value=task('native-nonrecurring',{recurrenceMode:'none',recurrenceStartDate:null,recurrenceEndDate:null,recurrenceContext:null});
+ assert.deepEqual(validateMigrationTask(value),value);
+ assert.throws(()=>validateMigrationTask({...value,recurrenceContext:false}),/E2EE_/);
+});
