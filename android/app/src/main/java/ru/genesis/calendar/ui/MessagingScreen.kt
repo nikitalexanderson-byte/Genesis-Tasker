@@ -144,6 +144,16 @@ import java.util.UUID
             Box {
                 WorkspaceHeaderButton(genesisTranslate("Действия"), "messaging-actions", onClick = { more = true }, menuOpen = more) { GenesisLucideIcon("ellipsis") }
                 DropdownMenu(more, { more = false }) {
+                    if (state.selected == null) {
+                        DropdownMenuItem(text = { Text("Переписки") }, leadingIcon = { GenesisLucideIcon("message-circle") },
+                            modifier = Modifier.testTag("messaging-tab-inbox"), onClick = { tab = "inbox"; more = false })
+                        DropdownMenuItem(text = { Text("Контакты") }, leadingIcon = { GenesisLucideIcon("users-round") },
+                            modifier = Modifier.testTag("messaging-tab-contacts"), onClick = { tab = "contacts"; more = false })
+                        if (initialSpaceId != null) DropdownMenuItem(text = { Text("Участники") },
+                            leadingIcon = { GenesisLucideIcon("users-round") },
+                            modifier = Modifier.testTag("messaging-tab-participants"),
+                            onClick = { tab = "participants"; more = false })
+                    }
                     DropdownMenuItem(text = { Text("Обновить") }, leadingIcon = { GenesisLucideIcon("refresh-cw") }, onClick = { more = false; run {
                         if (!state.initialized) repository.initialize() else if (state.selected != null && state.accepted) repository.messages() else repository.refreshInbox()
                         if (initialSpaceId != null) repository.participants(initialSpaceId, true, client)
@@ -206,18 +216,6 @@ import java.util.UUID
             }
         }
         if (state.selected == null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(IntrinsicSize.Min)
-                .testTag("messaging-tabs"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(tab == "inbox", { tab = "inbox" },
-                    { CompactChoiceLabel("Переписки") },
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag("messaging-tab-inbox"))
-                FilterChip(tab == "contacts", { tab = "contacts" },
-                    { CompactChoiceLabel("Контакты") },
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag("messaging-tab-contacts"))
-                if (initialSpaceId != null) FilterChip(tab == "participants", { tab = "participants" },
-                    { CompactChoiceLabel("Участники") },
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag("messaging-tab-participants"))
-            }
             if (tab == "contacts") OutlinedTextField(query, { query = it.take(200) },
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp).testTag("messaging-contacts-search"),
                 label = { Text("Поиск контактов") }, leadingIcon = { GenesisLucideIcon("search") },

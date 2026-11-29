@@ -307,7 +307,7 @@ class MobileRedesignFlowTest {
         waitMode(CalendarMode.LUNAR)
         compose.onNodeWithTag("calendar-month-description").assertExists()
         capture("calendar-lunar-month")
-        compose.onNodeWithTag("submenu-year").performClick()
+        compose.onNodeWithTag("calendar-view-switch").performClick()
         compose.onNodeWithTag("calendar-year-panel").assertExists()
         compose.onNodeWithTag("genesis-page-header").assertDoesNotExist()
         capture("calendar-lunar-year")
@@ -339,7 +339,7 @@ class MobileRedesignFlowTest {
         assertTrue("Device label must stay readable on one line", deviceText.all { it.lineCount == 1 && !it.hasVisualOverflow })
         capture("appearance-without-menu-label-choice")
         navigate(Route("Сакральное", "theokyklos", "Оракул"))
-        compose.onNodeWithTag("sacred-submenu").assertIsDisplayed()
+        compose.onNodeWithTag("oracle-view-switch").assertIsDisplayed()
         compose.onNodeWithTag("workspace-subtitle").assertTextEquals("Круг божественных сил")
         compose.onNodeWithTag("workspace-information").assertDoesNotExist()
         capture("oracle-theokyklos")
@@ -380,7 +380,7 @@ class MobileRedesignFlowTest {
         runBlocking { prefs.set("display", "lunar") }
         compose.onNodeWithTag("lunar-month-art").assertExists()
         capture("review4-lunar-month-art-frames")
-        compose.onNodeWithTag("submenu-year").performClick()
+        compose.onNodeWithTag("calendar-view-switch").performClick()
         fun height(tag: String): Float {
             compose.onNodeWithTag("calendar-year").performScrollToNode(hasTestTag(tag))
             return compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.height

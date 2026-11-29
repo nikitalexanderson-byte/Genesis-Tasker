@@ -89,8 +89,9 @@ class DiaryScreenTest {
         val note = DiaryNote.create(body, "Афоризмы философов").changed { put("advice", advice) }
         val record = runBlocking { repository.refresh(); repository.save(note) }
         compose.setContent { Content() }
-        await("diary-category-saved")
-        compose.onNodeWithTag("diary-category-saved").performClick()
+        await("diary-actions")
+        compose.onNodeWithTag("diary-actions").performClick()
+        compose.onNodeWithTag("diary-favorites-open").performClick()
         await("diary-note-${note.id}")
         compose.onNodeWithText("О дружбе", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         val quote = compose.onNodeWithText("Дружба — благо.\nВторая строка.", useUnmergedTree = true)

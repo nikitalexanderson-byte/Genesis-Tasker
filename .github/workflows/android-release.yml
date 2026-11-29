@@ -53,8 +53,8 @@ jobs:
           curl -fsS --max-time 30 -H 'Cache-Control: no-cache' \
             "https://genesiscalendar.com/deploy-meta.json?release=$GITHUB_RUN_ID" \
             | jq -e --arg expected "$EXPECTED_CURRENT_COMMIT" '.commit == $expected'
-          grep -Eq '^[[:blank:]]*versionCode[[:blank:]]*=[[:blank:]]*152[[:space:]]*$' android/app/build.gradle.kts
-          grep -Fq 'versionName = "3.3.8"' android/app/build.gradle.kts
+          grep -Eq '^[[:blank:]]*versionCode[[:blank:]]*=[[:blank:]]*153[[:space:]]*$' android/app/build.gradle.kts
+          grep -Fq 'versionName = "3.3.9"' android/app/build.gradle.kts
           grep -Fq 'buildConfigField("boolean", "TRIAL_BUILD", "false")' android/app/build.gradle.kts
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
@@ -111,15 +111,15 @@ jobs:
             release-artifact/signing-certificate.txt
           "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 "$APK"
           "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" > release-artifact/apk-metadata.txt
-          grep -Fq "package: name='ru.genesis.calendar' versionCode='152' versionName='3.3.8'" release-artifact/apk-metadata.txt
+          grep -Fq "package: name='ru.genesis.calendar' versionCode='153' versionName='3.3.9'" release-artifact/apk-metadata.txt
           ! grep -q '^application-debuggable' release-artifact/apk-metadata.txt
           if [[ "$GENESIS_SIGN_PHONE_ONLY" != "true" ]]; then
             jarsigner -verify "$AAB" | grep -q 'jar verified'
             keytool -printcert -jarfile "$AAB" > release-artifact/play-signing-certificate.txt
             grep -qi '1E:16:1D:36:F5:74:B0:56:0D:80:8C:7E:E9:5E:1A:BE:98:16:5B:33:85:33:6D:02:76:FB:38:1D:FD:90:1C:B8' \
               release-artifact/play-signing-certificate.txt
-            cp "$APK" release-artifact/GENESIS-Android-Native-3.3.8.apk
-            cp "$AAB" release-artifact/GENESIS-Android-Play-3.3.8.aab
+            cp "$APK" release-artifact/GENESIS-Android-Native-3.3.9.apk
+            cp "$AAB" release-artifact/GENESIS-Android-Play-3.3.9.aab
             cp android/app/build/outputs/mapping/release/mapping.txt release-artifact/mapping-release.txt
             cp android/app/build/outputs/mapping/play/mapping.txt release-artifact/mapping-play.txt
           fi
@@ -128,14 +128,14 @@ jobs:
           ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$MANIFEST"
           ! grep -q 'android:debuggable="true"' "$MANIFEST"
           cp "$MANIFEST" release-artifact/play-manifest.xml
-          cp "$PLAY_APK" release-artifact/GENESIS-Android-Play-3.3.8.apk
+          cp "$PLAY_APK" release-artifact/GENESIS-Android-Play-3.3.9.apk
           jq -n --arg commit "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" \
-            '{commit:$commit,repository:$repository,versionName:"3.3.8",versionCode:152}' > release-artifact/source.json
+            '{commit:$commit,repository:$repository,versionName:"3.3.9",versionCode:153}' > release-artifact/source.json
           (cd release-artifact && sha256sum GENESIS-Android-* > SHA256SUMS)
       - name: Save immutable release artifacts for acceptance
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ inputs.phone_only && 'genesis-android-phone' || 'genesis-android' }}-3.3.8-152-${{ github.sha }}
+          name: ${{ inputs.phone_only && 'genesis-android-phone' || 'genesis-android' }}-3.3.9-153-${{ github.sha }}
           path: release-artifact/
           if-no-files-found: error
           compression-level: 0

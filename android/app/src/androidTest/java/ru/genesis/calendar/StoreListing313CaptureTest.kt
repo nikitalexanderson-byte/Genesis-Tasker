@@ -110,7 +110,7 @@ class StoreListing313CaptureTest {
             await("workspace-menu")
             open("Сегодня"); await("today-list"); capture("today")
             open("Календарь", "month"); await("calendar-month"); capture("calendar-month")
-            compose.onNodeWithTag("submenu-year").performClick(); await("calendar-year")
+            compose.onNodeWithTag("calendar-view-switch").performClick(); await("calendar-year")
             // OriginalImage adds its image semantics only after the bundled bitmap has decoded.
             // Compose being idle alone does not wait for that IO work.
             for (month in listOf("01", "02")) {

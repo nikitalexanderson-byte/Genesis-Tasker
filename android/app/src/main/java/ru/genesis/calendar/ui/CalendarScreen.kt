@@ -150,8 +150,8 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
     onOpenSharedProjects: () -> Unit = {},
     loadSharedDay: suspend (LocalDate) -> List<SharedCalendarEntry> = { day -> sharedTasks.filter { it.dueDate == day.toString() } },
     onOpenSharedTask: (SharedCalendarEntry) -> Unit = {}) {
-    val mode = if (LocalSacredFeaturesEnabled.current) mode else CalendarMode.PROFANE
-    WorkspaceScreenHeader(title = calendarScreenTitle(mode, LocalSacredFeaturesEnabled.current))
+    val sacredFeatures = LocalSacredFeaturesEnabled.current
+    val mode = if (sacredFeatures) mode else CalendarMode.PROFANE
     val calendar = remember { GenesisCalendar() }
     var shown by rememberSaveable(mode, date) { mutableStateOf(date.toString()) }
     var selected by rememberSaveable(mode, date) { mutableStateOf(date.toString()) }
@@ -160,6 +160,24 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
     val yearView = if ("calendar.month" in hiddenSubmenus) true
         else if ("calendar.year" in hiddenSubmenus) false
         else menuSwipeState?.calendar == "year" || menuSwipeState == null && localYearView
+    val title = "Календарь"
+    val subtitle = if (!sacredFeatures) null else if (LocalGenesisLanguage.current == "ru")
+        calendarModeLabel(mode)
+    else mobileCalendarCopy(LocalGenesisLanguage.current).calendarName(mode)
+    val viewSwitch: @Composable () -> Unit = {
+        if ("calendar.month" !in hiddenSubmenus && "calendar.year" !in hiddenSubmenus) {
+            WorkspaceHeaderButton(if (yearView) "Месяц" else "Год", "calendar-view-switch",
+                onClick = {
+                    localYearView = !yearView
+                    menuSwipeState?.calendar = if (yearView) "month" else "year"
+                }) {
+                WorkspacePageTransition(yearView) { year ->
+                    GenesisVectorIcon(if (year) GenesisPageIcon.YEAR else GenesisPageIcon.MONTH, Modifier.size(24.dp))
+                }
+            }
+        }
+    }
+    val headerInShell = WorkspaceScreenHeader(title, subtitle, actions = viewSwitch)
     var sharedListDate by rememberSaveable { mutableStateOf<String?>(null) }
     var taskListDate by rememberSaveable { mutableStateOf<String?>(null) }
     var yearTaskMonth by rememberSaveable { mutableStateOf<String?>(null) }
@@ -257,13 +275,16 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
         LocalSharedCalendarCounts provides sharedCounts, LocalSharedCalendarTasks provides sharedTasksByDate,
         LocalOpenSharedCalendarDay provides { sharedListDate = it.toString() }) {
     Column(Modifier.fillMaxSize()) {
-        val submenuItems = listOf(SubmenuItem("month", "Месяц"), SubmenuItem("year", "Год"))
-            .filter { "calendar.${it.id}" !in hiddenSubmenus }
-        if (submenuItems.size > 1) ConnectedSubmenu(submenuItems,
-            if (yearView) "year" else "month", {
-                localYearView = it == "year"; menuSwipeState?.calendar = it
-            }, Modifier.testTag("calendar-view-switch"))
-        if (yearView) CalendarYearOverview(calendar, shownDate, mode, onModeChange, experimental, tasks,
+        if (!headerInShell) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                subtitle?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+            }
+            viewSwitch()
+        }
+        WorkspacePageTransition(yearView, Modifier.weight(1f).fillMaxWidth()) { showYear ->
+        if (showYear) CalendarYearOverview(calendar, shownDate, mode, onModeChange, experimental, tasks,
             gregorianYearStartsInMarch, regionalSeasonArt, seasonRegionZone,
             onStartGregorianYearInMarch,voiceScrollToken,voiceScrollDirection,
             onMonth = {
@@ -315,6 +336,7 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
                     }
                 }
             }, habitActions = dayHabits)
+        }
     }
     }
     tasks.firstOrNull { it.id == deletingTaskId }?.let { task ->
@@ -455,7 +477,7 @@ private fun CalendarMonthContent(calendar: GenesisCalendar, range: CalendarRange
                 Card(Modifier.fillMaxWidth().testTag("calendar-day-actions"), shape = AffairsLayout.shape,
                     colors = CardDefaults.cardColors(containerColor = if (LocalEveningTheme.current)
                         Color(0xff302a1f) else MaterialTheme.colorScheme.primaryContainer)) {
-                    Column(Modifier.padding(16.dp)) { taskActions(selected) }
+                    Column(Modifier.padding(AffairsLayout.gutter)) { taskActions(selected) }
                 }
                 habitActions?.let { habits ->
                     TodayHabitTrackerBlock {

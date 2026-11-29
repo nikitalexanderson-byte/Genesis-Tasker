@@ -115,9 +115,13 @@ class Calendar324NavigationTest {
         } } }
         for (locale in languages) for (choice in CalendarMode.entries) {
             compose.runOnIdle { language = locale; mode = choice; epoch++ }
-            val expected = translateGenesisText(context, calendarScreenTitle(choice), locale)
+            val expectedTitle = translateGenesisText(context, "Календарь", locale)
+            val expectedSubtitle = if (locale == "ru") calendarModeLabel(choice)
+                else mobileCalendarCopy(locale).calendarName(choice)
             fun assertTitle() {
-                val title = compose.onNodeWithTag("workspace-title").assertTextEquals(expected).assertIsDisplayed()
+                val title = compose.onNodeWithTag("workspace-title").assertTextEquals(expectedTitle).assertIsDisplayed()
+                compose.onNodeWithTag("workspace-subtitle")
+                    .assertTextEquals(translateGenesisText(context, expectedSubtitle, locale)).assertIsDisplayed()
                 val results = mutableListOf<TextLayoutResult>()
                 title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
                 assertFalse("$locale/${choice.wireValue}: title must be complete", results.single().hasVisualOverflow || results.single().splitsWord())
@@ -127,7 +131,7 @@ class Calendar324NavigationTest {
             compose.onNodeWithTag("month-description-layout").assertExists()
             compose.onNodeWithTag("calendar-month-navigation").assert(hasAnyAncestor(hasTestTag("month-description-layout")))
             compose.onNodeWithTag("calendar-month-navigation-card").assertDoesNotExist()
-            compose.onNodeWithTag("submenu-year").performClick()
+            compose.onNodeWithTag("calendar-view-switch").performClick()
             assertTitle()
             compose.onNodeWithTag("calendar-year-navigation").assert(hasAnyAncestor(hasTestTag("calendar-year-navigation-card")))
             compose.onNodeWithTag("month-description-layout").assertDoesNotExist()

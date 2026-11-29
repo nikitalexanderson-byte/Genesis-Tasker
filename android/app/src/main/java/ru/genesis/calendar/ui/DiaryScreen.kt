@@ -101,13 +101,11 @@ import java.time.Instant
     }
     BackHandler(!newEditor && editing == null && !settingsOpen && deleteNote==null && discard==null, onBack=::back)
     val notes = remember(state.records, query, tab, category) {
-        state.records.filter { it.note.category == category && !it.draft && (if (tab == "archive") it.note.archived else !it.note.archived &&
-            (tab != "favorites" || it.note.reaction == "favorite")) &&
+        state.records.filter { it.note.category == category && !it.draft && (if (tab == "archive") it.note.archived else !it.note.archived) &&
             (query.isBlank() || (it.note.title + "\n" + it.note.body).contains(query, ignoreCase = true)) }
             .sortedWith(compareByDescending<DiaryRecord> { it.note.pinned }.thenByDescending { it.note.updatedAt })
     }
     val drafts = state.records.filter { it.draft && it.note.category == category }
-    val diaryCategoryDescription = diaryText("categories")
     val headerActions: @Composable () -> Unit = {
             WorkspaceHeaderButton(genesisTranslate("Новая запись"), "diary-create",
                 enabled = state.ready && !state.protected && !busy,
@@ -115,6 +113,9 @@ import java.time.Instant
             Box {
                 WorkspaceHeaderButton(genesisTranslate("Действия дневника"), "diary-actions", onClick = { more = true }, menuOpen = more) { GenesisLucideIcon("ellipsis") }
                 DropdownMenu(more, { more = false }) {
+                    DropdownMenuItem(text = { Text("Личные") }, leadingIcon = { GenesisLucideIcon("book-open") },
+                        modifier = Modifier.testTag("diary-category-personal"),
+                        onClick = { category = "personal"; personalTab = "board"; more = false })
                     DropdownMenuItem(text = { Text(diaryText("settings")) }, leadingIcon = { GenesisLucideIcon("settings") },
                         modifier = Modifier.testTag("diary-settings-open"), onClick = { more = false; settingsOpen = true })
                     DropdownMenuItem(text = { Text("Избранное") }, leadingIcon = { GenesisLucideIcon("star") },
@@ -141,18 +142,6 @@ import java.time.Instant
             AffairsIconButton("Назад", AffairsAction.BACK, ::back)
             Text("Дневник", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             headerActions()
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).height(IntrinsicSize.Min)
-            .testTag("diary-categories").semantics { contentDescription = diaryCategoryDescription },
-            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("personal", "saved").forEach { value ->
-                FilterChip(selected = category == value, onClick = { category = value; selectTab("board") },
-                    label = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        ContentText(diaryText(if (value == "personal") "personalNotes" else "savedNotes"),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    } },
-                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).testTag("diary-category-$value"))
-            }
         }
         if (loading) WorkspaceLoadingLine(Modifier.fillMaxWidth().padding(top = 8.dp))
         if (error || state.protected) WorkspacePageNotice(

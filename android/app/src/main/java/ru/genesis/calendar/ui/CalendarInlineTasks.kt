@@ -29,7 +29,7 @@ internal fun calendarModeLabel(mode: CalendarMode): String = when(mode) {
     onEdit: (LocalTask) -> Unit, onDelete: (LocalTask) -> Unit) {
     val locale = Locale.forLanguageTag(LocalGenesisLanguage.current)
     Column(Modifier.fillMaxWidth().testTag("calendar-inline-tasks"), verticalArrangement=Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TodaySectionIcon(GenesisPageIcon.TASKS, "calendar-tasks-section-icon")
             Column(Modifier.weight(1f)) {

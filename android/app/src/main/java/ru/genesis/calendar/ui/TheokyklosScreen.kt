@@ -58,7 +58,8 @@ private val gold = Color(0xffdfc17e)
 @Composable
 fun TheokyklosScreen(app: GenesisApplication, calendarMode: CalendarMode, onOpenHabits: () -> Unit,
     initialSectorId: String? = null, onInitialSectorConsumed: () -> Unit = {}, onOpenStoicheion: () -> Unit = {},
-    onOpenStoicheionCard: (String?) -> Unit = { onOpenStoicheion() }) {
+    onOpenStoicheionCard: (String?) -> Unit = { onOpenStoicheion() },
+    headerManagedByParent: Boolean = false) {
     val context = LocalContext.current
     val language = LocalGenesisLanguage.current
     val english = language == "en"
@@ -92,7 +93,7 @@ fun TheokyklosScreen(app: GenesisApplication, calendarMode: CalendarMode, onOpen
     val selected = selectedId?.let(data.byId::get)
     val headerTitle = if (english) "Oracle · Theokyklos" else "Оракул · Теокиклос"
     val headerDescription = if (english) "Circle of divine powers" else "Круг божественных сил"
-    val headerInShell = WorkspaceScreenHeader(headerTitle, headerDescription)
+    val headerInShell = headerManagedByParent || WorkspaceScreenHeader(headerTitle, headerDescription)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val diagram: @Composable () -> Unit = {
         if (!headerInShell) GenesisPageHeader(if (english) "Oracle - Theokyklos" else "Оракул - Теокиклос",

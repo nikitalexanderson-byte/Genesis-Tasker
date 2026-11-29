@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -27,7 +30,13 @@ internal class AppLockHost(private val activity: ComponentActivity, saved: Bundl
         private set
     var saveFailed by mutableStateOf(false)
         private set
+    var timeoutMinutes by mutableStateOf(settings.getInt("timeoutMinutes", 0).coerceIn(0, 30))
+        private set
     private var unlocked = !enabled
+    private var resumed = false
+    private var lastInteraction = SystemClock.elapsedRealtime()
+    private val timer = Handler(Looper.getMainLooper())
+    private val expire = Runnable(::checkInactivity)
     private var requestId: String? = saved?.getString("appLock.request")
     private var action = saved?.getString("appLock.action")?.let { value ->
         AppLockAction.entries.find { it.name == value }
@@ -48,6 +57,8 @@ internal class AppLockHost(private val activity: ComponentActivity, saved: Bundl
             }
             unlocked = true
             canMountWorkspace = true
+            lastInteraction = SystemClock.elapsedRealtime()
+            checkInactivity()
         }
         protectWindow()
     }
@@ -64,21 +75,66 @@ internal class AppLockHost(private val activity: ComponentActivity, saved: Bundl
     }
 
     fun onResume() {
+        resumed = true
         val stored = settings.getBoolean("enabled", false)
         if (stored != enabled) {
             enabled = stored
             unlocked = !stored
             if (!stored) canMountWorkspace = true
         }
+        checkInactivity()
         protectWindow()
         if (enabled && !unlocked && action == null) request(AppLockAction.UNLOCK)
     }
 
+    fun onPause() {
+        resumed = false
+        timer.removeCallbacks(expire)
+    }
+
     fun onStop() {
-        if (enabled && !activity.isChangingConfigurations) {
+        if (enabled && (timeoutMinutes == 0 || remainingMillis() <= 0) && !activity.isChangingConfigurations) {
             unlocked = false
             protectWindow()
         }
+    }
+
+    private fun remainingMillis(): Long =
+        timeoutMinutes * 60_000L - (SystemClock.elapsedRealtime() - lastInteraction)
+
+    private fun checkInactivity() {
+        timer.removeCallbacks(expire)
+        if (!resumed || !enabled || !unlocked || timeoutMinutes == 0) return
+        val remaining = remainingMillis()
+        if (remaining <= 0) {
+            unlocked = false
+            protectWindow()
+            if (action == null) request(AppLockAction.UNLOCK)
+        } else {
+            timer.postDelayed(expire, remaining)
+        }
+    }
+
+    fun onUserInteraction() {
+        if (!enabled || !unlocked || action != null) return
+        // A delayed timer must not let input reopen a workspace whose deadline elapsed.
+        checkInactivity()
+        if (!unlocked) return
+        lastInteraction = SystemClock.elapsedRealtime()
+        checkInactivity()
+    }
+
+    fun changeTimeout(minutes: Int) {
+        if (!enabled || !unlocked || action != null || minutes !in 0..30 || minutes == timeoutMinutes) return
+        val previous = timeoutMinutes
+        saveFailed = !settings.edit().putInt("timeoutMinutes", minutes).commit()
+        if (saveFailed) {
+            settings.edit().putInt("timeoutMinutes", previous).commit()
+            return
+        }
+        timeoutMinutes = minutes
+        lastInteraction = SystemClock.elapsedRealtime()
+        checkInactivity()
     }
 
     fun saveState(out: Bundle) {
@@ -94,6 +150,7 @@ internal class AppLockHost(private val activity: ComponentActivity, saved: Bundl
 
     fun lockNow() {
         if (!enabled || action != null) return
+        timer.removeCallbacks(expire)
         unlocked = false
         protectWindow()
         request(AppLockAction.UNLOCK)

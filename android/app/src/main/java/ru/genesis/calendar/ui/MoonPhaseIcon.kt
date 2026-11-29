@@ -20,10 +20,11 @@ import kotlin.math.min
 
 /** Canvas translation of the original 30-step MoonPhaseIcon, not an emoji fallback. */
 @Composable
-fun MoonPhaseIcon(phaseStep: Int, modifier: Modifier = Modifier, size: Dp = 22.dp) {
+fun MoonPhaseIcon(phaseStep: Int, modifier: Modifier = Modifier, size: Dp = 22.dp,
+    litColor: Color = Color(0xfff1dca9)) {
     val step = ((phaseStep % 30) + 30) % 30
     val shadow = if (LocalEveningTheme.current) MaterialTheme.colorScheme.surfaceContainerHigh else Color(0xff162c35)
-    val light = Color(0xfff1dca9)
+    val light = litColor
     val rim = Color(0xffb69b67)
     Canvas(modifier.size(size)) {
         val scale = min(this.size.width, this.size.height) / 100f

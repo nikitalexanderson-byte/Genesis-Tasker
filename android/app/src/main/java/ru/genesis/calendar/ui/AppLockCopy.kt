@@ -162,3 +162,27 @@ private val appLockCopies = mapOf(
 
 internal fun appLockCopy(language: String): AppLockCopy =
     appLockCopies[if (language == "iw") "he" else language] ?: appLockCopies.getValue("en")
+
+private val appLockTimeoutCopies = mapOf(
+    "ru" to ("Блокировка при бездействии" to "Сразу при сворачивании"),
+    "en" to ("Lock after inactivity" to "Immediately in background"),
+    "el" to ("Κλείδωμα μετά από αδράνεια" to "Αμέσως στο παρασκήνιο"),
+    "de" to ("Sperren bei Inaktivität" to "Sofort im Hintergrund"),
+    "fr" to ("Verrouiller après inactivité" to "Dès le passage en arrière-plan"),
+    "es" to ("Bloquear tras un periodo de inactividad" to "Al pasar a segundo plano"),
+    "it" to ("Blocca dopo un periodo di inattività" to "Subito in background"),
+    "pt" to ("Bloquear após inatividade" to "Ao passar para segundo plano"),
+    "pl" to ("Blokuj po okresie bezczynności" to "Od razu po przejściu w tło"),
+    "sr" to ("Закључај након неактивности" to "Одмах по преласку у позадину"),
+    "uk" to ("Блокувати після бездіяльності" to "Одразу після згортання"),
+    "zh" to ("闲置后锁定" to "切换到后台时立即锁定"),
+    "tr" to ("Hareketsizlikten sonra kilitle" to "Arka plana geçince hemen"),
+    "ja" to ("操作がないときにロック" to "バックグラウンドに移るとすぐに"),
+    "he" to ("נעילה לאחר חוסר פעילות" to "מיד במעבר לרקע"),
+    "ar" to ("القفل بعد الخمول" to "فور الانتقال إلى الخلفية"),
+    "ko" to ("일정 시간 사용하지 않으면 잠금" to "백그라운드로 전환하면 즉시"),
+    "nl" to ("Vergrendelen na inactiviteit" to "Direct op de achtergrond"),
+)
+
+internal fun appLockTimeoutCopy(language: String): Pair<String, String> =
+    appLockTimeoutCopies[language] ?: appLockTimeoutCopies.getValue("en")

@@ -6,13 +6,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.genesis.calendar.auth.AccountSettings
-import ru.genesis.calendar.auth.AuthController
+import ru.genesis.calendar.auth.SharedWorkspaceGateway
 import ru.genesis.calendar.data.LocalTask
 
 private fun JSONArray.projectRows(): List<JSONObject> = (0 until length()).map(::getJSONObject)
@@ -37,61 +38,73 @@ internal fun privateMoveRestriction(task: LocalTask, account: AccountSettings?, 
 }
 
 @Composable
-internal fun PersonalTaskTransferDialog(task: LocalTask, controller: AuthController,
-    account: AccountSettings?, language: String, onDismiss: () -> Unit, onMoved: suspend (LocalTask) -> Unit) {
+internal fun PersonalTaskTransferDialog(task: LocalTask, gateway: SharedWorkspaceGateway,
+    publishTask: suspend (String, JSONObject) -> JSONObject,
+    account: AccountSettings?, language: String, moveAllowed: Boolean, onDismiss: () -> Unit,
+    beforeMove: suspend (LocalTask) -> Unit, onMoved: suspend (LocalTask) -> Unit,
+    onPublished: () -> Unit) {
     val en = language == "en"
     val scope = rememberCoroutineScope()
+    var spaces by remember(task.id) { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var spaceId by remember(task.id) { mutableStateOf("") }
     var projects by remember(task.id) { mutableStateOf<List<JSONObject>>(emptyList()) }
     var projectId by remember(task.id) { mutableStateOf("") }
-    var snapshot by remember(task.id) { mutableStateOf<JSONObject?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var spaceMenuOpen by remember { mutableStateOf(false) }
+    var projectMenuOpen by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(true) }
     var includeDescription by remember { mutableStateOf(true) }
     var includeDate by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val canMove = !privateMoveRestriction(task, account) && includeDescription && includeDate
+    val canMove = moveAllowed && !privateMoveRestriction(task, account) && includeDescription && includeDate
     val publishedTitle = task.title.trim().replace(Regex("\\s+"), " ")
     val publishedDescription = if (includeDescription) task.description.trim() else ""
 
     LaunchedEffect(task.id) {
         try {
-            val spaces = controller.sharedSpaces().getJSONArray("spaces").projectRows()
-            projects = spaces.flatMap { space ->
-                controller.sharedProjects(space.getString("id")).getJSONArray("projects").projectRows()
-            }.filter { it.optString("role") in setOf("owner", "manager", "member") }
-            projectId = projects.firstOrNull()?.optString("id").orEmpty()
+            spaces = gateway.sharedSpaces().getJSONArray("spaces").projectRows()
         } catch (cause: CancellationException) { throw cause }
-        catch (cause: Exception) { error = cause.message ?: "Не удалось загрузить общие проекты." }
+        catch (cause: Exception) { error = cause.message ?: "Не удалось загрузить данные" }
+        finally { loading = false }
     }
-    LaunchedEffect(projectId) {
-        snapshot = null
-        if (projectId.isNotBlank()) try { snapshot = controller.sharedProject(projectId) }
+    LaunchedEffect(spaceId) {
+        if (spaceId.isBlank()) return@LaunchedEffect
+        loading = true
+        try {
+            projects = gateway.sharedProjects(spaceId).getJSONArray("projects").projectRows().filter {
+                it.optInt("isInbox") == 0 && it.optString("kind", "project") == "project" &&
+                    it.optString("role") in setOf("owner", "manager", "member")
+            }
+        }
         catch (cause: CancellationException) { throw cause }
-        catch (cause: Exception) { error = cause.message ?: "Не удалось открыть проект." }
+        catch (cause: Exception) { error = cause.message ?: "Не удалось загрузить данные" }
+        finally { loading = false }
     }
 
     fun publish(move: Boolean) {
-        val current = snapshot ?: return
-        if (busy || (move && !canMove)) return
-        val status = current.optJSONArray("statuses")?.projectRows()?.firstOrNull { it.optInt("isDone") == 0 }
-        if (status == null) { error = if (en) "The destination has no open status." else "В проекте нет открытого статуса."; return }
+        val destination = projectId
+        if (busy || destination.isBlank() || (move && !canMove)) return
         busy = true; error = ""
         scope.launch {
             try {
+                if (move) beforeMove(task)
                 val description = publishedDescription
                 val dueDate = if (includeDate) task.date else null
+                // The shared create route resolves an empty status to this project's open Chaos box.
                 val fields = JSONObject().put("title", publishedTitle).put("description", description)
-                    .put("dueDate", dueDate ?: JSONObject.NULL).put("statusId", status.getString("id"))
+                    .put("dueDate", dueDate ?: JSONObject.NULL).put("statusId", "")
                 if (move) fields.put("sourceTaskId", task.id)
-                val published = controller.publishPrivateTask(projectId, fields).optJSONObject("task")
+                val published = publishTask(destination, fields).optJSONObject("task")
                 if (published == null || published.optString("id").isBlank() ||
-                    published.optString("projectId") != projectId || published.optString("title") != publishedTitle ||
-                    published.optString("description") != description || published.optString("statusId") != status.getString("id") ||
+                    published.optBoolean("pending") || published.optString("projectId") != destination ||
+                    published.optString("title") != publishedTitle || published.optString("description") != description ||
+                    published.optString("statusId") != "chaos-open:$destination" ||
                     (published.optString("dueDate").takeUnless { published.isNull("dueDate") } != dueDate)) {
                     error = if (en) "The server did not confirm the shared task." else "Сервер не подтвердил создание общей задачи."
                     return@launch
                 }
                 if (move) onMoved(task)
+                onPublished()
                 onDismiss()
             } catch (cause: CancellationException) { throw cause }
             catch (cause: Exception) { error = cause.message ?: if (en) "Could not publish the task." else "Не удалось опубликовать задачу." }
@@ -100,22 +113,55 @@ internal fun PersonalTaskTransferDialog(task: LocalTask, controller: AuthControl
     }
 
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() },
+        modifier = Modifier.testTag("personal-task-transfer"),
         title = { Text(if (en) "Move to shared projects" else "Переместить в общие") },
         text = { Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(if (en) "Review what project members will see. Shared data is processed by the GENESIS server."
                 else "Проверьте, что увидят участники. Общие данные обрабатываются сервером GENESIS.")
             Box {
-                TextButton(onClick = { menuOpen = true }, enabled = !busy && projects.isNotEmpty(), modifier = Modifier.menuAnchorBackground(menuOpen)) {
-                    Text(projects.firstOrNull { it.optString("id") == projectId }?.optString("title")
-                        ?: if (en) "Create a shared project first" else "Сначала создайте общий проект")
+                TextButton(onClick = { spaceMenuOpen = true }, enabled = !busy && spaces.isNotEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp).menuAnchorBackground(spaceMenuOpen)
+                        .testTag("transfer-space")) {
+                    Text(spaces.firstOrNull { it.optString("id") == spaceId }?.optString("title")
+                        ?: genesisTranslate("Пространство"), translate = false)
                 }
-                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    projects.forEach { project -> DropdownMenuItem(text = { Text(project.optString("title")) }, onClick = {
-                        projectId = project.getString("id"); menuOpen = false
-                    }) }
+                DropdownMenu(expanded = spaceMenuOpen, onDismissRequest = { spaceMenuOpen = false }) {
+                    spaces.forEach { space ->
+                        val id = space.getString("id")
+                        DropdownMenuItem(text = { UntranslatedText(space.optString("title")) },
+                            modifier = Modifier.testTag("transfer-space-$id"), onClick = {
+                                spaceMenuOpen = false
+                                if (spaceId != id) {
+                                    projectId = ""; projects = emptyList(); error = ""; loading = true
+                                    spaceId = id
+                                }
+                            })
+                    }
                 }
             }
+            if (spaceId.isNotBlank()) Box {
+                TextButton(onClick = { projectMenuOpen = true }, enabled = !busy && projects.isNotEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp).menuAnchorBackground(projectMenuOpen)
+                        .testTag("transfer-project")) {
+                    Text(projects.firstOrNull { it.optString("id") == projectId }?.optString("title")
+                        ?: genesisTranslate("Проект"), translate = false)
+                }
+                DropdownMenu(expanded = projectMenuOpen, onDismissRequest = { projectMenuOpen = false }) {
+                    projects.forEach { project ->
+                        val id = project.getString("id")
+                        DropdownMenuItem(text = { UntranslatedText(project.optString("title")) },
+                            modifier = Modifier.testTag("transfer-project-$id"), onClick = {
+                                projectId = id; projectMenuOpen = false; error = ""
+                            })
+                    }
+                }
+            }
+            if (loading) WorkspaceLoadingLine(Modifier.fillMaxWidth())
+            else if (error.isBlank() && (spaces.isEmpty() || (spaceId.isNotBlank() && projects.isEmpty()))) {
+                Text(if (spaces.isEmpty()) "Нет доступного общего пространства." else "Сначала создайте общий проект")
+            }
+            if (projectId.isNotBlank()) Text("Хаос-бокс проекта", style = MaterialTheme.typography.labelLarge)
             Text(if (en) "Members will see" else "Участники увидят", style = MaterialTheme.typography.titleSmall)
             Text(publishedTitle, style = MaterialTheme.typography.bodyLarge)
             if (task.description.isNotBlank()) Row {
@@ -135,7 +181,9 @@ internal fun PersonalTaskTransferDialog(task: LocalTask, controller: AuthControl
         } },
         confirmButton = { DialogActionRow(
             DialogIconAction("Отмена", AffairsAction.BACK, onDismiss, enabled = !busy),
-            DialogIconAction("Копировать", AffairsAction.COPY, { publish(false) }, enabled = !busy && snapshot != null),
-            DialogIconAction("Переместить", AffairsAction.MOVE, { publish(true) }, enabled = !busy && snapshot != null && canMove)
+            DialogIconAction("Копировать", AffairsAction.COPY, { publish(false) },
+                enabled = !busy && projectId.isNotBlank()),
+            DialogIconAction("Переместить", AffairsAction.MOVE, { publish(true) },
+                enabled = !busy && projectId.isNotBlank() && canMove, modifier = Modifier.testTag("confirm-transfer-task"))
         ) })
 }

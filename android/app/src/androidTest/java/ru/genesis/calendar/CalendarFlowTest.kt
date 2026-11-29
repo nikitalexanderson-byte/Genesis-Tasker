@@ -37,7 +37,7 @@ class CalendarFlowTest {
             compose.onNodeWithTag("sacred-month-hero").assertIsDisplayed()
             device.waitForIdle()
             assertTrue(device.takeScreenshot(File(app.getExternalFilesDir(null), "calendar-standart-month.png")))
-            compose.onNodeWithTag("submenu-year").performClick().assertIsSelected()
+            compose.onNodeWithTag("calendar-view-switch").performClick()
             compose.onNodeWithTag("calendar-year").assertIsDisplayed()
             compose.onNodeWithTag("calendar-year").performScrollToNode(hasTestTag("sacred-year-month-12"))
             compose.onNodeWithTag("sacred-year-month-12").assertIsDisplayed()

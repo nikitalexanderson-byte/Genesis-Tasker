@@ -871,7 +871,7 @@ internal fun PersonalTaskDeleteConfirmation(task: LocalTask, onDismiss: () -> Un
 @Composable
 internal fun TaskDestinationMenu(task: LocalTask, structure: WorkspaceStructure,
     onMoveTask: (String, String) -> Unit, tint: Color = MaterialTheme.colorScheme.primary,
-    onEdit: () -> Unit, onDelete: () -> Unit) {
+    onEdit: () -> Unit, onDelete: () -> Unit, onMoveToShared: (() -> Unit)? = null) {
     var open by remember(task.id) { mutableStateOf(false) }
     var actionsOpen by remember(task.id) { mutableStateOf(false) }
     var query by remember(task.id) { mutableStateOf("") }
@@ -889,6 +889,12 @@ internal fun TaskDestinationMenu(task: LocalTask, structure: WorkspaceStructure,
             DropdownMenuItem(text = { Text("Переместить задачу") }, leadingIcon = { AffairsActionIcon(AffairsAction.MOVE) },
                 modifier = Modifier.testTag("move-task-${task.id}"),
                 onClick = { actionsOpen = false; query = ""; open = true })
+            onMoveToShared?.let { transfer ->
+                DropdownMenuItem(text = { Text("Переместить в общие") },
+                    leadingIcon = { AffairsActionIcon(AffairsAction.MOVE) },
+                    modifier = Modifier.testTag("today-move-to-shared-${task.id}"),
+                    onClick = { actionsOpen = false; transfer() })
+            }
             DropdownMenuItem(text = { Text("Удалить задачу", color = MaterialTheme.colorScheme.error) },
                 leadingIcon = { AffairsActionIcon(AffairsAction.DELETE) },
                 modifier = Modifier.testTag("project-delete-task-${task.id}"),

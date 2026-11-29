@@ -80,7 +80,13 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        appLock.onUserInteraction()
+    }
+
     override fun onPause() {
+        appLock.onPause()
         NativeActivityVisit.onPause()
         if (!ru.genesis.calendar.security.UpdateGate.blocked.value) AuthController.get(applicationContext).onTrialBackground()
         super.onPause()

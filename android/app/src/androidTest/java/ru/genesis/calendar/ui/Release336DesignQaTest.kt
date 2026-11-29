@@ -7,6 +7,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -33,6 +34,8 @@ import ru.genesis.calendar.GenesisApplication
 import ru.genesis.calendar.PagerTestActivity
 import ru.genesis.calendar.captureNativeWindow
 import ru.genesis.calendar.auth.SharedWorkspaceGateway
+import ru.genesis.calendar.auth.AccountSettings
+import ru.genesis.calendar.auth.SyncRouting
 import ru.genesis.calendar.data.LocalHabitWorkspace
 import ru.genesis.calendar.data.LocalTask
 import ru.genesis.calendar.data.WorkspaceStructure
@@ -53,6 +56,116 @@ class Release336DesignQaTest {
     private val emptyShared = object : SharedWorkspaceGateway {
         override suspend fun querySharedTasks(filter: JSONObject, cursor: String?) = JSONObject()
             .put("tasks", JSONArray()).put("total", 0).put("hasMore", false).put("queryVersion", "qa336")
+    }
+
+    @Test fun todayDragChoosesSpaceThenProjectAndWaitsForTheChaosBoxReceipt() {
+        val date = LocalDate.now().toString()
+        val task = LocalTask(id = "drag-task", title = "Задача для переноса", date = date,
+            sourceFieldsJson = """{"calendarMode":"profane"}""")
+        val account = AccountSettings(emptyList(), SyncRouting("fixed", emptyList(), emptyMap()),
+            false, "", 0, "profane", "profane", "24", false, "ru")
+        var selected by mutableStateOf<LocalTask?>(null)
+        var moved by mutableStateOf(false)
+        var correctReceipt = false
+        val destinations = mutableListOf<String>()
+        val requestedSpaces = mutableListOf<String>()
+        val gateway = object : SharedWorkspaceGateway {
+            override suspend fun querySharedTasks(filter: JSONObject, cursor: String?) = JSONObject()
+                .put("tasks", JSONArray()).put("total", 0).put("hasMore", false).put("queryVersion", "qa339")
+            override suspend fun sharedSpaces() = JSONObject().put("spaces", JSONArray()
+                .put(JSONObject().put("id", "first-space").put("title", "Первое пространство"))
+                .put(JSONObject().put("id", "second-space").put("title", "Второе пространство")))
+            override suspend fun sharedProjects(spaceId: String): JSONObject {
+                requestedSpaces += spaceId
+                return JSONObject().put("projects", JSONArray()
+                    .put(JSONObject().put("id", "project-$spaceId").put("title", "Общий проект").put("role", "member"))
+                    .put(JSONObject().put("id", "inbox").put("role", "owner").put("isInbox", 1))
+                    .put(JSONObject().put("id", "readonly").put("role", "viewer")))
+            }
+        }
+        compose.setContent { Frame(360, "blue", true, "ru") {
+            WorkspaceDragHost(Modifier.fillMaxSize().testTag("today-drag-host")) {
+                TodayTasksPanel(if (moved) emptyList() else listOf(task), emptyList(), date, true,
+                    WorkspaceStructure(), {}, {}, {}, {}, sharedController = gateway, onTransferToShared = { selected = it })
+            }
+            selected?.let { source ->
+                PersonalTaskTransferDialog(source, gateway, { project, fields ->
+                    destinations += project
+                    assertEquals(task.id, fields.getString("sourceTaskId"))
+                    assertEquals("", fields.getString("statusId"))
+                    JSONObject().put("task", JSONObject(fields.toString()).put("id", "shared-receipt")
+                        .put("projectId", project).put("statusId", if (correctReceipt) "chaos-open:$project" else "another-board"))
+                }, account, "ru", moveAllowed = true, onDismiss = { selected = null },
+                    beforeMove = {}, onMoved = { moved = true }, onPublished = {})
+            }
+        } }
+        val host = compose.onNodeWithTag("today-drag-host")
+        val root = host.fetchSemanticsNode().boundsInRoot.topLeft
+        val from = compose.onNodeWithTag("task-title-${task.id}", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.center - root
+        val to = compose.onNodeWithTag("today-shared-tasks").fetchSemanticsNode().boundsInRoot.center - root
+        host.performTouchInput { down(from); advanceEventTime(700); moveBy(Offset(1f, 0f)); moveTo(to, 300); cancel() }
+        compose.onNodeWithTag("personal-task-transfer").assertDoesNotExist()
+        host.performTouchInput { down(from); advanceEventTime(700); moveBy(Offset(1f, 0f)); moveTo(to, 300); up() }
+        compose.onNodeWithTag("personal-task-transfer").assertIsDisplayed()
+        compose.onNodeWithTag("transfer-project").assertDoesNotExist()
+        compose.onNodeWithTag("confirm-transfer-task").assertIsNotEnabled()
+        compose.onNodeWithTag("transfer-space").performClick()
+        compose.onNodeWithTag("transfer-space-second-space").performClick()
+        compose.onNodeWithTag("transfer-project").performClick()
+        compose.onNodeWithTag("transfer-project-inbox").assertDoesNotExist()
+        compose.onNodeWithTag("transfer-project-readonly").assertDoesNotExist()
+        compose.onNodeWithTag("transfer-project-project-second-space").performClick()
+        compose.onNodeWithTag("confirm-transfer-task").performClick()
+        compose.onNodeWithText("Сервер не подтвердил создание общей задачи.").assertIsDisplayed()
+        compose.runOnIdle {
+            assertFalse(moved)
+            assertEquals(listOf("second-space"), requestedSpaces)
+            correctReceipt = true
+        }
+        compose.onNodeWithTag("confirm-transfer-task").performClick()
+        compose.onNodeWithTag("personal-task-transfer").assertDoesNotExist()
+        compose.onNodeWithTag("task-${task.id}").assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf("project-second-space", "project-second-space"), destinations) }
+    }
+
+    @Test fun calendarTaskAndHabitActionsShareTheSameTopEndInset() {
+        val date = LocalDate.now().minusDays(1)
+        val app = context.applicationContext as GenesisApplication
+        var width by mutableIntStateOf(360)
+        var dark by mutableStateOf(false)
+        compose.setContent { Frame(width, "blue", dark, "ru") {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Box(Modifier.fillMaxWidth().testTag("tasks-card").padding(AffairsLayout.gutter)) {
+                    CalendarInlineTasks(date, emptyList(), true, {}, {}, {}, {})
+                }
+                Box(Modifier.fillMaxWidth().testTag("habits-card")) {
+                    TodayHabitTrackerBlock() {
+                        TodayHabitsContent(app, date, LocalHabitWorkspace(), {}, showTopDivider = false)
+                    }
+                }
+            }
+        } }
+        fun offsets(card: String, button: String): Pair<Float, Float> {
+            val outer = compose.onNodeWithTag(card).fetchSemanticsNode().boundsInRoot
+            val action = compose.onNodeWithTag(button).fetchSemanticsNode().boundsInRoot
+            return (action.top - outer.top) to (outer.right - action.right)
+        }
+        for (size in listOf(360, 390)) for (night in listOf(false, true)) {
+            compose.runOnIdle { width = size; dark = night }
+            val taskInset = offsets("tasks-card", "calendar-create-task")
+            val habitInset = offsets("habits-card", "today-habits-open")
+            assertTrue(taskInset.first > 0f && taskInset.second > 0f)
+            assertEquals(taskInset.first, habitInset.first, 1f)
+            assertEquals(taskInset.second, habitInset.second, 1f)
+            val taskIcon = compose.onNodeWithTag("calendar-tasks-section-icon").fetchSemanticsNode().boundsInRoot
+            val habitIcon = compose.onNodeWithTag("today-habits-section-icon").fetchSemanticsNode().boundsInRoot
+            assertEquals(taskIcon.left, habitIcon.left, 1f)
+            val tasksTop = compose.onNodeWithTag("tasks-card").fetchSemanticsNode().boundsInRoot.top
+            val habitsTop = compose.onNodeWithTag("habits-card").fetchSemanticsNode().boundsInRoot.top
+            assertEquals(taskIcon.top - tasksTop, habitIcon.top - habitsTop, 1f)
+            shot("calendar-actions-$size-$night")
+        }
     }
 
     @Test fun todayTaskMenusRespectSharedPermissionsAndOpenExistingActions() {

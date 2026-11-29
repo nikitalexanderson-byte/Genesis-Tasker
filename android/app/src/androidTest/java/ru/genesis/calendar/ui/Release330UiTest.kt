@@ -39,7 +39,7 @@ import java.util.UUID
 class Release330UiTest {
     @get:Rule val compose = createAndroidComposeRule<PagerTestActivity>()
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    @Before fun isolated() { check(BuildConfig.DEBUG && context.packageName.endsWith(".qa330.debug")) }
+    @Before fun isolated() { check(BuildConfig.DEBUG && context.packageName in setOf("ru.genesis.calendar.qa330.debug", "ru.genesis.calendar.qa339.debug")) }
     @Composable private fun Frame(width: Int = 390, palette: String = "blue", night: Boolean = false,
         language: String = "ru", sacred: Boolean = true, content: @Composable () -> Unit) {
         CompositionLocalProvider(LocalDensity provides Density(compose.activity.resources.displayMetrics.widthPixels.toFloat()/width, 1.3f),
