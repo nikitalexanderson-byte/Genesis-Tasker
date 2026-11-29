@@ -798,13 +798,6 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                         }
                     }
                     "Проекты" -> Column(Modifier.fillMaxSize()) {
-                        val projectSubmenus = listOf(
-                            SubmenuItem("personal", if(prefs.language=="en") "Personal" else "Личные"),
-                            SubmenuItem("shared", if(prefs.language=="en") "Shared" else "Общие"))
-                            .filter { "projects.${it.id}" !in uiVisibility.hiddenSubmenus }
-                        if (sharedProjectsEnabled && projectSubmenus.size > 1) ConnectedSubmenu(projectSubmenus,
-                            visibleSwipeState.projectArea, { menuSwipeState.projectArea = it },
-                            Modifier.testTag("projects-area-switch"))
                         if(sharedProjectsEnabled && visibleSwipeState.projectArea=="shared") key(invitationDestination, sharedTaskOpenRequest) {
                             SharedProjectsScreen(authController,prefs.language,invitationDestination,prefs,
                                 onPrivateMessages={ space -> messagingSpaceId=space;tab="Сообщения" },
@@ -1169,9 +1162,7 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (showCreate) Button(onClick = onCreate, modifier = Modifier.heightIn(min = 48.dp).testTag("create-task")) {
-                    Text("Создать")
-                }
+                if (showCreate) DaySectionAction("Создать", "create-task", onCreate)
             }
             TodayTaskGroup("${genesisTranslate("Личные")} · ${tasks.size}", Modifier.testTag("today-personal-tasks"),
                 titleModifier = Modifier.testTag("today-personal-tasks-title")) {
@@ -2297,21 +2288,22 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
             Text(if (prefs.language == "en") "Today and Settings always remain available."
                 else "«Сегодня» и «Настройки» всегда доступны.", style = MaterialTheme.typography.bodySmall)
             Text(if (prefs.language == "en") "Main menu" else "Главное меню", style = MaterialTheme.typography.titleSmall)
-            menuVisibilityDestinations().forEach { destination ->
+            menuVisibilityDestinations(sharedProjectsEnabled).forEach { destination ->
                 val fixed = destination.page in setOf("Сегодня", "Настройки")
+                val visibilityDestination = if (!sharedProjectsEnabled && destination.page == "Проекты")
+                    destination.copy(section = null) else destination
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     GenesisVectorIcon(destination.icon, Modifier.size(24.dp), animated = false)
                     Text(genesisTranslate(destination.title), Modifier.weight(1f))
-                    Switch(checked = fixed || menuDestinationVisible(destination, visibility),
+                    Switch(checked = fixed || menuDestinationVisible(visibilityDestination, visibility),
                         enabled = !fixed && accountSettings != null,
-                        onCheckedChange = { onSetVisibility(setMenuDestinationVisible(destination, visibility, it)) },
+                        onCheckedChange = { onSetVisibility(setMenuDestinationVisible(visibilityDestination, visibility, it)) },
                         modifier = Modifier.testTag("menu-visibility-${destination.page}-${destination.section}"))
                 }
             }
             Text(if (prefs.language == "en") "Submenus" else "Подменю", style = MaterialTheme.typography.titleSmall)
-            val submenus = listOf("Личные дела" to "projects.personal", "Общие дела" to "projects.shared",
-                "Месяц" to "calendar.month", "Год" to "calendar.year",
+            val submenus = listOf("Месяц" to "calendar.month", "Год" to "calendar.year",
                 "Стойхейон" to "sacred.stoicheion", "Теокиклос" to "sacred.theokyklos")
             submenus.forEach { (label, id) ->
                 val group = id.substringBefore('.')
@@ -2319,8 +2311,7 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
                     it.second.startsWith("$group.") && !submenuHidden(it.second) } == 1
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(genesisTranslate(label), Modifier.weight(1f))
-                    Switch(checked = !submenuHidden(id), enabled = accountSettings != null && !lastVisible &&
-                        !(id == "projects.personal" && !sharedProjectsEnabled),
+                    Switch(checked = !submenuHidden(id), enabled = accountSettings != null && !lastVisible,
                         onCheckedChange = { checked -> onSetVisibility(visibility.copy(
                             hiddenMenuItems = if (checked && id.startsWith("sacred."))
                                 visibility.hiddenMenuItems - id.substringAfter('.') else visibility.hiddenMenuItems,

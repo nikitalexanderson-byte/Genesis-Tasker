@@ -38,8 +38,7 @@ internal fun calendarModeLabel(mode: CalendarMode): String = when(mode) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Button(onClick = onCreate, modifier = Modifier.heightIn(min = 48.dp)
-                .testTag("calendar-create-task")) { Text("Создать") }
+            DaySectionAction("Создать", "calendar-create-task", onCreate)
         }
         if(tasks.isEmpty()) Text("На этот день задач нет.",style=MaterialTheme.typography.bodySmall)
         tasks.forEach { task ->
@@ -57,6 +56,14 @@ internal fun calendarModeLabel(mode: CalendarMode): String = when(mode) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun DaySectionAction(label: String, tag: String, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.width(104.dp).heightIn(min = 48.dp).testTag(tag),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+        Text(label, maxLines = 1, softWrap = false)
     }
 }
 

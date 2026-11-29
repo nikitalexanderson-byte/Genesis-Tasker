@@ -28,6 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -1522,7 +1525,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
         taskId.isNotBlank()->if(en)"Task" else "Задача"
         projectId.isNotBlank()->project?.optString("title").orEmpty()
         spaceId.isNotBlank()->currentSpace?.optString("title").orEmpty()
-        else->if(en)"Shared affairs" else "Общие дела"
+        else->"Дела общие"
     }
     val sharedHeaderSubtitle=when {
         taskId.isNotBlank()->project?.optString("title").orEmpty()
@@ -1872,11 +1875,12 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                         val boardKey = "board:${status.getString("id")}"
                         DisposableEffect(boardKey) { onDispose { dropBounds.remove(boardKey) } }
                         val hovered = draggingAt?.let { dropBounds[boardKey]?.contains(it) } == true
+                        val boardAccent = sharedBoardAccent(status, MaterialTheme.colorScheme.primary)
                         Column(Modifier.width(250.dp)
                         .onGloballyPositioned { dropBounds[boardKey] = it.boundsInWindow() }
                         .testTag("shared-board-${status.getString("id")}")
-                        .background(runCatching { Color(android.graphics.Color.parseColor(status.optString("color"))) }
-                            .getOrDefault(MaterialTheme.colorScheme.primary).copy(alpha = if (hovered) .32f else .12f), AffairsLayout.shape)
+                        .background(boardAccent.copy(alpha = if (hovered) .32f else .12f), AffairsLayout.shape)
+                        .sharedBoardStripe(boardAccent)
                         .padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         SharedStatusHeader(status, en, canInvite, canWrite, busy,
                             onSettings = { openBoard(status) },
@@ -1928,12 +1932,14 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                     val boardChildren = children.filter { it.optString("boardStatusId") == status.getString("id") }
                     val targetKey = "board:${status.getString("id")}"
                     val hovered = draggingAt?.let { dropBounds[targetKey]?.contains(it) } == true
+                    val boardAccent = sharedBoardAccent(status, MaterialTheme.colorScheme.primary)
                     DisposableEffect(targetKey) { onDispose { dropBounds.remove(targetKey) } }
                     Surface(Modifier.fillMaxWidth().onGloballyPositioned { dropBounds[targetKey] = it.boundsInWindow() }
                         .testTag("shared-list-board-${status.getString("id")}"), shape = AffairsLayout.shape,
                         border = if (hovered) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                         color = if (hovered) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface) {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.fillMaxWidth().sharedBoardStripe(boardAccent).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             SharedStatusHeader(status, en, canInvite, canWrite, busy,
                                 onSettings = { openBoard(status) },
                             onRename = { title ->
@@ -2338,6 +2344,15 @@ private fun SharedContainerBoardMenu(child: JSONObject, statuses: List<JSONObjec
         }
     }
 }
+
+private fun sharedBoardAccent(status: JSONObject, fallback: Color): Color =
+    runCatching { Color(android.graphics.Color.parseColor(status.optString("color"))) }.getOrDefault(fallback)
+
+private fun Modifier.sharedBoardStripe(color: Color): Modifier =
+    clip(AffairsLayout.shape).drawWithContent {
+        drawContent()
+        drawRect(color, size = Size(size.width, 4.dp.toPx()))
+    }
 
 @Composable
 private fun SharedBoardImage(url: String) {

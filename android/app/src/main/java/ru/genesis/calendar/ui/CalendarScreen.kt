@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shadow
@@ -1228,7 +1229,7 @@ private fun CalendarYearOverview(calendar: GenesisCalendar, shown: LocalDate, mo
     val context = LocalContext.current
     val suggestionPrefs = remember(context) { context.getSharedPreferences("genesis.calendar-suggestions", android.content.Context.MODE_PRIVATE) }
     var springSuggestionDismissed by remember { mutableStateOf(suggestionPrefs.getBoolean("spring-year-dismissed", false)) }
-    Box(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+    Box(Modifier.fillMaxSize()) {
         CalendarPeriodPager(period,
             runCatching { calendar.shiftYear(period, mode, -1) }.getOrNull()?.takeIf { calendar.yearRange(it,mode).end.year >= 1900 },
             runCatching { calendar.shiftYear(period, mode, 1) }.getOrNull()?.takeIf { it.year <= 2100 },
@@ -1333,49 +1334,52 @@ private fun CalendarYearPanel(calendar: GenesisCalendar, shown: LocalDate, mode:
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 12.dp)) {
                 item(key = "year-navigation") {
-                    Surface(Modifier.fillMaxWidth().testTag("calendar-year-navigation-card"),
-                        shape = AffairsLayout.shape, color = MaterialTheme.colorScheme.surface) {
-                        CalendarPeriodNavigation(yearLabel, true, onPrevious, onNext)
-                    }
-                }
-                if (mode == CalendarMode.PROFANE && !gregorianYearStartsInMarch && !springSuggestionDismissed) {
-                    item(key = "year-spring-suggestion") {
-                        SpringYearSuggestionCard(onStartGregorianYearInMarch, onDismissSpringSuggestion)
-                    }
-                }
-        if (experimental && sacredFeaturesEnabled) {
-            item(key = "year-solar-points") {
-                var solarExpanded by rememberSaveable(shown.toString(), mode) { mutableStateOf(false) }
-                val solarState = genesisTranslate(if (solarExpanded) "Развернуто" else "Свернуто")
-                Card(Modifier.fillMaxWidth().testTag("calendar-year-solar-card"), shape = AffairsLayout.shape,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
-                    TextButton(onClick = { solarExpanded = !solarExpanded },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("calendar-year-solar-toggle")
-                            .semantics { stateDescription = solarState },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text("Солнечные точки года", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
-                        GenesisLucideIcon(if (solarExpanded) "chevron-up" else "chevron-down", Modifier.size(20.dp))
-                    }
-                    if (solarExpanded) {
-                        val events = remember(shown, mode, sacredYear) {
-                            calendar.solarEvents(if (mode == CalendarMode.PROFANE) shown.year else sacredYear)
+                    Column(Modifier.fillMaxWidth()) {
+                        Surface(Modifier.fillMaxWidth().testTag("calendar-year-navigation-card"),
+                            shape = RectangleShape, color = MaterialTheme.colorScheme.surface) {
+                            CalendarPeriodNavigation(yearLabel, true, onPrevious, onNext)
                         }
-                        Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                            .testTag("calendar-year-solar-points"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            events.chunked(if (yearColumns == 2) 4 else 2).forEach { pair ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    pair.forEach { event -> SolarPointTile(event, calendar, onDay, Modifier.weight(1f)) }
+                        if (experimental && sacredFeaturesEnabled) {
+                            var solarExpanded by rememberSaveable(shown.toString(), mode) { mutableStateOf(false) }
+                            val solarState = genesisTranslate(if (solarExpanded) "Развернуто" else "Свернуто")
+                            Card(Modifier.fillMaxWidth().testTag("calendar-year-solar-card"),
+                                shape = RectangleShape, colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest)) {
+                                TextButton(onClick = { solarExpanded = !solarExpanded },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("calendar-year-solar-toggle")
+                                        .semantics { stateDescription = solarState },
+                                    shape = RectangleShape, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)) {
+                                    Text("Солнечные точки года", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                                    GenesisLucideIcon(if (solarExpanded) "chevron-up" else "chevron-down", Modifier.size(20.dp))
+                                }
+                                if (solarExpanded) {
+                                    val events = remember(shown, mode, sacredYear) {
+                                        calendar.solarEvents(if (mode == CalendarMode.PROFANE) shown.year else sacredYear)
+                                    }
+                                    Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+                                        .testTag("calendar-year-solar-points"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        events.chunked(if (yearColumns == 2) 4 else 2).forEach { pair ->
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                pair.forEach { event -> SolarPointTile(event, calendar, onDay, Modifier.weight(1f)) }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-        }
+                if (mode == CalendarMode.PROFANE && !gregorianYearStartsInMarch && !springSuggestionDismissed) {
+                    item(key = "year-spring-suggestion") {
+                        Box(Modifier.padding(horizontal = 8.dp)) {
+                            SpringYearSuggestionCard(onStartGregorianYearInMarch, onDismissSpringSuggestion)
+                        }
+                    }
+                }
         if (mode == CalendarMode.PROFANE || mode == CalendarMode.SACRED) {
             yearSeasonGroups.withIndex().toList().chunked(yearColumns).forEachIndexed { rowIndex, row ->
               item(key = "year-season-$rowIndex") {
-              Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+              Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (groupIndex, group) ->
                   val season = group.season
                   val apeiron = season == null
@@ -1436,7 +1440,7 @@ private fun CalendarYearPanel(calendar: GenesisCalendar, shown: LocalDate, mode:
             }
         } else months.withIndex().toList().chunked(yearColumns).forEachIndexed { rowIndex, row ->
             item(key = "year-lunar-$rowIndex") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (ordinal, entry) ->
                     val (start, name, title) = entry
                     Box(Modifier.weight(1f)) {
@@ -1449,7 +1453,7 @@ private fun CalendarYearPanel(calendar: GenesisCalendar, shown: LocalDate, mode:
             }
         }
         item(key = "year-description") {
-        Box(Modifier.padding(horizontal = 10.dp)) {
+        Box(Modifier.padding(horizontal = 18.dp)) {
             CalendarYearDescriptionCard(calendar, shown, mode, gregorianYearStartsInMarch, onDay)
         }
         }

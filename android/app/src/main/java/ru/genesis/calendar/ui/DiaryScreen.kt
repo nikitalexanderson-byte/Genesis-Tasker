@@ -116,11 +116,11 @@ import java.time.Instant
                     DropdownMenuItem(text = { Text("Личные") }, leadingIcon = { GenesisLucideIcon("book-open") },
                         modifier = Modifier.testTag("diary-category-personal"),
                         onClick = { category = "personal"; personalTab = "board"; more = false })
-                    DropdownMenuItem(text = { Text(diaryText("settings")) }, leadingIcon = { GenesisLucideIcon("settings") },
-                        modifier = Modifier.testTag("diary-settings-open"), onClick = { more = false; settingsOpen = true })
                     DropdownMenuItem(text = { Text("Избранное") }, leadingIcon = { GenesisLucideIcon("star") },
                         modifier = Modifier.testTag("diary-favorites-open"),
                         onClick = { category = "saved"; savedTab = "favorites"; more = false })
+                    DropdownMenuItem(text = { Text(diaryText("settings")) }, leadingIcon = { GenesisLucideIcon("settings") },
+                        modifier = Modifier.testTag("diary-settings-open"), onClick = { more = false; settingsOpen = true })
                     DropdownMenuItem(text = { Text("Архив") }, leadingIcon = { GenesisLucideIcon("archive") },
                         onClick = { selectTab("archive"); more = false })
                     DropdownMenuItem(text = { Text("Обновить") }, leadingIcon = { GenesisLucideIcon("refresh-cw") },
