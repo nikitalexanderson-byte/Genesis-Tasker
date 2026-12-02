@@ -1,5 +1,6 @@
 import { isRecurrencePattern, recurrenceDatesForTask, type RecurrenceMode, type RecurrencePattern } from "./task-recurrence";
 import {e2eeHttpErrorCode,isE2eeResponsePath,readE2eeJsonResponse} from './e2ee/http-response';
+import {privateSharedReviewActive,subscribePrivateSharedReviewClose} from './private-membership-ui';
 import type {E2eeHttpObservation} from './e2ee/http-observation';
 import { currentFeatureAccess, rememberFeatureAccess } from './feature-access';
 import {beginTrialTransport,acceptTrialTransport,invalidateTrialAccess,type BillingTrial,type BillingTrialPlan} from './billing-trial';
@@ -3820,8 +3821,11 @@ function observePrivateProduct(ownerId:string,listener:(workspace:GenesisWorkspa
       const workspace=await loadGenesisWorkspace();current();if(active)listener(workspace);
     }catch(error){if(active)onError?.(error instanceof Error?error:new Error('E2EE_PRIVATE_CONTENT_UNAVAILABLE'));}finally{busy=false;}
   };
-  const refresh=()=>{void poll();},timer=window.setInterval(refresh,30000);window.addEventListener('focus',refresh);window.addEventListener('online',refresh);window.addEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);
-  return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);window.removeEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);};
+  const refresh=()=>{void poll();};
+  const passiveRefresh=()=>{if(!privateSharedReviewActive())refresh();};
+  const resume=subscribePrivateSharedReviewClose(passiveRefresh),timer=window.setInterval(passiveRefresh,30000);
+  window.addEventListener('focus',passiveRefresh);window.addEventListener('online',refresh);window.addEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);
+  return()=>{active=false;resume();window.clearInterval(timer);window.removeEventListener('focus',passiveRefresh);window.removeEventListener('online',refresh);window.removeEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);};
 }
 export function usesPrivateProductStorage(ownerId:string){return serverProtectedTransportOwners.has(ownerId);}
 /** Public reference entries are not the user's private health records. The
@@ -4033,7 +4037,7 @@ export async function prepareCurrentPrivateDomainRestore(payload:unknown,section
  const {account,current:baseCurrent}=await privateMembershipSession(),current=()=>{baseCurrent();guard();},{domainRestoreArchiveSource}=await import('./e2ee/domain-content-restore-archive'),{webDomainContentRestore}=await import('./e2ee/domain-content-restore-web');current();
  const value=await domainRestoreArchiveSource(account.ownerId,payload,sectionIndex,entryIndex,versionId,current);current();const restore=webDomainContentRestore(account,current),id=await restore.create(value.backupId,value.source);current();return restore.preview(id);
 }
-export async function createCurrentPrivateMembershipOperation(operation:import('./e2ee/membership-operation-plan').MembershipOperation){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const drafts=privateMembershipOperationDrafts(account.ownerId),id=await drafts.create(operation);current();const state=await drafts.preview(id);current();return state;}
+export async function createCurrentPrivateMembershipOperation(operation:import('./e2ee/membership-operation-plan').MembershipOperation){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const drafts=privateMembershipOperationDrafts(account.ownerId),id=await drafts.create(operation);current();return id;}
 export async function pendingCurrentPrivateMembershipOperations(){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const value=await privateMembershipOperationDrafts(account.ownerId).pending();current();return value;}
 export async function loadCurrentPrivateMembershipOperation(id:string){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const value=await privateMembershipOperationDrafts(account.ownerId).inspect(id);current();return value;}
 export async function completedCurrentPrivateMembershipOperation(id:string){

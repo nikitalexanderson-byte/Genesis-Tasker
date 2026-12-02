@@ -19,7 +19,7 @@ export function PrivateInvitationAdmissionPanel({ownerId,language}:{ownerId:stri
   <button type="button" disabled={busy} onClick={()=>void run(async current=>{const rows=await pendingCurrentPrivateInvitationAdmissions();current();setItems(rows);setLoaded(true);})}>{common.load}</button>
   {loaded&&!items.length?<p>{common.empty}</p>:null}
   <ul>{items.map(item=><li key={item.scopeId+':'+item.operation.invitationId}><strong>{item.title}</strong><code className="private-membership-code" dir="ltr">{item.operation.userId}</code>
-   <button type="button" disabled={busy} onClick={()=>void run(async current=>{const draft=await createCurrentPrivateMembershipOperation(item.operation);current();showPrivateMembershipOperation(ownerId,language,draft.intentId);})}>{c.ownerReview}</button>
+   <button type="button" disabled={busy} onClick={()=>void run(async current=>{const intentId=await createCurrentPrivateMembershipOperation(item.operation);current();showPrivateMembershipOperation(ownerId,language,intentId);})}>{c.ownerReview}</button>
   </li>)}</ul>{message?<p role="status">{message}</p>:null}
  </section>;
 }
