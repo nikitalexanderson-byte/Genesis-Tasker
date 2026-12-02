@@ -2,7 +2,7 @@ import {assertTechnical,exactKeys} from './keys.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {validateSharedSavedDefinition} from './shared-domain-values.ts';
 import {privateSharedTaskPage} from './shared-query.ts';
-import {calendarContext,todayCivilDate,addCivilDays,civilDateCarrier} from '../calendar-context.ts';
+import {calendarContext,todayCivilDate,addCivilDays,civilDateCarrier,civilDayNumber,isCivilDate} from '../calendar-context.ts';
 import {calendarPeriod} from '../calendar-astronomy.ts';
 import {samePrivateJson} from './product-json.ts';
 import type {SharedDomainBinding} from './shared-domain.ts';
@@ -98,6 +98,48 @@ export class SharedAggregateModel{
    sources.push({scopeId:scope.scopeId,queryVersion:result.queryVersion});if(tasks.length>10000)throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
   }return privateSharedTaskPage(tasks,sort,sources);
  }
+ async #calendar(bindings:SharedDomainBinding[],url:URL,preview:boolean){
+  const from=url.searchParams.get('from')??'',to=url.searchParams.get('to')??'';
+  if(!isCivilDate(from)||!isCivilDate(to)||from>to||preview&&civilDayNumber(to)-civilDayNumber(from)>41)
+   throw new Error('INVALID_SHARED_CALENDAR_RANGE');
+  if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');
+  const filter=parse(url.searchParams.get('filter')??'{}');object(filter);
+  if(Object.keys(filter).some(key=>!preview||!['projectIds','priority','customFields'].includes(key)))throw new Error('INVALID_TASK_FILTER');
+  const projects=bindings.filter(row=>row.kind==='project');
+  let selected=projects;
+  if(filter.projectIds!==undefined){
+   if(!Array.isArray(filter.projectIds)||!filter.projectIds.length||filter.projectIds.length>100)throw new Error('INVALID_TASK_FILTER');
+   const ids=new Set(filter.projectIds);
+   selected=projects.filter(row=>ids.has(row.resourceId));
+   if(selected.length!==ids.size)throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
+  }
+  const criteria={...filter,dueFrom:from,dueTo:to,completion:'open'};
+  const path='?filter='+encodeURIComponent(JSON.stringify(criteria))+'&sort=dueDate';
+  const tasks:Row[]=[];
+  for(const binding of selected){
+   const result=await this.ports.request(binding,'GET',path);this.ports.current();object(result.project);
+   if(result.project.id!==binding.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+   if(result.project.archivedAt)continue;
+   for(const task of rows(result.tasks)){
+    if(task.projectId!==binding.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    tasks.push(task);
+   }
+   if(tasks.length>10000)throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
+  }
+  const page=await privateSharedTaskPage(tasks,'dueDate');this.ports.current();
+  const projectTask=(task:Row)=>({id:task.id,title:task.title,dueDate:task.dueDate,completedAt:null,
+   entryType:task.entryType,projectId:task.projectId,projectTitle:task.projectTitle,spaceId:task.spaceId,isInbox:task.isInbox});
+  if(!preview)return {...page,tasks:page.tasks.map(projectTask)};
+  const ranked=page.tasks.sort((a,b)=>String(a.dueDate).localeCompare(String(b.dueDate))||
+   String(a.startTime??'24:00').localeCompare(String(b.startTime??'24:00'))||
+   Number(a.position)-Number(b.position)||String(a.id).localeCompare(String(b.id)));
+  const shown=new Map<string,number>();
+  return {dateCounts:page.dateCounts,tasks:ranked.filter(task=>{
+   const date=String(task.dueDate),count=shown.get(date)??0;
+   if(count===3)return false;
+   shown.set(date,count+1);return true;
+  }).map(projectTask)};
+ }
  async #saveView(method:string,path:string,input:Row,bindings:SharedDomainBinding[]){
   exactKeys(input,method==='DELETE'?['requestId','expectedRevision']:Object.hasOwn(input,'expectedRevision')?['requestId','spaceId','visibility','definition','expectedRevision']:['requestId','spaceId','visibility','definition']);assertTechnical(input.requestId);
   const id=path.split('/')[2],state=await this.#state(),priorRequest=state.requests.find(row=>row.id===input.requestId);
@@ -181,6 +223,7 @@ export class SharedAggregateModel{
  }
  request(method:string,path:string,body:Row={}){const input=structuredClone(body);return this.#run(async()=>{
   const url=new URL(path,'https://private.invalid'),segments=url.pathname.split('/').filter(Boolean).map(decodeURIComponent),bindings=await this.#bindings();if(segments[0]!=='shared')throw new Error('E2EE_SHARED_REQUEST_INVALID');
+  if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2]))return this.#calendar(bindings,url,segments[2]==='previews');
   if(['overview','inbox','notifications'].includes(segments[1])||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5]))return this.#notificationRequest(method,url,input,bindings);
   if(segments[1]==='spaces'&&segments[3]==='ui'&&segments.length===4)return this.#layout(method,segments[2],input,bindings);
   if(segments[1]==='spaces'&&segments[3]==='mindmaps'&&segments.length>=4&&segments.length<=6)return this.#maps(method,url,input,bindings);

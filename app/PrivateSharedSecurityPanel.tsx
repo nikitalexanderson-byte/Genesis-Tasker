@@ -9,11 +9,13 @@ import {sharedTransitionTargets} from './e2ee/shared-transition-targets';
 import type {WebSharedMigrationTarget} from './e2ee/web-product-migration';
 import creationCopy from '../contracts/e2ee/private-resource-copy-v1.json';
 import {pendingCurrentPrivateCreations} from './cloud-sync';
+import {holdPrivateSharedSecurityPanel} from './private-membership-ui';
 import {PrivateDeviceAccessPanel} from './PrivateDeviceAccessPanel';
 import {PrivateInvitationAdmissionPanel} from './PrivateInvitationAdmissionPanel';
 import {PrivateMembershipEntry} from './PrivateMembershipGate';
 
 export function PrivateSharedSecurityPanel({ownerId,language}:{ownerId:string;language:string}){
+ useEffect(holdPrivateSharedSecurityPanel,[ownerId]);
  const migration=migrationCopy[language as keyof typeof migrationCopy]??migrationCopy.en;
  const [targets,setTargets]=useState<WebSharedMigrationTarget[]>([]),[transition,setTransition]=useState('');
  const [creations,setCreations]=useState<Awaited<ReturnType<typeof pendingCurrentPrivateCreations>>>([]),creationText=creationCopy[language as keyof typeof creationCopy]??creationCopy.en;

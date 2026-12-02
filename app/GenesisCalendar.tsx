@@ -1947,15 +1947,17 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const selectedGregorianYear = selectedDate.getFullYear();
   const monthPreviewFrom = inputDate(new Date(selectedGregorianYear, selectedDate.getMonth(), 1, 12));
   const monthPreviewTo = inputDate(new Date(selectedGregorianYear, selectedDate.getMonth() + 1, 0, 12));
+  const sharedCalendarVisible = sharedProjectsReadable && !accountOpen;
   const sharedMonthPreview = useCalendarTaskPreviews(cloudUser?.uid, monthPreviewFrom, monthPreviewTo,
-    sharedProjectsReadable && view === "calendar" && activeCalendarMode === "profane" && !sacredFeaturesEnabled);
+    sharedCalendarVisible && view === "calendar" && activeCalendarMode === "profane" && !sacredFeaturesEnabled);
   const sharedMonthTasksByDate = useMemo(() => {
     const dates = new Map<string, SharedCalendarTask[]>();
     for (const task of sharedMonthPreview?.tasks ?? []) dates.set(task.dueDate, [...(dates.get(task.dueDate) ?? []), task]);
     return dates;
   }, [sharedMonthPreview]);
+  const showSharedCalendarCounts = view === "calendar" || view === "year" || dayDetailsOpen;
   useEffect(() => {
-    if (!sharedProjectsReadable) {
+    if (!sharedCalendarVisible || !showSharedCalendarCounts) {
       const timer = window.setTimeout(() => setSharedCalendarCounts({}), 0);
       return () => window.clearTimeout(timer);
     }
@@ -1964,17 +1966,22 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     const year = selectedGregorianYear;
     const from = `${year - 1}-01-01`;
     const to = `${year + 1}-12-31`;
-    const refresh = () => { void listSharedCalendarTasks(from, to, null, controller.signal).then((result) => {
+    let pending = false;
+    const refresh = () => {
+      if (pending) return;
+      pending = true;
+      void listSharedCalendarTasks(from, to, null, controller.signal).then((result) => {
       if (live) setSharedCalendarCounts(result.dateCounts);
-    }).catch(() => { if(live) setSharedCalendarCounts({}); }); };
+    }).catch(() => { if(live) setSharedCalendarCounts({}); }).finally(() => { pending = false; });
+    };
     refresh();
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 30000);
     window.addEventListener("genesis:shared-updates", refresh);
     return () => { live = false; controller.abort(); window.clearInterval(timer); window.removeEventListener("genesis:shared-updates", refresh); };
-  }, [cloudUser?.uid, sharedProjectsReadable, selectedGregorianYear]);
-  const sharedDayPage = useSharedTaskPage(sharedProjectsReadable && dayDetailsOpen ? {dueFrom:selectedDateValue,dueTo:selectedDateValue,completion:"open"} : null);
+  }, [cloudUser?.uid, sharedCalendarVisible, selectedGregorianYear, showSharedCalendarCounts]);
+  const sharedDayPage = useSharedTaskPage(sharedCalendarVisible && dayDetailsOpen ? {dueFrom:selectedDateValue,dueTo:selectedDateValue,completion:"open"} : null);
   const sharedDayTasks = sharedDayPage.page?.tasks.map(sharedCalendarProjection) ?? [];
-  const sharedTodayPage = useSharedTaskPage(sharedProjectsReadable && view === "today"
+  const sharedTodayPage = useSharedTaskPage(sharedCalendarVisible && view === "today"
     ? {dueFrom:todayDateValue,dueTo:todayDateValue,completion:"any"} : null, "position", undefined, cloudUser?.uid);
   const sharedTodayTasks = sharedTodayPage.page?.tasks.map(sharedCalendarProjection) ?? [];
   const hasSharedTodayTasks = (sharedTodayPage.page?.total ?? 0) > 0;

@@ -3171,8 +3171,8 @@ export async function readSharedTaskUpdates(projectId: string, taskId: string, c
     method: "POST", body: JSON.stringify({ commentIds }), signal,
   }, {upgradePrompt:false});
 }
-export async function listSharedNotifications() {
-  return (await api<{ notifications: SharedNotification[] }>("/shared/notifications")).notifications;
+export async function listSharedNotifications(signal?: AbortSignal) {
+  return (await api<{ notifications: SharedNotification[] }>("/shared/notifications", {signal})).notifications;
 }
 export async function readSharedNotifications(eventIds: string[]) {
   const result = await api<{ ok: boolean }>("/shared/notifications/read", {
@@ -3971,7 +3971,7 @@ async function privateDeviceAccessSession(){
  };
  const client=async(binding:import('./e2ee/device-access-contract').DeviceAccessTarget)=>{current();const actual=await target(binding.scopeId);current();
   if(actual.ownerId!==binding.ownerId||actual.kind!==binding.kind||actual.resourceId!==binding.resourceId||actual.authority.signingKey!==binding.authority.signingKey||actual.authority.receivingKey!==binding.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
-  if(binding.kind==='personal')return account.personal().client;const opened=await trust.open(binding.scopeId);current();const directory=opened.directory;
+  if(binding.kind==='personal')return account.personal().client;const opened=await account.openScope({scopeId:actual.scopeId,kind:actual.kind,resourceId:actual.resourceId,state:'active'},actual.authority,actual.ownerId);current();const directory=opened.directory;
   if(directory.ownerId!==binding.ownerId||directory.kind!==binding.kind||directory.resourceId!==binding.resourceId||directory.recoveryKit.authority.signingKey!==binding.authority.signingKey||directory.recoveryKit.authority.receivingKey!==binding.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');return opened.client;
  };
  const {retryE2eeRead}=await import('./e2ee/read-rate-retry');
@@ -3980,7 +3980,7 @@ async function privateDeviceAccessSession(){
    ()=>e2eeRequest<{events:import('./e2ee/commands').SignedE2eeCommand[]}>('/directory',{scopeId}),
    current),
   challenge:async(binding,deviceId,keys,requestId)=>{current();const result=await e2eeRequest('/challenge',{scopeId:binding.scopeId,deviceId,keys,requestId});current();return result;},
-  command:async packet=>{current();const result=await e2eeRequest('/command',packet);current();return result;},open:async binding=>{await client(binding);current();if(binding.kind==='personal')await account.personal().client.refresh();current();window.dispatchEvent(new Event('genesis:shared-updates'));}
+  command:async packet=>{current();const result=await e2eeRequest('/command',packet);current();return result;},open:async binding=>{await client(binding);current();if(binding.kind==='personal')await account.personal().client.refresh();current();}
  };return{access:new E2eeDeviceAccess(account,ports,current),current,account,ports};
 }
 async function privateMembershipSession(){
@@ -4095,7 +4095,7 @@ export async function submitCurrentPrivateDeviceAccess(id:string,input:string){
  const {access,current}=await privateDeviceAccessSession();if(input.trim()){
   const {parseLegacyMigrationJson}=await import('./e2ee/legacy-json');current();await access.stageApproval(id,parseLegacyMigrationJson(input,'E2EE_DEVICE_ACCESS_INVALID',128*1024) as import('./e2ee/commands').SignedE2eeCommand);current();
  }
- const state=await access.submit(id);current();return privateDeviceAccessView(state,current);
+ const state=await access.submit(id);current();window.dispatchEvent(new Event('genesis:shared-updates'));return privateDeviceAccessView(state,current);
 }
 export async function previewCurrentPrivateProjectCreation(id:string,refresh=false,guard:()=>void=()=>{}){
  const {account,creation,current}=await privateProjectCreationSession(guard);let intent=await creation.inspect(id);current();

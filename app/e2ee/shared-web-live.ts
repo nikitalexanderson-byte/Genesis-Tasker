@@ -125,7 +125,7 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
   if(method==='POST'&&segments.length===3){if(segments[2]==='accept'){exactKeys(body,['id']);assertTechnical(body.id);return recipient.respond(body.id,true);}exactKeys(body,[]);return recipient.respond(segments[2],false);}
   throw new Error('E2EE_SHARED_OPERATION_REVIEW_REQUIRED');
  }
- if(['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4)){
+ if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2])||['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4)){
   const result=await aggregate(ownerId).request(method,path,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  }
  const run=async(binding:Pick<SharedDomainBinding,'kind'|'resourceId'>,relative:string)=>{

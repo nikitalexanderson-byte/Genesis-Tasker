@@ -6,7 +6,7 @@ import {usesPrivateProductStorage} from './cloud-sync';
 import { SharedBoardColor } from "./SharedBoardColor";
 import { DialogCloseButton } from "./DialogCloseButton";
 import { foregroundRefresh } from "./foreground-refresh";
-import { privateMembershipUi, subscribePrivateMembershipClose } from "./private-membership-ui";
+import { privateSharedReviewActive, subscribePrivateSharedReviewClose } from "./private-membership-ui";
 import { useSacredFeaturesEnabled } from "./sacred-features";
 import { getSolarEvent } from "./calendar-data";
 import { useMobileLayout } from "./use-mobile-layout";
@@ -133,9 +133,9 @@ function watchSharedRead(operation: (signal: AbortSignal) => Promise<unknown>, s
   failure: (error: unknown) => void, settled?: () => void) {
   // The first visible read may restore the protected cache while already offline.
   // The membership dialog makes the workspace inert while its own reads run.
-  const refresh = foregroundRefresh(operation, { available: initial => !privateMembershipUi() && (initial || navigator.onLine) && document.visibilityState === "visible", success, failure, settled });
+  const refresh = foregroundRefresh(operation, { available: initial => !privateSharedReviewActive() && (initial || navigator.onLine) && document.visibilityState === "visible", success, failure, settled });
   const trigger = () => void refresh.trigger();
-  const resume = subscribePrivateMembershipClose(trigger);
+  const resume = subscribePrivateSharedReviewClose(trigger);
   window.addEventListener("focus", trigger); window.addEventListener("online", trigger);
   window.addEventListener(SHARED_RETRY_EVENT, trigger); document.addEventListener("visibilitychange", trigger);
   return () => { refresh.stop(); resume(); window.removeEventListener("focus", trigger); window.removeEventListener("online", trigger);
@@ -547,7 +547,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
     if (!taskProjectId || !taskId) return;
     let live = true, refreshing = false;
     const refresh = () => {
-      if (refreshing || privateMembershipUi() || !navigator.onLine || document.visibilityState !== "visible") return;
+      if (refreshing || privateSharedReviewActive() || !navigator.onLine || document.visibilityState !== "visible") return;
       refreshing = true;
       const projectRead = loadSharedProject(taskProjectId);
       const taskRead = loadSharedTask(taskProjectId, taskId, true);

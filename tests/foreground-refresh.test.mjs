@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { foregroundRefresh } from "../app/foreground-refresh.ts";
 import { deferred } from "./helpers/cloud-sync-client.mjs";
-import { closePrivateMembershipUi, privateMembershipUi, replacePrivateMembershipOperation, showPrivateMembershipOperation, subscribePrivateMembershipClose } from "../app/private-membership-ui.ts";
+import { holdPrivateSharedSecurityPanel, privateSharedReviewActive, subscribePrivateSharedReviewClose, closePrivateMembershipUi, privateMembershipUi, replacePrivateMembershipOperation, showPrivateMembershipOperation, subscribePrivateMembershipClose } from "../app/private-membership-ui.ts";
 
 function fixture(operation, canRefresh = () => true) {
   const timers = new Map(); let next = 0, available = true;
@@ -70,4 +70,20 @@ test("a membership review suspends passive workspace reads until it closes", asy
     const review = privateMembershipUi();
     if (review) closePrivateMembershipUi(review.id);
   }
+});
+
+test("project pollers resume once after the settings panel and nested membership review both close", async () => {
+  let requests = 0;
+  const f = fixture(async () => { requests++; }, () => !privateSharedReviewActive());
+  const resume = subscribePrivateSharedReviewClose(() => { void f.loop.trigger(); });
+  const release = holdPrivateSharedSecurityPanel();
+  try {
+    await f.loop.trigger();
+    showPrivateMembershipOperation("fixture-owner", "en", "fixture-intent");
+    closePrivateMembershipUi(privateMembershipUi().id);
+    await f.loop.trigger();
+    assert.equal(requests, 0);
+    release(); release();
+    assert.equal(requests, 1);
+  } finally { resume(); release(); f.loop.stop(); }
 });

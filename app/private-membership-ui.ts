@@ -8,6 +8,22 @@ const listeners=new Set<()=>void>(),waiting=new Map<string,{resolve:(value:Recor
 export const privateMembershipUi=()=>state;
 export const subscribePrivateMembershipUi=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
 export const subscribePrivateMembershipClose=(listener:()=>void)=>subscribePrivateMembershipUi(()=>{if(!state)listener();});
+// The settings panel stays mounted while a recipient compares a fingerprint or
+// transfers a short-lived approval. Pollers resume after the last review closes.
+let securityPanels=0;
+export const privateSharedReviewActive=()=>state!==null||securityPanels>0;
+const panelClosed=new Set<()=>void>();
+export function holdPrivateSharedSecurityPanel(){
+ securityPanels++;
+ let held=true;
+ return ()=>{if(!held)return;held=false;if(--securityPanels===0)for(const listener of panelClosed)listener();};
+}
+export function subscribePrivateSharedReviewClose(listener:()=>void){
+ const resume=()=>{if(!privateSharedReviewActive())listener();};
+ const unsubscribe=subscribePrivateMembershipClose(resume);
+ panelClosed.add(resume);
+ return ()=>{unsubscribe();panelClosed.delete(resume);};
+}
 const notify=()=>{for(const listener of listeners)listener();};
 function listen(){if(listening)return;listening=true;subscribePrivateAccount(()=>{const view=privateAccountView();if(state&&(view.ownerId!==state.ownerId||view.phase!=='ready')){
  for(const value of waiting.values())value.reject(new Error('E2EE_ACCOUNT_CHANGED'));waiting.clear();state=null;notify();

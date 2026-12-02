@@ -306,3 +306,41 @@ test('private activity pages project events and preserves role changes without c
  rows[0].project_id='foreign-project';
  await assert.rejects(f.model.request('GET','activity'),/E2EE_SCOPE_BINDING_MISMATCH/);
 });
+
+test('private month and year counts include every open task and preview ranks three tasks per date', async () => {
+ const fixture = aggregateFixture();
+ const later = '2026-12-20', day = '2026-12-02';
+ const task = (id, dueDate, startTime, position) => ({
+  id, dueDate, startTime, position, projectId: 'project', title: id, spaceId: 'space',
+  projectTitle: 'Visible project', isInbox: 0, completedAt: null, entryType: 'meeting', statusId: 'open',
+ });
+ const tasks = [task('untimed',day,null,0),task('b',day,'08:00',2),task('a',day,'08:00',1),
+  task('afternoon',day,'12:00',0),task('later',later,null,0)];
+ let reads = 0;
+ fixture.ports.request = async (scope, method, path) => {
+  reads++;assert.equal(scope.resourceId,'project');assert.equal(method,'GET');
+  const filter = JSON.parse(new URL(path,'https://fixture.invalid').searchParams.get('filter'));
+  assert.equal(filter.completion,'open');
+  return {project:{id:'project'},tasks};
+ };
+ for (const period of ['from=2026-12-01&to=2026-12-31','from=2026-01-01&to=2026-12-31']) {
+  const result=await fixture.model.request('GET','/shared/calendar/tasks?'+period);
+  assert.deepEqual(result.dateCounts,{[day]:4,[later]:1});assert.equal(result.total,5);
+ }
+ const preview=await fixture.model.request('GET','/shared/calendar/previews?from=2026-12-01&to=2026-12-31');
+ assert.deepEqual(preview.dateCounts,{[day]:4,[later]:1});
+ assert.deepEqual(preview.tasks.map(row=>row.id),['a','b','afternoon','later']);
+ assert.equal(preview.tasks[0].projectTitle,'Visible project');
+ assert.equal(reads,3);
+ fixture.ports.bindings=async()=>{throw new Error('E2EE_SHARED_SCOPE_REVALIDATION_REQUIRED');};
+ await assert.rejects(fixture.model.request('GET','/shared/calendar/previews?from=2026-12-01&to=2026-12-31'),/REVALIDATION_REQUIRED/);
+});
+
+test('private calendar excludes archived projects and rejects oversized preview ranges before reading projects',async()=>{
+ const fixture=aggregateFixture();let reads=0;
+ fixture.ports.request=async()=>{reads++;return{project:{id:'project',archivedAt:'2026-12-01'},tasks:[{id:'archived'}]};};
+ await assert.rejects(fixture.model.request('GET','/shared/calendar/previews?from=2026-10-01&to=2026-12-31'),/INVALID_SHARED_CALENDAR_RANGE/);
+ assert.equal(reads,0);
+ const result=await fixture.model.request('GET','/shared/calendar/tasks?from=2026-12-01&to=2026-12-31');
+ assert.deepEqual(result.dateCounts,{});assert.deepEqual(result.tasks,[]);
+});

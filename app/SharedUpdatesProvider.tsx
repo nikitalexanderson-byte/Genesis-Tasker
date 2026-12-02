@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { loadSharedOverview, loadSharedInbox, readSharedInbox, unreadSharedInbox, readSharedTaskUpdates, updateSharedNotificationDeviceContext, type SharedOverview, type SharedNotification } from "./cloud-sync";
-import { privateMembershipUi, subscribePrivateMembershipClose } from "./private-membership-ui";
+import { privateSharedReviewActive, subscribePrivateSharedReviewClose } from "./private-membership-ui";
 
 type Updates = { overview: SharedOverview | null; comments: SharedNotification[]; error: boolean;
   notifications: SharedNotification[]; nextCursor: string | null; loadingMore: boolean; moreError: boolean; loadMore: () => Promise<void>;
@@ -34,7 +34,7 @@ export function SharedUpdatesProvider({ userId, enabled, writeEnabled, children 
     if (!enabled || !userId) return;
     const controller = new AbortController(); controllerRef.current = controller;
     const load = async () => {
-      if (privateMembershipUi() || pendingReads.current || refreshing.current && !refreshing.current.signal.aborted || paging.current && !paging.current.signal.aborted || document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (privateSharedReviewActive() || pendingReads.current || refreshing.current && !refreshing.current.signal.aborted || paging.current && !paging.current.signal.aborted || document.visibilityState !== "visible" || !navigator.onLine) return;
       refreshing.current = controller; const generation = readGeneration.current;
       try {
         await contextPending.current;if(controller.signal.aborted)return;
@@ -53,7 +53,7 @@ export function SharedUpdatesProvider({ userId, enabled, writeEnabled, children 
     const timer = window.setTimeout(() => { setLoadingMore(false); void load(); }, 0);
     const poll = window.setInterval(() => void load(), 30000);
     const visible = () => void load();
-    const resume = subscribePrivateMembershipClose(visible);
+    const resume = subscribePrivateSharedReviewClose(visible);
     window.addEventListener("focus", visible); window.addEventListener("online", visible);
     document.addEventListener("visibilitychange", visible); window.addEventListener("genesis:shared-updates", visible);
     window.addEventListener("genesis:shared-inbox-read", refresh);
