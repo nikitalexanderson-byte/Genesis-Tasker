@@ -6,7 +6,7 @@ import {usesPrivateProductStorage} from './cloud-sync';
 import { SharedBoardColor } from "./SharedBoardColor";
 import { DialogCloseButton } from "./DialogCloseButton";
 import { foregroundRefresh } from "./foreground-refresh";
-import { privateSharedReviewActive, subscribePrivateSharedReviewClose } from "./private-membership-ui";
+import { holdPrivateSharedSecurityPanel, privateSharedReviewActive, subscribePrivateSharedReviewClose } from "./private-membership-ui";
 import { useSacredFeaturesEnabled } from "./sacred-features";
 import { getSolarEvent } from "./calendar-data";
 import { useMobileLayout } from "./use-mobile-layout";
@@ -322,6 +322,10 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
   const taskDialogRef = useRef<HTMLDialogElement>(null);
   const createDialogRef = useRef<HTMLDialogElement>(null);
   const [createModal, setCreateModal] = useState<"space" | "space-settings" | "project" | "task" | "status" | "invite" | "join" | "settings" | "team" | "board" | null>(null);
+  const reviewingAccess = createModal === "space-settings" || createModal === "team" || createModal === "invite";
+  useEffect(() => {
+    if (reviewingAccess && usesPrivateProductStorage(userId)) return holdPrivateSharedSecurityPanel();
+  }, [reviewingAccess, userId]);
   const [boardTitleEdit, setBoardTitleEdit] = useState<{ id: string; title: string } | null>(null);
   const cancelledBoardTitleRef = useRef(false);
   const activeView = viewOverride ?? defaultProjectView(projectViewOrder, isCompact, snapshotBase?.project.layout);
