@@ -1,4 +1,5 @@
 "use client";
+import { privateSharedReviewActive, subscribePrivateSharedReviewClose } from "./private-membership-ui";
 import { DialogCloseButton } from "./DialogCloseButton";
 
 import { useEffect, useRef, useState } from "react";
@@ -35,7 +36,7 @@ export function SharedInvitationNotices({userId, english, language = english ? '
     const controller = new AbortController();
     let loading = false;
     const refresh = async () => {
-      if (loading || document.visibilityState !== "visible" || !navigator.onLine) return;
+      if (privateSharedReviewActive() || loading || document.visibilityState !== "visible" || !navigator.onLine) return;
       loading = true;
       try {
         const items = await listSharedInvitations(controller.signal);
@@ -44,13 +45,14 @@ export function SharedInvitationNotices({userId, english, language = english ? '
       finally { loading = false; }
     };
     void refresh();
+    const resume = subscribePrivateSharedReviewClose(refresh);
     const timer = window.setInterval(() => void refresh(), 30_000);
     window.addEventListener("focus", refresh);
     window.addEventListener("online", refresh);
     window.addEventListener("genesis:shared-updates", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
-      alive.current = false; controller.abort(); window.clearInterval(timer);
+      alive.current = false; resume(); controller.abort(); window.clearInterval(timer);
       window.removeEventListener("focus", refresh); window.removeEventListener("online", refresh);
       window.removeEventListener("genesis:shared-updates", refresh);
       document.removeEventListener("visibilitychange", refresh);

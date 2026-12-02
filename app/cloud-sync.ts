@@ -1,5 +1,6 @@
 import { isRecurrencePattern, recurrenceDatesForTask, type RecurrenceMode, type RecurrencePattern } from "./task-recurrence";
 import {e2eeHttpErrorCode,isE2eeResponsePath,readE2eeJsonResponse} from './e2ee/http-response';
+import {privateSharedReviewActive,subscribePrivateSharedReviewClose} from './private-membership-ui';
 import type {E2eeHttpObservation} from './e2ee/http-observation';
 import { currentFeatureAccess, rememberFeatureAccess } from './feature-access';
 import {beginTrialTransport,acceptTrialTransport,invalidateTrialAccess,type BillingTrial,type BillingTrialPlan} from './billing-trial';
@@ -3171,8 +3172,8 @@ export async function readSharedTaskUpdates(projectId: string, taskId: string, c
     method: "POST", body: JSON.stringify({ commentIds }), signal,
   }, {upgradePrompt:false});
 }
-export async function listSharedNotifications() {
-  return (await api<{ notifications: SharedNotification[] }>("/shared/notifications")).notifications;
+export async function listSharedNotifications(signal?: AbortSignal) {
+  return (await api<{ notifications: SharedNotification[] }>("/shared/notifications", {signal})).notifications;
 }
 export async function readSharedNotifications(eventIds: string[]) {
   const result = await api<{ ok: boolean }>("/shared/notifications/read", {
@@ -3820,8 +3821,11 @@ function observePrivateProduct(ownerId:string,listener:(workspace:GenesisWorkspa
       const workspace=await loadGenesisWorkspace();current();if(active)listener(workspace);
     }catch(error){if(active)onError?.(error instanceof Error?error:new Error('E2EE_PRIVATE_CONTENT_UNAVAILABLE'));}finally{busy=false;}
   };
-  const refresh=()=>{void poll();},timer=window.setInterval(refresh,30000);window.addEventListener('focus',refresh);window.addEventListener('online',refresh);window.addEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);
-  return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);window.removeEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);};
+  const refresh=()=>{void poll();};
+  const passiveRefresh=()=>{if(!privateSharedReviewActive())refresh();};
+  const resume=subscribePrivateSharedReviewClose(passiveRefresh),timer=window.setInterval(passiveRefresh,30000);
+  window.addEventListener('focus',passiveRefresh);window.addEventListener('online',refresh);window.addEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);
+  return()=>{active=false;resume();window.clearInterval(timer);window.removeEventListener('focus',passiveRefresh);window.removeEventListener('online',refresh);window.removeEventListener(PERSONAL_DOCUMENT_READY_EVENT,refresh);};
 }
 export function usesPrivateProductStorage(ownerId:string){return serverProtectedTransportOwners.has(ownerId);}
 /** Public reference entries are not the user's private health records. The
@@ -3971,7 +3975,7 @@ async function privateDeviceAccessSession(){
  };
  const client=async(binding:import('./e2ee/device-access-contract').DeviceAccessTarget)=>{current();const actual=await target(binding.scopeId);current();
   if(actual.ownerId!==binding.ownerId||actual.kind!==binding.kind||actual.resourceId!==binding.resourceId||actual.authority.signingKey!==binding.authority.signingKey||actual.authority.receivingKey!==binding.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
-  if(binding.kind==='personal')return account.personal().client;const opened=await trust.open(binding.scopeId);current();const directory=opened.directory;
+  if(binding.kind==='personal')return account.personal().client;const opened=await account.openScope({scopeId:actual.scopeId,kind:actual.kind,resourceId:actual.resourceId,state:'active'},actual.authority,actual.ownerId);current();const directory=opened.directory;
   if(directory.ownerId!==binding.ownerId||directory.kind!==binding.kind||directory.resourceId!==binding.resourceId||directory.recoveryKit.authority.signingKey!==binding.authority.signingKey||directory.recoveryKit.authority.receivingKey!==binding.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');return opened.client;
  };
  const {retryE2eeRead}=await import('./e2ee/read-rate-retry');
@@ -3980,7 +3984,7 @@ async function privateDeviceAccessSession(){
    ()=>e2eeRequest<{events:import('./e2ee/commands').SignedE2eeCommand[]}>('/directory',{scopeId}),
    current),
   challenge:async(binding,deviceId,keys,requestId)=>{current();const result=await e2eeRequest('/challenge',{scopeId:binding.scopeId,deviceId,keys,requestId});current();return result;},
-  command:async packet=>{current();const result=await e2eeRequest('/command',packet);current();return result;},open:async binding=>{await client(binding);current();if(binding.kind==='personal')await account.personal().client.refresh();current();window.dispatchEvent(new Event('genesis:shared-updates'));}
+  command:async packet=>{current();const result=await e2eeRequest('/command',packet);current();return result;},open:async binding=>{await client(binding);current();if(binding.kind==='personal')await account.personal().client.refresh();current();}
  };return{access:new E2eeDeviceAccess(account,ports,current),current,account,ports};
 }
 async function privateMembershipSession(){
@@ -4033,7 +4037,7 @@ export async function prepareCurrentPrivateDomainRestore(payload:unknown,section
  const {account,current:baseCurrent}=await privateMembershipSession(),current=()=>{baseCurrent();guard();},{domainRestoreArchiveSource}=await import('./e2ee/domain-content-restore-archive'),{webDomainContentRestore}=await import('./e2ee/domain-content-restore-web');current();
  const value=await domainRestoreArchiveSource(account.ownerId,payload,sectionIndex,entryIndex,versionId,current);current();const restore=webDomainContentRestore(account,current),id=await restore.create(value.backupId,value.source);current();return restore.preview(id);
 }
-export async function createCurrentPrivateMembershipOperation(operation:import('./e2ee/membership-operation-plan').MembershipOperation){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const drafts=privateMembershipOperationDrafts(account.ownerId),id=await drafts.create(operation);current();const state=await drafts.preview(id);current();return state;}
+export async function createCurrentPrivateMembershipOperation(operation:import('./e2ee/membership-operation-plan').MembershipOperation){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const drafts=privateMembershipOperationDrafts(account.ownerId),id=await drafts.create(operation);current();return id;}
 export async function pendingCurrentPrivateMembershipOperations(){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const value=await privateMembershipOperationDrafts(account.ownerId).pending();current();return value;}
 export async function loadCurrentPrivateMembershipOperation(id:string){const {account,current}=await privateMembershipSession(),{privateMembershipOperationDrafts}=await import('./e2ee/membership-web-operations');current();const value=await privateMembershipOperationDrafts(account.ownerId).inspect(id);current();return value;}
 export async function completedCurrentPrivateMembershipOperation(id:string){
@@ -4095,7 +4099,7 @@ export async function submitCurrentPrivateDeviceAccess(id:string,input:string){
  const {access,current}=await privateDeviceAccessSession();if(input.trim()){
   const {parseLegacyMigrationJson}=await import('./e2ee/legacy-json');current();await access.stageApproval(id,parseLegacyMigrationJson(input,'E2EE_DEVICE_ACCESS_INVALID',128*1024) as import('./e2ee/commands').SignedE2eeCommand);current();
  }
- const state=await access.submit(id);current();return privateDeviceAccessView(state,current);
+ const state=await access.submit(id);current();window.dispatchEvent(new Event('genesis:shared-updates'));return privateDeviceAccessView(state,current);
 }
 export async function previewCurrentPrivateProjectCreation(id:string,refresh=false,guard:()=>void=()=>{}){
  const {account,creation,current}=await privateProjectCreationSession(guard);let intent=await creation.inspect(id);current();

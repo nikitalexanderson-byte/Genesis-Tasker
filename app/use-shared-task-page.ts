@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { querySharedTasks, type SharedTaskFilter, type SharedTaskPage, type SharedTaskSort } from "./cloud-sync";
 import { sharedTaskDetailsError } from "./shared-task-details";
 import { translateText } from "./i18n";
-import { privateMembershipUi, subscribePrivateMembershipClose } from "./private-membership-ui";
+import { privateSharedReviewActive, subscribePrivateSharedReviewClose } from "./private-membership-ui";
 
 /** Bounded pages, refreshed on the existing five-second cadence. A changed generation replaces the collection. */
 export function useSharedTaskPage(filter: SharedTaskFilter | null, sort: SharedTaskSort = "position", refreshKey?: unknown, ownerKey?: string) {
@@ -37,11 +37,11 @@ export function useSharedTaskPage(filter: SharedTaskFilter | null, sort: SharedT
     if (filterKey === "null") return;
     const controller = new AbortController();
     const invalidate = () => { ++request.current; refreshing.current=false; loadingMore.current=false; moreController.current?.abort(); };
-    const automaticRead = () => { if (!privateMembershipUi()) void refresh(controller.signal); };
+    const automaticRead = () => { if (!privateSharedReviewActive()) void refresh(controller.signal); };
     const initial = window.setTimeout(() => {setBusy(false);automaticRead();}, 0);
     const visibleRead = () => { if (navigator.onLine && document.visibilityState === "visible") automaticRead(); };
     const timer = window.setInterval(visibleRead, 5000);
-    const resume = subscribePrivateMembershipClose(visibleRead);
+    const resume = subscribePrivateSharedReviewClose(visibleRead);
     window.addEventListener("genesis:shared-updates", automaticRead);
     return () => { invalidate(); controller.abort(); resume(); window.clearTimeout(initial); window.clearInterval(timer); window.removeEventListener("genesis:shared-updates", automaticRead); };
   }, [refresh, refreshKey, filterKey]);

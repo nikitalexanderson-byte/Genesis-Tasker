@@ -210,23 +210,25 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
   };
 
   useEffect(() => {
-    if (!user.sharedProjectsEligible) { return; }
-    let live = true;
-    const refresh = () => { void listSharedInvitations().then((rows) => {
-      if (live) setInvitations(rows);
-    }).catch((error: unknown) => {
-      if (live) setInvitationMessage(error instanceof Error ? error.message : String(error));
-    }); };
-    const refreshTeam = () => { if (!user.sharedProjectsEnabled) return; void listSharedNotifications().then((rows) => {
-      if (live) setTeamNotifications(rows);
-    }).catch(() => undefined); };
-    refresh();
-    refreshTeam();
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") { refresh(); refreshTeam(); }
-    }, 30000);
-    return () => { live = false; window.clearInterval(timer); };
-  }, [user.sharedProjectsEligible, user.sharedProjectsEnabled]);
+    if (!user.sharedProjectsEligible || settingsTab !== "shared") return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let loading = false;
+    const refresh = async () => {
+      if (loading || document.visibilityState !== "visible" || !navigator.onLine) return;
+      loading = true;
+      try {
+        await Promise.allSettled([
+          listSharedInvitations(signal).then(rows => { if (!signal.aborted) setInvitations(rows); })
+            .catch((error: unknown) => { if (!signal.aborted) setInvitationMessage(error instanceof Error ? error.message : String(error)); }),
+          user.sharedProjectsEnabled && listSharedNotifications(signal).then(rows => { if (!signal.aborted) setTeamNotifications(rows); }),
+        ]);
+      } finally { loading = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [user.uid, user.sharedProjectsEligible, user.sharedProjectsEnabled, settingsTab]);
 
   const respondToInvitation = async (id: string, accept: boolean) => {
     setInvitationBusy(id); setInvitationMessage("");

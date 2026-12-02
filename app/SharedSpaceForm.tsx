@@ -62,25 +62,34 @@ export function SharedSpaceForm({ language, spaceId, ownedProjectQuota, onSaved,
       return original&&edited&&(edited.role!==original.role||permissionKeys.some(key=>edited.permissions[key]!==original.permissions[key]))?edited:member;
     })})); memberBaseline.current=value.members;
   } };
-  const submit = () => { if(coverLoading||!spaceId&&!sharedProjectQuotaAvailable(ownedProjectQuota))return;void run(async () => {
+  const submit = () => { if(coverLoading||spaceId&&!settings||!spaceId&&!sharedProjectQuotaAvailable(ownedProjectQuota))return;void run(async () => {
     let applied = false;
     try {
-    const space = spaceId && settings ? await updateSharedSpace(settings.space, title, description, cover)
-      : await createSharedSpace(title, description, invitations.map((invite) => ({ email: invite.email, role: invite.role, permissions: invite.permissions })),cover);
-    if (spaceId) {
-      applied = true;
-      // Keep the saved revision if a later invitation fails, so the user can retry.
-      setSettings((current) => current ? { ...current, space } : current);
+    let space: SharedSpace;
+    if (spaceId && settings) {
+      space = settings.space;
+      const position = space.coverPosition ?? {x:50,y:50};
+      if (title !== space.title || description !== (space.description ?? "") || cover.coverImage !== undefined ||
+          position.x !== cover.coverPosition.x || position.y !== cover.coverPosition.y) {
+        space = await updateSharedSpace(space, title, description, cover);
+        applied = true;
+        setSettings(current => current ? { ...current, space } : current);
+        setCover({coverPosition:space.coverPosition ?? cover.coverPosition});
+      }
       for (const member of settings?.members ?? []) {
         const original = memberBaseline.current.find(row => row.userId === member.userId);
         if (!original || member.role === original.role && permissionKeys.every(key => member.permissions[key] === original.permissions[key])) continue;
         await setSharedSpaceMemberPermissions(space.id, member.userId, member.role, member.permissions);
+        applied = true;
         memberBaseline.current = memberBaseline.current.map(row => row.userId === member.userId ? member : row);
       }
       for (const invitation of invitations) {
         await inviteSharedSpaceMember(space.id, invitation.email, invitation.role, invitation.permissions);
+        applied = true;
         setInvitations((current) => current.filter((pending) => pending.key !== invitation.key));
       }
+    } else {
+      space = await createSharedSpace(title, description, invitations.map(({email,role,permissions}) => ({email,role,permissions})),cover);
     }
     onSaved(space);
     } catch (reason) {

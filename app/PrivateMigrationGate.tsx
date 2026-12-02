@@ -16,6 +16,7 @@ import {parseLegacyMigrationJson} from './e2ee/legacy-json';
 import {IndexedDbDeviceKeyStorage} from './e2ee/device-vault';
 import {privateAccountRequired} from './e2ee/product-session';
 import {useDialogAccessibility} from './use-dialog-accessibility';
+import {PrivateReviewModal} from './PrivateReviewModal';
 import {holdPrivateEditorFence} from './private-ui-fence';
 import type {WebProductMigration} from './e2ee/web-product-migration';
 
@@ -110,8 +111,8 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
   try{await controller.current?.stop();await active.drained;}
   finally{if(alive.current&&privateMigrationUi()?.id===state.id){setStopping(false);setBusy(false);setSecret('');setKit(undefined);setPhase('confirm');}}
  };
- return <div className="private-vault-gate" data-no-translate lang={language}>
-  <form ref={element=>{dialogNode.current=element;dialogRef(element);}} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog" role="dialog" aria-modal="true" aria-labelledby="private-migration-title" aria-describedby="private-migration-description" tabIndex={-1} onSubmit={submit}>
+ return <PrivateReviewModal titleId="private-migration-title" descriptionId="private-migration-description" language={language} onRequestClose={()=>{}}>
+  <form ref={element=>{dialogNode.current=element;dialogRef(element);}} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog" tabIndex={-1} onSubmit={submit}>
    <div className="workspace-recovery-heading"><h2 id="private-migration-title">{copy.title}</h2><p id="private-migration-description">{copy.intro}</p></div>
    {phase==='loading'?<p role="status">{vaultCopy.busy}</p>:null}
    {phase==='intro'?<button type="button" className="primary-button" disabled={busy} onClick={async()=>{if(busy)return;setBusy(true);setError('');let bytes:Uint8Array|undefined;
@@ -159,5 +160,5 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
     <button type="button" className="text-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);void signOutFromGoogle().catch(()=>{if(alive.current)setError(copy.error);});}}>{vaultCopy.exit}</button>
    </div><small className="workspace-recovery-privacy">{vaultCopy.privacy}</small>
   </form>
- </div>;
+ </PrivateReviewModal>;
 }

@@ -93,11 +93,11 @@ class WebSharedLive{
  }
 }
 async function open(ownerId:string,kind:'project'|'space',resourceId:string){
- const account=requirePrivateAccount(ownerId),trust=new E2eeSharedTrust(ownerId),scopes=await trust.list();account.requireOpen();
- const candidates=scopes.filter(row=>row.kind===kind&&row.resourceId===resourceId);if(candidates.length!==1)throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');
- const candidate=candidates[0];await trust.open(candidate.scopeId);account.requireOpen();let cache=models.get(account);if(!cache){cache=new Map();models.set(account,cache);}
- const existing=cache.get(candidate.scopeId);if(existing)return existing;const {records}=await account.sharedRecords(candidate.scopeId,kind,resourceId);account.requireOpen();
- const concurrent=cache.get(candidate.scopeId);if(concurrent)return concurrent;const value=new WebSharedLive(account,records);cache.set(candidate.scopeId,value);return value;
+ const account=requirePrivateAccount(ownerId),{directory}=await new E2eeSharedTrust(ownerId).openResource(kind,resourceId);account.requireOpen();
+ const {scopeId}=directory;
+ let cache=models.get(account);if(!cache){cache=new Map();models.set(account,cache);}
+ const existing=cache.get(scopeId);if(existing)return existing;const {records}=await account.sharedRecords(scopeId,kind,resourceId);account.requireOpen();
+ const concurrent=cache.get(scopeId);if(concurrent)return concurrent;const value=new WebSharedLive(account,records);cache.set(scopeId,value);return value;
 }
 /** Resolve the actual CURRENT resource through normal trust and membership.
  * Archive scope IDs never select a cached writer or supply authorization. */
@@ -125,7 +125,7 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
   if(method==='POST'&&segments.length===3){if(segments[2]==='accept'){exactKeys(body,['id']);assertTechnical(body.id);return recipient.respond(body.id,true);}exactKeys(body,[]);return recipient.respond(segments[2],false);}
   throw new Error('E2EE_SHARED_OPERATION_REVIEW_REQUIRED');
  }
- if(['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4)){
+ if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2])||['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4)){
   const result=await aggregate(ownerId).request(method,path,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  }
  const run=async(binding:Pick<SharedDomainBinding,'kind'|'resourceId'>,relative:string)=>{

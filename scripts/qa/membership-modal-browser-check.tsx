@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {PrivateMembershipModal} from '../../app/PrivateMembershipModal';
+import {PrivateReviewModal} from '../../app/PrivateReviewModal';
 import {holdPrivateEditorFence} from '../../app/private-ui-fence';
 import {useDialogAccessibility} from '../../app/use-dialog-accessibility';
 import copy from '../../contracts/e2ee/membership-review-copy-v2.json';
@@ -11,11 +11,11 @@ const c=copy[language];document.documentElement.lang=language;
 function Review({close}:{close:()=>void}){
  const ref=useDialogAccessibility<HTMLDivElement>(close);
  useLayoutEffect(()=>holdPrivateEditorFence(),[]);
- return <PrivateMembershipModal titleId="review-title" onRequestClose={close}><div ref={ref} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog private-membership-dialog" tabIndex={-1}>
+ return <PrivateReviewModal titleId="review-title" onRequestClose={close}><div ref={ref} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog private-membership-dialog" tabIndex={-1}>
   <header className="workspace-recovery-heading"><h2 id="review-title">{c.title}</h2><p>{c.notice}</p></header>
   <label className="backup-check"><input type="checkbox"/>{c.planAck}</label>
   <button data-dialog-initial-focus type="button" className="text-button" onClick={close}>{c.keep}</button>
- </div></PrivateMembershipModal>;
+ </div></PrivateReviewModal>;
 }
 // Actual modal + editor-fence components only. No account, keys, transport or
 // simulated auth success is provided; this tests browser focus/input custody.
