@@ -97,6 +97,9 @@ genesisE2eeExecute($owner,storeCommand('migration-verify',['migrationId'=>'group
 genesisE2eeExecute($owner,storeCommand('migration-commit',['migrationId'=>'group-attempt-two','fence'=>3,'manifestHash'=>$manifest['manifestHash'],'verifiedCheckpoint'=>$checkpoint,'generation'=>2,'objectCount'=>$manifest['objectCount']]),$session);
 storeCheck(genesisE2eeRow($db,'SELECT 1 FROM shared_template_sources WHERE template_id=? AND project_id=?',[$template,$project])!==false);
 $contextRead=genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>1]),$session);storeCheck(isset($contextRead['context']));
+$sources=genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>3,'templateId'=>$template]),$session);
+storeCheck($sources['templateSources']===['projectId'=>$project,'spaceId'=>$space,'templateId'=>$template,'sourceProjectIds'=>[$project]]);
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>3,'templateId'=>'different-template']),$session),'E2EE_PRODUCT_ENTITY_MISSING');
 $initialBootstrap=genesisE2eeRead($owner,storeCommand('product-bootstrap-state',['afterPart'=>null]),$session);storeCheck($initialBootstrap['bootstrap']===null&&$initialBootstrap['part']===null);
 $lastBootstrap=genesisE2eeRead($owner,storeCommand('product-bootstrap-state',['afterPart'=>4095]),$session);storeCheck($lastBootstrap['bootstrap']===null&&$lastBootstrap['part']===null);
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('product-bootstrap-state',['afterPart'=>4096]),$session),'E2EE_INVALID_ENVELOPE');

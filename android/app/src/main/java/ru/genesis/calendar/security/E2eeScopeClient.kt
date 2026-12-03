@@ -494,6 +494,26 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     @Synchronized fun readBootstrapState(afterPart:Int=-1):JSONObject{check(afterPart in -1..4095){"E2EE_INVALID_LIMIT"};return readPacket("product-bootstrap-state",JSONObject().put("afterPart",if(afterPart == -1)JSONObject.NULL else afterPart))}
     @Synchronized fun readProductContext():JSONObject=readPacket("product-context",JSONObject().put("protocol",1))
     @Synchronized fun readProductTemplateAccess():JSONObject=readPacket("product-context",JSONObject().put("protocol",2))
+    @Synchronized fun readProductTemplateSources(templateId:String,projectId:String,spaceId:String):List<String>{
+        listOf(templateId,projectId,spaceId).forEach(E2eeKeys::technical)
+        val directory=current()
+        check(directory.kind=="project"&&directory.resourceId==projectId){"E2EE_SCOPE_BINDING_MISMATCH"}
+        val response=readPacket("product-context",JSONObject().put("protocol",3).put("templateId",templateId))
+        E2eeKeys.exact(response,setOf("templateSources","checkpointHash","directoryRevision"))
+        val value=response.getJSONObject("templateSources")
+        E2eeKeys.exact(value,setOf("templateId","projectId","spaceId","sourceProjectIds"))
+        check(value.get("templateId")==templateId&&value.get("projectId")==projectId&&value.get("spaceId")==spaceId){
+            "E2EE_SCOPE_BINDING_MISMATCH"
+        }
+        val rows=value.getJSONArray("sourceProjectIds")
+        check(rows.length()<=50){"E2EE_SHARED_DOMAIN_INVALID"}
+        val sources=(0 until rows.length()).map{index->
+            E2eeKeys.technical(rows.get(index) as? String ?: error("E2EE_SHARED_DOMAIN_INVALID"))
+        }
+        check(sources.zipWithNext().all{(first,next)->first<next}){"E2EE_SHARED_DOMAIN_INVALID"}
+        check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+        return sources
+    }
     @Synchronized fun readTransitionCandidates():JSONObject=readPacket("resource-transition-candidates",JSONObject().put("protocol",1))
     /** Proposed routing only: no consent, journal advancement or trust grant. */
     @Synchronized fun readProjectCreationPreview(resourceId:String,input:JSONObject):JSONObject{

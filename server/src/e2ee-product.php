@@ -46,6 +46,25 @@ function genesisE2eeProductTemplateAccess(PDO $db,string $actor,array $scope):ar
     return ['spaceId'=>$project['space_id'],'blockedTemplateIds'=>$blocked];
 }
 
+/** A signed template read binds the exact authorized sources without returning the template body. */
+function genesisE2eeProductTemplateSources(PDO $db,string $actor,array $scope,string $templateId):array
+{
+    if ($scope['kind'] !== 'project') throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    require_once __DIR__.'/shared-templates.php';
+    require_once __DIR__.'/e2ee-commands.php';
+    $libraryId=$scope['resource_id'];
+    $query=$db->prepare('SELECT id FROM shared_templates WHERE id=? AND project_id=?');
+    $query->execute([$templateId,$libraryId]);
+    $exists=$query->fetchColumn()!==false;
+    $query->closeCursor();
+    if (!$exists) throw new DomainException('E2EE_PRODUCT_ENTITY_MISSING');
+
+    $authorized=genesisSharedTemplateAccess($actor,$templateId,false,true);
+    $sourceProjects=genesisE2eeProductIds($authorized['source_project_ids'],50);
+    return ['projectId'=>$libraryId,'spaceId'=>$authorized['space_id'],'templateId'=>$templateId,
+        'sourceProjectIds'=>$sourceProjects];
+}
+
 function genesisE2eeProductDomain(string $kind): string
 {
     return match($kind){'comment','project-comment'=>'shared-comment','mindmap'=>'mindmap','file'=>'attachment',default=>'shared-project'};

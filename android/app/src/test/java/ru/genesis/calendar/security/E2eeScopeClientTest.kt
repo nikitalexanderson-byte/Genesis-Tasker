@@ -265,6 +265,41 @@ class E2eeScopeClientTest {
             assertEquals(0,f.writes);reject("E2EE_INVALID_COMMAND"){E2eeCommands.canonical(JSONObject())}
         }finally{f.device.vault.lock()}
     }
+    @Test fun templateOriginsBindToTheSignedLibraryAndDirectoryCheckpoint() {
+        val f=Fixture(kind="project")
+        val sources=JSONObject().put("templateId","template").put("projectId",f.owner).put("spaceId","space")
+            .put("sourceProjectIds",JSONArray(listOf("source-a","source-b")))
+        var stale=false
+        val transport=object:E2eeScopeTransport by f{
+            override fun read(packet:JSONObject):JSONObject{
+                val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
+                if(command.getString("action")!="product-context")return f.read(packet)
+                val payload=command.getJSONObject("payload")
+                E2eeKeys.exact(payload,setOf("protocol","templateId"))
+                assertEquals(3,payload.getInt("protocol"))
+                assertEquals("template",payload.getString("templateId"))
+                return JSONObject().put("checkpointHash",command.get("checkpointHash"))
+                    .put("directoryRevision",command.getLong("expectedRevision")+if(stale)1L else 0L)
+                    .put("templateSources",JSONObject(sources.toString()))
+            }
+        }
+        val client=E2eeScopeClient(f.device,f.owner,f.scope,f.recovery.kit.getJSONObject("authority"),transport)
+        try{
+            client.refresh()
+            assertEquals(listOf("source-a","source-b"),client.readProductTemplateSources("template",f.owner,"space"))
+            reject("E2EE_SCOPE_BINDING_MISMATCH"){client.readProductTemplateSources("template","other-project","space")}
+            reject("E2EE_SCOPE_BINDING_MISMATCH"){client.readProductTemplateSources("template",f.owner,"other-space")}
+            sources.put("sourceProjectIds",JSONArray(listOf("source-a",15)))
+            reject("E2EE_SHARED_DOMAIN_INVALID"){client.readProductTemplateSources("template",f.owner,"space")}
+            sources.put("sourceProjectIds",JSONArray(listOf("source-a","source-a")))
+            reject("E2EE_SHARED_DOMAIN_INVALID"){client.readProductTemplateSources("template",f.owner,"space")}
+            sources.put("sourceProjectIds",JSONArray(listOf("source-a","source-b")))
+            stale=true
+            reject("E2EE_DIRECTORY_CONFLICT"){client.readProductTemplateSources("template",f.owner,"space")}
+            assertEquals(0,f.writes)
+        }finally{f.device.vault.lock()}
+    }
+
     @Test fun restartRetriesExactCiphertextAfterLostAcknowledgement() {
         val f = Fixture(crashAtWrite = 1); var client = f.client(); client.refresh()
         client.prepare("workspace", "one", "PRIVATE OFFLINE EDIT".toByteArray(), 0)

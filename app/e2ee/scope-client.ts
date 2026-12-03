@@ -468,6 +468,24 @@ export class E2eeScopeClient {
   async readBootstrapState(afterPart=-1){if(!Number.isInteger(afterPart)||afterPart< -1||afterPart>4095)throw new Error('E2EE_INVALID_LIMIT');return this.#readPacket('product-bootstrap-state',{afterPart:afterPart===-1?null:afterPart});}
   async readProductContext(){return this.#readPacket('product-context',{protocol:1});}
   async readProductTemplateAccess(){return this.#readPacket('product-context',{protocol:2});}
+  async readProductTemplateSources(templateId:string,projectId:string,spaceId:string):Promise<string[]> {
+    assertTechnical(templateId);assertTechnical(projectId);assertTechnical(spaceId);
+    await this.#waitForRefresh();
+    const directory=this.#open();
+    if(directory.kind!=='project'||directory.resourceId!==projectId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    const response=await this.#readPacket('product-context',{protocol:3,templateId});
+    exactKeys(response,['templateSources','checkpointHash','directoryRevision']);
+    const value=response.templateSources;
+    exactKeys(value,['templateId','projectId','spaceId','sourceProjectIds']);
+    if(value.templateId!==templateId||value.projectId!==projectId||value.spaceId!==spaceId)
+      throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    if(!Array.isArray(value.sourceProjectIds)||value.sourceProjectIds.length>50)
+      throw new Error('E2EE_SHARED_DOMAIN_INVALID');
+    const sources=value.sourceProjectIds.map(id=>{assertTechnical(id);return id;});
+    if(sources.some((id,index)=>index>0&&sources[index-1]>=id))throw new Error('E2EE_SHARED_DOMAIN_INVALID');
+    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    return sources;
+  }
   async readTransitionCandidates(){return this.#readPacket('resource-transition-candidates',{protocol:1});}
   /** Routing proposal only. The UI must separately obtain explicit consent,
    * and the creation journal must independently verify its pinned anchors. */

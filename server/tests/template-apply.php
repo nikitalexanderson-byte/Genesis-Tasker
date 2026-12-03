@@ -9,7 +9,7 @@ $ci=$config['app_url']==='https://localhost.invalid'&&is_string($ciDirectory)&&$
 if(!$browser&&!$ci)throw new RuntimeException('Non-fixture refused.');
 foreach(['repository','google','shared-projects','shared-google','template-apply','e2ee-product'] as $module)require_once __DIR__.'/../src/'.$module.'.php';
 function taCheck(bool $ok,string $message):void{if(!$ok)throw new RuntimeException($message);}
-function taReject(callable $action,string $code):void{try{$action();}catch(InvalidArgumentException|GenesisSharedAccessException $e){taCheck($e->getMessage()===$code,'Unexpected '.$e->getMessage().' instead of '.$code);return;}throw new RuntimeException('Expected '.$code);}
+function taReject(callable $action,string $code):void{try{$action();}catch(InvalidArgumentException|DomainException|GenesisSharedAccessException $e){taCheck($e->getMessage()===$code,'Unexpected '.$e->getMessage().' instead of '.$code);return;}throw new RuntimeException('Expected '.$code);}
 $db=genesisDb();$user=null;$spaceId=null;$member=null;
 try{
     $tag='c1-apply-'.genesisUuid();$user=genesisUpsertGoogleUser(['email_verified'=>true,'sub'=>$tag,'email'=>$tag.'@example.invalid','name'=>'C1 apply isolated'],[],false)['id'];genesisTestEnableSharedProjects($user);
@@ -130,9 +130,14 @@ try{
         ->execute([$library['id'],$member,genesisNow()]);
     $denied=genesisE2eeProductTemplateAccess($db,$member,$scope);
     taCheck($denied===['spaceId'=>$spaceId,'blockedTemplateIds'=>[$former['id']]],'The encrypted template catalogue exposed a template from an inaccessible source project');
+    taReject(fn()=>genesisE2eeProductTemplateSources($db,$member,$scope,$former['id']),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
     $db->prepare("INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,'viewer',?)")
         ->execute([$result['rootProjectId'],$member,genesisNow()]);
     taCheck(genesisE2eeProductTemplateAccess($db,$member,$scope)['blockedTemplateIds']===[],'The encrypted catalogue failed to restore a template after admitting its source project');
+    taCheck(genesisE2eeProductTemplateSources($db,$member,$scope,$former['id'])===[
+        'projectId'=>$library['id'],'spaceId'=>$spaceId,'templateId'=>$former['id'],'sourceProjectIds'=>[$result['rootProjectId']],
+    ],'Authorized template provenance must be exact and contain no template body');
+    taReject(fn()=>genesisE2eeProductTemplateSources($db,$member,['kind'=>'project','resource_id'=>$target['id']],$former['id']),'E2EE_PRODUCT_ENTITY_MISSING');
     $db->rollBack();
     $formerOptions=['spaceId'=>$spaceId,'projectId'=>$result['rootProjectId'],'anchorDate'=>'2026-10-18'];$formerPreview=genesisSharedPreviewTemplate($user,$former['id'],$formerOptions);
     taCheck(!$formerPreview['canApply']&&in_array('TEMPLATE_APPROVERS_REQUIRED',array_column($formerPreview['blockers'],'code'),true),'A partly deleted approval list silently weakened the completion policy');

@@ -601,6 +601,12 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
             genesisE2eeExactFields($c['payload'],['protocol']);
             return ['templateAccess'=>genesisE2eeProductTemplateAccess(genesisDb(),$actor,$scope),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
         }
+        if(($c['payload']['protocol']??null)===3){
+            $payload=genesisE2eeExactFields($c['payload'],['protocol','templateId']);
+            $templateId=genesisE2eeIdentifier($payload['templateId']);
+            return ['templateSources'=>genesisE2eeProductTemplateSources(genesisDb(),$actor,$scope,$templateId),
+                'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        }
         genesisE2eeReadPayload($c['payload']);
         return ['context'=>genesisE2eeProductContext(genesisDb(),$actor,$scope),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }

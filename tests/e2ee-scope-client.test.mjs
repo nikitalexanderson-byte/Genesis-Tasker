@@ -624,3 +624,29 @@ test('bootstrap discovery signs an initial null cursor and every supported nonne
     assert.equal(f.server.writes,0);
   }finally{f.device.lock();}
 });
+
+test('template origins are returned only for the exact template, library, space and directory checkpoint',async()=>{
+  const f=await fixture({kind:'project'}),client=f.make(),library='scope-resource';
+  const original=f.transport.read.bind(f.transport);
+  const sources={templateId:'template',projectId:library,spaceId:'space',sourceProjectIds:['a','b']};
+  let responseSources=sources,stale=false;
+  f.transport.read=async packet=>{
+    const command=await verifyE2eeCommand(packet,f.keys.signing.publicKey);
+    if(command.action!=='product-context')return original(packet);
+    assert.deepEqual(command.payload,{protocol:3,templateId:'template'});
+    return {checkpointHash:command.checkpointHash,directoryRevision:command.expectedRevision+(stale?1:0),templateSources:responseSources};
+  };
+  try{
+    await client.refresh();
+    assert.deepEqual(await client.readProductTemplateSources('template',library,'space'),['a','b']);
+    await assert.rejects(client.readProductTemplateSources('template','other-library','space'),/E2EE_SCOPE_BINDING_MISMATCH/);
+    await assert.rejects(client.readProductTemplateSources('template',library,'other-space'),/E2EE_SCOPE_BINDING_MISMATCH/);
+    for(const sourceProjectIds of [['b','a'],['a','a'],Array.from({length:51},(_,index)=>'source-'+index)]){
+      responseSources={...sources,sourceProjectIds};
+      await assert.rejects(client.readProductTemplateSources('template',library,'space'),/E2EE_SHARED_DOMAIN_INVALID/);
+    }
+    responseSources=sources;stale=true;
+    await assert.rejects(client.readProductTemplateSources('template',library,'space'),/E2EE_DIRECTORY_CONFLICT/);
+    assert.equal(f.server.writes,0);
+  }finally{f.device.lock();}
+});
