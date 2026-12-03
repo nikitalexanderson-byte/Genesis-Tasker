@@ -15,6 +15,22 @@ internal object E2eeProtectedTemplateRecord {
         override fun toString() = "E2eeProtectedTemplateRecord.Sealed([redacted])"
     }
 
+    fun sourceIds(lineage: JSONObject): List<String> {
+        E2eeKeys.exact(lineage, setOf("templateId", "projectId", "spaceId", "sourceProjectIds"))
+        E2eeKeys.technical(lineage.getString("templateId"))
+        val projectId = E2eeKeys.technical(lineage.getString("projectId"))
+        E2eeKeys.technical(lineage.getString("spaceId"))
+        val rows = lineage.getJSONArray("sourceProjectIds")
+        check(rows.length() in 1..50) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
+        val ids = (0 until rows.length()).map {
+            E2eeKeys.technical(rows.get(it) as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID"))
+        }
+        check(ids.zipWithNext().all { (left, right) -> left < right } && ids.any { it != projectId }) {
+            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+        }
+        return ids
+    }
+
     fun seal(
         content: JSONObject,
         lineage: JSONObject,
@@ -26,18 +42,11 @@ internal object E2eeProtectedTemplateRecord {
         requireCurrent: () -> Unit,
     ): Sealed {
         requireCurrent()
-        E2eeKeys.exact(lineage, setOf("templateId", "projectId", "spaceId", "sourceProjectIds"))
+        val ids = sourceIds(lineage)
         val templateId = E2eeKeys.technical(lineage.getString("templateId"))
         val projectId = E2eeKeys.technical(lineage.getString("projectId"))
-        E2eeKeys.technical(lineage.getString("spaceId"))
-        val lineageIds = lineage.getJSONArray("sourceProjectIds")
-        check(lineageIds.length() in 1..50) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
-        val ids = (0 until lineageIds.length()).map {
-            E2eeKeys.technical(lineageIds.get(it) as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID"))
-        }
         val indexed = sources.associateBy { it.resourceId }
-        check(ids.zipWithNext().all { (left, right) -> left < right } && ids.any { it != projectId } &&
-            library.kind == "project" && library.resourceId == projectId && indexed.size == sources.size &&
+        check(library.kind == "project" && library.resourceId == projectId && indexed.size == sources.size &&
             indexed.keys == ids.filter { it != projectId }.toSet() && sources.all { it.kind == "project" }) {
             "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
         }

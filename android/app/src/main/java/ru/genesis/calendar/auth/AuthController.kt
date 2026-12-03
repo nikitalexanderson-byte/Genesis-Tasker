@@ -353,7 +353,40 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             }
             val controller=ru.genesis.calendar.security.E2eeProductMigrationController.attach(app,account,target,
                 ru.genesis.calendar.security.E2eeProductMigrationController.Ports(transport,{device->e2eeScopeSetupTransport(uid,device)},
-                    {_,directory,ports->e2eeCompleteSources(uid,directory,ports,emptyList(),{ru.genesis.calendar.security.NativeMigrationMemory.localWork(uid,::current)})},
+                    {device,directory,ports->
+                        val templatePlan=if(directory.kind=="project"){
+                            val preview=ru.genesis.calendar.security.E2eeSignedMigrationTransport(device,directory,setOf("shared-project")){path,body->
+                                check(path=="/read"){"E2EE_SOURCE_PATH_FORBIDDEN"}
+                                e2eeReadWithRateRetry(current=::current,request={
+                                    withContext(Dispatchers.IO){current();transport.read(body).also{current()}}
+                                })
+                            }
+                            val trust=ru.genesis.calendar.security.E2eeSharedTrust(account)
+                            val sources=linkedMapOf<String,ru.genesis.calendar.security.E2eeDirectory.Verified>()
+                            fun requirePlanCurrent(){
+                                current()
+                                for(source in sources.values){
+                                    val active=account.sharedScope(source.scopeId,"project",source.resourceId).directory
+                                    check(active.checkpoint==source.checkpoint){"E2EE_DIRECTORY_CONFLICT"}
+                                }
+                            }
+                            nativeTemplateMigrationPlanProvider(directory,device,::requirePlanCurrent,preview::templateMigrationReview){id->
+                                withContext(Dispatchers.IO){
+                                    requirePlanCurrent()
+                                    val rows=trust.list()
+                                    val source=(0 until rows.length()).map{rows.getJSONObject(it)}.singleOrNull{
+                                        it.get("kind")=="project"&&it.get("resourceId")==id
+                                    }?:error("E2EE_SHARED_FINGERPRINT_REQUIRED")
+                                    trust.open(source.getString("scopeId")).directory.also{
+                                        requirePlanCurrent()
+                                        sources[id]=it
+                                    }
+                                }
+                            }
+                        }else null
+                        e2eeCompleteSources(uid,directory,ports,emptyList(),
+                            {ru.genesis.calendar.security.NativeMigrationMemory.localWork(uid,::current)},templatePlan=templatePlan)
+                    },
                     {device,directory,sources,planning->e2eeMigrationTransport(uid,device,directory,sources,planning)},
                     {device,directory->ru.genesis.calendar.data.NativeSharedMigrationFence(e2eePersonalLocalFence(uid,device,account.directory),uid,
                         directory.scopeId,directory.kind,directory.resourceId,{current();account.client.refresh().also{current()}},::current)},::current,assertEditorsFrozen))
@@ -875,7 +908,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     }
     internal fun e2eeRelationalSources(uid:String,directory:ru.genesis.calendar.security.E2eeDirectory.Verified,
         transport:ru.genesis.calendar.security.E2eeLegacyReadTransport,reconciler:E2eePersonalSourceReconciler,
-        captureMounted:suspend()->JSONObject):List<E2eeNativeRelationalSource>{
+        captureMounted:suspend()->JSONObject,templatePlan:E2eeNativeTemplatePlanProvider?=null):List<E2eeNativeRelationalSource>{
         val generation=client.currentGeneration();val epoch=app.workspaceEpoch;val account=CloudAccountSnapshot.scopeFor(uid)
         check(directory.ownerId==uid){"E2EE_SCOPE_BINDING_MISMATCH"}
         fun current(){ru.genesis.calendar.security.UpdateGate.requireOpen();check(client.isCurrent(generation)&&mutableState.value.user?.uid==uid
@@ -888,12 +921,13 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
                     val mounted=JSONObject(captureMounted().toString());current()
                     withContext(Dispatchers.IO){NativeLocalWorkInventory.capture(app,app.database,uid,directory.kind,directory.resourceId,mounted,::current)}
                 }else JSONObject().put("platform","android").put("inventoryVersion",1).put("entries",org.json.JSONArray()).put("editors",org.json.JSONArray())
-            },::current,transport,reconciler)
+            },::current,transport,reconciler,if(path.id in setOf("project.content","project.history"))templatePlan else null)
         }
     }
     internal fun e2eeCompleteSources(uid:String,directory:ru.genesis.calendar.security.E2eeDirectory.Verified,
         transport:ru.genesis.calendar.security.E2eeLegacyReadTransport,existingPersonal:List<ru.genesis.calendar.security.E2eePrivatePathAdapter>,
-        captureMounted:suspend()->JSONObject,independentPhysisUnlock:suspend(JSONObject)->E2eePhysisCredential?={null}):ru.genesis.calendar.security.E2eeMigrationSources{
+        captureMounted:suspend()->JSONObject,independentPhysisUnlock:suspend(JSONObject)->E2eePhysisCredential?={null},
+        templatePlan:E2eeNativeTemplatePlanProvider?=null):ru.genesis.calendar.security.E2eeMigrationSources{
         val generation=client.currentGeneration();val epoch=app.workspaceEpoch;val account=CloudAccountSnapshot.scopeFor(uid)
         fun current(){ru.genesis.calendar.security.UpdateGate.requireOpen();check(directory.ownerId==uid&&client.isCurrent(generation)&&mutableState.value.user?.uid==uid
             &&!mutableState.value.requiresSignIn&&app.workspaceScope==account&&app.workspaceEpoch==epoch){"E2EE_ACCOUNT_CHANGED"}}
@@ -902,7 +936,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         check(if(directory.kind=="personal")existingPersonal.size==expected.size&&existingPersonal.map{it.id}.toSet()==expected else existingPersonal.isEmpty()){"E2EE_SOURCE_ADAPTER_REQUIRED"}
         val all=existingPersonal.toMutableList()
         if(directory.kind=="personal")all+=e2eeArchivesSource(uid,directory,transport,ru.genesis.calendar.ui.NativeArchivesSourceRuntime(app),independentPhysisUnlock)
-        all+=e2eeRelationalSources(uid,directory,transport,ru.genesis.calendar.ui.NativeRelationalSourceRuntime(app),captureMounted)
+        all+=e2eeRelationalSources(uid,directory,transport,ru.genesis.calendar.ui.NativeRelationalSourceRuntime(app),captureMounted,templatePlan)
         val registry=ru.genesis.calendar.security.E2eeMigrationSources(uid,directory.scopeId,directory.kind,inventory)
         for(adapter in all)registry.registerIntegrated(adapter,::current)
         registry.stagedCapture();registry.stagedReconciliation();return registry

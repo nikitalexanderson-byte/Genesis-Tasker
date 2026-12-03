@@ -75,6 +75,11 @@ try {
             'checkpointHash'=>$foreignDirectory['checkpoint_hash']]
     ]]));
     storeCheck($reviewLocked($template)['templateMigrationPreview']['sourceCheckpoints']===[]);
+    $foreignDevice=genesisE2eeRow($db,'SELECT receiving_key FROM e2ee_devices WHERE scope_id=?',[$foreignScope]);
+    $receivingKey=$db->prepare('UPDATE e2ee_devices SET receiving_key=? WHERE scope_id=?');
+    $receivingKey->execute([$public($authority)['receivingKey'],$foreignScope]);
+    storeReject(fn()=>$reviewLocked(),'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+    $receivingKey->execute([$foreignDevice['receiving_key'],$foreignScope]);
     $db->prepare('UPDATE e2ee_devices SET revoked=1 WHERE scope_id=?')->execute([$foreignScope]);
     storeReject(fn()=>$reviewLocked(),'E2EE_TEMPLATE_KEY_UNAVAILABLE');
 } finally {

@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 internal class E2eeNativeRelationalSource(private val ownerId:String,private val scopeId:String,private val kind:String,
     private val resourceId:String,override val id:String,private val tables:List<String>,private val capture:suspend()->JSONObject,
     private val assertCurrent:()->Unit,private val transport:E2eeLegacyReadTransport,private val reconciler:E2eePersonalSourceReconciler,
-    private val templatePlan:E2eeNativeTemplateMigrationPlan?=null):E2eePrivatePathAdapter {
+    private val templatePlan:E2eeNativeTemplatePlanProvider?=null):E2eePrivatePathAdapter {
     private val target=JSONObject().put("ownerId",ownerId).put("scopeId",scopeId).put("kind",kind).put("resourceId",resourceId).put("pathId",id)
     private val maximum=64*1024*1024
     init{E2eeKeys.technical(ownerId);E2eeKeys.technical(scopeId);E2eeKeys.technical(resourceId);check(id.startsWith("$kind.")&&
@@ -29,8 +29,9 @@ internal class E2eeNativeRelationalSource(private val ownerId:String,private val
         assertCurrent();val lease=requireNotNull(context){"E2EE_SCOPE_BINDING_MISMATCH"};check(lease.ownerId==ownerId&&lease.scopeId==scopeId){"E2EE_SCOPE_BINDING_MISMATCH"}
         check(previous.size<=32&&local.size+previous.sumOf{it.size.toLong()}<=E2eeMigrationSources.BYTE_BUDGET){"E2EE_MIGRATION_HISTORY_LIMIT"}
         val current=snapshot(local);val ancestors=previous.map(::snapshot)
+        val protection=templatePlan?.invoke(lease);assertCurrent()
         val remote=E2eePrivatePathFragments.collect(lease,kind,resourceId,id,tables,assertCurrent,transport::legacyPrivatePathFragment,transport::legacyPrivatePathBatch)
-        val protectedFiles=templatePlan?.project(remote,lease,id).orEmpty()
+        val protectedFiles=protection?.project(remote,lease,id).orEmpty()
         val result=try{reconciler.reconcile(current,ancestors,lease,remote,assertCurrent){_,_->error("E2EE_KEY_BRIDGE_FORBIDDEN")}}
         catch(error:Throwable){protectedFiles.forEach{it.bytes.fill(0)};throw error}
         try{assertCurrent();val domain=if(kind=="personal")"local-snapshot"else if(id in setOf("project.mindmaps","space.mindmaps"))"mindmap"else "shared-project"

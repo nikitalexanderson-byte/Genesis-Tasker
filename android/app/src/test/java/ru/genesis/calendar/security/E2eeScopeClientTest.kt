@@ -4,7 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import ru.genesis.calendar.auth.E2eeNativeTemplateMigrationPlan
+import kotlinx.coroutines.runBlocking
+import ru.genesis.calendar.auth.nativeTemplateMigrationPlanProvider
 import java.util.UUID
 
 class E2eeScopeClientTest {
@@ -334,8 +335,25 @@ class E2eeScopeClientTest {
             val event=JSONObject().put("objectTitle","Synthetic historical title")
             val auditReference=referenceFor(event,"event-one")
             val sourceHash="A".repeat(43)
-            val plan=E2eeNativeTemplateMigrationPlan(sourceHash,f.verified,f.device,mapOf("template" to sources),
-                approvedSources.associateBy{it.resourceId},f.device::requireOpen)
+            var previewReads=0
+            var staleSource=false
+            val preview=E2eeSignedMigrationTransport(f.device,f.verified,setOf("shared-project")){path,packet->
+                assertEquals("/read",path)
+                val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
+                assertEquals("product-context",command.get("action"))
+                assertEquals(6,command.getJSONObject("payload").getInt("protocol"))
+                assertEquals("",command.getJSONObject("payload").get("after"))
+                previewReads++
+                JSONObject().put("checkpointHash",command.get("checkpointHash"))
+                    .put("directoryRevision",command.get("expectedRevision"))
+                    .put("templateMigrationPreview",JSONObject().put("projectId",f.owner).put("spaceId","space")
+                        .put("templates",JSONArray(listOf(sources))).put("nextAfter",JSONObject.NULL)
+                        .put("sourceCheckpoints",JSONArray(approvedSources.map{source->
+                            JSONObject().put("projectId",source.resourceId).put("scopeId",source.scopeId)
+                                .put("checkpointHash",source.checkpoint.hash)
+                                .put("directoryRevision",source.checkpoint.revision + if(staleSource) 1 else 0)
+                        })))
+            }
             val legacyRow=JSONObject().put("id","template").put("project_id",f.owner).put("space_id","space")
                 .put("title","Private migration title").put("kind","task").put("project_count",1).put("task_count",0)
                 .put("manifest_json",JSONObject().put("kind","task").put("projects",JSONArray(listOf(JSONObject())))
@@ -345,6 +363,20 @@ class E2eeScopeClientTest {
             val captured=JSONObject().put("resourceId",f.owner).put("pathId","project.content")
                 .put("tables",JSONObject().put("shared_templates",JSONArray(listOf(wrapped.toString()))))
             val migration=E2eeMigrationSourceContext(f.owner,f.scope,"project-migration",1,sourceHash,1)
+            val provider=nativeTemplateMigrationPlanProvider(f.verified,f.device,f.device::requireOpen,
+                preview::templateMigrationReview){id->approvedSources.single{it.resourceId==id}}
+            val plan=runBlocking{
+                val reviewed=requireNotNull(provider(migration))
+                assertSame(reviewed,provider(migration))
+                reviewed
+            }
+            assertEquals(1,previewReads)
+            staleSource=true
+            try{
+                val freshProvider=nativeTemplateMigrationPlanProvider(f.verified,f.device,f.device::requireOpen,
+                    preview::templateMigrationReview){id->approvedSources.single{it.resourceId==id}}
+                reject("E2EE_DIRECTORY_CONFLICT"){runBlocking{freshProvider(migration)}}
+            }finally{staleSource=false}
             val staged=plan.project(captured,migration,"project.content").single()
             try{
                 val projected=JSONObject(captured.getJSONObject("tables").getJSONArray("shared_templates").getString(0))

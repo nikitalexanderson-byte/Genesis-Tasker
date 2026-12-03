@@ -1,5 +1,7 @@
 package ru.genesis.calendar.auth
 
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.genesis.calendar.security.E2eeCommands
@@ -11,7 +13,62 @@ import ru.genesis.calendar.security.E2eeMigrationSourceContext
 import ru.genesis.calendar.security.E2eeMigrationSources
 import ru.genesis.calendar.security.E2eeProtectedTemplateRecord
 import ru.genesis.calendar.security.E2eeScopeDevice
+import ru.genesis.calendar.security.E2eeTemplateMigrationReview
 import java.util.UUID
+
+internal typealias E2eeNativeTemplatePlanProvider = suspend (E2eeMigrationSourceContext) -> E2eeNativeTemplateMigrationPlan?
+
+internal fun nativeTemplateMigrationPlanProvider(
+    library: E2eeDirectory.Verified,
+    device: E2eeScopeDevice,
+    requireCurrent: () -> Unit,
+    readReview: suspend () -> E2eeTemplateMigrationReview,
+    openSource: suspend (String) -> E2eeDirectory.Verified,
+): E2eeNativeTemplatePlanProvider {
+    val mutex = Mutex()
+    var reviewedHash: String? = null
+    var reviewed: E2eeNativeTemplateMigrationPlan? = null
+    return { context ->
+        mutex.withLock {
+            requireCurrent()
+            check(library.resourceId.isNotEmpty() && library.scopeId == context.scopeId &&
+                library.ownerId == context.ownerId) { "E2EE_SCOPE_BINDING_MISMATCH" }
+            val saved = reviewedHash
+            if (saved != null) {
+                check(saved == context.sourceHash) { "E2EE_SOURCE_CHANGED" }
+                return@withLock reviewed
+            }
+            E2eeEnvelope.decode(context.sourceHash, 32).fill(0)
+            val own = library.devices[device.deviceId]
+            check(library.kind == "project" && own != null && !own.revoked &&
+                own.userId == library.ownerId && own.role == "owner") { "E2EE_OWNER_REQUIRED" }
+            val (lineages, checkpoints) = readReview()
+            requireCurrent()
+            val sources = linkedMapOf<String, E2eeDirectory.Verified>()
+            val externalIds = lineages.values.flatMap(E2eeProtectedTemplateRecord::sourceIds).toSet() - library.resourceId
+            check(checkpoints.keys == externalIds) { "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH" }
+            for (id in externalIds) {
+                val anchor = checkpoints.getValue(id)
+                val directory = openSource(id)
+                requireCurrent()
+                check(directory.scopeId == anchor.scopeId && directory.checkpoint == anchor.checkpoint) {
+                    "E2EE_DIRECTORY_CONFLICT"
+                }
+                val peer = directory.devices[device.deviceId]
+                check(directory.kind == "project" && directory.resourceId == id && directory.state == "active" &&
+                    peer != null && !peer.revoked && peer.userId == own.userId &&
+                    peer.signingKey == own.signingKey && peer.receivingKey == own.receivingKey) {
+                    "E2EE_TEMPLATE_KEY_UNAVAILABLE"
+                }
+                sources[id] = directory
+            }
+            reviewed = if (lineages.isEmpty()) null else E2eeNativeTemplateMigrationPlan(context.sourceHash,
+                library, device, lineages, sources, requireCurrent)
+            reviewedHash = context.sourceHash
+            reviewed
+        }
+    }
+}
 
 /** Project the content covered by an approved source plan while signing keys stay in native code. */
 internal class E2eeNativeTemplateMigrationPlan(
