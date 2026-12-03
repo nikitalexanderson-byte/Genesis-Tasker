@@ -31,6 +31,7 @@ export type TemplateSourceCheckpoint = {
 export type TemplateMigrationReview = {
   lineages: ProtectedTemplateLineage[];
   sourceCheckpoints: ReadonlyMap<string, TemplateSourceCheckpoint>;
+  reviewedSourceHash: string | null;
 };
 
 export async function prepareTemplateMigrationPlan(input: {
@@ -46,8 +47,9 @@ export async function prepareTemplateMigrationPlan(input: {
   const own=library.devices.get(deviceId);
   if(library.kind!=='project'||!own||own.revoked||own.userId!==library.ownerId||own.role!=='owner')
     throw new Error('E2EE_OWNER_REQUIRED');
-  const {lineages:reviewed,sourceCheckpoints}=await input.readReview();requireCurrent();
+  const {lineages:reviewed,sourceCheckpoints,reviewedSourceHash}=await input.readReview();requireCurrent();
   if(!reviewed.length)return undefined;
+  if(reviewedSourceHash!==sourceHash)throw new Error('E2EE_SOURCE_CHANGED');
   const lineages=new Map<string,ProtectedTemplateLineage>(),sourceIds=new Set<string>();
   const spaceId=reviewed[0].spaceId;
   for(const entry of reviewed){

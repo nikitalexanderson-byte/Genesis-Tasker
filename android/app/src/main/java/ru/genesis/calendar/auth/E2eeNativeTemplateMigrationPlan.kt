@@ -42,8 +42,9 @@ internal fun nativeTemplateMigrationPlanProvider(
             val own = library.devices[device.deviceId]
             check(library.kind == "project" && own != null && !own.revoked &&
                 own.userId == library.ownerId && own.role == "owner") { "E2EE_OWNER_REQUIRED" }
-            val (lineages, checkpoints) = readReview()
+            val (lineages, checkpoints, reviewedSourceHash) = readReview()
             requireCurrent()
+            check(lineages.isEmpty() || reviewedSourceHash == context.sourceHash) { "E2EE_SOURCE_CHANGED" }
             val sources = linkedMapOf<String, E2eeDirectory.Verified>()
             val externalIds = lineages.values.flatMap(E2eeProtectedTemplateRecord::sourceIds).toSet() - library.resourceId
             check(checkpoints.keys == externalIds) { "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH" }

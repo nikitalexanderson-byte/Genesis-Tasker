@@ -10,6 +10,7 @@ internal data class E2eeTemplateSourceCheckpoint(val scopeId: String, val checkp
 internal data class E2eeTemplateMigrationReview(
     val lineages: Map<String, JSONObject>,
     val sourceCheckpoints: Map<String, E2eeTemplateSourceCheckpoint>,
+    val reviewedSourceHash: String?,
 )
 
 /** Authenticated requests are supplied by AuthController, not a second HTTP/session stack. */
@@ -93,14 +94,15 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
             }
             append(page)
         }while(after.isNotEmpty())
-        if(observed.isNotEmpty()){
+        val sourceHash=if(observed.isNotEmpty()){
             val reviewHash=E2eeEnvelope.encode(digest.digest())
-            val confirmed=read("product-context",JSONObject().put("protocol",7).put("reviewHash",reviewHash))
-            E2eeKeys.exact(confirmed,setOf("templateMigrationReviewHash","checkpointHash","directoryRevision"))
+            val confirmed=read("product-context",JSONObject().put("protocol",8).put("reviewHash",reviewHash))
+            E2eeKeys.exact(confirmed,setOf("templateMigrationReviewHash","reviewedSourceHash","checkpointHash","directoryRevision"))
             check(confirmed.get("templateMigrationReviewHash")==reviewHash){"E2EE_SOURCE_CHANGED"}
-        }
+            confirmed.getString("reviewedSourceHash").also{E2eeEnvelope.decode(it,32).fill(0)}
+        }else null
         device.requireOpen()
-        return E2eeTemplateMigrationReview(observed,sourceCheckpoints)
+        return E2eeTemplateMigrationReview(observed,sourceCheckpoints,sourceHash)
     }
     override suspend fun command(packet: JSONObject): JSONObject {
         val command = packet.getJSONObject("command")
