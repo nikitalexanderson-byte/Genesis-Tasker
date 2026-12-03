@@ -1,9 +1,11 @@
 import { snapshotE2eeValue } from './commands.ts';
 import type { VerifiedDirectory } from './directory.ts';
-import { decodeE2eeBytes, encodeE2eeBytes, validateE2eeContext, validateE2eeEnvelope, importE2eeRoot, type E2eeContext, type E2eeEnvelope } from './envelope.ts';
+import { decodeE2eeBytes, encodeE2eeBytes, validateE2eeContext, validateE2eeEnvelope, importE2eeRoot,
+  openE2eeEnvelope, type E2eeContext, type E2eeEnvelope } from './envelope.ts';
 import { E2EE_CHUNK_BYTES, E2EE_MAX_FILE_BYTES, openE2eeFile, sealE2eeFile } from './files.ts';
 import { assertTechnical, exactKeys, freshSecret, openRoot, sealRoot, type RootCapsule } from './keys.ts';
 import { parseLegacyMigrationJson } from './legacy-json.ts';
+import { samePrivateJson } from './product-json.ts';
 
 const FORMAT = 'genesis-protected-shared-template-v1';
 const REFERENCE = 'genesis-protected-shared-template-ref-v1';
@@ -214,12 +216,10 @@ type OpenInput = {
 
 /** The expected context and signer come from the verified library operation, never from this record. */
 export async function openProtectedTemplateRecord(input: OpenInput): Promise<ProtectedTemplateContent> {
-  return validateProtectedTemplateContent(await openPayload(input));
+  return validateProtectedTemplateContent((await openPayload(input)).content);
 }
 
-/** Builds the successor from the authenticated previous bytes and the reviewed
- * successor directories. The membership coordinator owns atomic publication. */
-export async function rekeyProtectedTemplateRecord(previous: OpenInput, successor: SealInput) {
+function rekeyContext(previous: OpenInput, successor: Pick<SealInput,'lineage'|'context'|'requireCurrent'>) {
   previous.requireCurrent();
   successor.requireCurrent();
   const lineage=protectedTemplateLineage(previous.lineage);
@@ -228,17 +228,46 @@ export async function rekeyProtectedTemplateRecord(previous: OpenInput, successo
   if(after.ownerId!==before.ownerId||after.dataGeneration!==before.dataGeneration||
      after.revision!==before.revision+1||after.securityEpoch<before.securityEpoch||after.keyId===before.keyId)
     throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+  return {lineage,after};
+}
+
+/** Builds the successor from the authenticated previous bytes and the reviewed
+ * successor directories. The membership coordinator owns atomic publication. */
+export async function rekeyProtectedTemplateRecord(previous: OpenInput, successor: SealInput) {
+  rekeyContext(previous,successor);
   const content=await openProtectedTemplateRecord(previous);
   previous.requireCurrent();
   successor.requireCurrent();
   return sealProtectedTemplateRecord({...successor,content});
 }
 
-export async function openProtectedTemplateAudit(input: OpenInput & {eventId: string}) {
-  return auditDetails(await openPayload(input, input.eventId));
+/** Independent owner review of a staged successor before the membership commit. */
+export async function verifyProtectedTemplateRekey(previous: OpenInput, successor: OpenInput &
+    Pick<SealInput,'libraryDirectory'|'sourceDirectories'>) {
+  const {lineage,after}=rekeyContext(previous,successor);
+  const before=await openPayload(previous),next=await openPayload(successor);
+  const content=validateProtectedTemplateContent(next.content);
+  if(!samePrivateJson(validateProtectedTemplateContent(before.content),content))
+    throw new Error('E2EE_TEMPLATE_REKEY_CONTENT_CHANGED');
+  const expected=templateRecipients(lineage,successor.libraryDirectory,successor.sourceDirectories);
+  if(after.ownerId!==successor.libraryDirectory.ownerId||!samePrivateJson(next.recipients,expected.map(row=>row.deviceId)))
+    throw new Error('E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED');
+  try{
+    const reused=await openE2eeEnvelope(before.root,successor.signer,after,next.manifest);
+    reused.fill(0);
+  }catch(error){
+    if(!(error instanceof Error)||error.message!=='E2EE_CORRUPT_ENVELOPE')throw error;
+    previous.requireCurrent();successor.requireCurrent();
+    return;
+  }
+  throw new Error('E2EE_TEMPLATE_REKEY_KEY_REUSED');
 }
 
-async function openPayload(input: OpenInput, eventId?: string): Promise<unknown> {
+export async function openProtectedTemplateAudit(input: OpenInput & {eventId: string}) {
+  return auditDetails((await openPayload(input, input.eventId)).content);
+}
+
+async function openPayload(input: OpenInput, eventId?: string) {
   const { requireCurrent, signer, receivingKey, deviceId } = input;
   requireCurrent();
   assertTechnical(deviceId);
@@ -253,11 +282,13 @@ async function openPayload(input: OpenInput, eventId?: string): Promise<unknown>
 
   let capsule: unknown;
   let previous = '';
+  const recipients: string[] = [];
   for (const candidate of record.capsules) {
     exactKeys(candidate, ['deviceId', 'capsule']);
     assertTechnical(candidate.deviceId);
     if (previous >= candidate.deviceId) invalid();
     previous = candidate.deviceId;
+    recipients.push(candidate.deviceId);
     if (candidate.deviceId === deviceId) capsule = snapshotE2eeValue(candidate.capsule);
   }
   if (!capsule) throw new Error('E2EE_TEMPLATE_KEY_UNAVAILABLE');
@@ -283,7 +314,7 @@ async function openPayload(input: OpenInput, eventId?: string): Promise<unknown>
     const value = parseLegacyMigrationJson(decoder.decode(file.bytes), 'E2EE_PROTECTED_TEMPLATE_INVALID', E2EE_MAX_FILE_BYTES);
     exactKeys(value, ['lineage', 'content']);
     sameLineage(value.lineage, bound);
-    return value.content;
+    return {content:value.content,root,manifest,recipients};
   } finally {
     file.bytes.fill(0);
   }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { E2EE_SUITE, openE2eeEnvelope } from '../app/e2ee/envelope.ts';
 import { generateDeviceKeys, openRoot, publicDeviceKeys } from '../app/e2ee/keys.ts';
-import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateRecord, rekeyProtectedTemplateRecord, sealProtectedTemplateRecord } from '../app/e2ee/protected-template-record.ts';
+import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateRecord, rekeyProtectedTemplateRecord, sealProtectedTemplateRecord, verifyProtectedTemplateRekey } from '../app/e2ee/protected-template-record.ts';
 import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
 
 const lineage = { templateId: 'old-template', projectId: 'library', spaceId: 'space',
@@ -47,7 +47,13 @@ async function fixture() {
     lineage, context: context(1), record, deviceId: 'owner-device', receivingKey: signer.receiving.privateKey,
     signer: signer.signing.publicKey, requireCurrent,
   }, { lineage, context: next, libraryDirectory, sourceDirectories, signingKey: signer.signing.privateKey, requireCurrent });
-  return { seal, open, rotate, signer, approved, libraryOnly, removed, sourceDirectories };
+  const review = (previous, next) => {
+    const access={lineage,deviceId:'owner-device',receivingKey:signer.receiving.privateKey,
+      signer:signer.signing.publicKey,requireCurrent};
+    return verifyProtectedTemplateRekey({...access,context:context(1),record:previous},
+      {...access,context:context(2),record:next,libraryDirectory,sourceDirectories});
+  };
+  return { seal, open, rotate, review, signer, approved, libraryOnly, removed, sourceDirectories };
 }
 
 test('template data is encrypted for approved devices and keyed to the exact source projects', async () => {
@@ -70,10 +76,15 @@ test('template data is encrypted for approved devices and keyed to the exact sou
   await assert.rejects(f.rotate(sealed, context(3)), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
   await assert.rejects(f.rotate(sealed, { ...context(2), keyId: context(1).keyId }), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
   const replacement = await f.rotate(sealed);
+  await f.review(sealed,replacement);
   await assert.rejects(f.open(replacement, 2, { deviceId: 'removed-device', receivingKey: f.removed.receiving.privateKey }),
     /E2EE_TEMPLATE_KEY_UNAVAILABLE/);
   await assert.rejects(openE2eeEnvelope(previous, f.signer.signing.publicKey, context(2), replacement.manifest), /E2EE_CORRUPT_ENVELOPE/);
   assert.deepEqual(await f.open(replacement, 2), original);
+  const changed=await f.seal(2,{...original,title:'Changed during review'});
+  await assert.rejects(f.review(sealed,changed),/E2EE_TEMPLATE_REKEY_CONTENT_CHANGED/);
+  await assert.rejects(f.review(sealed,{...replacement,capsules:[...replacement.capsules,{deviceId:'removed-device',capsule}]}),
+    /E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED/);
 });
 
 test('legacy-sized template content survives chunking and refuses incomplete and extra parts', async () => {
