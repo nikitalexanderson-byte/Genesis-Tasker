@@ -83,14 +83,17 @@ export class SignedMigrationTransport implements MigrationTransport {
       append(page as WireValue);
       after=page.nextAfter===null?'':previous;
     }while(after);
+    let reviewedSourceHash:string|null=null;
     if(lineages.length){
       const reviewHash=encodeE2eeBytes(digest.digest());
-      const confirmed=await this.#read('product-context',{protocol:7,reviewHash});
-      exactKeys(confirmed,['templateMigrationReviewHash','checkpointHash','directoryRevision']);
+      const confirmed=await this.#read('product-context',{protocol:8,reviewHash});
+      exactKeys(confirmed,['templateMigrationReviewHash','reviewedSourceHash','checkpointHash','directoryRevision']);
       if(confirmed.templateMigrationReviewHash!==reviewHash)throw new Error('E2EE_SOURCE_CHANGED');
+      decodeE2eeBytes(confirmed.reviewedSourceHash,32).fill(0);
+      reviewedSourceHash=confirmed.reviewedSourceHash as string;
     }
     this.#device.requireOpen();
-    return{lineages,sourceCheckpoints};
+    return{lineages,sourceCheckpoints,reviewedSourceHash};
   }
   async command(packet:SignedE2eeCommand){
     if(packet.command.ownerId!==this.#owner||packet.command.scopeId!==this.#scope||packet.command.deviceId!==this.#device.deviceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');

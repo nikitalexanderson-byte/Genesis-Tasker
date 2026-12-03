@@ -347,6 +347,7 @@ class E2eeScopeClientTest {
             val sourceHash="A".repeat(43)
             var previewReads=0
             var staleSource=false
+            var staleSourceHash=false
             val preview=E2eeSignedMigrationTransport(f.device,f.verified,setOf("shared-project")){path,packet->
                 assertEquals("/read",path)
                 val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
@@ -361,7 +362,7 @@ class E2eeScopeClientTest {
                                 .put("checkpointHash",source.checkpoint.hash)
                                 .put("directoryRevision",source.checkpoint.revision + if(staleSource) 1 else 0)
                         }))
-                if(request.getInt("protocol")==7){
+                if(request.getInt("protocol")==8){
                     val header=JSONObject().put("format","genesis-template-migration-review-v1")
                         .put("scopeId",f.scope).put("checkpointHash",command.get("checkpointHash"))
                         .put("directoryRevision",command.get("expectedRevision")).put("deviceId",f.device.deviceId)
@@ -374,6 +375,7 @@ class E2eeScopeClientTest {
                     val expected=E2eeEnvelope.encode(digest.digest())
                     assertEquals(expected,request.get("reviewHash"))
                     result.put("templateMigrationReviewHash",expected)
+                        .put("reviewedSourceHash",if(staleSourceHash) "E".repeat(43) else sourceHash)
                 }else{
                     assertEquals(6,request.getInt("protocol"))
                     assertEquals("",request.get("after"))
@@ -404,6 +406,12 @@ class E2eeScopeClientTest {
                     preview::templateMigrationReview){id->approvedSources.single{it.resourceId==id}}
                 reject("E2EE_DIRECTORY_CONFLICT"){runBlocking{freshProvider(migration)}}
             }finally{staleSource=false}
+            staleSourceHash=true
+            try{
+                val freshProvider=nativeTemplateMigrationPlanProvider(f.verified,f.device,f.device::requireOpen,
+                    preview::templateMigrationReview){error("Stale source reached directory opening")}
+                reject("E2EE_SOURCE_CHANGED"){runBlocking{freshProvider(migration)}}
+            }finally{staleSourceHash=false}
             val staged=plan.project(captured,migration,"project.content").single()
             try{
                 val projected=JSONObject(captured.getJSONObject("tables").getJSONArray("shared_templates").getString(0))

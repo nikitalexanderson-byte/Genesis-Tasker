@@ -100,7 +100,7 @@ test('a reviewed migration projects cross-project template content before serial
  const lineage={templateId:row.id,projectId:f.target.resourceId,spaceId:row.space_id,
   sourceProjectIds:[source.resourceId]};
  const inspection={binding:{library,deviceId,signingKey:keys.signing.privateKey,requireCurrent},
-  sourceHash:f.context.sourceHash,readReview:async()=>({lineages:[lineage],sourceCheckpoints:new Map([[source.resourceId,
+  sourceHash:f.context.sourceHash,readReview:async()=>({lineages:[lineage],reviewedSourceHash:f.context.sourceHash,sourceCheckpoints:new Map([[source.resourceId,
    {projectId:source.resourceId,scopeId:source.scopeId,checkpointHash:source.checkpoint.hash,directoryRevision:3}]])})};
  const plan=await prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async id=>{
   assert.equal(id,source.resourceId);
@@ -108,6 +108,9 @@ test('a reviewed migration projects cross-project template content before serial
  }});
  const revoked={...source,devices:new Map([[deviceId,{...eligible,revoked:true}]])};
  await assert.rejects(prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async()=>revoked}),/E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+ await assert.rejects(prepareTemplateMigrationPlan({...inspection,readReview:async()=>({
+  ...await inspection.readReview(),reviewedSourceHash:'E'.repeat(43),
+ }),openSourceDirectory:async()=>assert.fail('stale source reached directory opening')}),/E2EE_SOURCE_CHANGED/);
  await assert.rejects(prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async()=>({
   ...source,checkpoint:{...source.checkpoint,revision:4},
  })}),/E2EE_DIRECTORY_CONFLICT/);

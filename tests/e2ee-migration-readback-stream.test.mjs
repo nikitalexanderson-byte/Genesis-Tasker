@@ -57,7 +57,7 @@ test('migration preview binds every reviewed template to the signed library and 
  const templates=Array.from({length:51},(_,index)=>({templateId:'template-'+String(index).padStart(2,'0'),
   projectId:'library',spaceId:'space',sourceProjectIds:['source']}));
  const source={projectId:'source',scopeId:'project:source',checkpointHash:directory.checkpoint.hash,directoryRevision:3};
- const review={lineages:templates,sourceCheckpoints:new Map([['source',source]])};
+ const review={lineages:templates,sourceCheckpoints:new Map([['source',source]]),reviewedSourceHash:'A'.repeat(43)};
  const digest=createHash('sha256');
  for(const row of [{format:'genesis-template-migration-review-v1',scopeId:directory.scopeId,
   checkpointHash:directory.checkpoint.hash,directoryRevision:directory.checkpoint.revision,deviceId:device.deviceId},
@@ -76,10 +76,10 @@ test('migration preview binds every reviewed template to the signed library and 
   assert.equal(command.action,'product-context');
   assert.equal(command.checkpointHash,directory.checkpoint.hash);
   assert.equal(command.expectedRevision,directory.checkpoint.revision);
-  if(command.payload.protocol===7){
+  if(command.payload.protocol===8){
    assert.equal(command.payload.reviewHash,reviewHash);
    return{checkpointHash:directory.checkpoint.hash,directoryRevision:7,
-    templateMigrationReviewHash:mode==='stale-review'?'B'.repeat(43):reviewHash};
+    templateMigrationReviewHash:mode==='stale-review'?'B'.repeat(43):reviewHash,reviewedSourceHash:review.reviewedSourceHash};
   }
   assert.equal(command.payload.protocol,6);
   const after=command.payload.after;
