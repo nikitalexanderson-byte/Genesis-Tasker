@@ -14,6 +14,11 @@ function genesisE2eeTemplateMembershipRosters(PDO $db, array $rows): array
         if ($row['table'] === 'shared_project_members') $projects[$member['project_id']] = $member['project_id'];
         if ($row['table'] === 'shared_space_members') $spaces[$member['space_id']] = $member['space_id'];
     }
+    return genesisE2eeTemplateRostersForResources($db, array_values($projects), array_values($spaces));
+}
+
+function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array $spaces): array
+{
     if (!$projects && !$spaces) return [];
     $affected = $db->prepare(<<<'SQL'
         WITH projects(id) AS (SELECT value FROM json_each(?)), spaces(id) AS (SELECT value FROM json_each(?))
@@ -28,7 +33,7 @@ function genesisE2eeTemplateMembershipRosters(PDO $db, array $rows): array
                   OR origin.space_id IN (SELECT id FROM spaces))))
         ORDER BY t.id LIMIT 10001
         SQL);
-    $affected->execute([genesisE2eeJson(array_values($projects)), genesisE2eeJson(array_values($spaces))]);
+    $affected->execute([genesisE2eeJson($projects), genesisE2eeJson($spaces)]);
     $templates = $affected->fetchAll();
     $affected->closeCursor();
     if (count($templates) > 10000) throw new GenesisResourceLimitException(413, 'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');

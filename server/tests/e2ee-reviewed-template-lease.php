@@ -143,4 +143,19 @@ try {
 }
 storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',
     [$foreign,$recipient])['role']==='viewer');
+$scopeId=$foreignScope;
+$beforeRotate=genesisE2eeScope($owner,$scopeId);
+$retired=genesisE2eeManifest($db,$beforeRotate);
+$rotate=storeCommand('rotate',['revokedDeviceIds'=>[$recipientDevice],'cryptoEpoch'=>2,'securityEpoch'=>2,'keyId'=>'synthetic-next-origin-root',
+    'capsules'=>[['deviceId'=>'device-a','capsule'=>storeCapsule($device)]],'recoveryCapsule'=>storeCapsule($authority),
+    'retiredManifestHash'=>$retired['manifestHash'],'retiredObjectCount'=>$retired['objectCount']]);
+storeReject(fn()=>genesisE2eeExecute($owner,$rotate,$session),'E2EE_TEMPLATE_REKEY_REQUIRED');
+storeCheck(genesisE2eeScope($owner,$scopeId)['checkpoint_hash']===$beforeRotate['checkpoint_hash']);
+storeCheck((int)genesisE2eeRow($db,'SELECT revoked FROM e2ee_devices WHERE scope_id=? AND device_id=?',
+    [$foreignScope,$recipientDevice])['revoked']===0);
+$sameRecipients=$rotate['command']['payload'];
+$sameRecipients['revokedDeviceIds']=[];
+$sameRecipients['capsules'][]=['deviceId'=>$recipientDevice,'capsule'=>storeCapsule($recipientKeys)];
+$rotated=$execute('rotate',$sameRecipients);
+storeCheck($rotated['cryptoEpoch']===2 && $rotated['signInRequired']===false);
 echo "PASS template recipient changes in an origin require rekey even when the library ACL is unchanged.\n";
