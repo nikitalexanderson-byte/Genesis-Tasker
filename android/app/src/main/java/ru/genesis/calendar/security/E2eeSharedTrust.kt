@@ -11,6 +11,7 @@ import java.time.Instant
  * discovery may suggest a fingerprint, but cannot approve it for the user. */
 internal class E2eeSharedTrust(private val account:E2eeProductAccount){
     companion object{
+        const val OBJECT_ID="personal-shared-trust-live-v1"
         fun fingerprint(proposal:JSONObject):String{
             E2eeKeys.exact(proposal,setOf("scopeId","ownerId","kind","resourceId","authority"));for(name in listOf("scopeId","ownerId","resourceId"))E2eeKeys.technical(proposal.getString(name))
             check(proposal.getString("kind") in setOf("project","space")){"E2EE_SHARED_TRUST_INVALID"};val authority=proposal.getJSONObject("authority");E2eeKeys.exact(authority,setOf("signingKey","receivingKey"))
@@ -28,7 +29,7 @@ internal class E2eeSharedTrust(private val account:E2eeProductAccount){
             val proposal=JSONObject(row.toString()).apply{remove("fingerprint");remove("acceptedAt")};check(seen.add(row.getString("scopeId"))&&row.get("fingerprint")==fingerprint(proposal)){"E2EE_SHARED_TRUST_INVALID"};Instant.parse(row.getString("acceptedAt"))}
         return JSONObject(value.toString())
     }
-    private val document=E2eeFeatureDocument(account,"key-check","personal-shared-trust-live-v1",::validate,{
+    private val document=E2eeFeatureDocument(account,"key-check",OBJECT_ID,::validate,{
         JSONObject().put("protocol",1).put("ownerId",account.ownerId).put("scopes",JSONArray())},account::requireOpen)
     @Synchronized fun list():JSONArray{val view=document.read();check(view.isNull("conflict")){"E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED"};return JSONArray(view.getJSONObject("document").getJSONArray("scopes").toString())}
     /** The owner's pin is already independent of this server's discovery. Peer

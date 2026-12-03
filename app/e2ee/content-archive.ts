@@ -8,6 +8,7 @@ import {openDeviceRetainedMigrationHistory} from './migration.ts';
 import type {WebPrivateAccount} from './product-session.ts';
 import {retainedProfilePreferenceHistory} from './user-cache-retention.ts';
 import {contentArchiveDeviceId} from './content-archive-inventory.ts';
+import {SHARED_TRUST_OBJECT_ID} from './shared-trust.ts';
 export {contentArchiveDeviceId} from './content-archive-inventory.ts';
 
 type ArchiveScope={scopeId:string;ownerId:string;kind:'personal'|'project'|'space';resourceId:string};
@@ -148,10 +149,14 @@ export async function captureRemoteContentArchive(account:WebPrivateAccount):Pro
    // v1 reserves this exact namespace for per-file encrypted chunks. Their
    // bytes are authenticated through the containing manifest's full read.
    if(row.domain==='attachment'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}:\d{6}$/.test(row.objectId))continue;
+   // Group authority pins are recovered by the trust flow, outside portable content.
+   if(scope.kind==='personal'&&row.domain==='key-check'&&row.objectId===SHARED_TRUST_OBJECT_ID)continue;
    if(!domains.has(row.domain))throw new Error('E2EE_BACKUP_CONTENT_CLASSIFICATION_REQUIRED');
-   const opened=await client.read(row.domain as E2eeContext['domain'],row.objectId);account.requireOpen();if(!opened)throw new Error('E2EE_BACKUP_CAPTURE_CHANGED');
-   let current:ContentArchiveValue;try{if(opened.revision!==row.revision)throw new Error('E2EE_BACKUP_CAPTURE_CHANGED');current=await value('current',opened.bytes,{filename:opened.filename,mediaType:opened.mediaType});}finally{opened.bytes.fill(0);}
-   await client.assertObjectReference(row.domain as E2eeContext['domain'],row.objectId,row.revision,row.payloadHash);account.requireOpen();
+   const opened=await client.read(row.domain as E2eeContext['domain'],row.objectId,
+    {revision:row.revision,payloadHash:row.payloadHash,currentGeneration:true});
+   account.requireOpen();if(!opened)throw new Error('E2EE_BACKUP_CAPTURE_CHANGED');
+   let current:ContentArchiveValue;try{current=await value('current',opened.bytes,{filename:opened.filename,mediaType:opened.mediaType});}finally{opened.bytes.fill(0);}
+   account.requireOpen();
    const entry:ContentArchiveEntry={placement:'remote',scope:coordinates,domain:row.domain,objectId:row.objectId,pending:false,current,history:[]};
    used+=encoder.encode(JSON.stringify(entry)).length;if(used>BACKUP_MAX_PLAIN-65536)throw new Error('BACKUP_TOO_LARGE');
    const id=contentArchiveModuleFor(row.domain,coordinates);let section=payload.sections.find(section=>section.id===id);

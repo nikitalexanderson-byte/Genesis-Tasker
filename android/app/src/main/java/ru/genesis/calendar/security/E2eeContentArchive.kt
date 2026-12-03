@@ -120,9 +120,14 @@ internal class E2eeContentArchive(private val account:E2eeProductAccount){
             val coordinates=JSONObject().put("scopeId",scope.directory.scopeId).put("ownerId",scope.directory.ownerId).put("kind",scope.directory.kind).put("resourceId",scope.directory.resourceId)
             for(head in rows(catalogue.getJSONArray("objects"))){val domain=head.getString("domain");val id=head.getString("objectId")
                 if(domain=="attachment"&&id.matches(Regex("^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}:\\d{6}$")))continue
-                check(domain in domains){"E2EE_BACKUP_CONTENT_CLASSIFICATION_REQUIRED"};val opened=scope.client.read(domain,id)?:error("E2EE_BACKUP_CAPTURE_CHANGED");current()
-                val latest=try{check(opened.revision==head.getLong("revision")){"E2EE_BACKUP_CAPTURE_CHANGED"};snapshot("current",opened.bytes,opened.filename,opened.mediaType)}finally{opened.bytes.fill(0)}
-                scope.client.assertObjectReference(domain,id,head.getLong("revision"),head.getString("payloadHash"));current()
+                // Scope trust is recovered independently of portable user content.
+                if(scope.directory.kind=="personal"&&domain=="key-check"&&id==E2eeSharedTrust.OBJECT_ID)continue
+                check(domain in domains){"E2EE_BACKUP_CONTENT_CLASSIFICATION_REQUIRED"}
+                val expected=JSONObject().put("revision",head.getLong("revision"))
+                    .put("payloadHash",head.getString("payloadHash")).put("currentGeneration",true)
+                val opened=scope.client.read(domain,id,expected)?:error("E2EE_BACKUP_CAPTURE_CHANGED");current()
+                val latest=try{snapshot("current",opened.bytes,opened.filename,opened.mediaType)}finally{opened.bytes.fill(0)}
+                current()
                 val entry=JSONObject().put("placement","remote").put("scope",JSONObject(coordinates.toString())).put("domain",domain).put("objectId",id).put("pending",false).put("current",latest).put("history",JSONArray())
                 usage+=entry.toString().toByteArray(Charsets.UTF_8).size;check(usage<=MAX-65536){"BACKUP_TOO_LARGE"};val module=group(entry)
                 var section=rows(sections).firstOrNull{it.getString("id")==module}

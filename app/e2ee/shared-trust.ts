@@ -9,6 +9,7 @@ import type {VerifiedDirectory} from './directory.ts';
 export type SharedScopeTrust={scopeId:string;ownerId:string;kind:'project'|'space';resourceId:string;authority:PublicDeviceKeys;fingerprint:string;acceptedAt:string};
 export type SharedTrustProposal=Omit<SharedScopeTrust,'fingerprint'|'acceptedAt'>;
 type State={protocol:1;ownerId:string;scopes:SharedScopeTrust[]};
+export const SHARED_TRUST_OBJECT_ID='personal-shared-trust-live-v1';
 export async function sharedScopeFingerprint(value:SharedTrustProposal){
  exactKeys(value,['scopeId','ownerId','kind','resourceId','authority']);for(const key of ['scopeId','ownerId','resourceId'] as const)assertTechnical(value[key]);
  if(!['project','space'].includes(value.kind))throw new Error('E2EE_SHARED_TRUST_INVALID');exactKeys(value.authority,['signingKey','receivingKey']);
@@ -21,7 +22,7 @@ export async function sharedScopeFingerprint(value:SharedTrustProposal){
  * so recovery on a new device can recover the same prior trust decision. */
 export class E2eeSharedTrust{
  #document:E2eeFeatureDocument<State>;#serial:Promise<unknown>=Promise.resolve();
- constructor(private readonly ownerId:string){this.#document=new E2eeFeatureDocument({ownerId,domain:'key-check',objectId:'personal-shared-trust-live-v1',validate:async value=>{
+ constructor(private readonly ownerId:string){this.#document=new E2eeFeatureDocument({ownerId,domain:'key-check',objectId:SHARED_TRUST_OBJECT_ID,validate:async value=>{
   exactKeys(value,['protocol','ownerId','scopes']);if(value.protocol!==1||value.ownerId!==ownerId||!Array.isArray(value.scopes)||value.scopes.length>4096)throw new Error('E2EE_SHARED_TRUST_INVALID');const seen=new Set<string>();
   for(const row of value.scopes){exactKeys(row,['scopeId','ownerId','kind','resourceId','authority','fingerprint','acceptedAt']);
    const {fingerprint,acceptedAt,...proposal}=row;if(seen.has(String(row.scopeId))||typeof acceptedAt!=='string'||!Number.isFinite(Date.parse(acceptedAt))||fingerprint!==await sharedScopeFingerprint(proposal as SharedTrustProposal))throw new Error('E2EE_SHARED_TRUST_INVALID');seen.add(row.scopeId as string);}
