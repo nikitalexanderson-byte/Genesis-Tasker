@@ -1167,7 +1167,7 @@ internal fun TodayTasksPanel(tasks: List<LocalTask>, missedTasks: List<LocalTask
             TodayTaskGroup("${genesisTranslate("Личные")} · ${tasks.size}", Modifier.testTag("today-personal-tasks"),
                 titleModifier = Modifier.testTag("today-personal-tasks-title")) {
             if (tasks.isEmpty()) {
-                TodayTaskEmptyState("На сегодня задач нет. Можно оставить день свободным или создать задачу.")
+                TodayTaskEmptyState()
             } else tasks.forEach { task -> key(task.id) {
                 val actions: @Composable (() -> Unit)? = personalActions?.let { menu -> { menu(task) } }
                 var origin by remember { mutableStateOf(Offset.Zero) }

@@ -30,6 +30,7 @@ import ru.genesis.calendar.domain.GenesisCalendar
 import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -314,6 +315,47 @@ class Release331UiTest {
                 }
             }
             shot("shared-today-$p")
+        }
+    }
+
+    @Test fun todayShowsTheSameEmptyCardForPersonalAndSharedTasks() {
+        val message = "На сегодня задач нет. Можно оставить день свободным или создать задачу."
+        val queryStarted = CompletableDeferred<Unit>()
+        val emptyPage = CompletableDeferred<org.json.JSONObject>()
+        val gateway = object : ru.genesis.calendar.auth.SharedWorkspaceGateway {
+            override suspend fun querySharedTasks(filter: org.json.JSONObject, cursor: String?): org.json.JSONObject {
+                assertEquals(date.toString(), filter.getString("dueFrom"))
+                assertEquals(date.toString(), filter.getString("dueTo"))
+                queryStarted.complete(Unit)
+                return emptyPage.await()
+            }
+        }
+        var width by mutableIntStateOf(360)
+        var dark by mutableStateOf(false)
+        compose.setContent { Frame(width, dark = dark) {
+            TodayTasksPanel(emptyList(), emptyList(), date.toString(), true, WorkspaceStructure(),
+                {}, {}, {}, {}, sharedController = gateway)
+        } }
+        val personal = compose.onNode(hasText(message) and hasAnyAncestor(hasTestTag("today-personal-tasks")), useUnmergedTree = true)
+        val shared = compose.onNode(hasText(message) and hasAnyAncestor(hasTestTag("today-shared-tasks")), useUnmergedTree = true)
+        compose.waitUntil(10_000) { queryStarted.isCompleted }
+        personal.assertIsDisplayed()
+        shared.assertDoesNotExist()
+        emptyPage.complete(org.json.JSONObject().put("tasks", org.json.JSONArray())
+            .put("total", 0).put("hasMore", false).put("queryVersion", "qa-today"))
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText(message) and hasAnyAncestor(hasTestTag("today-shared-tasks")),
+                useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        for (screenWidth in listOf(360, 390, 768, 1440)) for (night in listOf(false, true)) {
+            compose.runOnIdle { width = screenWidth; dark = night }
+            personal.assertIsDisplayed()
+            shared.assertIsDisplayed()
+            val personalBounds = personal.getUnclippedBoundsInRoot()
+            val sharedBounds = shared.getUnclippedBoundsInRoot()
+            assertEquals(personalBounds.width, sharedBounds.width)
+            assertEquals(personalBounds.height, sharedBounds.height)
+            if (screenWidth == 360) shot("today-empty-tasks-$night")
         }
     }
 
