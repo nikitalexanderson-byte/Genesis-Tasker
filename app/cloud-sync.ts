@@ -3920,7 +3920,46 @@ export async function prepareCurrentSharedPrivateMigration(target:import('./e2ee
  }
  return WebProductMigration.attach(account,binding,{account:privateAccountHttpTransport(),setup:setupTransport,
    request:(path,body,observation,signal)=>{current();return e2eeRequest(path,body,signal,observation);},
-   sources:async(_device,directory,ports)=>{current();return createCompleteMigrationSourceRegistry(owner,directory,ports);},
+   sources:async(device,directory,ports)=>{
+     current();
+     if(directory.kind!=='project')return createCompleteMigrationSourceRegistry(owner,directory,ports);
+     const [{SignedMigrationTransport},{prepareTemplateMigrationPlan},{E2eeSharedTrust}]=await Promise.all([
+       import('./e2ee/migration-transport'),import('./e2ee/protected-template-migration'),import('./e2ee/shared-trust')]);
+     current();
+     const transport=new SignedMigrationTransport(device,directory,['shared-project'],
+       (path,body,observation,signal)=>{current();return e2eeRequest(path,body,signal,observation);});
+     const trust=new E2eeSharedTrust(owner);
+     let reviewed:ReturnType<typeof prepareTemplateMigrationPlan>|undefined;
+     let reviewedHash:string|undefined;
+     const templatePlan:import('./e2ee/protected-template-migration').TemplateMigrationPlanProvider=context=>{
+       current();
+       if(reviewed){
+         if(reviewedHash!==context.sourceHash)throw new Error('E2EE_SOURCE_CHANGED');
+         return reviewed;
+       }
+       reviewedHash=context.sourceHash;
+       const sources=new Map<string,import('./e2ee/directory').VerifiedDirectory>();
+       const requireCurrent=()=>{
+         current();
+         for(const source of sources.values()){
+           const active=account.shared(source.scopeId,'project',source.resourceId).directory;
+           if(active.checkpoint.hash!==source.checkpoint.hash||active.checkpoint.revision!==source.checkpoint.revision)
+             throw new Error('E2EE_DIRECTORY_CONFLICT');
+         }
+       };
+       reviewed=prepareTemplateMigrationPlan({
+         binding:{library:directory,deviceId:device.deviceId,signingKey:device.keys().signing.privateKey,requireCurrent},
+         sourceHash:context.sourceHash,readLineages:()=>transport.templateMigrationLineages(),
+         openSourceDirectory:async id=>{
+           requireCurrent();
+           const {directory:source}=await trust.openResource('project',id);
+           requireCurrent();sources.set(id,source);return source;
+         },
+       });
+       return reviewed;
+     };
+     return createCompleteMigrationSourceRegistry(owner,directory,ports,[],{},templatePlan);
+   },
    fence:(_device,directory)=>new WebSharedMigrationTransportFence(legacyTransportGate(),owner,account.personal().directory.scopeId,
      {scopeId:directory.scopeId,kind:binding.kind,resourceId:directory.resourceId},current,async()=>{
        current();const personal=account.personal();
@@ -4351,7 +4390,8 @@ export async function createPersonalArchivesMigrationSource(userId:string,scopeI
 /** Source factories for the remaining personal/project/space data paths. Local
  * originals are read without using a live legacy transport permit or key API. */
 export async function createRelationalMigrationSources(userId:string,directory:import('./e2ee/directory').VerifiedDirectory,
-  transport:Pick<import('./e2ee/migration-transport').SignedMigrationTransport,'legacyPrivatePathFragment'>&Partial<Pick<import('./e2ee/migration-transport').SignedMigrationTransport,'legacyPrivatePathBatch'>>){
+  transport:Pick<import('./e2ee/migration-transport').SignedMigrationTransport,'legacyPrivatePathFragment'>&Partial<Pick<import('./e2ee/migration-transport').SignedMigrationTransport,'legacyPrivatePathBatch'>>,
+  templatePlan?:import('./e2ee/protected-template-migration').TemplateMigrationPlanProvider){
   const session=captureAccountSessionGuard(),legacy=workspaceKey;
   const check=()=>{session();if(workspaceUserId!==userId||workspaceKey!==legacy||directory.ownerId!==userId)throw new Error('E2EE_ACCOUNT_CHANGED');};check();
   const [{RelationalPrivatePathSource},{captureWebPrivatePathLocal},{collectPrivatePathFragments},{requiredPrivatePaths}]=await Promise.all([
@@ -4371,6 +4411,7 @@ export async function createRelationalMigrationSources(userId:string,directory:i
   return requiredPrivatePaths(directory.kind).filter(path=>directory.kind!=='personal'||path.id==='personal.local-work').map(path=>{
     const target={ownerId:userId,scopeId:directory.scopeId,kind:directory.kind,resourceId:directory.resourceId,pathId:path.id};
     return new RelationalPrivatePathSource(target,{assertCurrent:check,
+      templatePlan:['project.content','project.history'].includes(path.id)?templatePlan:undefined,
       capture:()=>path.id.endsWith('.local-work')?captureWebPrivatePathLocal(target,{storage:migrationSourceStorage(userId),assertCurrent:check,open})
         :Promise.resolve({platform:'web' as const,inventoryVersion:1 as const,entries:[],editors:[]}),
       read:context=>collectPrivatePathFragments(context,target,{assertCurrent:check,
@@ -4383,13 +4424,14 @@ export async function createRelationalMigrationSources(userId:string,directory:i
 export async function createCompleteMigrationSourceRegistry(userId:string,directory:import('./e2ee/directory').VerifiedDirectory,
   transport:import('./e2ee/source-replay').LegacyReadPorts,
   existingPersonal:readonly import('./e2ee/migration-sources').PrivatePathAdapter[]=[],
-  archives:Pick<import('./e2ee/archives-source').ArchivesSourcePorts,'openPhysis'|'independentUnlock'>={}){
+  archives:Pick<import('./e2ee/archives-source').ArchivesSourcePorts,'openPhysis'|'independentUnlock'>={},
+  templatePlan?:import('./e2ee/protected-template-migration').TemplateMigrationPlanProvider){
   const session=captureAccountSessionGuard();const check=()=>{session();if(workspaceUserId!==userId||directory.ownerId!==userId)throw new Error('E2EE_ACCOUNT_CHANGED');};check();
   const {E2eeMigrationSources,requiredPrivatePaths}=await import('./e2ee/migration-sources');check();
   const expected=requiredPrivatePaths('personal').filter(path=>!['personal.archives','personal.local-work'].includes(path.id)).map(path=>path.id);
   if(directory.kind==='personal'&&(existingPersonal.length!==expected.length||new Set(existingPersonal.map(path=>path.id)).size!==expected.length||expected.some(id=>!existingPersonal.some(path=>path.id===id)))
     ||directory.kind!=='personal'&&existingPersonal.length)throw new Error('E2EE_SOURCE_ADAPTER_REQUIRED');
-  const remaining=await createRelationalMigrationSources(userId,directory,transport);check();
+  const remaining=await createRelationalMigrationSources(userId,directory,transport,templatePlan);check();
   const all=directory.kind==='personal'?[...existingPersonal,await createPersonalArchivesMigrationSource(userId,directory.scopeId,transport,archives),...remaining]:remaining;check();
   const registry=new E2eeMigrationSources(userId,directory.scopeId,directory.kind);
   for(const adapter of all)registry.registerIntegrated(adapter,check);

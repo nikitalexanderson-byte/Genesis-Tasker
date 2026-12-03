@@ -7,13 +7,13 @@ import type {PrivatePathLocalInventory} from './local-work-source.ts';
 import type {PrivatePathAdapter} from './migration-sources.ts';
 import {privatePathDocumentDomain,type PrivateScopeKind} from './private-paths.ts';
 import {E2EE_MIGRATION_BYTE_BUDGET,type MigrationContent,type MigrationSourceContext} from './migration.ts';
-import {protectLegacyTemplateAudit,protectLegacyTemplateRow,type TemplateMigrationPlan} from './protected-template-migration.ts';
+import {protectLegacyTemplateAudit,protectLegacyTemplateRow,type TemplateMigrationPlanProvider} from './protected-template-migration.ts';
 
 type Target=Readonly<{ownerId:string;scopeId:string;kind:PrivateScopeKind;resourceId:string;pathId:string}>;
 type Snapshot={protocol:1;target:Target;capturedAt:string;local:PrivatePathLocalInventory};
 type Row=Record<string,unknown>;
 type Ports={assertCurrent:()=>void;capture:()=>Promise<PrivatePathLocalInventory>;
- read:(context:MigrationSourceContext)=>Promise<PrivatePathRemote>;templatePlan?:TemplateMigrationPlan};
+ read:(context:MigrationSourceContext)=>Promise<PrivatePathRemote>;templatePlan?:TemplateMigrationPlanProvider};
 export type PrivateTableDocument={format:'genesis-private-table-v1';pathId:string;table:string;rows:Row[];execution:'content-only'};
 export function privateTableObjectId(pathId:string,table:string){assertTechnical(pathId);assertTechnical(table);return`private-table:${pathId}:${table}`;}
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true}),MAX=64*1024*1024;
@@ -57,7 +57,7 @@ export class RelationalPrivatePathSource implements PrivatePathAdapter{
  async reconcile(local:Uint8Array,previous:readonly Uint8Array[],context?:MigrationSourceContext){
   this.#ports.assertCurrent();const target=this.#target;
   if(!context||context.ownerId!==target.ownerId||context.scopeId!==target.scopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
-  const templatePlan=this.#ports.templatePlan;
+  const templatePlan=await this.#ports.templatePlan?.(context);this.#ports.assertCurrent();
   if(templatePlan&&templatePlan.sourceHash!==context.sourceHash)throw new Error('E2EE_SOURCE_CHANGED');
   if(previous.length>32||local.length+previous.reduce((sum,value)=>sum+value.length,0)>E2EE_MIGRATION_BYTE_BUDGET)throw new Error('E2EE_MIGRATION_HISTORY_LIMIT');
   const snapshots=[this.#snapshot(local),...previous.map(value=>this.#snapshot(value))],schema=privatePathSource(target.kind,target.pathId);

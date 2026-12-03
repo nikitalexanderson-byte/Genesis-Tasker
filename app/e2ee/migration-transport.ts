@@ -8,6 +8,7 @@ import type {E2eeHttpObservation} from './http-observation.ts';
 import type {MigrationPlanningSession,MigrationLegacyAction} from './migration-session.ts';
 import {validatePrivatePathPage} from './private-path-source.ts';
 import {protectedTemplateLineage,type ProtectedTemplateLineage} from './protected-template-record.ts';
+import {retryE2eeRead} from './read-rate-retry.ts';
 
 export type E2eeMigrationRequest=(path:'/source'|'/command'|'/read',body:unknown,observation?:E2eeHttpObservation,signal?:AbortSignal)=>Promise<Record<string,WireValue>>;
 /** Signed, paginated shadow readback through the real authenticated channel.
@@ -119,7 +120,8 @@ export class SignedMigrationTransport implements MigrationTransport {
     this.#device.requireOpen();
     const packet=await signE2eeCommand({protocol:1,ownerId:this.#owner,scopeId:this.#scope,deviceId:this.#device.deviceId,action,
       expectedRevision:this.#revision,checkpointHash:this.#checkpoint,securityEpoch:this.#securityEpoch,operationId:crypto.randomUUID(),payload},this.#device.keys().signing.privateKey);
-    const page=await this.#call('/read',packet);
+    const read=()=>this.#call('/read',packet);
+    const page=action==='product-context'?await retryE2eeRead(read,()=>this.#device.requireOpen()):await read();
     if(page.directoryRevision!==this.#revision||page.checkpointHash!==this.#checkpoint)throw new Error('E2EE_DIRECTORY_CONFLICT');return page;
   }
   /** No aggregate ciphertext list. One structurally validated envelope per

@@ -99,3 +99,17 @@ test('legacy-sized template content survives chunking and refuses incomplete and
   await assert.rejects(f.open({ ...sealed, chunks: sealed.chunks.slice(1) }, 1), /E2EE_CORRUPT_FILE/);
   await assert.rejects(f.open({ ...sealed, chunks: [...sealed.chunks, sealed.chunks[0]] }, 1), /E2EE_PROTECTED_TEMPLATE_INVALID/);
 });
+
+test('a source device identifier alone does not grant a template capsule', async () => {
+  const f = await fixture();
+  const source = f.sourceDirectories[1].devices;
+  const approved = source.get('approved-device');
+  source.set('approved-device', { ...approved, userId: 'other-principal' });
+  let sealed = await f.seal(1);
+  assert(!sealed.capsules.some(row => row.deviceId === 'approved-device'));
+  await assert.rejects(f.open(sealed, 1), /E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+  source.set('approved-device', { ...approved, receivingKey: (await publicDeviceKeys(f.libraryOnly)).receivingKey });
+  sealed = await f.seal(1);
+  assert(!sealed.capsules.some(row => row.deviceId === 'approved-device'));
+  await assert.rejects(f.open(sealed, 1), /E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+});

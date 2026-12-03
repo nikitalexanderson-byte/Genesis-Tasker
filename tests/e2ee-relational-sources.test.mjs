@@ -107,7 +107,7 @@ test('a reviewed migration projects cross-project template content before serial
  const revoked={...source,devices:new Map([[deviceId,{...eligible,revoked:true}]])};
  await assert.rejects(prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async()=>revoked}),/E2EE_TEMPLATE_KEY_UNAVAILABLE/);
  const adapter=new RelationalPrivatePathSource(f.target,{assertCurrent:requireCurrent,capture:async()=>f.local,
-  read:async()=>structuredClone(f.remote),templatePlan:plan});
+  read:async()=>structuredClone(f.remote),templatePlan:async()=>plan});
  const captured=await adapter.captureLocal(),result=await adapter.reconcile(captured,[],f.context);
  assert.deepEqual(f.remote,before);
  const table=decode(result.content.find(entry=>entry.objectId===privateTableObjectId('project.content','shared_templates')).bytes);
@@ -135,7 +135,7 @@ test('a reviewed migration projects cross-project template content before serial
  Object.assign(event,{id:'event-one',object_id:row.id,action:'template.updated',project_id:history.target.resourceId,
   details_json:JSON.stringify(details)});
  const audit=new RelationalPrivatePathSource(history.target,{assertCurrent:requireCurrent,capture:async()=>history.local,
-  read:async()=>structuredClone(history.remote),templatePlan:plan});
+  read:async()=>structuredClone(history.remote),templatePlan:async()=>plan});
  const auditResult=await audit.reconcile(await audit.captureLocal(),[],history.context);
  const auditTable=decode(auditResult.content.find(entry=>entry.objectId===privateTableObjectId('project.history','shared_audit_events')).bytes);
  assert(!JSON.stringify(auditTable).includes(row.title));

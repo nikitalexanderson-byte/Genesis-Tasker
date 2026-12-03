@@ -20,6 +20,7 @@ export type TemplateMigrationPlan = {
   lineages: ReadonlyMap<string, ProtectedTemplateLineage>;
   sources: ReadonlyMap<string, VerifiedDirectory>;
 };
+export type TemplateMigrationPlanProvider = (context: MigrationSourceContext) => Promise<TemplateMigrationPlan | undefined>;
 
 export async function prepareTemplateMigrationPlan(input: {
   binding: Binding;

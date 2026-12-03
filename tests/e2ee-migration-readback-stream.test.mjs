@@ -4,6 +4,7 @@ import {SignedMigrationTransport} from '../app/e2ee/migration-transport.ts';
 import {generateDeviceKeys,freshSecret} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,importE2eeRoot,sealE2eeEnvelope} from '../app/e2ee/envelope.ts';
 import {verifyE2eeCommand} from '../app/e2ee/commands.ts';
+import {E2eeReadRateError} from '../app/e2ee/read-rate-retry.ts';
 
 async function fixture(){
  const keys=await generateDeviceKeys(),raw=freshSecret(),root=await importE2eeRoot(raw);raw.fill(0);let live=true,mode='normal';
@@ -54,7 +55,7 @@ test('migration preview binds every reviewed template to the signed library and 
   securityEpoch:2,checkpoint:{revision:7,hash:'A'.repeat(43)}};
  const templates=Array.from({length:51},(_,index)=>({templateId:'template-'+String(index).padStart(2,'0'),
   projectId:'library',spaceId:'space',sourceProjectIds:['source']}));
- const calls=[];
+ const calls=[],operations=[];
  let mode='normal';
  const transport=new SignedMigrationTransport(device,directory,['shared-project'],async(path,packet)=>{
   assert.equal(path,'/read');
@@ -65,6 +66,11 @@ test('migration preview binds every reviewed template to the signed library and 
   assert.equal(command.expectedRevision,directory.checkpoint.revision);
   const after=command.payload.after;
   calls.push(after);
+  operations.push(command.operationId);
+  if(mode==='retry'){
+   mode='normal';
+   throw new E2eeReadRateError(0);
+  }
   const page=templates.filter(template=>template.templateId>after).slice(0,50);
   return{checkpointHash:directory.checkpoint.hash,directoryRevision:mode==='stale'?6:7,
    templateMigrationPreview:{projectId:'library',spaceId:mode==='different-space'&&after?'other':'space',
@@ -78,4 +84,8 @@ test('migration preview binds every reviewed template to the signed library and 
  await assert.rejects(transport.templateMigrationLineages(),/E2EE_SCOPE_BINDING_MISMATCH/);
  mode='bad-cursor';
  await assert.rejects(transport.templateMigrationLineages(),/E2EE_PROTECTED_TEMPLATE_INVALID/);
+ mode='retry';
+ assert.deepEqual(await transport.templateMigrationLineages(),templates);
+ assert.deepEqual(calls.slice(-3),['','','template-49']);
+ assert.equal(operations.at(-3),operations.at(-2));
 });
