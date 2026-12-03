@@ -183,3 +183,18 @@ test('owner review refuses a successor that only changes the key identifier', as
     bytes.fill(0);
   }
 });
+
+test('a predecessor becoming unavailable during asynchronous rekey discards the replacement', async () => {
+  const { seal, signer, libraryDirectory, sourceDirectories } = await fixture();
+  const record = await seal(1);
+  let current = true;
+  let successorChecks = 0;
+  await assert.rejects(rekeyProtectedTemplateRecord({
+    lineage, context: context(1), record, deviceId: 'owner-device',
+    receivingKey: signer.receiving.privateKey, signer: signer.signing.publicKey,
+    requireCurrent: () => { if (!current) throw new Error('E2EE_SESSION_CHANGED'); },
+  }, {
+    lineage, context: context(2), libraryDirectory, sourceDirectories, signingKey: signer.signing.privateKey,
+    requireCurrent: () => { if (++successorChecks === 4) current = false; },
+  }), /E2EE_SESSION_CHANGED/);
+});

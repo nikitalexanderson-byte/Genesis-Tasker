@@ -242,12 +242,14 @@ function rekeyContext(
  * successor directories. The membership coordinator owns atomic publication. */
 export async function rekeyProtectedTemplateRecord(previous: OpenInput, successor: SealInput, eventId?: string) {
   rekeyContext(previous, successor, eventId);
-  const { content } = await openPayload(previous, eventId);
-  previous.requireCurrent();
-  successor.requireCurrent();
+  const requireCurrent = () => {
+    previous.requireCurrent();
+    successor.requireCurrent();
+  };
+  const { content } = await openPayload({ ...previous, requireCurrent }, eventId);
   return eventId === undefined
-    ? sealProtectedTemplateRecord({ ...successor, content: validateProtectedTemplateContent(content) })
-    : sealProtectedTemplateAudit({ ...successor, eventId, details: auditDetails(content) });
+    ? sealProtectedTemplateRecord({ ...successor, requireCurrent, content: validateProtectedTemplateContent(content) })
+    : sealProtectedTemplateAudit({ ...successor, requireCurrent, eventId, details: auditDetails(content) });
 }
 
 /** Independent owner review of a staged successor before the membership commit. */
