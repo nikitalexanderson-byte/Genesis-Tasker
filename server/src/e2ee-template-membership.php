@@ -48,7 +48,9 @@ function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array 
     if (count($templates) > 10000) throw new GenesisResourceLimitException(413, 'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');
 
     $recipientQuery = $db->prepare(<<<'SQL'
-        SELECT d.device_id AS deviceId, d.user_id AS userId FROM e2ee_devices d
+        SELECT d.device_id AS deviceId, d.user_id AS userId,
+            d.signing_key AS signingKey, d.receiving_key AS receivingKey
+        FROM e2ee_devices d
         JOIN shared_projects library ON library.id=?
         JOIN shared_project_members lm ON lm.project_id=library.id AND lm.user_id=d.user_id
         JOIN shared_space_members ls ON ls.space_id=library.space_id AND ls.user_id=d.user_id
@@ -75,7 +77,12 @@ function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array 
         $recipients = $recipientQuery->fetchAll();
         $recipientQuery->closeCursor();
         if (count($recipients) > 2048) throw new GenesisResourceLimitException(413, 'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');
-        $rosters[$template['id']] = hash('sha256', genesisE2eeCanonical($recipients));
+        $rosters[$template['id']] = hash('sha256', genesisE2eeCanonical([
+            'format'=>'genesis-protected-template-roster-v1',
+            'templateId'=>$template['id'],
+            'scopeId'=>$template['scope_id'],
+            'devices'=>$recipients,
+        ]));
     }
     return $rosters;
 }

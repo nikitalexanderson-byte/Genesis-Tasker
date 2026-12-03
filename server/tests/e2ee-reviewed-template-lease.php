@@ -131,9 +131,15 @@ try {
     genesisE2eeApplyAclRows($db,genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,['role'=>'commenter'])])['rows']);
     $remove=genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,null)])['rows'];
     $rosters=genesisE2eeTemplateMembershipRosters($db,$remove);
-    storeCheck($rosters===[$template=>hash('sha256',genesisE2eeCanonical([
-        ['deviceId'=>'device-a','userId'=>$owner],['deviceId'=>$recipientDevice,'userId'=>$recipient]
-    ]))]);
+    $fingerprint=static fn(array $keys):string=>hash('sha256',genesisE2eeCanonical([
+        'format'=>'genesis-protected-template-roster-v1','templateId'=>$template,'scopeId'=>$libraryScope,
+        'devices'=>[
+            ['deviceId'=>'device-a','userId'=>$owner]+$public($device),
+            ['deviceId'=>$recipientDevice,'userId'=>$recipient]+$public($keys),
+        ],
+    ]));
+    storeCheck($rosters===[$template=>$fingerprint($recipientKeys)]);
+    storeCheck($rosters[$template]!==$fingerprint(storePair()));
     storeCheck(genesisE2eeTemplateRostersForResources($db,[$library],[])===$rosters);
     storeCheck(genesisE2eeTemplateRostersForResources($db,[],[$space])===$rosters);
     storeCheck(genesisE2eeTemplateRostersForResources($db,[$foreign,$library],[$space])===$rosters);
