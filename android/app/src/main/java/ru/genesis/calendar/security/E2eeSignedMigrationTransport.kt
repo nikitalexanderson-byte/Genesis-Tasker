@@ -2,6 +2,8 @@ package ru.genesis.calendar.security
 
 import org.json.JSONObject
 import ru.genesis.calendar.auth.E2eeHttpObservation
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 
 internal data class E2eeTemplateSourceCheckpoint(val scopeId: String, val checkpoint: E2eeDirectory.Checkpoint)
@@ -36,6 +38,17 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
         var after="";var spaceId:String?=null
         val observed=linkedMapOf<String,JSONObject>()
         val sourceCheckpoints=linkedMapOf<String,E2eeTemplateSourceCheckpoint>()
+        val digest=MessageDigest.getInstance("SHA-256")
+        val length=ByteBuffer.allocate(4)
+        fun append(value:JSONObject){
+            val bytes=E2eeCommands.canonical(value)
+            length.putInt(0,bytes.size)
+            digest.update(length.array())
+            digest.update(bytes)
+        }
+        append(JSONObject().put("format","genesis-template-migration-review-v1")
+            .put("scopeId",scopeId).put("checkpointHash",checkpoint)
+            .put("directoryRevision",revision).put("deviceId",device.deviceId))
         do{
             val response=read("product-context",JSONObject().put("protocol",6).put("after",after))
             E2eeKeys.exact(response,setOf("templateMigrationPreview","checkpointHash","directoryRevision"))
@@ -78,7 +91,14 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
                 check(rows.length()==50&&page.get("nextAfter")==previous&&previous>after){"E2EE_PROTECTED_TEMPLATE_INVALID"}
                 after=previous
             }
+            append(page)
         }while(after.isNotEmpty())
+        if(observed.isNotEmpty()){
+            val reviewHash=E2eeEnvelope.encode(digest.digest())
+            val confirmed=read("product-context",JSONObject().put("protocol",7).put("reviewHash",reviewHash))
+            E2eeKeys.exact(confirmed,setOf("templateMigrationReviewHash","checkpointHash","directoryRevision"))
+            check(confirmed.get("templateMigrationReviewHash")==reviewHash){"E2EE_SOURCE_CHANGED"}
+        }
         device.requireOpen()
         return E2eeTemplateMigrationReview(observed,sourceCheckpoints)
     }
