@@ -160,6 +160,19 @@ test('encrypted rule reads match the strict automation contract and paginate sum
  assert.deepEqual(detail.rule,{...archived.rules[0],definition:JSON.parse(retainedAutomation('archived',at).body.record.definition_json)});
 });
 
+test('live automation history and retry use the originating rule revision',async()=>{
+ const run={kind:'automation-run',entityId:'automation-run:run',deleted:false,body:{id:'run',ruleId:'rule',ruleRevision:3,
+  taskId:null,state:'failed',attempts:1,retryCount:0,errorCode:'AUTOMATION_ACTION_REJECTED',
+  result:null,payload:{},createdAt:automationCreatedAt,finishedAt:automationCreatedAt}};
+ const rule={kind:'automation',entityId:'automation:rule',deleted:false,body:{id:'rule',revision:4}};
+ const model=new SharedClientExecution({binding,actorId:'owner',context,versions:[run,rule],row:version=>version.body});
+ assert.equal(model.automationRuns('rule').runs[0].revision,3);
+ const request=expectedRevision=>({id:'retry-operation',path:'automations/rule/runs/run/retry',
+  createdAt:automationCreatedAt,body:{operationId:'retry-operation',expectedRevision}});
+ await assert.rejects(model.automation(request(1)),/AUTOMATION_CONFLICT/);
+ await assert.rejects(model.automation(request(4)),/AUTOMATION_STALE/);
+});
+
 test('shared automation history displays migrated runs without making them executable',async()=>{
  const fixture=liveFixture(),at=automationCreatedAt;
  fixture.ports.versions=async()=>[retainedAutomation('rule')];

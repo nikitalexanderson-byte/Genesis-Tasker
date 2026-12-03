@@ -41,7 +41,7 @@ export class SharedClientExecution{
    if(this.ports.context.permissions.organizeTasks)for(const version of this.ports.versions.filter(v=>!v.deleted&&v.kind==='series')){const value=this.ports.row(version),settings=privateSeriesSettings(value.rule),today=todayCivilDate(settings.recurrence.calendarContext,new Date(now));if(value.paused===1||Number(value.generatedCount)>=settings.limit)continue;const next=settings.timing==='after-completion'?this.#after(value,settings):addCivilDays(String(value.cursorDate),1);if(next&&next<=today&&(!settings.recurrence.rangeEnd||next<=settings.recurrence.rangeEnd)){series=true;break;}}
   }return{automation,series};
  }
- automationRuns(ruleId:string){const runs=this.#runs().filter(v=>v.ruleId===ruleId).map(v=>{const payload=object(v.payload),result=v.result===null?null:object(v.result);return{id:v.id,ruleId:v.ruleId,revision:1,taskId:v.taskId,taskTitle:payload.taskTitle??null,state:v.state,attempts:v.attempts,retryCount:v.retryCount,errorCode:v.errorCode,result:result?.effects??null,createdAt:v.createdAt,finishedAt:v.finishedAt};});return{runs,nextCursor:null};}
+ automationRuns(ruleId:string){const runs=this.#runs().filter(v=>v.ruleId===ruleId).map(v=>{const payload=object(v.payload),result=v.result===null?null:object(v.result);return{id:v.id,ruleId:v.ruleId,revision:v.ruleRevision,taskId:v.taskId,taskTitle:payload.taskTitle??null,state:v.state,attempts:v.attempts,retryCount:v.retryCount,errorCode:v.errorCode,result:result?.effects??null,createdAt:v.createdAt,finishedAt:v.finishedAt};});return{runs,nextCursor:null};}
  async #effects(definition:AutomationDefinition,task:ExecutionRow|null,request:SavedSharedRequest,runId:string){
   const effects=privateAutomationEffects(definition,task),edits:ProductEdit[]=[];let versions=this.ports.versions;
   if(effects.updated){const plan=await this.ports.task({...effects.patch,expectedRevision:task!.revision},String(task!.id),Number(task!.revision),request,versions);edits.push(...plan.edits);versions=this.#overlay(versions,plan.edits);}
@@ -93,7 +93,9 @@ export class SharedClientExecution{
  async automation(request:SavedSharedRequest){
   this.#write();const parts=request.path.split('/'),input=request.body,retry=parts.length===5&&parts[2]==='runs'&&parts[4]==='retry';
   let rule:ExecutionRow|undefined,selected:AutomationCandidate|null=null,retryOf:string|null=null,retryCount=0;
-  if(retry){exactKeys(input,['operationId','expectedRevision']);const old=this.ports.row(this.#version('automation-run',parts[3]));if(old.ruleId!==parts[1]||input.expectedRevision!==1||!['failed','cancelled'].includes(String(old.state)))throw new Error('AUTOMATION_CONFLICT');rule=this.ports.row(this.#version('automation',parts[1]));object(old.payload);retryOf=String(old.id);retryCount=Number(old.retryCount)+1;
+  if(retry){exactKeys(input,['operationId','expectedRevision']);const old=this.ports.row(this.#version('automation-run',parts[3]));if(old.ruleId!==parts[1]||!['failed','cancelled'].includes(String(old.state)))throw new Error('AUTOMATION_CONFLICT');
+   rule=this.ports.row(this.#version('automation',parts[1]));if(input.expectedRevision!==rule.revision)throw new Error('AUTOMATION_CONFLICT');
+   object(old.payload);retryOf=String(old.id);retryCount=Number(old.retryCount)+1;
    const task=old.taskId===null?null:this.ports.row(this.#version('task',String(old.taskId)));if(task&&task.revision!==old.taskRevision||old.ruleRevision!==rule.revision)throw new Error('AUTOMATION_STALE');
    const definition=privateAutomationDefinition(rule.definition,this.#directory()),id=await privateExecutionId(this.ports.binding.scopeId,'automation-retry',retryOf,request.id);selected={definition,task,id,key:await privateExecutionId(this.ports.binding.scopeId,id,'trigger'),date:todayCivilDate(definition.calendarContext,new Date(request.createdAt))};
   }else{
