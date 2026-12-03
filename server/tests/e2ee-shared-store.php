@@ -44,6 +44,15 @@ $addTemplateSource->execute([$template,$project]);
 $source=genesisE2eeSourceHash($db,$scope);
 $addTemplateSource->execute([$template,$foreignProject]);
 $db->prepare('UPDATE shared_templates SET deleted_at=? WHERE id=?')->execute([$now,$template]);
+$templatePreview=fn(string $after='')=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>5,'after'=>$after]),$session);
+storeReject(fn()=>$templatePreview(),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
+$db->prepare('INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,?,?)')
+    ->execute([$foreignProject,$owner,'owner',$now]);
+$preview=$templatePreview();
+storeCheck($preview['templateMigrationPreview']===['projectId'=>$project,'spaceId'=>$space,
+    'templates'=>[['projectId'=>$project,'spaceId'=>$space,'templateId'=>$template,'sourceProjectIds'=>[$project,$foreignProject]]],
+    'nextAfter'=>null] && $preview['checkpointHash']===$scope['checkpoint_hash']);
+storeCheck($templatePreview($template)['templateMigrationPreview']['templates']===[]);
 storeReject(fn()=>genesisE2eeSourceHash($db,$scope),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
 storeReject(fn()=>genesisE2eeExecute($owner,storeCommand('migration-start',[
     'migrationId'=>'blocked-template-migration','sourceHash'=>$source]),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
@@ -97,6 +106,7 @@ genesisE2eeExecute($owner,storeCommand('migration-verify',['migrationId'=>'group
 genesisE2eeExecute($owner,storeCommand('migration-commit',['migrationId'=>'group-attempt-two','fence'=>3,'manifestHash'=>$manifest['manifestHash'],'verifiedCheckpoint'=>$checkpoint,'generation'=>2,'objectCount'=>$manifest['objectCount']]),$session);
 storeCheck(genesisE2eeRow($db,'SELECT 1 FROM shared_template_sources WHERE template_id=? AND project_id=?',[$template,$project])!==false);
 $contextRead=genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>1]),$session);storeCheck(isset($contextRead['context']));
+storeReject(fn()=>$templatePreview(),'E2EE_SCOPE_FORBIDDEN');
 $sources=genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>3,'templateId'=>$template]),$session);
 storeCheck($sources['templateSources']===['projectId'=>$project,'spaceId'=>$space,'templateId'=>$template,'sourceProjectIds'=>[$project]]);
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>3,'templateId'=>'different-template']),$session),'E2EE_PRODUCT_ENTITY_MISSING');

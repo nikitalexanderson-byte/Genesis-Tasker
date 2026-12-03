@@ -68,12 +68,16 @@ function genesisE2eeProductTemplateSources(PDO $db,string $actor,array $scope,st
 /** Read the catalogue provenance in one ACL snapshot, without loading legacy template content. */
 function genesisE2eeProductTemplateSourcesBatch(PDO $db, string $actor, array $scope, mixed $templateIds): array
 {
+    if ($scope['kind'] !== 'project' || $scope['state'] !== 'active') throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    return genesisE2eeAuthorizedTemplateSources($db, $actor, $scope['resource_id'], $templateIds);
+}
+
+function genesisE2eeAuthorizedTemplateSources(PDO $db, string $actor, string $projectId, mixed $templateIds): array
+{
     require_once __DIR__.'/e2ee-commands.php';
     $ids = genesisE2eeProductIds($templateIds, 500);
     if (!$ids) throw new InvalidArgumentException('E2EE_PRODUCT_METADATA_INVALID');
-    if ($scope['kind'] !== 'project' || $scope['state'] !== 'active') throw new DomainException('E2EE_SCOPE_FORBIDDEN');
     genesisSharedRequireEnabled($actor);
-    $projectId = $scope['resource_id'];
     $project = genesisSharedProjectAccess($projectId, $actor, 'read', true);
     $spaceId = $project['space_id'];
     $placeholders = implode(',', array_fill(0, count($ids), '?'));
@@ -107,6 +111,28 @@ function genesisE2eeProductTemplateSourcesBatch(PDO $db, string $actor, array $s
             'sourceProjectIds' => $sources[$id]];
     }
     return $result;
+}
+
+/** Owner review of source requirements. This read grants no migration lease and returns no template content. */
+function genesisE2eeTemplateMigrationPreview(PDO $db, string $actor, array $scope, string $after): array
+{
+    if ($scope['kind'] !== 'project' || !in_array($scope['state'], ['preparing', 'uploading', 'verified'], true))
+        throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    genesisSharedRequireEnabled($actor);
+    $projectId = $scope['resource_id'];
+    $project = genesisSharedProjectAccess($projectId, $actor, 'owner', true);
+    $query = $db->prepare('SELECT t.id FROM shared_templates t
+        WHERE t.project_id = ? AND t.space_id = ? AND t.id > ? AND EXISTS (
+            SELECT 1 FROM shared_template_sources s WHERE s.template_id = t.id AND s.project_id <> t.project_id)
+        ORDER BY t.id LIMIT 51');
+    $query->execute([$projectId, $project['space_id'], $after]);
+    $ids = $query->fetchAll(PDO::FETCH_COLUMN);
+    $query->closeCursor();
+    $hasMore = count($ids) > 50;
+    if ($hasMore) array_pop($ids);
+    return ['projectId' => $projectId, 'spaceId' => $project['space_id'],
+        'templates' => $ids ? genesisE2eeAuthorizedTemplateSources($db, $actor, $projectId, $ids) : [],
+        'nextAfter' => $hasMore ? $ids[array_key_last($ids)] : null];
 }
 
 function genesisE2eeProductDomain(string $kind): string
