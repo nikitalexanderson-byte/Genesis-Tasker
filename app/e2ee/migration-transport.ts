@@ -1,5 +1,6 @@
-import {signE2eeCommand,type SignedE2eeCommand,type WireValue} from './commands.ts';
-import {E2EE_DOMAINS,decodeE2eeBytes,validateE2eeEnvelope,type E2eeContext,type E2eeEnvelope} from './envelope.ts';
+import {sha256} from '@noble/hashes/sha2.js';
+import {canonicalE2eeValue,signE2eeCommand,type SignedE2eeCommand,type WireValue} from './commands.ts';
+import {E2EE_DOMAINS,decodeE2eeBytes,encodeE2eeBytes,validateE2eeEnvelope,type E2eeContext,type E2eeEnvelope} from './envelope.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
 import type {VerifiedDirectory} from './directory.ts';
 import type {UnlockedWebDevice} from './device-vault.ts';
@@ -35,6 +36,14 @@ export class SignedMigrationTransport implements MigrationTransport {
     let after='',spaceId:string|undefined;
     const lineages:ProtectedTemplateLineage[]=[];
     const sourceCheckpoints=new Map<string,TemplateSourceCheckpoint>();
+    const digest=sha256.create(),size=new DataView(new ArrayBuffer(4));
+    const append=(value:WireValue)=>{
+      const bytes=canonicalE2eeValue(value);
+      size.setUint32(0,bytes.length);
+      digest.update(new Uint8Array(size.buffer)).update(bytes);
+    };
+    append({format:'genesis-template-migration-review-v1',scopeId:this.#scope,checkpointHash:this.#checkpoint,
+      directoryRevision:this.#revision,deviceId:this.#device.deviceId});
     do{
       const response=await this.#read('product-context',{protocol:6,after});
       exactKeys(response,['templateMigrationPreview','checkpointHash','directoryRevision']);
@@ -71,8 +80,15 @@ export class SignedMigrationTransport implements MigrationTransport {
       }
       if(page.nextAfter!==null&&(page.templates.length!==50||page.nextAfter!==previous||previous<=after))
         throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
+      append(page as WireValue);
       after=page.nextAfter===null?'':previous;
     }while(after);
+    if(lineages.length){
+      const reviewHash=encodeE2eeBytes(digest.digest());
+      const confirmed=await this.#read('product-context',{protocol:7,reviewHash});
+      exactKeys(confirmed,['templateMigrationReviewHash','checkpointHash','directoryRevision']);
+      if(confirmed.templateMigrationReviewHash!==reviewHash)throw new Error('E2EE_SOURCE_CHANGED');
+    }
     this.#device.requireOpen();
     return{lineages,sourceCheckpoints};
   }

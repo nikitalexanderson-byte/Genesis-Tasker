@@ -168,6 +168,31 @@ function genesisE2eeTemplateMigrationCheckpoints(PDO $db, array $preview, array 
     return $checkpoints;
 }
 
+/** Bind the reviewed pages to one library directory and one device in a single database snapshot. */
+function genesisE2eeTemplateMigrationReviewHash(PDO $db, string $actor, array $scope, array $device): string
+{
+    if (!$db->inTransaction()) throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
+    $digest = hash_init('sha256');
+    $append = static function (array $value) use ($digest): void {
+        $bytes = genesisE2eeCanonical($value);
+        hash_update($digest, pack('N', strlen($bytes)) . $bytes);
+    };
+    $append(['format' => 'genesis-template-migration-review-v1', 'scopeId' => $scope['scope_id'],
+        'checkpointHash' => $scope['checkpoint_hash'], 'directoryRevision' => (int)$scope['directory_revision'],
+        'deviceId' => $device['device_id']]);
+    $after = '';
+    $count = 0;
+    do {
+        $page = genesisE2eeTemplateMigrationPreview($db, $actor, $scope, $after);
+        $count += count($page['templates']);
+        if ($count > 10000) throw new GenesisResourceLimitException(413, 'E2EE_PRODUCT_CONTEXT_TOO_LARGE');
+        $page['sourceCheckpoints'] = genesisE2eeTemplateMigrationCheckpoints($db, $page, $device);
+        $append($page);
+        $after = $page['nextAfter'];
+    } while ($after !== null);
+    return rtrim(strtr(base64_encode(hash_final($digest, true)), '+/', '-_'), '=');
+}
+
 function genesisE2eeProductDomain(string $kind): string
 {
     return match($kind){'comment','project-comment'=>'shared-comment','mindmap'=>'mindmap','file'=>'attachment',default=>'shared-project'};

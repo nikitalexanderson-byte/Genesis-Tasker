@@ -70,10 +70,22 @@ genesisBeginWriteTransaction($db);
 try {
     $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$foreignScope]);
     $foreignDirectory=genesisE2eeScope($owner,$foreignScope);
-    storeCheck($reviewLocked()['templateMigrationPreview']===($preview['templateMigrationPreview']+['sourceCheckpoints'=>[
+    $boundPage=$preview['templateMigrationPreview']+['sourceCheckpoints'=>[
         ['projectId'=>$foreignProject,'scopeId'=>$foreignScope,'directoryRevision'=>(int)$foreignDirectory['directory_revision'],
             'checkpointHash'=>$foreignDirectory['checkpoint_hash']]
-    ]]));
+    ]];
+    storeCheck($reviewLocked()['templateMigrationPreview']===$boundPage);
+    $header=genesisE2eeCanonical(['format'=>'genesis-template-migration-review-v1','scopeId'=>$scopeId,
+        'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision'],'deviceId'=>'device-a']);
+    $pageBytes=genesisE2eeCanonical($boundPage);
+    $reviewHash=storeB64(hash('sha256',pack('N',strlen($header)).$header.pack('N',strlen($pageBytes)).$pageBytes,true));
+    $validateReview=fn()=>genesisE2eeReadLocked($owner,storeCommand('product-context',['protocol'=>7,'reviewHash'=>$reviewHash]),$session);
+    storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
+    $setCheckpoint=$db->prepare('UPDATE e2ee_scopes SET checkpoint_hash=? WHERE scope_id=?');
+    $setCheckpoint->execute([storeB64(random_bytes(32)),$foreignScope]);
+    storeReject(fn()=>$validateReview(),'E2EE_SOURCE_CHANGED');
+    $setCheckpoint->execute([$foreignDirectory['checkpoint_hash'],$foreignScope]);
+    storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
     storeCheck($reviewLocked($template)['templateMigrationPreview']['sourceCheckpoints']===[]);
     $foreignDevice=genesisE2eeRow($db,'SELECT receiving_key FROM e2ee_devices WHERE scope_id=?',[$foreignScope]);
     $receivingKey=$db->prepare('UPDATE e2ee_devices SET receiving_key=? WHERE scope_id=?');
@@ -82,6 +94,33 @@ try {
     $receivingKey->execute([$foreignDevice['receiving_key'],$foreignScope]);
     $db->prepare('UPDATE e2ee_devices SET revoked=1 WHERE scope_id=?')->execute([$foreignScope]);
     storeReject(fn()=>$reviewLocked(),'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+} finally {
+    $db->rollBack();
+}
+genesisBeginWriteTransaction($db);
+try {
+    $appendTemplate=$db->prepare('INSERT INTO shared_templates(id,space_id,project_id,owner_id,title,kind,manifest_json,source_notices_json,project_count,task_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
+    for($index=0;$index<50;$index++) {
+        $id=sprintf('zz-template-%03d',$index);
+        $appendTemplate->execute([$id,$space,$project,$owner,'Synthetic template page','task','{}','[]',1,0,$now,$now]);
+        $addTemplateSource->execute([$id,$foreignProject]);
+    }
+    $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$foreignScope]);
+    $first=$reviewLocked()['templateMigrationPreview'];
+    $last=$reviewLocked($first['nextAfter'])['templateMigrationPreview'];
+    storeCheck(count($first['templates'])===50 && $first['nextAfter']==='zz-template-048');
+    storeCheck(count($last['templates'])===1 && $last['nextAfter']===null);
+    $frame=static function(array $page):string {
+        $data=genesisE2eeCanonical($page);
+        return pack('N',strlen($data)).$data;
+    };
+    $prefix=pack('N',strlen($header)).$header.$frame($first);
+    $matchReview=fn(string $hash)=>genesisE2eeReadLocked($owner,storeCommand('product-context',[
+        'protocol'=>7,'reviewHash'=>$hash]),$session);
+    storeReject(fn()=>$matchReview(storeB64(hash('sha256',$prefix,true))),'E2EE_SOURCE_CHANGED');
+    $fullHash=storeB64(hash('sha256',$prefix.$frame($last),true));
+    storeCheck($matchReview($fullHash)['templateMigrationReviewHash']===$fullHash);
+    storeCheck(genesisE2eeRow($db,'SELECT 1 FROM e2ee_migrations WHERE scope_id=?',[$scopeId])===false);
 } finally {
     $db->rollBack();
 }
