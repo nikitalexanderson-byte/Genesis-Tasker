@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {SignedMigrationTransport} from '../app/e2ee/migration-transport.ts';
 import {generateDeviceKeys,freshSecret} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,importE2eeRoot,sealE2eeEnvelope} from '../app/e2ee/envelope.ts';
-import {verifyE2eeCommand} from '../app/e2ee/commands.ts';
+import {canonicalE2eeValue,verifyE2eeCommand} from '../app/e2ee/commands.ts';
 import {E2eeReadRateError} from '../app/e2ee/read-rate-retry.ts';
 
 async function fixture(){
@@ -57,15 +58,30 @@ test('migration preview binds every reviewed template to the signed library and 
   projectId:'library',spaceId:'space',sourceProjectIds:['source']}));
  const source={projectId:'source',scopeId:'project:source',checkpointHash:directory.checkpoint.hash,directoryRevision:3};
  const review={lineages:templates,sourceCheckpoints:new Map([['source',source]])};
+ const digest=createHash('sha256');
+ for(const row of [{format:'genesis-template-migration-review-v1',scopeId:directory.scopeId,
+  checkpointHash:directory.checkpoint.hash,directoryRevision:directory.checkpoint.revision,deviceId:device.deviceId},
+  {projectId:'library',spaceId:'space',templates:templates.slice(0,50),nextAfter:'template-49',sourceCheckpoints:[source]},
+  {projectId:'library',spaceId:'space',templates:templates.slice(50),nextAfter:null,sourceCheckpoints:[source]}]){
+  const bytes=canonicalE2eeValue(row),length=Buffer.alloc(4);
+  length.writeUInt32BE(bytes.length);
+  digest.update(length).update(bytes);
+ }
+ const reviewHash=digest.digest('base64url');
  const calls=[],operations=[];
  let mode='normal';
  const transport=new SignedMigrationTransport(device,directory,['shared-project'],async(path,packet)=>{
   assert.equal(path,'/read');
   const command=await verifyE2eeCommand(packet,keys.signing.publicKey);
   assert.equal(command.action,'product-context');
-  assert.equal(command.payload.protocol,6);
   assert.equal(command.checkpointHash,directory.checkpoint.hash);
   assert.equal(command.expectedRevision,directory.checkpoint.revision);
+  if(command.payload.protocol===7){
+   assert.equal(command.payload.reviewHash,reviewHash);
+   return{checkpointHash:directory.checkpoint.hash,directoryRevision:7,
+    templateMigrationReviewHash:mode==='stale-review'?'B'.repeat(43):reviewHash};
+  }
+  assert.equal(command.payload.protocol,6);
   const after=command.payload.after;
   calls.push(after);
   operations.push(command.operationId);
@@ -91,6 +107,8 @@ test('migration preview binds every reviewed template to the signed library and 
  await assert.rejects(transport.templateMigrationReview(),/E2EE_DIRECTORY_CONFLICT/);
  mode='missing-source';
  await assert.rejects(transport.templateMigrationReview(),/E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
+ mode='stale-review';
+ await assert.rejects(transport.templateMigrationReview(),/E2EE_SOURCE_CHANGED/);
  mode='retry';
  assert.deepEqual(await transport.templateMigrationReview(),review);
  assert.deepEqual(calls.slice(-3),['','','template-49']);
