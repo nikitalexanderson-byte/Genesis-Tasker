@@ -81,6 +81,15 @@ internal class E2eeSharedProduct(private val device:E2eeScopeDevice,private val 
         return values to if(offline)emptySet() else bootstrapTaskIds.toSet()
     }
     fun versions(offline:Boolean=false):JSONArray=versionSnapshot(offline).first
+    @Synchronized fun versionsOfKind(kind:String,offline:Boolean=false):JSONArray{
+        val entities=index(offline);val values=JSONArray()
+        for(at in 0 until entities.length()){
+            val entity=entities.getJSONObject(at)
+            if(entity.getString("kind")==kind&&!entity.getBoolean("deleted"))values.put(readVersion(entity,offline,true))
+            check()
+        }
+        return values
+    }
     @Synchronized fun stage(edits:JSONArray,intentId:String=UUID.randomUUID().toString(),membershipIntentId:String?=null):String{
         check();E2eeKeys.technical(intentId);membershipIntentId?.let(E2eeKeys::technical);check(edits.length() in 1..100){"E2EE_PRODUCT_BATCH_INVALID"};val drafts=JSONArray()
         val previous=transaction(prefix+intentId).load()

@@ -58,6 +58,16 @@ class WebSharedLive{
     const value=validateSharedLiveContext(response.context);await contextStore.save({scopeId:binding.scopeId,context:value},saved?.serial??null);account.requireOpen();return value;
    },
    versions:()=>records.product.versionSnapshot(account.mode==='offline'),
+   workspaceFields:binding.kind==='project'?async spaceId=>{
+    const candidates=(await new E2eeSharedTrust(account.ownerId).list()).filter(row=>row.kind==='space'&&row.resourceId===spaceId);account.requireOpen();
+    if(candidates.length===0)return null;
+    if(candidates.length!==1)throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');
+    const {scopeId,authority,ownerId}=candidates[0];
+    await account.openScope({scopeId,kind:'space',resourceId:spaceId,state:'active'},authority,ownerId);account.requireOpen();
+    const {records:workspace}=await account.sharedRecords(scopeId,'space',spaceId);
+    const versions=await workspace.product.versionsOfKind('custom-field',account.mode==='offline');account.requireOpen();
+    return{binding:workspace.binding,versions};
+   }:undefined,
    localVersions:()=>records.product.localVersions(),
    history:(entityId,before)=>records.product.history(entityId,before),
    sourceTable:table=>records.sourceTable(table),
@@ -137,6 +147,10 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
  }
  if(segments.length>=3&&(segments[1]==='projects'||segments[1]==='spaces')){
   const kind=segments[1]==='projects'?'project':'space',resourceId=segments[2];
+  if(method==='GET'&&kind==='space'&&segments.length===4&&segments[3]==='custom-fields'){
+   const projectId=url.searchParams.get('projectId');
+   if(projectId!==null){assertTechnical(projectId);url.searchParams.set('spaceId',resourceId);return run({kind:'project',resourceId:projectId},'custom-fields');}
+  }
   if(method==='GET'&&kind==='space'&&['projects','archived-projects'].includes(segments[3])&&segments.length===4){const projects=[];
    for(const scope of await bindings(ownerId))if(scope.kind==='project'){const live=await open(ownerId,'project',scope.resourceId),snapshot=await live.model.request('GET','');const project=snapshot.project as Record<string,unknown>;
     if(project.spaceId===resourceId&&!!project.archivedAt===(segments[3]==='archived-projects'))projects.push(project);}

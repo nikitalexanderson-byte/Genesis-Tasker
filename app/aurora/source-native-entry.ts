@@ -202,6 +202,7 @@ async function run(encoded:string){
       if(typeof value.online!=='boolean')throw new Error('E2EE_SHARED_REQUEST_INVALID');
       const model=new SharedLiveModel({binding:value.binding as SharedDomainBinding,actorId:value.actorId,online:value.online,current,
         context:async()=>validateSharedLiveContext(await invoke('context')),
+        workspaceFields:async spaceId=>await invoke('workspaceFields',{spaceId}) as {binding:SharedDomainBinding;versions:ProductVersion[]}|null,
         localVersions:async()=>await invoke('localVersions') as import('../e2ee/shared-product.ts').PendingProductVersion[],
           history:async(entityId,before)=>await invoke('history',{entityId,before}) as {versions:ProductVersion[];origins:import('../e2ee/product-proofs.ts').VerifiedProductOrigin[];nextBefore:number|null},
           sourceTable:async table=>await invoke('sourceTable',{table}) as Record<string,unknown>[],
