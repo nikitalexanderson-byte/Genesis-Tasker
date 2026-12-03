@@ -3,7 +3,7 @@ import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {SharedLiveModel} from '../app/e2ee/shared-live.ts';
 import {SharedClientExecution} from '../app/e2ee/shared-client-execution.ts';
-import {sharedBodyMetadata,sharedBodyParent} from '../app/e2ee/shared-domain.ts';
+import {sharedBodyMetadata,sharedBodyParent,sharedRecordKey} from '../app/e2ee/shared-domain.ts';
 import {SharedAggregateModel,seedPersonalSharedLayouts,validatePersonalSharedState} from '../app/e2ee/shared-aggregate.ts';
 import sourceCatalogue from '../contracts/e2ee/private-path-sources-v1.json' with {type:'json'};
 
@@ -19,6 +19,59 @@ function liveFixture(){
   loadRequest:async()=>{order.push('write-load');return null;},saveRequest:async()=>{order.push('write-save');return 1;}};
  return{ports,model:new SharedLiveModel(ports),order,close(){open=false;},observations:()=>observations};
 }
+
+test('encrypted project, workflow and field catalogue keep trusted workspace definitions and falsy task values',async()=>{
+ const fixture=liveFixture();
+ const workspace={scopeId:'space:read-scheduling',kind:'space',resourceId:'space'};
+ function version(scope,kind,table,input,related={}){
+  const columns=sourceCatalogue.tables.find(row=>row.table===table).columns;
+  const record={...Object.fromEntries(columns.map(key=>[key,null])),revision:1,...input};
+  const body={format:'genesis-shared-record-v1',kind,scopeId:scope.scopeId,scopeKind:scope.kind,
+   resourceId:scope.resourceId,table,record,related,execution:'live'};
+  return{protocol:1,scopeId:scope.scopeId,entityId:sharedRecordKey(kind,record),kind,revision:1,
+   parentId:sharedBodyParent(body),metadata:sharedBodyMetadata(body),deleted:false,body};
+ }
+ const project=version(binding,'project','shared_projects',{id:'project',space_id:'space',title:'Project',tags_json:'[]',
+  kind:'project',layout:'board',is_inbox:0});
+ const field=(scope,id,type,position,archived_at=null)=>version(scope,'custom-field','shared_custom_fields',{
+  id,space_id:'space',project_id:scope.kind==='project'?'project':null,type,position,archived_at,
+  definition_json:JSON.stringify({title:id,options:[]}),required:0,show_card:1,show_list:0});
+ const projectField=field(binding,'local','text',3);
+ const zero=field(workspace,'zero','number',1),unchecked=field(workspace,'unchecked','checkbox',2);
+ const archived=field(workspace,'archived','number',4,'2026-12-03T10:00:00Z');
+ const task=version(binding,'task','shared_tasks',{id:'task',project_id:'project',entry_type:'task',
+  title:'Retained task',description:'',priority:0,position:0,tags_json:'[]',checklists_json:'[]'},
+  {shared_custom_field_values:[{task_id:'task',field_id:'zero',value_json:'0'},{task_id:'task',field_id:'unchecked',value_json:'false'}]});
+ fixture.ports.versions=async()=>[project,projectField,task];
+ fixture.ports.context=async()=>({...structuredClone(context),members:[{userId:'owner',displayName:'Owner'}]});
+ fixture.ports.workspaceFields=async spaceId=>{
+  assert.equal(spaceId,'space');
+  return{binding:workspace,versions:[unchecked,archived,zero]};
+ };
+ const snapshot=await fixture.model.request('GET','');
+ assert.deepEqual(snapshot.customFieldDefinitions.map(field=>field.id),['zero','unchecked','local','archived']);
+ assert.deepEqual(snapshot.tasks[0].customFields,{zero:0,unchecked:false});
+ const workflow=await fixture.model.request('GET','workflow');
+ assert.deepEqual(workflow.context.customFieldDefinitions,snapshot.customFieldDefinitions);
+ const active=await fixture.model.request('GET','custom-fields?spaceId=space');
+ assert.deepEqual(active.fields.map(field=>field.id),['zero','unchecked','local']);
+ const preview=await fixture.model.request('POST','automations/preview',{ownerId:'owner',taskId:'task',definition:{
+  schemaVersion:1,trigger:{type:'created'},conditions:[{field:'custom',fieldId:'unchecked',operator:'eq',value:true}],
+  actions:[{type:'custom',fieldId:'zero',value:1}],calendarMode:'profane',
+  calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}}});
+ assert.equal(preview.matches,false);
+ const capture=await fixture.model.request('GET','execution/capture');
+ assert.deepEqual(capture.versions.map(row=>row.scopeId),[binding.scopeId,binding.scopeId,binding.scopeId]);
+ await assert.rejects(fixture.model.request('GET','custom-fields?spaceId=other-space'),/E2EE_SCOPE_BINDING_MISMATCH/);
+ fixture.ports.workspaceFields=async()=>({binding:workspace,versions:[field(workspace,'local','number',0)]});
+ await assert.rejects(fixture.model.request('GET',''),/E2EE_SHARED_DOMAIN_INVALID/);
+ fixture.ports.workspaceFields=async()=>({binding:{...workspace,resourceId:'other-space'},versions:[zero]});
+ await assert.rejects(fixture.model.request('GET',''),/E2EE_SCOPE_BINDING_MISMATCH/);
+ fixture.ports.workspaceFields=async()=>{throw Error('E2EE_REFRESH_REQUIRED');};
+ await assert.rejects(fixture.model.request('GET',''),/E2EE_REFRESH_REQUIRED/);
+ fixture.ports.workspaceFields=async()=>null;
+ assert.deepEqual((await fixture.model.request('GET','')).customFieldDefinitions.map(field=>field.id),['local']);
+});
 
 test('overlapping shared queries use one freshly authorized observation and independent results',async()=>{
  const f=liveFixture();const [first,second]=await Promise.all([f.model.request('GET','tasks'),f.model.request('GET','tasks?sort=title')]);

@@ -110,6 +110,14 @@ export class E2eeSharedProduct{
   return{versions,bootstrapTaskIds:offline?[]:[...this.#bootstrapTaskIds]};
  });}
  async versions(offline=false){return(await this.versionSnapshot(offline)).versions;}
+ versionsOfKind(kind:ProductKind,offline=false):Promise<ProductVersion[]>{return this.#operation(async()=>{
+  const versions:ProductVersion[]=[];
+  for(const entity of await this.#readIndex(offline)){
+   if(entity.kind===kind&&!entity.deleted)versions.push(await this.#read(entity,offline,true));
+   this.#current();
+  }
+  return versions;
+ });}
  history(entityId:string,before=Number.MAX_SAFE_INTEGER,limit=5){assertTechnical(entityId);return this.#operation(async()=>{
   await this.options.client.refresh();this.#current();let response;
   for(;;){try{response=await this.options.client.readProductHistory(entityId,before,limit);break;}catch(error){if(limit>1&&error instanceof Error&&error.message==='E2EE_PRODUCT_PAGE_TOO_LARGE'){limit=Math.max(1,Math.floor(limit/2));continue;}throw error;}}

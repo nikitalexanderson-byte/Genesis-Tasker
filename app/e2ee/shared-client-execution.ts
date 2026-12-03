@@ -14,6 +14,7 @@ type AutomationCandidate={definition:AutomationDefinition;task:ExecutionRow|null
 export interface SharedClientExecutionPorts{
  binding:SharedDomainBinding;actorId:string;context:SharedLiveContext;versions:ProductVersion[];
  bootstrapTaskIds?:ReadonlySet<string>;
+ customFields?:()=>Promise<ExecutionRow[]>;
  row:(version:ProductVersion)=>ExecutionRow;
  body:(kind:ProductKind,table:string,record:SharedContentRecord)=>SharedRecordBody;
  newRecord:(table:string,input:ExecutionRow,time:string,id:string)=>SharedContentRecord;
@@ -27,10 +28,14 @@ const object=(value:unknown):ExecutionRow=>{if(!value||typeof value!=='object'||
  * transport, worker credentials or server impersonation of the selected owner. */
 export class SharedClientExecution{
  constructor(private readonly ports:SharedClientExecutionPorts){}
+ #customFields:Promise<ExecutionRow[]>|undefined;
  #rows(kind:ProductKind){return this.ports.versions.filter(v=>!v.deleted&&v.kind===kind).map(v=>this.ports.row(v));}
  #version(kind:ProductKind,id:string){const found=this.ports.versions.find(v=>v.kind===kind&&v.entityId===`${kind}:${id}`&&!v.deleted);if(!found)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');return found;}
  #edit(value:SharedRecordBody,expected=0,action:ProductEdit['action']=expected?'update':'create'):ProductEdit{return{action,entityId:sharedRecordKey(value.kind,value.record),kind:value.kind,expectedRevision:expected,parentId:sharedBodyParent(value),metadata:sharedBodyMetadata(value),body:action==='delete'?null:value};}
- #directory():ExecutionDirectory{return{projectId:this.ports.binding.resourceId,members:this.ports.context.members,statuses:this.#rows('status'),labels:this.#rows('label'),fields:this.#rows('custom-field'),templates:this.#rows('template')};}
+ async #directory():Promise<ExecutionDirectory>{
+  const fields=await(this.#customFields??=this.ports.customFields?.()??Promise.resolve(this.#rows('custom-field')));
+  return{projectId:this.ports.binding.resourceId,members:this.ports.context.members,statuses:this.#rows('status'),labels:this.#rows('label'),fields,templates:this.#rows('template')};
+ }
  #write(){if(this.ports.binding.kind!=='project'||!this.ports.context.permissions.editTasks)throw new Error('SHARED_PROJECT_FORBIDDEN');}
  #organize(){this.#write();if(!this.ports.context.permissions.organizeTasks)throw new Error('SHARED_PROJECT_FORBIDDEN');}
  #overlay(versions:ProductVersion[],edits:ProductEdit[]){const result=new Map(versions.map(v=>[v.entityId,v]));for(const edit of edits)result.set(edit.entityId,{protocol:1,scopeId:this.ports.binding.scopeId,entityId:edit.entityId,kind:edit.kind,revision:edit.expectedRevision+1,parentId:edit.parentId,deleted:edit.action==='delete',metadata:edit.metadata,body:edit.body});return[...result.values()];}
@@ -49,7 +54,7 @@ export class SharedClientExecution{
    if(action.type==='createTemplate'){
     if(task&&definition.trigger.type==='completed'&&this.#rows('series-instance').some(v=>v.taskId===task.id&&v.state==='created'))throw new Error('AUTOMATION_SERIES_DUPLICATE');
     const template=this.#rows('template').find(v=>v.id===action.templateId&&!v.deleted);if(!template)throw new Error('AUTOMATION_TASK_TEMPLATE_REQUIRED');
-    const options={...action.options,projectId:this.ports.binding.resourceId},anchor=todayCivilDate(definition.calendarContext,new Date(request.createdAt)),tasks=await privateTaskTemplate(template.manifest,options,anchor,this.#directory(),this.ports.binding.scopeId,`${runId}:${index}`);
+    const options={...action.options,projectId:this.ports.binding.resourceId},anchor=todayCivilDate(definition.calendarContext,new Date(request.createdAt)),tasks=await privateTaskTemplate(template.manifest,options,anchor,await this.#directory(),this.ports.binding.scopeId,`${runId}:${index}`);
     if(effects.createdTaskCount+tasks.length>50)throw new Error('AUTOMATION_EFFECT_LIMIT');
     // Dependencies may point forward. The complete batch validates its final
     // graph; stage parent tasks first, then attach dependencies in those bodies.
@@ -63,12 +68,12 @@ export class SharedClientExecution{
  }
  async preview(input:ExecutionRow,request:SavedSharedRequest){
   this.#write();exactKeys(input,['definition','ownerId','taskId']);assertTechnical(input.ownerId);if(!this.ports.context.members.some(v=>v.userId===input.ownerId)||input.ownerId!==this.ports.actorId&&!this.ports.context.permissions.manageProjects)throw new Error('SHARED_PROJECT_FORBIDDEN');
-  const definition=privateAutomationDefinition(input.definition,this.#directory()),task=input.taskId===null?null:this.ports.row(this.#version('task',String(input.taskId)));
+  const definition=privateAutomationDefinition(input.definition,await this.#directory()),task=input.taskId===null?null:this.ports.row(this.#version('task',String(input.taskId)));
   if(!task&&!(definition.trigger.type==='schedule'&&(definition.trigger.target??'project')==='project'))throw new Error('AUTOMATION_TASK_REQUIRED');const matches=privateAutomationMatches(definition,this.ports.binding.resourceId,task),effects=matches?(await this.#effects(definition,task,request,request.id)).effects:null;
   return{edits:[],result:{matches,ownerId:input.ownerId,taskId:input.taskId,taskRevision:task?.revision??null,effects,dryRun:true}};
  }
  async #candidate(rule:ExecutionRow,now:string):Promise<AutomationCandidate|null>{
-  const definition=privateAutomationDefinition(rule.definition,this.#directory()),type=definition.trigger.type,zone=definition.calendarContext.timeZone,date=momentCivilDate(new Date(now),zone),time=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now));
+  const definition=privateAutomationDefinition(rule.definition,await this.#directory()),type=definition.trigger.type,zone=definition.calendarContext.timeZone,date=momentCivilDate(new Date(now),zone),time=new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(now));
   const taskEvent=['created','status','assignee','completed'].includes(type);
   // An event belongs to the rule revision in force when the task changed.
   // The legacy server captured it only for rules enabled at that moment.
@@ -97,7 +102,7 @@ export class SharedClientExecution{
    rule=this.ports.row(this.#version('automation',parts[1]));if(input.expectedRevision!==rule.revision)throw new Error('AUTOMATION_CONFLICT');
    object(old.payload);retryOf=String(old.id);retryCount=Number(old.retryCount)+1;
    const task=old.taskId===null?null:this.ports.row(this.#version('task',String(old.taskId)));if(task&&task.revision!==old.taskRevision||old.ruleRevision!==rule.revision)throw new Error('AUTOMATION_STALE');
-   const definition=privateAutomationDefinition(rule.definition,this.#directory()),id=await privateExecutionId(this.ports.binding.scopeId,'automation-retry',retryOf,request.id);selected={definition,task,id,key:await privateExecutionId(this.ports.binding.scopeId,id,'trigger'),date:todayCivilDate(definition.calendarContext,new Date(request.createdAt))};
+   const definition=privateAutomationDefinition(rule.definition,await this.#directory()),id=await privateExecutionId(this.ports.binding.scopeId,'automation-retry',retryOf,request.id);selected={definition,task,id,key:await privateExecutionId(this.ports.binding.scopeId,id,'trigger'),date:todayCivilDate(definition.calendarContext,new Date(request.createdAt))};
   }else{
    exactKeys(input,['now']);if(typeof input.now!=='string'||!Number.isFinite(Date.parse(input.now))||Math.abs(Date.parse(input.now)-Date.parse(request.createdAt))>300000)throw new Error('AUTOMATION_INVALID');
    for(const candidate of this.#rows('automation').filter(v=>v.enabled&&!v.deleted&&v.ownerId===this.ports.actorId).sort((a,b)=>String(a.id).localeCompare(String(b.id)))){const event=await this.#candidate(candidate,input.now);if(event){rule=candidate;selected=event;break;}}
