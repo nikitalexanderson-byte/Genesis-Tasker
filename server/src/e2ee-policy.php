@@ -255,6 +255,24 @@ function genesisE2eeProjectImportVisibleSql(): string
     return "EXISTS(SELECT 1 FROM shared_data_imports i JOIN shared_projects p ON p.space_id=i.space_id WHERE i.id=r.import_id AND i.state='active' AND p.id=r.project_id)";
 }
 
+/** A project key cannot encode the intersection of independent source ACLs. */
+function genesisE2eeRequireTemplateMigrationBoundary(PDO $db, array $scope): void
+{
+    if ($scope['kind'] !== 'project') return;
+
+    $query = $db->prepare('SELECT 1
+        FROM shared_templates t
+        JOIN shared_template_sources s ON s.template_id = t.id
+        WHERE t.project_id = ? AND s.project_id <> t.project_id
+        LIMIT 1');
+    $query->execute([$scope['resource_id']]);
+    $hasCrossProjectTemplate = $query->fetchColumn() !== false;
+    $query->closeCursor();
+    if ($hasCrossProjectTemplate) {
+        throw new GenesisResourceLimitException(409, 'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+    }
+}
+
 function genesisE2eeSourceHash(PDO $db,array $scope): string
 {
     if($scope['kind']==='personal')return genesisE2eeWithPersonalIo($scope['resource_id'],true,static fn():string=>genesisE2eeSourceHashLocked($db,$scope));
@@ -262,6 +280,7 @@ function genesisE2eeSourceHash(PDO $db,array $scope): string
 }
 function genesisE2eeSourceHashLocked(PDO $db,array $scope): string
 {
+    genesisE2eeRequireTemplateMigrationBoundary($db, $scope);
     // This is a server-authenticated opaque revision token for LEGACY data, not a public
     // plaintext hash. It never serves as a client key or signs/decrypts E2EE content.
     $hash=hash_init('sha256',HASH_HMAC,(string)genesisConfig()['crypto_key']);$bytes=0;

@@ -387,6 +387,7 @@ function genesisE2eeRequireLease(PDO $db,array $scope,string $device): array
         ||(int)$lease['target_generation']!==(int)$scope['generation']) throw new DomainException('E2EE_MIGRATION_FENCED');
     if(genesisE2eeRow($db,'SELECT 1 FROM e2ee_migration_cancellations WHERE scope_id=? AND migration_id=?',[$scope['scope_id'],$lease['migration_id']]))
         throw new DomainException('E2EE_MIGRATION_CANCELLED');
+    genesisE2eeRequireTemplateMigrationBoundary($db, $scope);
     if($scope['kind']==='personal') {
         $legacy=genesisE2eeRow($db,'SELECT data_generation FROM users WHERE id=?',[$scope['resource_id']]);
         if(!$legacy||(int)$scope['generation']<=(int)$legacy['data_generation'])throw new DomainException('E2EE_STALE_GENERATION');
