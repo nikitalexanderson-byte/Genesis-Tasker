@@ -6,6 +6,17 @@ import org.json.JSONObject
  * coordinator has the transport; this parser grants no resume/restore rights. */
 internal object E2eeMigrationStartCancellation {
     private fun invalid(): Nothing = error("E2EE_MIGRATION_CANCELLATION_PENDING")
+    fun validateSourcePayload(payload: JSONObject, kind: String? = null) {
+        val reviewed=payload.has("templateReviewHash")
+        val fields=setOf("migrationId","sourceHash")
+        E2eeKeys.exact(payload,if(reviewed)fields+"templateReviewHash" else fields)
+        E2eeKeys.technical(payload.getString("migrationId"))
+        E2eeEnvelope.decode(payload.getString("sourceHash"),32).fill(0)
+        if(reviewed){
+            check(kind==null||kind=="project"){"E2EE_SCOPE_BINDING_MISMATCH"}
+            E2eeEnvelope.decode(payload.getString("templateReviewHash"),32).fill(0)
+        }
+    }
     private fun unplanned(state: JSONObject): Boolean =
         E2eeCommands.integer(state.get("protocol")) in setOf(1L,2L,4L) && state.isNull("lease") && state.isNull("resuming") &&
             state.getJSONArray("plan").length()==0 && state.getJSONArray("logical").length()==0 &&
@@ -25,7 +36,7 @@ internal object E2eeMigrationStartCancellation {
         val outer=saved.getJSONObject("packet").getJSONObject("command");val payload=outer.getJSONObject("payload")
         E2eeKeys.exact(payload,setOf("original"));val original=payload.getJSONObject("original");val start=original.getJSONObject("command")
         if(outer.get("action")!="migration-cancel-start"||start.get("action")!="migration-start")invalid()
-        val source=start.getJSONObject("payload");E2eeKeys.exact(source,setOf("migrationId","sourceHash"))
+        val source=start.getJSONObject("payload");validateSourcePayload(source)
         if(source.get("migrationId")!=state.get("migrationId")||source.get("sourceHash")!=state.get("sourceHash"))invalid()
         if(saved.isNull("result")){if(!unresolved(state)||!E2eeRetainedMigrationProof.same(state.getJSONObject("pending"),original))invalid()}
         else {
@@ -40,6 +51,7 @@ internal object E2eeMigrationStartCancellation {
         if(own.revoked||own.role!="owner")invalid();val signer=E2eeDirectory.signingKey(own.signingKey)
         val packet=saved.getJSONObject("packet");val original=packet.getJSONObject("command").getJSONObject("payload").getJSONObject("original")
         val outer=E2eeCommands.verify(packet,signer);current();val start=E2eeCommands.verify(original,signer);current()
+        validateSourcePayload(start.getJSONObject("payload"),frame.kind)
         for(command in listOf(outer,start))if(command.get("ownerId")!=frame.ownerId||command.get("scopeId")!=frame.scopeId||command.get("deviceId")!=deviceId||
             E2eeCommands.integer(command.get("expectedRevision"))!=frame.checkpoint.revision||command.get("checkpointHash")!=frame.checkpoint.hash||
             E2eeCommands.integer(command.get("securityEpoch"),1)!=frame.securityEpoch)invalid()

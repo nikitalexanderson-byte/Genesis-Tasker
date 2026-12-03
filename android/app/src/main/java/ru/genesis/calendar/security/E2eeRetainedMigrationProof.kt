@@ -45,7 +45,8 @@ internal object E2eeRetainedMigrationProof {
                 if(fence>active||fence<active-(if(name=="cancelReceipt")1 else 0))invalid()
             }else if(name=="cancelReceipt")invalid()
             else if(action=="migration-start"){
-                E2eeKeys.exact(payload,setOf("migrationId","sourceHash"));if(lease!=null||payload.get("sourceHash")!=state.get("sourceHash"))invalid()
+                E2eeMigrationStartCancellation.validateSourcePayload(payload,frame.kind)
+                if(lease!=null||payload.get("sourceHash")!=state.get("sourceHash"))invalid()
             }else if(action=="put"){
                 E2eeKeys.exact(payload,setOf("envelope","expectedObjectRevision","migrationId","fence"));val plan=state.getJSONArray("plan");val index=number(state,"uploaded").toInt()
                 if(lease==null||index>=plan.length()||number(payload,"fence",1)!=number(lease,"fence",1)||number(payload,"expectedObjectRevision")!=0L)invalid()

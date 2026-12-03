@@ -9,7 +9,7 @@ import {requiredPrivatePaths} from './private-paths.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import type {SourceStageReadVault,SourceStageTarget} from './source-stage.ts';
 import type {MigrationState} from './migration.ts';
-import {unresolvedMigrationStart,authenticateMigrationStartCancellation} from './migration-start-cancel.ts';
+import {unresolvedMigrationStart,authenticateMigrationStartCancellation,validateMigrationStartPayload} from './migration-start-cancel.ts';
 
 export type RetainedMigrationFrame=Readonly<Pick<VerifiedDirectory,'ownerId'|'scopeId'|'resourceId'|'kind'|'cryptoEpoch'|'securityEpoch'|'keyId'|'checkpoint'>&{own:VerifiedDevice|null}>;
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
@@ -41,7 +41,7 @@ export async function authenticateRetainedMigrationControls(state:MigrationState
     ||(payload.fence as number)<state.lease.fence-(name==='cancelReceipt'?1:0))invalid();
   }else if(name==='cancelReceipt')invalid();
   else if(command.action==='migration-start'){
-   exactKeys(payload,['migrationId','sourceHash']);if(state.lease||payload.sourceHash!==state.sourceHash)invalid();
+   validateMigrationStartPayload(payload,frame.kind);if(state.lease||payload.sourceHash!==state.sourceHash)invalid();
   }else if(command.action==='put'){
    exactKeys(payload,['envelope','expectedObjectRevision','migrationId','fence']);
    const envelope=validateE2eeEnvelope(payload.envelope),item=state.plan[state.uploaded];

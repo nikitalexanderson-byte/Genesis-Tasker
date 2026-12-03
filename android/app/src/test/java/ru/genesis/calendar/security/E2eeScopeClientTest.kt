@@ -348,7 +348,12 @@ class E2eeScopeClientTest {
             var previewReads=0
             var staleSource=false
             var staleSourceHash=false
+            var requiresTemplateReview=false
             val preview=E2eeSignedMigrationTransport(f.device,f.verified,setOf("shared-project")){path,packet->
+                if(path=="/source"){
+                    if(requiresTemplateReview)error("E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED")
+                    return@E2eeSignedMigrationTransport JSONObject().put("sourceHash","I".repeat(43))
+                }
                 assertEquals("/read",path)
                 val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
                 assertEquals("product-context",command.get("action"))
@@ -412,6 +417,12 @@ class E2eeScopeClientTest {
                     preview::templateMigrationReview){error("Stale source reached directory opening")}
                 reject("E2EE_SOURCE_CHANGED"){runBlocking{freshProvider(migration)}}
             }finally{staleSourceHash=false}
+            runBlocking{
+                assertEquals(E2eeMigrationStartSource("I".repeat(43)),preview.startSource())
+                requiresTemplateReview=true
+                val reviewed=preview.templateMigrationReview()
+                assertEquals(E2eeMigrationStartSource(sourceHash,reviewed.reviewHash),preview.startSource())
+            }
             val staged=plan.project(captured,migration,"project.content").single()
             try{
                 val projected=JSONObject(captured.getJSONObject("tables").getJSONArray("shared_templates").getString(0))

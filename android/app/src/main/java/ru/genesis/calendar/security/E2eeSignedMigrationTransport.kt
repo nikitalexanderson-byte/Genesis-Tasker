@@ -11,6 +11,7 @@ internal data class E2eeTemplateMigrationReview(
     val lineages: Map<String, JSONObject>,
     val sourceCheckpoints: Map<String, E2eeTemplateSourceCheckpoint>,
     val reviewedSourceHash: String?,
+    val reviewHash: String?,
 )
 
 /** Authenticated requests are supplied by AuthController, not a second HTTP/session stack. */
@@ -34,6 +35,15 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
         device.requireOpen(); val response = request(path,body,observation); device.requireOpen(); return response
     }
     override suspend fun sourceHash(): String = call("/source",JSONObject().put("scopeId",scopeId)).getString("sourceHash").also { E2eeEnvelope.decode(it,32) }
+    override suspend fun startSource():E2eeMigrationStartSource {
+        return try{
+            E2eeMigrationStartSource(sourceHash())
+        }catch(error:Exception){
+            if(kind!="project"||error.message!="E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED")throw error
+            val review=templateMigrationReview()
+            E2eeMigrationStartSource(review.reviewedSourceHash?:throw error,review.reviewHash?:throw error)
+        }
+    }
     internal suspend fun templateMigrationReview():E2eeTemplateMigrationReview{
         check(kind=="project"){"E2EE_SCOPE_BINDING_MISMATCH"}
         var after="";var spaceId:String?=null
@@ -94,15 +104,15 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
             }
             append(page)
         }while(after.isNotEmpty())
-        val sourceHash=if(observed.isNotEmpty()){
-            val reviewHash=E2eeEnvelope.encode(digest.digest())
+        val reviewHash=if(observed.isNotEmpty())E2eeEnvelope.encode(digest.digest()) else null
+        val sourceHash=if(reviewHash!=null){
             val confirmed=read("product-context",JSONObject().put("protocol",8).put("reviewHash",reviewHash))
             E2eeKeys.exact(confirmed,setOf("templateMigrationReviewHash","reviewedSourceHash","checkpointHash","directoryRevision"))
             check(confirmed.get("templateMigrationReviewHash")==reviewHash){"E2EE_SOURCE_CHANGED"}
             confirmed.getString("reviewedSourceHash").also{E2eeEnvelope.decode(it,32).fill(0)}
         }else null
         device.requireOpen()
-        return E2eeTemplateMigrationReview(observed,sourceCheckpoints,sourceHash)
+        return E2eeTemplateMigrationReview(observed,sourceCheckpoints,sourceHash,reviewHash)
     }
     override suspend fun command(packet: JSONObject): JSONObject {
         val command = packet.getJSONObject("command")

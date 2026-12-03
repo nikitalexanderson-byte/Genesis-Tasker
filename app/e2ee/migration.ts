@@ -21,7 +21,8 @@ import {openMigrationOwnershipCatalogue} from './migration-ownership-catalogue.t
 import {openRetainedSourceHistory,sameRetainedSources,type RetainedSourceScope} from './retained-source-history.ts';
 import {measureE2eeDeviceStorage} from './storage-admission.ts';
 import {admitE2eeStorage,E2EE_PROVIDER_STORAGE_BUDGET} from './storage-capacity.ts';
-import {unresolvedMigrationStart,validateMigrationStartCancellationShape,authenticateMigrationStartCancellation,type MigrationStartCancellation} from './migration-start-cancel.ts';
+import {unresolvedMigrationStart,validateMigrationStartCancellationShape,authenticateMigrationStartCancellation,
+ validateMigrationStartPayload,type MigrationStartCancellation,type MigrationStartSource} from './migration-start-cancel.ts';
 
 export type MigrationPhase = 'preparing'|'uploading'|'verified'|'active'|'cancelled';
 export type MigrationContent = { domain: E2eeContext['domain']; objectId: string; bytes: Uint8Array; filename?: string; mediaType?: string };
@@ -60,6 +61,7 @@ export interface MigrationSources {
 }
 export interface MigrationTransport {
   sourceHash(): Promise<string>;
+  startSource?(): Promise<MigrationStartSource>;
   command(packet: SignedE2eeCommand): Promise<Record<string, WireValue>>;
   readAll(): Promise<E2eeEnvelope[]>;
   /** Optional bounded shadow-read ports. A streamed coordinator must require
@@ -360,7 +362,7 @@ export class E2eeMigration {
         if(command.action!=='migration-cancel'||!state.lease||!Number.isSafeInteger(command.payload.fence)
           ||(command.payload.fence as number)>state.lease.fence||(command.payload.fence as number)<state.lease.fence-(name==='cancelReceipt'?1:0))throw new Error('E2EE_CORRUPT_STREAMED_OWNERSHIP');
       }else if(name==='pending'){
-        exactKeys(command.payload,['migrationId','sourceHash']);if(command.action!=='migration-start'||state.lease||command.payload.sourceHash!==state.sourceHash)throw new Error('E2EE_CORRUPT_STREAMED_OWNERSHIP');
+        validateMigrationStartPayload(command.payload,this.#directory.kind);if(command.action!=='migration-start'||state.lease||command.payload.sourceHash!==state.sourceHash)throw new Error('E2EE_CORRUPT_STREAMED_OWNERSHIP');
       }else{
         exactKeys(command.payload,['migrationId','fence','sourceHash','pendingOperationId','pendingHash']);
         if(command.action!=='migration-resume'||!state.lease||command.payload.fence!==state.lease.fence||command.payload.sourceHash!==state.sourceHash
@@ -458,8 +460,7 @@ export class E2eeMigration {
       if(state.pending){const next=await this.#replay(state,serial,current);if(next.state.protocol!==4)throw new Error('E2EE_STREAMED_PLANNING_REQUIRED');state=next.state;serial=next.serial;}current();
       if(state.protocol!==4)throw new Error('E2EE_STREAMED_PLANNING_REQUIRED');
       if(!state.lease){
-        state.sourceHash=await this.#transport.sourceHash();current();decodeE2eeBytes(state.sourceHash,32);
-        const packet=await this.#packet(state,'migration-start',{migrationId:state.migrationId,sourceHash:state.sourceHash});current();
+        const packet=await this.#startPacket(state,current);current();
         await verifyE2eeCommand(packet,signer);current();({state,serial}=await this.#send(state,serial,packet,current));current();
       }
       if(state.protocol!==4||!state.lease||!state.sourceHash)throw new Error('E2EE_CORRUPT_STREAMED_OWNERSHIP');
@@ -729,6 +730,15 @@ export class E2eeMigration {
       }finally{guard.value.fill(0);bytes.fill(0);}
     });
   }
+  async #startPacket(state:MigrationState,current:()=>void){
+    const source=this.#transport.startSource?await this.#transport.startSource():{sourceHash:await this.#transport.sourceHash()};
+    current();
+    const payload={migrationId:state.migrationId,sourceHash:source.sourceHash,
+      ...(source.templateReviewHash===undefined?{}:{templateReviewHash:source.templateReviewHash})};
+    validateMigrationStartPayload(payload,this.#directory.kind);
+    state.sourceHash=source.sourceHash;
+    return this.#packet(state,'migration-start',payload);
+  }
   #packet(state: MigrationState, action: string, payload: Record<string,WireValue>, operationId:string=crypto.randomUUID()) {
     const command:E2eeCommand={protocol:1,ownerId:this.#directory.ownerId,scopeId:this.#directory.scopeId,deviceId:this.#deviceId,action,
       expectedRevision:state.directoryRevision,checkpointHash:state.checkpointHash,securityEpoch:this.#directory.securityEpoch,operationId,payload};
@@ -876,8 +886,8 @@ export class E2eeMigration {
     if(state.phase==='active'||state.phase==='cancelled')return state.phase;
     if(state.phase==='preparing') {
       // No transport is reached until the snapshot and key material have been durably saved.
-      this.#vault.assertUnlocked();state.sourceHash=await this.#transport.sourceHash();decodeE2eeBytes(state.sourceHash,32);
-      ({state,serial}=await this.#send(state,serial,await this.#packet(state,'migration-start',{migrationId:state.migrationId,sourceHash:state.sourceHash})));
+      this.#vault.assertUnlocked();
+      ({state,serial}=await this.#send(state,serial,await this.#startPacket(state,current)));
     }
     if(!state.lease)throw new Error('E2EE_CORRUPT_MIGRATION');
     if(state.lease.leaseUntil<=Math.floor(Date.now()/1000)+30)({state,serial}=await this.#resume(state,serial,current));

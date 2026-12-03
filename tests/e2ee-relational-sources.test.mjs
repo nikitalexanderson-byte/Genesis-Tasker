@@ -100,7 +100,8 @@ test('a reviewed migration projects cross-project template content before serial
  const lineage={templateId:row.id,projectId:f.target.resourceId,spaceId:row.space_id,
   sourceProjectIds:[source.resourceId]};
  const inspection={binding:{library,deviceId,signingKey:keys.signing.privateKey,requireCurrent},
-  sourceHash:f.context.sourceHash,readReview:async()=>({lineages:[lineage],reviewedSourceHash:f.context.sourceHash,sourceCheckpoints:new Map([[source.resourceId,
+  sourceHash:f.context.sourceHash,readReview:async()=>({lineages:[lineage],reviewHash:'A'.repeat(43),reviewedSourceHash:f.context.sourceHash,
+   sourceCheckpoints:new Map([[source.resourceId,
    {projectId:source.resourceId,scopeId:source.scopeId,checkpointHash:source.checkpoint.hash,directoryRevision:3}]])})};
  const plan=await prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async id=>{
   assert.equal(id,source.resourceId);

@@ -32,6 +32,7 @@ export type TemplateMigrationReview = {
   lineages: ProtectedTemplateLineage[];
   sourceCheckpoints: ReadonlyMap<string, TemplateSourceCheckpoint>;
   reviewedSourceHash: string | null;
+  reviewHash: string | null;
 };
 
 export async function prepareTemplateMigrationPlan(input: {

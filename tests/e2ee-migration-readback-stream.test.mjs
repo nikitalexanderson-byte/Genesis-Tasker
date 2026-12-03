@@ -68,9 +68,15 @@ test('migration preview binds every reviewed template to the signed library and 
   digest.update(length).update(bytes);
  }
  const reviewHash=digest.digest('base64url');
+ const expectedReview={...review,reviewHash};
  const calls=[],operations=[];
  let mode='normal';
+ let requiresReview=false;
  const transport=new SignedMigrationTransport(device,directory,['shared-project'],async(path,packet)=>{
+  if(path==='/source'){
+   if(requiresReview)throw new Error('E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+   return{sourceHash:'I'.repeat(43)};
+  }
   assert.equal(path,'/read');
   const command=await verifyE2eeCommand(packet,keys.signing.publicKey);
   assert.equal(command.action,'product-context');
@@ -95,7 +101,7 @@ test('migration preview binds every reviewed template to the signed library and 
     templates:page,nextAfter:page.length===50?(mode==='bad-cursor'?'template-48':page.at(-1).templateId):null,
     sourceCheckpoints:mode==='missing-source'?[]:[{...source,directoryRevision:mode==='changed-source'&&after?4:3}]}};
  });
- assert.deepEqual(await transport.templateMigrationReview(),review);
+ assert.deepEqual(await transport.templateMigrationReview(),expectedReview);
  assert.deepEqual(calls,['','template-49']);
  mode='stale';
  await assert.rejects(transport.templateMigrationReview(),/E2EE_DIRECTORY_CONFLICT/);
@@ -110,7 +116,12 @@ test('migration preview binds every reviewed template to the signed library and 
  mode='stale-review';
  await assert.rejects(transport.templateMigrationReview(),/E2EE_SOURCE_CHANGED/);
  mode='retry';
- assert.deepEqual(await transport.templateMigrationReview(),review);
+ assert.deepEqual(await transport.templateMigrationReview(),expectedReview);
  assert.deepEqual(calls.slice(-3),['','','template-49']);
  assert.equal(operations.at(-3),operations.at(-2));
+ assert.deepEqual(await transport.startSource(),{sourceHash:'I'.repeat(43)});
+ requiresReview=true;
+ assert.deepEqual(await transport.startSource(),{sourceHash:review.reviewedSourceHash,templateReviewHash:reviewHash});
+ mode='stale-review';
+ await assert.rejects(transport.startSource(),/E2EE_SOURCE_CHANGED/);
 });

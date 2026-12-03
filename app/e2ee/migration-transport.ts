@@ -11,6 +11,7 @@ import {validatePrivatePathPage} from './private-path-source.ts';
 import {protectedTemplateLineage,type ProtectedTemplateLineage} from './protected-template-record.ts';
 import type {TemplateMigrationReview,TemplateSourceCheckpoint} from './protected-template-migration.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
+import type {MigrationStartSource} from './migration-start-cancel.ts';
 
 export type E2eeMigrationRequest=(path:'/source'|'/command'|'/read',body:unknown,observation?:E2eeHttpObservation,signal?:AbortSignal)=>Promise<Record<string,WireValue>>;
 /** Signed, paginated shadow readback through the real authenticated channel.
@@ -31,6 +32,15 @@ export class SignedMigrationTransport implements MigrationTransport {
     this.#device.requireOpen();const response=await this.#request(path,body,observation,signal);this.#device.requireOpen();return response;
   }
   async sourceHash(){const result=await this.#call('/source',{scopeId:this.#scope});decodeE2eeBytes(result.sourceHash,32);return result.sourceHash as string;}
+  async startSource():Promise<MigrationStartSource>{
+    try{return{sourceHash:await this.sourceHash()};}
+    catch(error){
+      if(this.#kind!=='project'||!(error instanceof Error)||error.message!=='E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED')throw error;
+      const {reviewHash,reviewedSourceHash}=await this.templateMigrationReview();
+      if(!reviewHash||!reviewedSourceHash)throw error;
+      return{sourceHash:reviewedSourceHash,templateReviewHash:reviewHash};
+    }
+  }
   async templateMigrationReview():Promise<TemplateMigrationReview>{
     if(this.#kind!=='project')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
     let after='',spaceId:string|undefined;
@@ -83,9 +93,9 @@ export class SignedMigrationTransport implements MigrationTransport {
       append(page as WireValue);
       after=page.nextAfter===null?'':previous;
     }while(after);
-    let reviewedSourceHash:string|null=null;
+    let reviewedSourceHash:string|null=null,reviewHash:string|null=null;
     if(lineages.length){
-      const reviewHash=encodeE2eeBytes(digest.digest());
+      reviewHash=encodeE2eeBytes(digest.digest());
       const confirmed=await this.#read('product-context',{protocol:8,reviewHash});
       exactKeys(confirmed,['templateMigrationReviewHash','reviewedSourceHash','checkpointHash','directoryRevision']);
       if(confirmed.templateMigrationReviewHash!==reviewHash)throw new Error('E2EE_SOURCE_CHANGED');
@@ -93,7 +103,7 @@ export class SignedMigrationTransport implements MigrationTransport {
       reviewedSourceHash=confirmed.reviewedSourceHash as string;
     }
     this.#device.requireOpen();
-    return{lineages,sourceCheckpoints,reviewedSourceHash};
+    return{lineages,sourceCheckpoints,reviewedSourceHash,reviewHash};
   }
   async command(packet:SignedE2eeCommand){
     if(packet.command.ownerId!==this.#owner||packet.command.scopeId!==this.#scope||packet.command.deviceId!==this.#device.deviceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
