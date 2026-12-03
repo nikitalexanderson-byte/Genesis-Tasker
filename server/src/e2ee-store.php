@@ -621,14 +621,16 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
             return ['templateMigrationPreview'=>$preview,
                 'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
         }
-        if(($c['payload']['protocol']??null)===7){
+        if(in_array($c['payload']['protocol']??null,[7,8],true)){
             $payload=genesisE2eeExactFields($c['payload'],['protocol','reviewHash']);
             genesisE2eeDecode($payload['reviewHash'],32);
             genesisE2eeRequireDirectoryAuthority($scope,$device,false);
             $review=genesisE2eeTemplateMigrationReviewHash(genesisDb(),$actor,$scope,$device);
             if(!hash_equals($review,$payload['reviewHash']))throw new DomainException('E2EE_SOURCE_CHANGED');
-            return ['templateMigrationReviewHash'=>$review,'checkpointHash'=>$scope['checkpoint_hash'],
+            $result=['templateMigrationReviewHash'=>$review,'checkpointHash'=>$scope['checkpoint_hash'],
                 'directoryRevision'=>(int)$scope['directory_revision']];
+            if($payload['protocol']===8)$result['reviewedSourceHash']=genesisE2eeReviewedTemplateSourceHash(genesisDb(),$scope,$review);
+            return $result;
         }
         genesisE2eeReadPayload($c['payload']);
         return ['context'=>genesisE2eeProductContext(genesisDb(),$actor,$scope),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
