@@ -288,9 +288,24 @@ test('an encrypted workspace template library keeps its response contract and re
  assert.deepEqual(retained.template.manifest,manifest);
  assert.deepEqual((await aggregate.model.request('GET',list+'true')).templates.map(row=>row.id),['archived']);
  await assert.rejects(aggregate.model.request('GET','/shared/templates/blocked'),/E2EE_PRODUCT_ENTITY_MISSING/);
- await assert.rejects(fixture.model.request('POST','automations/preview',{ownerId:'owner',taskId:'task',definition:{
+ const blockedDefinition={
   schemaVersion:1,trigger:{type:'created'},conditions:[],actions:[{type:'createTemplate',templateId:'blocked'}],
-  calendarMode:'profane',calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}}}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+  calendarMode:'profane',calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}};
+ await assert.rejects(fixture.model.request('POST','automations/preview',{ownerId:'owner',taskId:'task',definition:blockedDefinition}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+ const rule=version('automation','shared_automation_rules',{id:'blocked-rule',project_id:'project',owner_id:'owner',
+  title:'Retained rule',enabled:1,definition_json:JSON.stringify(blockedDefinition)});
+ const previousVersions=fixture.ports.versions;
+ fixture.ports.versions=async()=>[...await previousVersions(),rule];
+ const edits=[];
+ fixture.ports.stage=async staged=>{edits.push(...staged);};
+ fixture.ports.flush=async()=>{};
+ const stopped=await fixture.model.request('PATCH','automations/blocked-rule',{expectedRevision:1,enabled:false});
+ assert.equal(stopped.rule.enabled,false);
+ assert.equal(edits[0].body.record.definition_json,rule.body.record.definition_json);
+ await assert.rejects(fixture.model.request('PATCH','automations/blocked-rule',{expectedRevision:1,enabled:true}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+ await assert.rejects(fixture.model.request('PATCH','automations/blocked-rule',{
+  expectedRevision:1,enabled:false,definition:blockedDefinition}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+ assert.equal(edits.length,1);
  await assert.rejects(aggregate.model.request('GET','/shared/spaces/foreign/templates'),/E2EE_SHARED_SCOPE_FORBIDDEN/);
  fixture.ports.templateAccess=async()=>({spaceId:'foreign',blockedTemplateIds:[]});
  await assert.rejects(aggregate.model.request('GET',list+'false'),/E2EE_SCOPE_BINDING_MISMATCH/);

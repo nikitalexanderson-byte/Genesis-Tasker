@@ -686,9 +686,13 @@ export class SharedLiveModel{
   }
   if(kind==='automation'){
    if(create){body.record.enabled=body.record.enabled??0;body.record.deleted_at=null;body.record.owner_id=input.ownerId as string??this.ports.actorId;}
-   assertTechnical(body.record.owner_id);if(!context.members.some(row=>row.userId===body.record.owner_id))throw new Error('INVALID_ASSIGNEE');
-   const definition=parse(body.record.definition_json);
-   body.record.definition_json=JSON.stringify(privateAutomationDefinition(definition,{projectId:this.ports.binding.resourceId,members:context.members,statuses:versions.filter(v=>!v.deleted&&v.kind==='status').map(v=>this.#row(v,context)),labels:versions.filter(v=>!v.deleted&&v.kind==='label').map(v=>this.#row(v,context)),fields:await this.#customFieldDefinitions(versions,context),templates:await this.#authorizedTemplates(versions,context,privateAutomationTemplateIds(definition))}));
+   const disablingExistingRule=!create&&request.method==='PATCH'&&input.enabled===false
+    &&!['definition','ownerId','title'].some(field=>Object.hasOwn(input,field));
+   if(!disablingExistingRule){
+    assertTechnical(body.record.owner_id);if(!context.members.some(row=>row.userId===body.record.owner_id))throw new Error('INVALID_ASSIGNEE');
+    const definition=parse(body.record.definition_json);
+    body.record.definition_json=JSON.stringify(privateAutomationDefinition(definition,{projectId:this.ports.binding.resourceId,members:context.members,statuses:versions.filter(v=>!v.deleted&&v.kind==='status').map(v=>this.#row(v,context)),labels:versions.filter(v=>!v.deleted&&v.kind==='label').map(v=>this.#row(v,context)),fields:await this.#customFieldDefinitions(versions,context),templates:await this.#authorizedTemplates(versions,context,privateAutomationTemplateIds(definition))}));
+   }
   }
   if(kind==='template'){
    const manifest=parse(body.record.manifest_json);object(manifest);if(!Array.isArray(manifest.projects)||!Array.isArray(manifest.tasks))throw new Error('E2EE_SHARED_DOMAIN_INVALID');body.record.kind=manifest.kind as string;body.record.project_count=manifest.projects.length;body.record.task_count=manifest.tasks.length;
