@@ -217,6 +217,23 @@ export async function openProtectedTemplateRecord(input: OpenInput): Promise<Pro
   return validateProtectedTemplateContent(await openPayload(input));
 }
 
+/** Builds the successor from the authenticated previous bytes and the reviewed
+ * successor directories. The membership coordinator owns atomic publication. */
+export async function rekeyProtectedTemplateRecord(previous: OpenInput, successor: SealInput) {
+  previous.requireCurrent();
+  successor.requireCurrent();
+  const lineage=protectedTemplateLineage(previous.lineage);
+  sameLineage(successor.lineage,lineage);
+  const before=contextFor(lineage,previous.context),after=contextFor(lineage,successor.context);
+  if(after.ownerId!==before.ownerId||after.dataGeneration!==before.dataGeneration||
+     after.revision!==before.revision+1||after.securityEpoch<before.securityEpoch||after.keyId===before.keyId)
+    throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+  const content=await openProtectedTemplateRecord(previous);
+  previous.requireCurrent();
+  successor.requireCurrent();
+  return sealProtectedTemplateRecord({...successor,content});
+}
+
 export async function openProtectedTemplateAudit(input: OpenInput & {eventId: string}) {
   return auditDetails(await openPayload(input, input.eventId));
 }
