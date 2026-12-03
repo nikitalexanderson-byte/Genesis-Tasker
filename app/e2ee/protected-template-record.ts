@@ -32,7 +32,7 @@ function invalid(): never {
   throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
 }
 
-function lineage(value: unknown): ProtectedTemplateLineage {
+export function protectedTemplateLineage(value: unknown): ProtectedTemplateLineage {
   exactKeys(value, ['templateId', 'projectId', 'spaceId', 'sourceProjectIds']);
   const { templateId, projectId, spaceId, sourceProjectIds } = value;
   assertTechnical(templateId);
@@ -46,7 +46,7 @@ function lineage(value: unknown): ProtectedTemplateLineage {
 }
 
 function sameLineage(value: unknown, expected: ProtectedTemplateLineage): void {
-  const actual = lineage(value);
+  const actual = protectedTemplateLineage(value);
   if (actual.templateId !== expected.templateId || actual.projectId !== expected.projectId ||
       actual.spaceId !== expected.spaceId || actual.sourceProjectIds.length !== expected.sourceProjectIds.length ||
       actual.sourceProjectIds.some((id, index) => id !== expected.sourceProjectIds[index])) {
@@ -103,10 +103,17 @@ export function validateProtectedTemplateContent(value: unknown) {
   return { title: value.title, manifest: value.manifest, notices: value.notices };
 }
 
-function contextFor(expected: ProtectedTemplateLineage, source: E2eeContext): E2eeContext {
+export function protectedTemplateObjectId(templateId: string, eventId?: string): string {
+  assertTechnical(templateId);
+  if (eventId === undefined) return 'template:' + templateId;
+  assertTechnical(eventId);
+  return 'template-audit:' + eventId;
+}
+
+function contextFor(expected: ProtectedTemplateLineage, source: E2eeContext, eventId?: string): E2eeContext {
   const context = validateE2eeContext(source);
   const expectedScope = 'template:' + expected.templateId;
-  if (context.scopeId !== expectedScope || context.objectId !== expectedScope ||
+  if (context.scopeId !== expectedScope || context.objectId !== protectedTemplateObjectId(expected.templateId, eventId) ||
       context.domain !== 'shared-project' || context.cryptoEpoch !== context.revision) {
     throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
   }
@@ -141,21 +148,36 @@ function templateRecipients(bound: ProtectedTemplateLineage, library: TemplateDi
   return recipients.sort((left, right) => left.deviceId < right.deviceId ? -1 : left.deviceId > right.deviceId ? 1 : 0);
 }
 
-/** Callers supply verified library and source directories, never a list of requested recipients. */
-export async function sealProtectedTemplateRecord(input: {
+type SealInput = {
   lineage: ProtectedTemplateLineage;
   context: E2eeContext;
-  content: ProtectedTemplateContent;
   libraryDirectory: TemplateDirectory;
   sourceDirectories: TemplateDirectory[];
   signingKey: CryptoKey;
   requireCurrent: () => void;
-}): Promise<ProtectedTemplateRecord> {
+};
+
+/** Callers supply verified library and source directories, never a list of requested recipients. */
+export async function sealProtectedTemplateRecord(input: SealInput & {content: ProtectedTemplateContent}) {
+  input.requireCurrent();
+  return sealPayload(input, validateProtectedTemplateContent(snapshotE2eeValue(input.content)));
+}
+
+function auditDetails(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
+  return value as Record<string, unknown>;
+}
+
+export async function sealProtectedTemplateAudit(input: SealInput & {eventId: string; details: unknown}) {
+  input.requireCurrent();
+  return sealPayload(input, auditDetails(snapshotE2eeValue(input.details)), input.eventId);
+}
+
+async function sealPayload(input: SealInput, body: unknown, eventId?: string): Promise<ProtectedTemplateRecord> {
   const { requireCurrent, signingKey } = input;
   requireCurrent();
-  const bound = lineage(input.lineage);
-  const context = contextFor(bound, input.context);
-  const body = validateProtectedTemplateContent(snapshotE2eeValue(input.content));
+  const bound = protectedTemplateLineage(input.lineage);
+  const context = contextFor(bound, input.context, eventId);
   const recipients = templateRecipients(bound, input.libraryDirectory, input.sourceDirectories);
   if (context.ownerId !== input.libraryDirectory.ownerId || !recipients.some(device => device.deviceId === context.deviceId))
     throw new Error('E2EE_TEMPLATE_KEY_UNAVAILABLE');
@@ -180,8 +202,7 @@ export async function sealProtectedTemplateRecord(input: {
   }
 }
 
-/** The expected context and signer come from the verified library operation, never from this record. */
-export async function openProtectedTemplateRecord(input: {
+type OpenInput = {
   lineage: ProtectedTemplateLineage;
   context: E2eeContext;
   record: unknown;
@@ -189,12 +210,23 @@ export async function openProtectedTemplateRecord(input: {
   receivingKey: CryptoKey;
   signer: CryptoKey;
   requireCurrent: () => void;
-}): Promise<ProtectedTemplateContent> {
+};
+
+/** The expected context and signer come from the verified library operation, never from this record. */
+export async function openProtectedTemplateRecord(input: OpenInput): Promise<ProtectedTemplateContent> {
+  return validateProtectedTemplateContent(await openPayload(input));
+}
+
+export async function openProtectedTemplateAudit(input: OpenInput & {eventId: string}) {
+  return auditDetails(await openPayload(input, input.eventId));
+}
+
+async function openPayload(input: OpenInput, eventId?: string): Promise<unknown> {
   const { requireCurrent, signer, receivingKey, deviceId } = input;
   requireCurrent();
   assertTechnical(deviceId);
-  const bound = lineage(input.lineage);
-  const context = contextFor(bound, input.context);
+  const bound = protectedTemplateLineage(input.lineage);
+  const context = contextFor(bound, input.context, eventId);
   const record = input.record;
   exactKeys(record, ['format', 'lineage', 'capsules', 'manifest', 'chunks']);
   if (record.format !== FORMAT || !Array.isArray(record.capsules) || !record.capsules.length ||
@@ -231,10 +263,10 @@ export async function openProtectedTemplateRecord(input: {
   try {
     requireCurrent();
     if (file.filename !== '' || file.mediaType !== MEDIA || chunks.size) invalid();
-    const value: unknown = JSON.parse(decoder.decode(file.bytes));
+    const value = parseLegacyMigrationJson(decoder.decode(file.bytes), 'E2EE_PROTECTED_TEMPLATE_INVALID', E2EE_MAX_FILE_BYTES);
     exactKeys(value, ['lineage', 'content']);
     sameLineage(value.lineage, bound);
-    return validateProtectedTemplateContent(value.content);
+    return value.content;
   } finally {
     file.bytes.fill(0);
   }

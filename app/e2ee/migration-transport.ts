@@ -1,21 +1,23 @@
 import {signE2eeCommand,type SignedE2eeCommand,type WireValue} from './commands.ts';
 import {E2EE_DOMAINS,decodeE2eeBytes,validateE2eeEnvelope,type E2eeContext,type E2eeEnvelope} from './envelope.ts';
-import {assertTechnical} from './keys.ts';
+import {assertTechnical,exactKeys} from './keys.ts';
 import type {VerifiedDirectory} from './directory.ts';
 import type {UnlockedWebDevice} from './device-vault.ts';
 import type {MigrationTransport,MigrationSourceContext} from './migration.ts';
 import type {E2eeHttpObservation} from './http-observation.ts';
 import type {MigrationPlanningSession,MigrationLegacyAction} from './migration-session.ts';
 import {validatePrivatePathPage} from './private-path-source.ts';
+import {protectedTemplateLineage,type ProtectedTemplateLineage} from './protected-template-record.ts';
 
 export type E2eeMigrationRequest=(path:'/source'|'/command'|'/read',body:unknown,observation?:E2eeHttpObservation,signal?:AbortSignal)=>Promise<Record<string,WireValue>>;
 /** Signed, paginated shadow readback through the real authenticated channel.
  * The source request must only be reached by the coordinator after prepare(). */
 export class SignedMigrationTransport implements MigrationTransport {
-  #device:UnlockedWebDevice;#owner:string;#scope:string;#securityEpoch:number;#revision:number;#checkpoint:string;
+  #device:UnlockedWebDevice;#owner:string;#scope:string;#securityEpoch:number;#revision:number;#checkpoint:string;#resourceId:string;
   #domains:readonly E2eeContext['domain'][];#request:E2eeMigrationRequest;#planning:MigrationPlanningSession|undefined;#kind:VerifiedDirectory['kind'];
   constructor(device:UnlockedWebDevice,directory:VerifiedDirectory,domains:readonly E2eeContext['domain'][],request:E2eeMigrationRequest,planning?:MigrationPlanningSession){
     this.#device=device;this.#owner=directory.ownerId;this.#scope=directory.scopeId;this.#securityEpoch=directory.securityEpoch;this.#kind=directory.kind;
+    this.#resourceId=directory.resourceId;
     this.#revision=directory.checkpoint.revision;this.#checkpoint=directory.checkpoint.hash;this.#request=request;
     assertTechnical(this.#owner);assertTechnical(this.#scope);
     if(domains.length<1||domains.some(domain=>!E2EE_DOMAINS.includes(domain)))throw new Error('E2EE_COVERAGE_REQUIRED');
@@ -26,6 +28,35 @@ export class SignedMigrationTransport implements MigrationTransport {
     this.#device.requireOpen();const response=await this.#request(path,body,observation,signal);this.#device.requireOpen();return response;
   }
   async sourceHash(){const result=await this.#call('/source',{scopeId:this.#scope});decodeE2eeBytes(result.sourceHash,32);return result.sourceHash as string;}
+  async templateMigrationLineages():Promise<ProtectedTemplateLineage[]>{
+    if(this.#kind!=='project')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    let after='',spaceId:string|undefined;
+    const lineages:ProtectedTemplateLineage[]=[];
+    do{
+      const response=await this.#read('product-context',{protocol:5,after});
+      exactKeys(response,['templateMigrationPreview','checkpointHash','directoryRevision']);
+      const page=response.templateMigrationPreview;
+      exactKeys(page,['projectId','spaceId','templates','nextAfter']);
+      assertTechnical(page.spaceId);
+      if(page.projectId!==this.#resourceId||spaceId!==undefined&&page.spaceId!==spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+      spaceId=page.spaceId;
+      if(!Array.isArray(page.templates)||page.templates.length>50||lineages.length+page.templates.length>10000)
+        throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
+      let previous=after;
+      for(const row of page.templates){
+        const lineage=protectedTemplateLineage(row);
+        if(lineage.projectId!==this.#resourceId||lineage.spaceId!==spaceId||lineage.templateId<=previous)
+          throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+        lineages.push(lineage);
+        previous=lineage.templateId;
+      }
+      if(page.nextAfter!==null&&(page.templates.length!==50||page.nextAfter!==previous||previous<=after))
+        throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
+      after=page.nextAfter===null?'':previous;
+    }while(after);
+    this.#device.requireOpen();
+    return lineages;
+  }
   async command(packet:SignedE2eeCommand){
     if(packet.command.ownerId!==this.#owner||packet.command.scopeId!==this.#scope||packet.command.deviceId!==this.#device.deviceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
     return this.#call('/command',packet);
@@ -84,7 +115,7 @@ export class SignedMigrationTransport implements MigrationTransport {
       return projectLegacyCaptureResponse(response,packet,context);
     },preflight);
   }
-  async #read(action:'read'|'get',payload:Record<string,WireValue>){
+  async #read(action:'read'|'get'|'product-context',payload:Record<string,WireValue>){
     this.#device.requireOpen();
     const packet=await signE2eeCommand({protocol:1,ownerId:this.#owner,scopeId:this.#scope,deviceId:this.#device.deviceId,action,
       expectedRevision:this.#revision,checkpointHash:this.#checkpoint,securityEpoch:this.#securityEpoch,operationId:crypto.randomUUID(),payload},this.#device.keys().signing.privateKey);

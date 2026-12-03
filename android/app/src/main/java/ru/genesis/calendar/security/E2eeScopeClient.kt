@@ -522,7 +522,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         val lineage=JSONObject().put("templateId",templateId).put("projectId",projectId)
             .put("spaceId",spaceId).put("sourceProjectIds",JSONArray(sources))
         val objectId=E2eeProtectedTemplateRecord.objectId(reference)
-        val file=read("attachment",objectId)?:error("E2EE_TEMPLATE_KEY_UNAVAILABLE")
+        val file=read("shared-project",objectId)?:error("E2EE_TEMPLATE_KEY_UNAVAILABLE")
         val record=try{
             check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
             E2eeProtectedTemplateRecord.decode(reference,file)

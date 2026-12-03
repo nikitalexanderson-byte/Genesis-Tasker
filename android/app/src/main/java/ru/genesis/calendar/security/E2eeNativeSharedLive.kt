@@ -82,8 +82,16 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
                     check(spaceId==verifiedSpaceId.get()){"E2EE_SCOPE_BINDING_MISMATCH"}
                     val templateId=E2eeKeys.technical(payload.getString("templateId"))
                     val revision=E2eeCommands.integer(payload.get("revision"),1)
+                    val head=heads["template:$templateId"]?:error("E2EE_PRODUCT_ENTITY_MISSING")
+                    check(head.get("kind")=="template"&&!head.getBoolean("deleted")&&head.getLong("revision")==revision){
+                        "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+                    }
+                    val stored=head.getJSONObject("body").getJSONObject("record")
+                    val reference=JSONObject(stored.getString("manifest_json"))
+                    check(stored.get("space_id")==spaceId&&stored.get("project_id")==binding.resourceId&&
+                        E2eeProductJson.same(reference,payload.getJSONObject("record"))){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
                     val client=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client
-                    client.openProductProtectedTemplate(templateId,binding.resourceId,spaceId,revision,payload.getJSONObject("record"))
+                    client.openProductProtectedTemplate(templateId,binding.resourceId,spaceId,revision,reference)
                         .also{current()}
                 }
                 "heads"->{E2eeKeys.exact(payload,emptySet());check(heads.isEmpty()){"E2EE_PRODUCT_INDEX_INVALID"};val (rows,bootstrapTaskIds)=records.product.versionSnapshot(account.offline);val ids=JSONArray();for(at in 0 until rows.length()){val row=rows.getJSONObject(at);val id=row.getString("entityId");check(heads.put(id,row)==null){"E2EE_PRODUCT_INDEX_INVALID"};ids.put(JSONObject().put("entityId",id).put("bootstrapTask",id in bootstrapTaskIds))};ids}

@@ -12,7 +12,7 @@ import {membershipAtomicStagingPayload,type MembershipAtomicStagingAction} from 
 import {membershipAtomicApplyPayload,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import {requirePrivateProductMutation} from './product-mutation-fence.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
-import {decodeProtectedTemplatePayload,openProtectedTemplateRecord,protectedTemplateReference} from './protected-template-record.ts';
+import {decodeProtectedTemplatePayload,openProtectedTemplateAudit,openProtectedTemplateRecord,protectedTemplateReference} from './protected-template-record.ts';
 
 export interface ScopeTransport {
   directory(scopeId:string):Promise<{events:SignedE2eeCommand[]}>;
@@ -489,24 +489,25 @@ export class E2eeScopeClient {
     if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
     return this.#templateSourceIds(response.templateSources,templateId,projectId,spaceId);
   }
-  async openProductProtectedTemplates(entries:readonly {templateId:string;revision:number;record:unknown}[],projectId:string,spaceId:string) {
+  async openProductProtectedTemplates(entries:readonly {templateId:string;revision:number;record:unknown;eventId?:string}[],projectId:string,spaceId:string) {
     assertTechnical(projectId);assertTechnical(spaceId);
     if(!entries.length||entries.length>10000)throw new Error('E2EE_SHARED_DOMAIN_INVALID');
-    const requests=entries.map(({templateId,revision,record})=>{
+    const requests=entries.map(({templateId,revision,record,eventId})=>{
       assertTechnical(templateId);
+      if(eventId!==undefined)assertTechnical(eventId);
       if(!Number.isSafeInteger(revision)||revision<1)throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
-      return{templateId,revision,reference:protectedTemplateReference(record)};
+      return{templateId,revision,reference:protectedTemplateReference(record),eventId};
     });
-    const templateIds=requests.map(({templateId})=>templateId);
-    if(new Set(templateIds).size!==templateIds.length)
+    if(new Set(requests.map(({templateId,eventId})=>templateId+'\0'+(eventId??''))).size!==entries.length)
       throw new Error('E2EE_SHARED_DOMAIN_INVALID');
+    const templateIds=[...new Set(requests.map(({templateId})=>templateId))];
     await this.#waitForRefresh();
     const directory=this.#open();
     if(directory.kind!=='project'||directory.resourceId!==projectId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
     const requireCurrent=()=>{
       if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
     };
-    const lineage:string[][]=[];
+    const lineage=new Map<string,string[]>();
     for(let offset=0;offset<templateIds.length;offset+=500){
       requireCurrent();
       const batch=templateIds.slice(offset,offset+500);
@@ -517,21 +518,28 @@ export class E2eeScopeClient {
       for(const [index,id] of batch.entries()){
         const ids=this.#templateSourceIds(sources[index],id,projectId,spaceId);
         if(!ids.some(sourceId=>sourceId!==projectId))throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
-        lineage.push(ids);
+        lineage.set(id,ids);
       }
     }
     const opened=[];
-    for (const [index,{templateId,revision,reference}] of requests.entries()) {
+    for (const {templateId,revision,reference,eventId} of requests) {
       requireCurrent();
-      opened.push(await this.#openProtectedTemplate(templateId,projectId,spaceId,revision,reference,lineage[index],directory,requireCurrent));
+      const sourceProjectIds=lineage.get(templateId);
+      if(!sourceProjectIds)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+      try{
+        opened.push(await this.#openProtectedTemplate(templateId,projectId,spaceId,revision,reference,sourceProjectIds,directory,requireCurrent,eventId));
+      }catch(error){
+        if(eventId===undefined||!(error instanceof Error)||error.message!=='E2EE_TEMPLATE_KEY_UNAVAILABLE')throw error;
+        opened.push(null);
+      }
     }
     requireCurrent();
     return opened;
   }
   async #openProtectedTemplate(templateId:string,projectId:string,spaceId:string,revision:number,reference:ReturnType<typeof protectedTemplateReference>,
-      sourceProjectIds:string[],directory:VerifiedDirectory,requireCurrent:()=>void) {
-    const file=await this.read('attachment',reference.objectId);
-    if(!file)throw new Error('E2EE_TEMPLATE_KEY_UNAVAILABLE');
+      sourceProjectIds:string[],directory:VerifiedDirectory,requireCurrent:()=>void,eventId?:string) {
+    const file=await this.read('shared-project',reference.objectId);
+    if(!file)throw new Error('E2EE_PRIVATE_FILE_UNAVAILABLE');
     let record:unknown;
     try {
       requireCurrent();
@@ -547,8 +555,9 @@ export class E2eeScopeClient {
     if(!writer)throw new Error('E2EE_UNTRUSTED_DEVICE');
     const signer=await signingPublicKey(writer.signingKey);
     requireCurrent();
-    return openProtectedTemplateRecord({lineage:{templateId,projectId,spaceId,sourceProjectIds},context,record,
-      deviceId:this.#device.deviceId,receivingKey:this.#device.keys().receiving.privateKey,signer,requireCurrent});
+    const input={lineage:{templateId,projectId,spaceId,sourceProjectIds},context,record,
+      deviceId:this.#device.deviceId,receivingKey:this.#device.keys().receiving.privateKey,signer,requireCurrent};
+    return eventId===undefined?openProtectedTemplateRecord(input):openProtectedTemplateAudit({...input,eventId});
   }
   async readTransitionCandidates(){return this.#readPacket('resource-transition-candidates',{protocol:1});}
   /** Routing proposal only. The UI must separately obtain explicit consent,

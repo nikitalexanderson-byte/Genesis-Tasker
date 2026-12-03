@@ -684,9 +684,9 @@ test('one checkpoint-bound batch opens separately stored protected templates in 
       const {reference,bytes}=await encodeProtectedTemplatePayload(record,'protected-template:'+templateId);
       try{
         const outer=await sealE2eeFile(await importE2eeRoot(f.raw),f.keys.signing.privateKey,
-          {...context,scopeId:directory.scopeId,objectId:reference.objectId,domain:'attachment',keyId:directory.keyId},
+          {...context,scopeId:directory.scopeId,objectId:reference.objectId,keyId:directory.keyId},
           bytes,{filename:'',mediaType:'application/json'});
-        for(const envelope of [outer.manifest,...outer.chunks])f.server.objects.set('attachment\0'+envelope.context.objectId,envelope);
+        for(const envelope of [outer.manifest,...outer.chunks])f.server.objects.set(envelope.context.domain+'\0'+envelope.context.objectId,envelope);
       }finally{bytes.fill(0);}
       content.push(body); lineages.push(lineage); entries.push({templateId,revision:1,record:reference});
     }

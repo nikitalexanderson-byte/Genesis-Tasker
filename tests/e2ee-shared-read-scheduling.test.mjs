@@ -517,6 +517,35 @@ test('private activity pages project events and preserves role changes without c
  await assert.rejects(f.model.request('GET','activity'),/E2EE_SCOPE_BINDING_MISMATCH/);
 });
 
+test('protected activity opens only authorized events on the visible page and caches no protected details',async()=>{
+ const f=liveFixture(),reference={format:'genesis-protected-shared-template-ref-v1',
+  objectId:'protected-template:history',size:1,sha256:'A'.repeat(43)};
+ const rows=Array.from({length:51},(_,index)=>({id:'protected-event-'+index,project_id:'project',
+  actor_id:'owner',action:'template.updated',object_id:'protected-template',
+  created_at:new Date(1795500000000+index*1000).toISOString(),task_id:null,board_id:null,
+  details_json:JSON.stringify(reference)}));
+ let cached,blocked=[],opened=[];
+ f.ports.eventCache={load:async()=>cached,save:async events=>{cached=structuredClone(events);}};
+ f.ports.history=async()=>({versions:[],origins:[],nextBefore:null});
+ f.ports.sourceTable=async()=>rows;
+ f.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:blocked});
+ f.ports.openProtectedTemplates=async(entries,spaceId)=>{
+  assert.equal(spaceId,'space');
+  opened=entries;
+  return entries.map(()=>({objectTitle:'Private title'}));
+ };
+ const first=await f.model.request('GET','activity');
+ assert.equal(first.events[0].details.objectTitle,'Private title');
+ assert.equal(opened.length,50);
+ assert.equal(opened[0].eventId,'protected-event-50');
+ assert(!JSON.stringify(cached).includes('Private title'));
+ assert(!cached.some(event=>event.protectedAudit));
+ blocked=['protected-template'];opened=[];
+ const denied=await f.model.request('GET','activity');
+ assert.deepEqual(denied.events[0].details,{});
+ assert.equal(opened.length,0);
+});
+
 test('private month and year counts include every open task and preview ranks three tasks per date', async () => {
  const fixture = aggregateFixture();
  const later = '2026-12-20', day = '2026-12-02';

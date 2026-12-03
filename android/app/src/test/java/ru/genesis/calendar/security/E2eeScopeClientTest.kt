@@ -323,11 +323,11 @@ class E2eeScopeClientTest {
                 .put("objectId",objectId).put("size",bytes.size)
                 .put("sha256",E2eeEnvelope.encode(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))
             val outerContext=E2eeEnvelope.Context.fromJson(envelopeContext.toJson().put("scopeId",f.scope)
-                .put("objectId",objectId).put("domain","attachment").put("keyId","root-one")
+                .put("objectId",objectId).put("keyId","root-one")
                 .put("operationId","synthetic-template-file"))
             val outer=try{E2eeFiles.seal(E2eeEnvelope.importRoot(f.root),f.device.keys().signing.private,
                 outerContext,bytes,"","application/json")}finally{bytes.fill(0)}
-            f.objects["attachment\u0000$objectId"]=outer.manifest
+            f.objects["shared-project\u0000$objectId"]=outer.manifest
             for(chunk in outer.chunks)f.objects["attachment\u0000${chunk.context.toJson().getString("objectId")}"]=chunk
             val opened=client.openProductProtectedTemplate("template",f.owner,"space",1,reference)
             assertTrue(E2eeProductJson.same(protectedContent,opened))

@@ -46,3 +46,36 @@ test('single-envelope get binds exact scope domain and ID and rejects disallowed
  const before=f.calls.length;await assert.rejects(f.transport.getEnvelope('diary','a'),/E2EE_/);await assert.rejects(f.transport.getEnvelope('workspace',''),/E2EE_/);assert.equal(f.calls.length,before);
  for(const mode of ['foreign','directory','get-duplicate','retire']){const g=await fixture();g.setMode(mode);await assert.rejects(g.transport.getEnvelope('workspace','a'),/E2EE_/);}
 });
+
+test('migration preview binds every reviewed template to the signed library and consumes exact pages',async()=>{
+ const keys=await generateDeviceKeys();
+ const device={deviceId:'device',requireOpen:()=>{},keys:()=>keys};
+ const directory={kind:'project',ownerId:'owner',scopeId:'project:library',resourceId:'library',
+  securityEpoch:2,checkpoint:{revision:7,hash:'A'.repeat(43)}};
+ const templates=Array.from({length:51},(_,index)=>({templateId:'template-'+String(index).padStart(2,'0'),
+  projectId:'library',spaceId:'space',sourceProjectIds:['source']}));
+ const calls=[];
+ let mode='normal';
+ const transport=new SignedMigrationTransport(device,directory,['shared-project'],async(path,packet)=>{
+  assert.equal(path,'/read');
+  const command=await verifyE2eeCommand(packet,keys.signing.publicKey);
+  assert.equal(command.action,'product-context');
+  assert.equal(command.payload.protocol,5);
+  assert.equal(command.checkpointHash,directory.checkpoint.hash);
+  assert.equal(command.expectedRevision,directory.checkpoint.revision);
+  const after=command.payload.after;
+  calls.push(after);
+  const page=templates.filter(template=>template.templateId>after).slice(0,50);
+  return{checkpointHash:directory.checkpoint.hash,directoryRevision:mode==='stale'?6:7,
+   templateMigrationPreview:{projectId:'library',spaceId:mode==='different-space'&&after?'other':'space',
+    templates:page,nextAfter:page.length===50?(mode==='bad-cursor'?'template-48':page.at(-1).templateId):null}};
+ });
+ assert.deepEqual(await transport.templateMigrationLineages(),templates);
+ assert.deepEqual(calls,['','template-49']);
+ mode='stale';
+ await assert.rejects(transport.templateMigrationLineages(),/E2EE_DIRECTORY_CONFLICT/);
+ mode='different-space';
+ await assert.rejects(transport.templateMigrationLineages(),/E2EE_SCOPE_BINDING_MISMATCH/);
+ mode='bad-cursor';
+ await assert.rejects(transport.templateMigrationLineages(),/E2EE_PROTECTED_TEMPLATE_INVALID/);
+});

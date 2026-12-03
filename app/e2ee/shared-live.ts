@@ -33,7 +33,7 @@ export interface SharedLivePorts{
  workspaceFields?:(spaceId:string)=>Promise<{binding:SharedDomainBinding;versions:ProductVersion[]}|null>;
  templateAccess?:()=>Promise<unknown>;
  openProtectedTemplate?:(templateId:string,spaceId:string,revision:number,record:unknown)=>Promise<unknown>;
- openProtectedTemplates?:(entries:{templateId:string;revision:number;record:unknown}[],spaceId:string)=>Promise<unknown[]>;
+ openProtectedTemplates?:(entries:{templateId:string;revision:number;record:unknown;eventId?:string}[],spaceId:string)=>Promise<unknown[]>;
  localVersions?:()=>Promise<PendingProductVersion[]>;
  history?:(entityId:string,before:number)=>Promise<{versions:ProductVersion[];origins:VerifiedProductOrigin[];nextBefore:number|null}>;
  sourceTable?:(table:string)=>Promise<ObjectValue[]>;
@@ -53,6 +53,11 @@ export interface SharedLivePorts{
 const camel=(key:string)=>key.replace(/_([a-z])/g,(_,letter:string)=>letter.toUpperCase());
 const activityValueFields=new Set(['title','description','priority','dueDate','startDate','startTime','endTime','isDone','role','layout','color','calendarMode','storyPoints','estimateHours','enabled']);
 const activityValue=(value:unknown)=>value===null||typeof value==='boolean'||typeof value==='number'||typeof value==='string'&&value.length<=2000;
+function publicActivityEvent(row:ObjectValue){
+ const result={...row};
+ delete result.protectedAudit;
+ return result;
+}
 function activityDetails(value:unknown,objectTitle:unknown){
  const details:ObjectValue={};
  if(typeof objectTitle==='string')details.objectTitle=objectTitle;
@@ -193,18 +198,21 @@ export class SharedLiveModel{
   const root=plain(this.#find(versions,'project',binding.resourceId));
   if(root.record.space_id!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
  }
- async #authorizedTemplates(versions:ProductVersion[],context:SharedLiveContext,ids:ReadonlySet<string>|null){
-  if(ids?.size===0)return[];
-  const found=versions.filter(row=>!row.deleted&&row.kind==='template'&&(!ids||ids.has(String(plain(row).record.id))));
-  if(!found.length)return[];
-  this.#requireTemplateProject(versions,context);
+ async #blockedTemplates(context:SharedLiveContext){
   if(!this.ports.online||!this.ports.templateAccess)throw new Error('E2EE_ONLINE_REQUIRED');
   const access=await this.ports.templateAccess();this.ports.current();
   exactKeys(access,['spaceId','blockedTemplateIds']);
   if(access.spaceId!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
   if(!Array.isArray(access.blockedTemplateIds)||access.blockedTemplateIds.length>10000||new Set(access.blockedTemplateIds).size!==access.blockedTemplateIds.length)throw new Error('E2EE_SHARED_DOMAIN_INVALID');
   for(const id of access.blockedTemplateIds)assertTechnical(id);
-  const blocked=new Set(access.blockedTemplateIds);
+  return new Set(access.blockedTemplateIds);
+ }
+ async #authorizedTemplates(versions:ProductVersion[],context:SharedLiveContext,ids:ReadonlySet<string>|null){
+  if(ids?.size===0)return[];
+  const found=versions.filter(row=>!row.deleted&&row.kind==='template'&&(!ids||ids.has(String(plain(row).record.id))));
+  if(!found.length)return[];
+  this.#requireTemplateProject(versions,context);
+  const blocked=await this.#blockedTemplates(context);
   const rows=[];
   const protectedRows=[];
   for(const row of found){
@@ -420,7 +428,10 @@ export class SharedLiveModel{
   const old=await this.ports.sourceTable('shared_audit_events');this.ports.current();if(old.length>10000)throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
   const events:ObjectValue[]=old.map(row=>{
    if(row.project_id!==this.ports.binding.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
-   return{id:row.id,action:row.action,objectId:row.object_id,actorId:row.actor_id,createdAt:row.created_at,taskId:row.task_id,boardId:row.board_id,legacy:true,details:activityDetails(row.details_json===null?null:parse(row.details_json),null)};
+   const detail=row.details_json===null?null:parse(row.details_json);
+   const protectedAudit=typeof row.action==='string'&&row.action.startsWith('template.')&&isProtectedTemplateRecord(detail);
+   return{id:row.id,action:row.action,objectId:row.object_id,actorId:row.actor_id,createdAt:row.created_at,taskId:row.task_id,boardId:row.board_id,legacy:true,
+    details:activityDetails(protectedAudit?null:detail,null),...(protectedAudit?{protectedAudit:detail}:{})};
   });
   for(const entity of versions){if(!['project','task','comment','project-comment','history'].includes(entity.kind))continue;let before=Number.MAX_SAFE_INTEGER,last=before;
    do{const page=await this.ports.history(entity.entityId,before);this.ports.current();if(page.origins.length!==page.versions.length)throw new Error('E2EE_PRODUCT_HISTORY_INVALID');
@@ -442,7 +453,7 @@ export class SharedLiveModel{
    }while(before);
   }
   const ids=new Set<string>();for(const event of events){assertTechnical(event.id);assertTechnical(event.objectId);if(event.actorId!==null)assertTechnical(event.actorId);if(ids.has(String(event.id))||typeof event.action!=='string'||typeof event.createdAt!=='string'||!Number.isFinite(Date.parse(event.createdAt)))throw new Error('E2EE_SHARED_DOMAIN_INVALID');ids.add(String(event.id));}
-  await this.ports.eventCache.save(events);this.ports.current();return events;
+  await this.ports.eventCache.save(events.map(publicActivityEvent));this.ports.current();return events;
  }
  async #activity(versions:ProductVersion[],context:SharedLiveContext,query:URLSearchParams){
   const taskId=query.get('taskId'),boardId=query.get('boardId'),before=query.get('before');
@@ -463,10 +474,31 @@ export class SharedLiveModel{
     (taskId===null||((action.startsWith('task.')||action==='series.instance.created')&&(row.taskId===taskId||row.objectId===taskId)))&&
     (boardId===null||row.boardId===boardId||row.objectId===boardId);
   }).slice(0,51);
-  return{events:page.slice(0,50).map(row=>{
+  const visible=page.slice(0,50),protectedDetails=new Map<unknown,Record<string,unknown>>();
+  const protectedEvents=visible.filter(row=>row.protectedAudit!==undefined);
+  if(this.ports.online&&protectedEvents.length&&this.ports.openProtectedTemplates){
+   const blocked=await this.#blockedTemplates(context);
+   const requests=protectedEvents.filter(row=>!blocked.has(row.objectId)).map(row=>({
+    templateId:String(row.objectId),revision:1,record:row.protectedAudit,eventId:String(row.id),
+   }));
+   if(requests.length){
+    const details=await this.ports.openProtectedTemplates(requests,context.spaceId);this.ports.current();
+    if(details.length!==requests.length)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+    for(const [index,entry]of requests.entries()){
+     const detail=details[index];
+     if(detail===null)continue;
+     object(detail);
+     protectedDetails.set(entry.eventId,detail);
+    }
+   }
+  }
+  return{events:visible.map(row=>{
    const {id,action,objectId,taskId,boardId,createdAt}=row;
    const title=titles.get(`task:${taskId??objectId}`)??titles.get(`status:${objectId}`)??titles.get(`project:${objectId}`);
-   return{id,action,objectId,taskId,boardId,createdAt,actorName:members.get(row.actorId)??'',details:activityDetails(row.details,title)};
+   const detail=protectedDetails.get(id);
+   const objectTitle=detail?.objectTitle;
+   return{id,action,objectId,taskId,boardId,createdAt,actorName:members.get(row.actorId)??'',
+    details:activityDetails(detail??row.details,typeof objectTitle==='string'&&objectTitle.length<=2000?objectTitle:title)};
   }),nextCursor:page.length>50?page[49].id:null};
  }
  async #automationHistory(ruleId:string,versions:ProductVersion[],context:SharedLiveContext,cursor:string|null){
@@ -518,7 +550,7 @@ export class SharedLiveModel{
    const raw=url.searchParams.get('filter'),filter=raw?parse(raw):{};object(filter);const page=await this.#page(this.#tasks(versions,context,filter),url);
    return{project:this.#row(root,context),statuses:list('status').filter(row=>row.isChaos!==1),categories:list('category','shared_project_categories'),tasks:page.tasks,taskPage:{total:page.total,hasMore:false,nextCursor:null},members:context.members,customFieldDefinitions:await this.#customFieldDefinitions(versions,context)};
   }
-  if(segments[0]==='events'&&segments.length===1){const events=await this.#events(versions,context),project=this.#row(this.#find(versions,'project',this.ports.binding.resourceId),context),tasks=live.filter(row=>row.kind==='task').map(row=>this.#task(row,versions,context)),comments=live.filter(row=>row.kind==='comment').map(row=>this.#row(row,context));return{events,project,tasks,comments,members:context.members};}
+  if(segments[0]==='events'&&segments.length===1){const events=(await this.#events(versions,context)).map(publicActivityEvent),project=this.#row(this.#find(versions,'project',this.ports.binding.resourceId),context),tasks=live.filter(row=>row.kind==='task').map(row=>this.#task(row,versions,context)),comments=live.filter(row=>row.kind==='comment').map(row=>this.#row(row,context));return{events,project,tasks,comments,members:context.members};}
   if(segments[0]==='activity'&&segments.length===1)return this.#activity(versions,context,url.searchParams);
   if(segments[0]==='data-history'&&segments.length===1)return this.#importedHistory(live,url.searchParams);
   if(segments[0]==='tasks'){
