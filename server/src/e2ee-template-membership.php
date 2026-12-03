@@ -20,22 +20,26 @@ function genesisE2eeTemplateMembershipRosters(PDO $db, array $rows): array
 function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array $spaces): array
 {
     if (!$projects && !$spaces) return [];
+    // Keep the affected IDs on the outside of each lookup. SQLite otherwise
+    // can scan the whole template catalogue to satisfy the sort.
     $affected = $db->prepare(<<<'SQL'
         WITH projects(id) AS (
             SELECT value FROM json_each(?)
             UNION
-            SELECT p.id FROM json_each(?) space JOIN shared_projects p ON p.space_id=space.value
+            SELECT p.id FROM json_each(?) space CROSS JOIN shared_projects p WHERE p.space_id=space.value
         ), affected_templates(id) AS (
-            SELECT t.id FROM projects p JOIN shared_templates t ON t.project_id=p.id
+            SELECT t.id FROM projects p CROSS JOIN shared_templates t WHERE t.project_id=p.id
             UNION
-            SELECT x.template_id FROM projects p JOIN shared_template_sources x ON x.project_id=p.id
+            SELECT x.template_id FROM projects p CROSS JOIN shared_template_sources x WHERE x.project_id=p.id
         )
         SELECT t.id, p.id AS library_id, s.scope_id
         FROM affected_templates affected
-        JOIN shared_templates t ON t.id=affected.id
-        JOIN shared_projects p ON p.id=t.project_id
-        JOIN e2ee_scopes s ON s.kind='project' AND s.resource_id=p.id AND s.state IN ('active','retirement')
-        WHERE EXISTS (SELECT 1 FROM shared_template_sources x WHERE x.template_id=t.id AND x.project_id<>p.id)
+        CROSS JOIN shared_templates t
+        CROSS JOIN shared_projects p
+        CROSS JOIN e2ee_scopes s
+        WHERE t.id=affected.id AND p.id=t.project_id
+          AND s.kind='project' AND s.resource_id=p.id AND s.state IN ('active','retirement')
+          AND EXISTS (SELECT 1 FROM shared_template_sources x WHERE x.template_id=t.id AND x.project_id<>p.id)
         ORDER BY t.id LIMIT 10001
         SQL);
     $affected->execute([genesisE2eeJson($projects), genesisE2eeJson($spaces)]);
