@@ -141,6 +141,10 @@ internal object E2eeProtectedTemplateRecord {
         requireCurrent: () -> Unit,
     ): JSONObject {
         requireCurrent()
+        sourceIds(lineage)
+        check(directory.kind == "project" && directory.resourceId == lineage.get("projectId")) {
+            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+        }
         E2eeKeys.exact(record, setOf("format", "lineage", "capsules", "manifest", "chunks"))
         check(record.get("format") == FORMAT) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
         check(E2eeProductJson.same(record.getJSONObject("lineage"), lineage)) {

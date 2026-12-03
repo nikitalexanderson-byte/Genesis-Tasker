@@ -334,6 +334,14 @@ class E2eeScopeClientTest {
                 return protected.reference
             }
             val reference=referenceFor(protectedContent)
+            val incompleteLineage=JSONObject(sources.toString()).put("sourceProjectIds",JSONArray(listOf(f.owner)))
+            val incompleteRecord=JSONObject().put("format","genesis-protected-shared-template-v1")
+                .put("lineage",incompleteLineage).put("capsules",JSONArray()).put("manifest",JSONObject())
+                .put("chunks",JSONArray())
+            reject("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"){
+                E2eeProtectedTemplateRecord.open(incompleteRecord,incompleteLineage,1,f.verified,f.device,
+                    requireCurrent=f.device::requireOpen)
+            }
             val event=JSONObject().put("objectTitle","Synthetic historical title")
             val auditReference=referenceFor(event,"event-one")
             val sourceHash="A".repeat(43)
