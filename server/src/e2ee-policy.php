@@ -125,7 +125,9 @@ function genesisE2eeLegacyInventory(PDO $db): array
         'shared_space_ui'=>[['personal','{row}.user_id']],
         'shared_saved_views'=>[['personal',"CASE WHEN {row}.visibility='personal' THEN {row}.owner_id END"],['space',"CASE WHEN {row}.visibility='shared' THEN {row}.space_id END"]],
         'shared_data_import_records'=>[['space','(SELECT space_id FROM shared_data_imports WHERE id={row}.import_id)']],
-        'shared_template_sources'=>[['project','{row}.project_id'],['space','(SELECT space_id FROM shared_templates WHERE id={row}.template_id)']],
+        'shared_template_sources'=>[['project','{row}.project_id'],
+            ['project','(SELECT project_id FROM shared_templates WHERE id={row}.template_id)'],
+            ['space','(SELECT space_id FROM shared_templates WHERE id={row}.template_id)']],
         'shared_project_imports'=>[['project','{row}.root_project_id'],['personal','{row}.source_user_id']],
         'shared_task_transfers'=>[['project','{row}.target_project_id'],['personal','{row}.source_user_id']],
         'shared_mindmap_deletion_scopes'=>[['project','{row}.project_id']],
@@ -194,7 +196,7 @@ function genesisE2eeInitializeGuards(PDO $db): void
     require_once __DIR__.'/e2ee-technical-rows.php';genesisE2eeRegisterTechnicalGuard($db);
     // Persistent triggers protect CLI/jobs and an older server binary too. Replacing these
     // guards is an additive schema operation; this version marker avoids per-request DDL.
-    $marker='e2ee-fence-v8';
+    $marker='e2ee-fence-v9';
     $q=$db->prepare('SELECT 1 FROM schema_migrations WHERE name=?');$q->execute([$marker]);$exists=$q->fetchColumn();$q->closeCursor();if($exists)return;
     genesisBeginWriteTransaction($db);
     try {
@@ -255,19 +257,20 @@ function genesisE2eeProjectImportVisibleSql(): string
     return "EXISTS(SELECT 1 FROM shared_data_imports i JOIN shared_projects p ON p.space_id=i.space_id WHERE i.id=r.import_id AND i.state='active' AND p.id=r.project_id)";
 }
 
-/** A project key cannot encode the intersection of independent source ACLs.
- * The destination of a legacy template application may have different members
- * from the template library and its source projects. Keep that audit fenced too. */
-function genesisE2eeRequireTemplateMigrationBoundary(PDO $db, array $scope): void
+function genesisE2eeHasCrossProjectTemplate(PDO $db, string $projectId): bool
 {
-    if ($scope['kind'] !== 'project') return;
-
-    $query = $db->prepare(<<<'SQL'
+    return genesisE2eeRow($db, '
         SELECT 1
         FROM shared_templates t
         JOIN shared_template_sources s ON s.template_id = t.id
         WHERE t.project_id = ? AND s.project_id <> t.project_id
-        UNION ALL
+        LIMIT 1', [$projectId]) !== false;
+}
+
+/** Template events from other libraries and events without verifiable origins need independent review. */
+function genesisE2eeHasUnboundTemplateAudit(PDO $db, string $projectId): bool
+{
+    return genesisE2eeRow($db, <<<'SQL'
         SELECT 1
         FROM shared_audit_events a
         LEFT JOIN shared_templates t ON t.id = a.object_id
@@ -276,11 +279,14 @@ function genesisE2eeRequireTemplateMigrationBoundary(PDO $db, array $scope): voi
             ('system:event','system:publication','system:launch','system:control'))
           AND (t.id IS NULL OR t.project_id <> a.project_id)
         LIMIT 1
-        SQL);
-    $query->execute([$scope['resource_id'], $scope['resource_id']]);
-    $needsTemplateReview = $query->fetchColumn() !== false;
-    $query->closeCursor();
-    if ($needsTemplateReview) {
+        SQL, [$projectId]) !== false;
+}
+
+/** A project key cannot encode the intersection of independent source ACLs. */
+function genesisE2eeRequireTemplateMigrationBoundary(PDO $db, array $scope): void
+{
+    if ($scope['kind'] === 'project' && (genesisE2eeHasCrossProjectTemplate($db, $scope['resource_id']) ||
+        genesisE2eeHasUnboundTemplateAudit($db, $scope['resource_id']))) {
         throw new GenesisResourceLimitException(409, 'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
     }
 }
