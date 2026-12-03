@@ -1,13 +1,104 @@
 package ru.genesis.calendar.security
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
+import java.util.UUID
 
 internal object E2eeProtectedTemplateRecord {
     private const val FORMAT = "genesis-protected-shared-template-v1"
     private const val REFERENCE = "genesis-protected-shared-template-ref-v1"
+
+    class Sealed(val reference: JSONObject, val bytes: ByteArray) {
+        override fun toString() = "E2eeProtectedTemplateRecord.Sealed([redacted])"
+    }
+
+    fun seal(
+        content: JSONObject,
+        lineage: JSONObject,
+        envelopeContext: E2eeEnvelope.Context,
+        library: E2eeDirectory.Verified,
+        sources: List<E2eeDirectory.Verified>,
+        device: E2eeScopeDevice,
+        eventId: String? = null,
+        requireCurrent: () -> Unit,
+    ): Sealed {
+        requireCurrent()
+        E2eeKeys.exact(lineage, setOf("templateId", "projectId", "spaceId", "sourceProjectIds"))
+        val templateId = E2eeKeys.technical(lineage.getString("templateId"))
+        val projectId = E2eeKeys.technical(lineage.getString("projectId"))
+        E2eeKeys.technical(lineage.getString("spaceId"))
+        val lineageIds = lineage.getJSONArray("sourceProjectIds")
+        check(lineageIds.length() in 1..50) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
+        val ids = (0 until lineageIds.length()).map {
+            E2eeKeys.technical(lineageIds.get(it) as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID"))
+        }
+        val indexed = sources.associateBy { it.resourceId }
+        check(ids.zipWithNext().all { (left, right) -> left < right } && ids.any { it != projectId } &&
+            library.kind == "project" && library.resourceId == projectId && indexed.size == sources.size &&
+            indexed.keys == ids.filter { it != projectId }.toSet() && sources.all { it.kind == "project" }) {
+            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+        }
+        val scope = "template:$templateId"
+        val objectId = eventId?.let { "template-audit:" + E2eeKeys.technical(it) } ?: scope
+        val context = envelopeContext.toJson()
+        val epoch = E2eeCommands.integer(context.get("cryptoEpoch"), 1)
+        check(context.get("scopeId") == scope && context.get("objectId") == objectId &&
+            context.get("domain") == "shared-project" && context.get("ownerId") == library.ownerId &&
+            E2eeCommands.integer(context.get("dataGeneration"), 1) >= library.generation &&
+            E2eeCommands.integer(context.get("securityEpoch"), 1) == library.securityEpoch &&
+            E2eeCommands.integer(context.get("revision"), 1) == epoch && context.get("deviceId") == device.deviceId) {
+            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+        }
+        val recipients = library.devices.toSortedMap().filter { (id, member) ->
+            !member.revoked && member.deviceId == id && sources.all { source ->
+                val peer = source.devices[id]
+                peer != null && !peer.revoked && peer.deviceId == id && peer.userId == member.userId &&
+                    peer.signingKey == member.signingKey && peer.receivingKey == member.receivingKey
+            }
+        }
+        check(recipients.containsKey(device.deviceId) && recipients.size <= 2048) { "E2EE_TEMPLATE_KEY_UNAVAILABLE" }
+        if (eventId == null) validateTemplateContent(content)
+        val plaintext = JSONObject().put("lineage", lineage).put("content", content).toString().toByteArray(Charsets.UTF_8)
+        val secret = E2eeKeys.freshSecret()
+        try {
+            val sealed = E2eeFiles.seal(E2eeEnvelope.importRoot(secret), device.keys().signing.private,
+                envelopeContext, plaintext, "", "application/json")
+            val capsules = JSONArray()
+            for ((id, peer) in recipients) {
+                requireCurrent()
+                val target = E2eeKeys.RootRecipient(library.ownerId, scope, epoch, context.getString("keyId"), id)
+                capsules.put(JSONObject().put("deviceId", id).put("capsule", E2eeKeys.sealRoot(secret, peer.receivingKey, target)))
+            }
+            val bytes = JSONObject().put("format", FORMAT).put("lineage", lineage).put("capsules", capsules)
+                .put("manifest", sealed.manifest.toJson()).put("chunks", JSONArray(sealed.chunks.map { it.toJson() }))
+                .toString().toByteArray(Charsets.UTF_8)
+            try {
+                requireCurrent()
+                check(bytes.size in 1..E2eeFiles.MAX_FILE_BYTES) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
+                val reference = JSONObject().put("format", REFERENCE).put("objectId", "protected-template:" + UUID.randomUUID())
+                    .put("size", bytes.size).put("sha256", E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes)))
+                return Sealed(reference, bytes)
+            } catch (error: Throwable) {
+                bytes.fill(0)
+                throw error
+            }
+        } finally {
+            secret.fill(0)
+            plaintext.fill(0)
+        }
+    }
+
+    private fun validateTemplateContent(content: JSONObject) {
+        E2eeKeys.exact(content, setOf("title", "manifest", "notices"))
+        val title = content.get("title") as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID")
+        check(title.isNotBlank() && title.length <= 2000 &&
+            content.get("manifest") is JSONObject && content.get("notices") is JSONArray) {
+            "E2EE_PROTECTED_TEMPLATE_INVALID"
+        }
+    }
 
     fun objectId(reference: JSONObject): String {
         E2eeKeys.exact(reference, setOf("format", "objectId", "size", "sha256"))
@@ -101,13 +192,7 @@ internal object E2eeProtectedTemplateRecord {
                 "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
             }
             val content = value.getJSONObject("content")
-            if (eventId != null) return content
-            E2eeKeys.exact(content, setOf("title", "manifest", "notices"))
-            val title = content.get("title") as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID")
-            check(title.isNotBlank() && title.length <= 2000 &&
-                content.get("manifest") is JSONObject && content.get("notices") is org.json.JSONArray) {
-                "E2EE_PROTECTED_TEMPLATE_INVALID"
-            }
+            if (eventId == null) validateTemplateContent(content)
             return content
         } finally {
             opened.bytes.fill(0)
