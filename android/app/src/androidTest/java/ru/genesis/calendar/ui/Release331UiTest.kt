@@ -353,8 +353,8 @@ class Release331UiTest {
             shared.assertIsDisplayed()
             val personalBounds = personal.getUnclippedBoundsInRoot()
             val sharedBounds = shared.getUnclippedBoundsInRoot()
-            assertEquals(personalBounds.width, sharedBounds.width)
-            assertEquals(personalBounds.height, sharedBounds.height)
+            assertEquals(personalBounds.width.value, sharedBounds.width.value, .01f)
+            assertEquals(personalBounds.height.value, sharedBounds.height.value, .01f)
             if (screenWidth == 360) shot("today-empty-tasks-$night")
         }
     }
