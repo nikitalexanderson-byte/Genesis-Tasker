@@ -112,9 +112,18 @@ function genesisSharedDeleteSpace(string $userId, string $spaceId, array $input)
 function genesisSharedRevokeSpaceInvitation(string $userId, string $spaceId, string $invitationId): void
 {
     genesisSharedRequireEnabled($userId);
-    $space = genesisSharedSpaceAccess($spaceId, $userId);
-    if (!genesisSharedSpacePermission($space, 'inviteMembers')) throw new GenesisSharedAccessException('SHARED_SPACE_FORBIDDEN', 403);
-    genesisDb()->prepare('UPDATE shared_space_invitations SET revoked_at = :now WHERE id = :id
-        AND space_id = :space AND consumed_at IS NULL AND revoked_at IS NULL')->execute([
-            'now' => genesisNow(), 'id' => $invitationId, 'space' => $spaceId]);
+    $db = genesisDb();
+    genesisBeginWriteTransaction($db);
+    try {
+        $space = genesisSharedSpaceAccess($spaceId, $userId);
+        if (!genesisSharedSpacePermission($space, 'inviteMembers')) throw new GenesisSharedAccessException('SHARED_SPACE_FORBIDDEN', 403);
+        genesisE2eeRequireLegacyInvitation('space', $spaceId);
+        $db->prepare('UPDATE shared_space_invitations SET revoked_at = :now WHERE id = :id
+            AND space_id = :space AND consumed_at IS NULL AND revoked_at IS NULL')->execute([
+                'now' => genesisNow(), 'id' => $invitationId, 'space' => $spaceId]);
+        $db->commit();
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
 }

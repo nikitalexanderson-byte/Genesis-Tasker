@@ -321,19 +321,27 @@ function genesisE2eeRequireLegacyUser(string $userId): void
 
 /** Constant qualified SQL identifiers only; callers never pass request fragments.
  * Filter before LIMIT so protected rows cannot starve unrelated legacy work. */
-function genesisE2eeLegacyAvailableSql(string $kind,string $resource): string
+function genesisE2eeLegacyAvailableSql(string $kind,string $resource,bool $includeChildProjects=false): string
 {
     if(!in_array($kind,['personal','project','space'],true)||!preg_match('/\A[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\z/D',$resource))
         throw new InvalidArgumentException('E2EE_INVALID_SCOPE_FILTER');
     $target="s.kind='$kind' AND s.resource_id=$resource";
     if($kind==='project')$target="(($target) OR (s.kind='space' AND s.resource_id=(SELECT e2ee_parent.space_id FROM shared_projects e2ee_parent WHERE e2ee_parent.id=$resource)))";
+    // Space invitations can add the recipient to the projects in that space.
+    if($kind==='space'&&$includeChildProjects)$target="(($target) OR (s.kind='project' AND s.resource_id IN (
+        SELECT e2ee_child.id FROM shared_projects e2ee_child WHERE e2ee_child.space_id=$resource)))";
     return "NOT EXISTS(SELECT 1 FROM e2ee_scopes s WHERE ($target) AND EXISTS(SELECT 1 FROM users WHERE id=s.owner_id)
       AND (s.state IN ('active','retirement') OR EXISTS(SELECT 1 FROM e2ee_migrations m WHERE m.scope_id=s.scope_id AND m.lease_until>=CAST(strftime('%s','now') AS INTEGER))))";
 }
-function genesisE2eeLegacyScopeBlocked(string $kind,string $resource): bool
+function genesisE2eeLegacyScopeBlocked(string $kind,string $resource,bool $includeChildProjects=false): bool
 {
-    $sql=genesisE2eeLegacyAvailableSql($kind,'e2ee_source.resource');
+    $sql=genesisE2eeLegacyAvailableSql($kind,'e2ee_source.resource',$includeChildProjects);
     $q=genesisDb()->prepare('SELECT '.$sql.' FROM (SELECT ? AS resource) e2ee_source');$q->execute([$resource]);$available=$q->fetchColumn();$q->closeCursor();return !$available;
+}
+
+function genesisE2eeRequireLegacyInvitation(string $kind,string $resource): void
+{
+    if(genesisE2eeLegacyScopeBlocked($kind,$resource,true))throw new DomainException('E2EE_UPGRADE_REQUIRED');
 }
 
 /** One deny boundary runs BEFORE route-specific handlers, including early restore routes. */

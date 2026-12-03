@@ -1291,6 +1291,7 @@ function genesisSharedInvite(string $userId, string $projectId, array $input,?st
     $ownsTransaction=!$db->inTransaction();if($ownsTransaction)genesisBeginWriteTransaction($db);
     try {
         genesisSharedRequireInvitationGrant($userId, $projectId, $role);
+        if ($preparedId === null) genesisE2eeRequireLegacyInvitation('project', $projectId);
         $db->prepare('UPDATE shared_invitations SET revoked_at = :now
             WHERE project_id = :project AND email = :email COLLATE NOCASE
             AND consumed_at IS NULL AND revoked_at IS NULL')->execute([
@@ -1314,16 +1315,19 @@ function genesisSharedInvite(string $userId, string $projectId, array $input,?st
 function genesisSharedInvitations(string $userId): array
 {
     $user = genesisSharedRequireEligible($userId);
-    $query = genesisDb()->prepare('SELECT i.id, i.role, i.expires_at AS expiresAt,
-        p.title AS projectTitle, s.title AS spaceTitle,
-        COALESCE(NULLIF(inviter.display_name, \'\'), inviter.email, \'Участник GENESIS\') AS inviterName
+    $projectAvailable = genesisE2eeLegacyAvailableSql('project', 'i.project_id');
+    $spaceAvailable = genesisE2eeLegacyAvailableSql('space', 'p.space_id');
+    $query = genesisDb()->prepare("SELECT i.id, i.role, i.expires_at AS expiresAt,
+        CASE WHEN $projectAvailable THEN p.title ELSE '' END AS projectTitle,
+        CASE WHEN $spaceAvailable THEN s.title ELSE 'GENESIS' END AS spaceTitle,
+        COALESCE(NULLIF(inviter.display_name, ''), inviter.email, 'Участник GENESIS') AS inviterName
         FROM shared_invitations i
         JOIN shared_projects p ON p.id = i.project_id AND p.archived_at IS NULL
         JOIN shared_spaces s ON s.id = p.space_id
         LEFT JOIN users inviter ON inviter.id = i.created_by
         WHERE i.email = :email COLLATE NOCASE AND i.consumed_at IS NULL
         AND i.revoked_at IS NULL AND i.expires_at > :now
-        ORDER BY i.created_at DESC LIMIT 100');
+        ORDER BY i.created_at DESC LIMIT 100");
     $query->execute(['email' => $user['email'], 'now' => genesisNow()]);
     return $query->fetchAll();
 }
@@ -1373,6 +1377,7 @@ function genesisSharedAcceptInvite(string $userId, array $input): array
         if (!$invite || !hash_equals(mb_strtolower((string)$invite['email']), mb_strtolower((string)$user['email']))) {
             throw new GenesisSharedAccessException('INVALID_INVITATION');
         }
+        genesisE2eeRequireLegacyInvitation('project', $invite['project_id']);
         genesisSharedRequireInvitationGrant((string)$invite['created_by'], (string)$invite['project_id'], (string)$invite['role']);
         $db->prepare('UPDATE users SET shared_projects_enabled = 1, updated_at = :now WHERE id = :user')
             ->execute(['now' => $now, 'user' => $userId]);
@@ -1582,15 +1587,25 @@ function genesisSharedMoveTask(string $userId, string $sourceProjectId, string $
 function genesisSharedRejectInvite(string $userId, string $id): void
 {
     $user = genesisSharedRequireEligible($userId);
-    $query = genesisDb()->prepare('SELECT i.project_id FROM shared_invitations i
-        WHERE i.id = :id AND i.email = :email COLLATE NOCASE AND i.consumed_at IS NULL
-        AND i.revoked_at IS NULL AND i.expires_at > :now');
-    $query->execute(['id' => $id, 'email' => $user['email'], 'now' => genesisNow()]);
-    $projectId = $query->fetchColumn();
-    if ($projectId === false) throw new GenesisSharedAccessException('INVALID_INVITATION');
-    genesisDb()->prepare('UPDATE shared_invitations SET revoked_at = :now WHERE id = :id AND revoked_at IS NULL')
-        ->execute(['now' => genesisNow(), 'id' => $id]);
-    genesisSharedAudit((string)$projectId, $userId, 'invitation.rejected', $id);
+    $db = genesisDb();
+    genesisBeginWriteTransaction($db);
+    try {
+        $query = $db->prepare('SELECT i.project_id FROM shared_invitations i
+            WHERE i.id = :id AND i.email = :email COLLATE NOCASE AND i.consumed_at IS NULL
+            AND i.revoked_at IS NULL AND i.expires_at > :now');
+        $query->execute(['id' => $id, 'email' => $user['email'], 'now' => genesisNow()]);
+        $projectId = $query->fetchColumn();
+        $query->closeCursor();
+        if ($projectId === false) throw new GenesisSharedAccessException('INVALID_INVITATION');
+        genesisE2eeRequireLegacyInvitation('project', $projectId);
+        $db->prepare('UPDATE shared_invitations SET revoked_at = :now WHERE id = :id AND revoked_at IS NULL')
+            ->execute(['now' => genesisNow(), 'id' => $id]);
+        genesisSharedAudit($projectId, $userId, 'invitation.rejected', $id);
+        $db->commit();
+    } catch (Throwable $error) {
+        $db->rollBack();
+        throw $error;
+    }
 }
 
 /** Legacy callers use the same recoverable delete contract as the HTTP endpoint. */
