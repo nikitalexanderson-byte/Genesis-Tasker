@@ -204,7 +204,15 @@ async function run(encoded:string){
         context:async()=>validateSharedLiveContext(await invoke('context')),
         workspaceFields:async spaceId=>await invoke('workspaceFields',{spaceId}) as {binding:SharedDomainBinding;versions:ProductVersion[]}|null,
         templateAccess:()=>invoke('templateAccess'),
-        openProtectedTemplate:(templateId,spaceId,revision,record)=>invoke('openProtectedTemplate',{templateId,spaceId,revision,record}),
+        openProtectedTemplates:async(entries,spaceId)=>{
+          const templateIds=[...new Set(entries.map(entry=>entry.templateId))];
+          const authorization=await invoke('authorizeProtectedTemplateBatch',{templateIds,spaceId});
+          exactKeys(authorization,['authorized']);
+          if(authorization.authorized!==true)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+          const details:unknown[]=[];
+          for(const entry of entries)details.push(await invoke('openProtectedTemplate',{...entry,spaceId}));
+          return details;
+        },
         localVersions:async()=>await invoke('localVersions') as import('../e2ee/shared-product.ts').PendingProductVersion[],
           history:async(entityId,before)=>await invoke('history',{entityId,before}) as {versions:ProductVersion[];origins:import('../e2ee/product-proofs.ts').VerifiedProductOrigin[];nextBefore:number|null},
           sourceTable:async table=>await invoke('sourceTable',{table}) as Record<string,unknown>[],

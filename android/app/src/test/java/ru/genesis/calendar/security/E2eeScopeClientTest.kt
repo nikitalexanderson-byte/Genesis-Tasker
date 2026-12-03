@@ -275,12 +275,18 @@ class E2eeScopeClientTest {
                 val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
                 if(command.getString("action")!="product-context")return f.read(packet)
                 val payload=command.getJSONObject("payload")
-                E2eeKeys.exact(payload,setOf("protocol","templateId"))
-                assertEquals(3,payload.getInt("protocol"))
-                assertEquals("template",payload.getString("templateId"))
+                val batch=payload.getInt("protocol")==4
+                if(batch){
+                    E2eeKeys.exact(payload,setOf("protocol","templateIds"))
+                    assertEquals("[\"template\"]",payload.getJSONArray("templateIds").toString())
+                }else{
+                    E2eeKeys.exact(payload,setOf("protocol","templateId"))
+                    assertEquals(3,payload.getInt("protocol"))
+                    assertEquals("template",payload.getString("templateId"))
+                }
                 return JSONObject().put("checkpointHash",command.get("checkpointHash"))
                     .put("directoryRevision",command.getLong("expectedRevision")+if(stale)1L else 0L)
-                    .put("templateSources",JSONObject(sources.toString()))
+                    .put("templateSources",if(batch)JSONArray(listOf(JSONObject(sources.toString())))else JSONObject(sources.toString()))
             }
         }
         val client=E2eeScopeClient(f.device,f.owner,f.scope,f.recovery.kit.getJSONObject("authority"),transport)
@@ -303,32 +309,44 @@ class E2eeScopeClientTest {
                 .put("deviceId",f.device.deviceId).put("operationId","synthetic-template-read"))
             val protectedContent=JSONObject().put("title","Synthetic template")
                 .put("manifest",JSONObject()).put("notices",JSONArray())
-            val plaintext=JSONObject().put("lineage",sources).put("content",protectedContent)
-                .toString().toByteArray(Charsets.UTF_8)
-            val raw=E2eeKeys.freshSecret()
-            val record=try{
-                val sealed=E2eeFiles.seal(E2eeEnvelope.importRoot(raw),f.device.keys().signing.private,
-                    envelopeContext,plaintext,"","application/json")
-                val recipient=E2eeKeys.RootRecipient(f.owner,templateScope,1,"template-key",f.device.deviceId)
-                val receivingKey=E2eeKeys.publicKeys(f.device.keys()).getString("receivingKey")
-                JSONObject().put("format","genesis-protected-shared-template-v1")
-                    .put("lineage",JSONObject(sources.toString()))
-                    .put("manifest",sealed.manifest.toJson()).put("chunks",JSONArray(sealed.chunks.map{it.toJson()}))
-                    .put("capsules",JSONArray(listOf(JSONObject().put("deviceId",f.device.deviceId)
-                        .put("capsule",E2eeKeys.sealRoot(raw,receivingKey,recipient)))))
-            }finally{raw.fill(0);plaintext.fill(0)}
-            val objectId="protected-template:fixture"
-            val bytes=record.toString().toByteArray(Charsets.UTF_8)
-            val reference=JSONObject().put("format","genesis-protected-shared-template-ref-v1")
-                .put("objectId",objectId).put("size",bytes.size)
-                .put("sha256",E2eeEnvelope.encode(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))
-            val outerContext=E2eeEnvelope.Context.fromJson(envelopeContext.toJson().put("scopeId",f.scope)
-                .put("objectId",objectId).put("keyId","root-one")
-                .put("operationId","synthetic-template-file"))
-            val outer=try{E2eeFiles.seal(E2eeEnvelope.importRoot(f.root),f.device.keys().signing.private,
-                outerContext,bytes,"","application/json")}finally{bytes.fill(0)}
-            f.objects["shared-project\u0000$objectId"]=outer.manifest
-            for(chunk in outer.chunks)f.objects["attachment\u0000${chunk.context.toJson().getString("objectId")}"]=chunk
+            fun referenceFor(content:JSONObject,eventId:String?=null):JSONObject{
+                val plaintext=JSONObject().put("lineage",sources).put("content",content)
+                    .toString().toByteArray(Charsets.UTF_8)
+                val keyId=if(eventId==null)"template-key" else "template-audit-key"
+                val context=E2eeEnvelope.Context.fromJson(envelopeContext.toJson().put("keyId",keyId)
+                    .put("objectId",if(eventId==null)templateScope else "template-audit:$eventId"))
+                val raw=E2eeKeys.freshSecret()
+                val record=try{
+                    val sealed=E2eeFiles.seal(E2eeEnvelope.importRoot(raw),f.device.keys().signing.private,
+                        context,plaintext,"","application/json")
+                    val recipient=E2eeKeys.RootRecipient(f.owner,templateScope,1,keyId,f.device.deviceId)
+                    val receivingKey=E2eeKeys.publicKeys(f.device.keys()).getString("receivingKey")
+                    JSONObject().put("format","genesis-protected-shared-template-v1")
+                        .put("lineage",JSONObject(sources.toString()))
+                        .put("manifest",sealed.manifest.toJson()).put("chunks",JSONArray(sealed.chunks.map{it.toJson()}))
+                        .put("capsules",JSONArray(listOf(JSONObject().put("deviceId",f.device.deviceId)
+                            .put("capsule",E2eeKeys.sealRoot(raw,receivingKey,recipient)))))
+                }finally{raw.fill(0);plaintext.fill(0)}
+                val objectId="protected-template:"+(eventId?:"fixture")
+                val bytes=record.toString().toByteArray(Charsets.UTF_8)
+                val reference=JSONObject().put("format","genesis-protected-shared-template-ref-v1")
+                    .put("objectId",objectId).put("size",bytes.size)
+                    .put("sha256",E2eeEnvelope.encode(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))
+                val outerContext=E2eeEnvelope.Context.fromJson(context.toJson().put("scopeId",f.scope)
+                    .put("objectId",objectId).put("keyId","root-one").put("operationId","synthetic-template-file"))
+                val outer=try{E2eeFiles.seal(E2eeEnvelope.importRoot(f.root),f.device.keys().signing.private,
+                    outerContext,bytes,"","application/json")}finally{bytes.fill(0)}
+                f.objects["shared-project\u0000$objectId"]=outer.manifest
+                for(chunk in outer.chunks)f.objects["attachment\u0000${chunk.context.toJson().getString("objectId")}"]=chunk
+                return reference
+            }
+            val reference=referenceFor(protectedContent)
+            val event=JSONObject().put("objectTitle","Synthetic historical title")
+            val auditReference=referenceFor(event,"event-one")
+            val batch=client.productTemplateReadBatch(f.owner,"space",listOf("template"))
+            assertTrue(E2eeProductJson.same(protectedContent,client.openProductProtectedTemplate(batch,"template",1,reference,null)))
+            assertTrue(E2eeProductJson.same(event,client.openProductProtectedTemplate(batch,"template",1,auditReference,"event-one")))
+            reject("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"){client.openProductProtectedTemplate(batch,"template",1,auditReference,"different-event")}
             val opened=client.openProductProtectedTemplate("template",f.owner,"space",1,reference)
             assertTrue(E2eeProductJson.same(protectedContent,opened))
             val changed=JSONObject(reference.toString()).put("sha256","A".repeat(43))

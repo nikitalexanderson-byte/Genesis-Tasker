@@ -9,6 +9,7 @@ import {generateDeviceKeys,freshSecret,publicDeviceKeys} from '../app/e2ee/keys.
 import {E2EE_SUITE,encodeE2eeBytes,importE2eeRoot,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import {decodeProtectedTemplatePayload,openProtectedTemplateAudit,openProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
+import {prepareTemplateMigrationPlan} from '../app/e2ee/protected-template-migration.ts';
 
 const encoder=new TextEncoder(),decode=value=>JSON.parse(new TextDecoder().decode(value));
 const paths=['personal','project','space'].flatMap(kind=>requiredPrivatePaths(kind).filter(path=>kind!=='personal'||path.id==='personal.local-work'));
@@ -90,15 +91,21 @@ test('a reviewed migration projects cross-project template content before serial
   manifest_json:JSON.stringify(manifest),source_notices_json:JSON.stringify(notices),revision:4});
  const before=structuredClone(f.remote),keys=await generateDeviceKeys();
  const deviceId='migration-device',requireCurrent=()=>{};
- const eligible={...await publicDeviceKeys(keys),deviceId,userId:f.target.ownerId,revoked:false};
+ const eligible={...await publicDeviceKeys(keys),deviceId,userId:f.target.ownerId,role:'owner',revoked:false};
  const devices=new Map([[deviceId,eligible]]);
  const library={scopeId:f.target.scopeId,resourceId:f.target.resourceId,ownerId:f.target.ownerId,
   kind:'project',devices,securityEpoch:1};
- const source={...library,resourceId:'source-project',scopeId:'project:source-project'};
+ const source={...library,resourceId:'source-project',scopeId:'project:source-project',state:'active'};
  const lineage={templateId:row.id,projectId:f.target.resourceId,spaceId:row.space_id,
   sourceProjectIds:[source.resourceId]};
- const plan={binding:{library,deviceId,signingKey:keys.signing.privateKey,requireCurrent},
-  sourceHash:f.context.sourceHash,lineages:new Map([[row.id,lineage]]),sources:new Map([[source.resourceId,source]])};
+ const inspection={binding:{library,deviceId,signingKey:keys.signing.privateKey,requireCurrent},
+  sourceHash:f.context.sourceHash,readLineages:async()=>[lineage]};
+ const plan=await prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async id=>{
+  assert.equal(id,source.resourceId);
+  return source;
+ }});
+ const revoked={...source,devices:new Map([[deviceId,{...eligible,revoked:true}]])};
+ await assert.rejects(prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async()=>revoked}),/E2EE_TEMPLATE_KEY_UNAVAILABLE/);
  const adapter=new RelationalPrivatePathSource(f.target,{assertCurrent:requireCurrent,capture:async()=>f.local,
   read:async()=>structuredClone(f.remote),templatePlan:plan});
  const captured=await adapter.captureLocal(),result=await adapter.reconcile(captured,[],f.context);

@@ -1,8 +1,8 @@
-import { E2EE_SUITE, type E2eeContext } from './envelope.ts';
+import { decodeE2eeBytes, E2EE_SUITE, type E2eeContext } from './envelope.ts';
 import type { VerifiedDirectory } from './directory.ts';
 import type { MigrationContent, MigrationSourceContext } from './migration.ts';
 import { parseLegacyMigrationJson } from './legacy-json.ts';
-import { encodeProtectedTemplatePayload, protectedTemplateObjectId, sealProtectedTemplateAudit,
+import { encodeProtectedTemplatePayload, protectedTemplateLineage, protectedTemplateObjectId, sealProtectedTemplateAudit,
   sealProtectedTemplateRecord, validateProtectedTemplateContent,
   type ProtectedTemplateLineage } from './protected-template-record.ts';
 import { validateSharedTemplateManifest } from './shared-domain-values.ts';
@@ -20,6 +20,43 @@ export type TemplateMigrationPlan = {
   lineages: ReadonlyMap<string, ProtectedTemplateLineage>;
   sources: ReadonlyMap<string, VerifiedDirectory>;
 };
+
+export async function prepareTemplateMigrationPlan(input: {
+  binding: Binding;
+  sourceHash: string;
+  readLineages: () => Promise<ProtectedTemplateLineage[]>;
+  openSourceDirectory: (projectId: string) => Promise<VerifiedDirectory>;
+}): Promise<TemplateMigrationPlan | undefined> {
+  const {binding,sourceHash}=input;
+  const {library,deviceId,requireCurrent}=binding;
+  requireCurrent();
+  decodeE2eeBytes(sourceHash,32).fill(0);
+  const own=library.devices.get(deviceId);
+  if(library.kind!=='project'||!own||own.revoked||own.userId!==library.ownerId||own.role!=='owner')
+    throw new Error('E2EE_OWNER_REQUIRED');
+  const reviewed=await input.readLineages();requireCurrent();
+  if(!reviewed.length)return undefined;
+  const lineages=new Map<string,ProtectedTemplateLineage>(),sourceIds=new Set<string>();
+  const spaceId=reviewed[0].spaceId;
+  for(const entry of reviewed){
+    const lineage=protectedTemplateLineage(entry);
+    if(lineage.projectId!==library.resourceId||lineage.spaceId!==spaceId||lineages.has(lineage.templateId))
+      throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+    lineages.set(lineage.templateId,lineage);
+    for(const id of lineage.sourceProjectIds)if(id!==library.resourceId)sourceIds.add(id);
+  }
+  const sources=new Map<string,VerifiedDirectory>();
+  for(const id of sourceIds){
+    const directory=await input.openSourceDirectory(id);requireCurrent();
+    const peer=directory.devices.get(deviceId);
+    if(directory.kind!=='project'||directory.state!=='active'||directory.resourceId!==id||
+      !peer||peer.revoked||peer.userId!==own.userId||peer.receivingKey!==own.receivingKey||peer.signingKey!==own.signingKey)
+      throw new Error('E2EE_TEMPLATE_KEY_UNAVAILABLE');
+    sources.set(id,directory);
+  }
+  return{binding:{...binding},sourceHash,lineages,sources};
+}
+
 type LegacyTemplateSource = {
   row: Readonly<Row>;
   lineage: ProtectedTemplateLineage;

@@ -494,13 +494,44 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     @Synchronized fun readBootstrapState(afterPart:Int=-1):JSONObject{check(afterPart in -1..4095){"E2EE_INVALID_LIMIT"};return readPacket("product-bootstrap-state",JSONObject().put("afterPart",if(afterPart == -1)JSONObject.NULL else afterPart))}
     @Synchronized fun readProductContext():JSONObject=readPacket("product-context",JSONObject().put("protocol",1))
     @Synchronized fun readProductTemplateAccess():JSONObject=readPacket("product-context",JSONObject().put("protocol",2))
+    internal class TemplateReadBatch(
+        val directory:E2eeDirectory.Verified,
+        val projectId:String,
+        val spaceId:String,
+        val sources:Map<String,List<String>>,
+    )
+    @Synchronized internal fun productTemplateReadBatch(projectId:String,spaceId:String,templateIds:List<String>):TemplateReadBatch{
+        E2eeKeys.technical(projectId);E2eeKeys.technical(spaceId)
+        check(templateIds.size in 1..10000&&templateIds.toSet().size==templateIds.size){"E2EE_SHARED_DOMAIN_INVALID"}
+        templateIds.forEach(E2eeKeys::technical)
+        val directory=current()
+        check(directory.kind=="project"&&directory.resourceId==projectId){"E2EE_SCOPE_BINDING_MISMATCH"}
+        val sources=linkedMapOf<String,List<String>>()
+        for(batch in templateIds.chunked(500)){
+            check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+            val response=readPacket("product-context",JSONObject().put("protocol",4).put("templateIds",JSONArray(batch)))
+            E2eeKeys.exact(response,setOf("templateSources","checkpointHash","directoryRevision"))
+            val rows=response.getJSONArray("templateSources")
+            check(rows.length()==batch.size){"E2EE_SHARED_DOMAIN_INVALID"}
+            batch.forEachIndexed{index,id->
+                val lineage=templateSourceIds(rows.getJSONObject(index),id,projectId,spaceId)
+                check(lineage.any{it!=projectId}){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+                sources[id]=lineage
+            }
+        }
+        check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+        return TemplateReadBatch(directory,projectId,spaceId,sources.toMap())
+    }
     @Synchronized fun readProductTemplateSources(templateId:String,projectId:String,spaceId:String):List<String>{
         listOf(templateId,projectId,spaceId).forEach(E2eeKeys::technical)
         val directory=current()
         check(directory.kind=="project"&&directory.resourceId==projectId){"E2EE_SCOPE_BINDING_MISMATCH"}
         val response=readPacket("product-context",JSONObject().put("protocol",3).put("templateId",templateId))
         E2eeKeys.exact(response,setOf("templateSources","checkpointHash","directoryRevision"))
-        val value=response.getJSONObject("templateSources")
+        check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+        return templateSourceIds(response.getJSONObject("templateSources"),templateId,projectId,spaceId)
+    }
+    private fun templateSourceIds(value:JSONObject,templateId:String,projectId:String,spaceId:String):List<String>{
         E2eeKeys.exact(value,setOf("templateId","projectId","spaceId","sourceProjectIds"))
         check(value.get("templateId")==templateId&&value.get("projectId")==projectId&&value.get("spaceId")==spaceId){
             "E2EE_SCOPE_BINDING_MISMATCH"
@@ -511,23 +542,38 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             E2eeKeys.technical(rows.get(index) as? String ?: error("E2EE_SHARED_DOMAIN_INVALID"))
         }
         check(sources.zipWithNext().all{(first,next)->first<next}){"E2EE_SHARED_DOMAIN_INVALID"}
-        check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
         return sources
     }
     @Synchronized fun openProductProtectedTemplate(templateId:String,projectId:String,spaceId:String,revision:Long,reference:JSONObject):JSONObject{
         check(revision>0){"E2EE_PROTECTED_TEMPLATE_INVALID"}
         val sources=readProductTemplateSources(templateId,projectId,spaceId)
         check(sources.any{it!=projectId}){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
-        val directory=current()
+        return openProtectedTemplateFile(templateId,projectId,spaceId,revision,reference,current(),sources,null)
+    }
+    @Synchronized internal fun openProductProtectedTemplate(
+        batch:TemplateReadBatch,templateId:String,revision:Long,reference:JSONObject,eventId:String?,
+    ):JSONObject?{
+        check(current()===batch.directory){"E2EE_DIRECTORY_CONFLICT"}
+        check(revision>0){"E2EE_PROTECTED_TEMPLATE_INVALID"}
+        val sources=batch.sources[templateId]?:error("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH")
+        return try{
+            openProtectedTemplateFile(templateId,batch.projectId,batch.spaceId,revision,reference,batch.directory,sources,eventId)
+        }catch(error:IllegalStateException){
+            if(eventId==null||error.message!="E2EE_TEMPLATE_KEY_UNAVAILABLE")throw error
+            null
+        }
+    }
+    private fun openProtectedTemplateFile(templateId:String,projectId:String,spaceId:String,revision:Long,
+        reference:JSONObject,directory:E2eeDirectory.Verified,sources:List<String>,eventId:String?):JSONObject{
         val lineage=JSONObject().put("templateId",templateId).put("projectId",projectId)
             .put("spaceId",spaceId).put("sourceProjectIds",JSONArray(sources))
         val objectId=E2eeProtectedTemplateRecord.objectId(reference)
-        val file=read("shared-project",objectId)?:error("E2EE_TEMPLATE_KEY_UNAVAILABLE")
+        val file=read("shared-project",objectId)?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
         val record=try{
             check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
             E2eeProtectedTemplateRecord.decode(reference,file)
         }finally{file.bytes.fill(0)}
-        return E2eeProtectedTemplateRecord.open(record,lineage,revision,directory,device){
+        return E2eeProtectedTemplateRecord.open(record,lineage,revision,directory,device,eventId){
             check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
         }
     }

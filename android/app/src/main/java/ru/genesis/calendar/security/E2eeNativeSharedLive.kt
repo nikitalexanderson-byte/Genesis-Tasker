@@ -61,7 +61,9 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
         }
         suspend fun execute(method:String,path:String,body:JSONObject,resumeId:String?=null):JSONObject{
             val heads=linkedMapOf<String,JSONObject>()
+            val templateAudits=mutableMapOf<String,JSONObject>()
             val verifiedSpaceId=AtomicReference<String>()
+            val templateRead=AtomicReference<E2eeScopeClient.TemplateReadBatch>()
             suspend fun call(name:String,payload:JSONObject):Any{current();return when(name){
                 "context"->{
                     E2eeKeys.exact(payload,emptySet())
@@ -75,30 +77,68 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
                     current();E2eeKeys.exact(response,setOf("templateAccess","checkpointHash","directoryRevision"))
                     response.getJSONObject("templateAccess")
                 }
-                "openProtectedTemplate"->{
-                    E2eeKeys.exact(payload,setOf("templateId","spaceId","revision","record"))
+                "authorizeProtectedTemplateBatch"->{
+                    E2eeKeys.exact(payload,setOf("templateIds","spaceId"))
                     check(!account.offline&&binding.scopeKind=="project"){"E2EE_ONLINE_REQUIRED"}
                     val spaceId=E2eeKeys.technical(payload.getString("spaceId"))
                     check(spaceId==verifiedSpaceId.get()){"E2EE_SCOPE_BINDING_MISMATCH"}
+                    val ids=payload.getJSONArray("templateIds")
+                    check(ids.length() in 1..10000){"E2EE_SHARED_DOMAIN_INVALID"}
+                    val templateIds=(0 until ids.length()).map{at->ids.get(at) as? String?:error("E2EE_SHARED_DOMAIN_INVALID")}
+                    val client=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client
+                    templateRead.set(client.productTemplateReadBatch(binding.resourceId,spaceId,templateIds))
+                    current();JSONObject().put("authorized",true)
+                }
+                "openProtectedTemplate"->{
+                    val fields=setOf("templateId","spaceId","revision","record")
+                    E2eeKeys.exact(payload,if(payload.has("eventId"))fields+"eventId" else fields)
+                    check(!account.offline&&binding.scopeKind=="project"){"E2EE_ONLINE_REQUIRED"}
+                    val spaceId=E2eeKeys.technical(payload.getString("spaceId"))
+                    val batch=templateRead.get()?:error("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH")
+                    check(spaceId==verifiedSpaceId.get()&&spaceId==batch.spaceId){"E2EE_SCOPE_BINDING_MISMATCH"}
                     val templateId=E2eeKeys.technical(payload.getString("templateId"))
                     val revision=E2eeCommands.integer(payload.get("revision"),1)
-                    val head=heads["template:$templateId"]?:error("E2EE_PRODUCT_ENTITY_MISSING")
-                    check(head.get("kind")=="template"&&!head.getBoolean("deleted")&&head.getLong("revision")==revision){
-                        "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+                    val eventId=if(payload.has("eventId"))E2eeKeys.technical(payload.getString("eventId"))else null
+                    val reference=if(eventId==null){
+                        val head=heads["template:$templateId"]?:error("E2EE_PRODUCT_ENTITY_MISSING")
+                        check(head.get("kind")=="template"&&!head.getBoolean("deleted")&&head.getLong("revision")==revision){
+                            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+                        }
+                        val stored=head.getJSONObject("body").getJSONObject("record")
+                        check(stored.get("space_id")==spaceId&&stored.get("project_id")==binding.resourceId){"E2EE_SCOPE_BINDING_MISMATCH"}
+                        JSONObject(stored.getString("manifest_json"))
+                    }else{
+                        val stored=templateAudits[eventId]?:error("E2EE_PRODUCT_ENTITY_MISSING")
+                        check(revision==1L&&stored.get("object_id")==templateId&&stored.get("project_id")==binding.resourceId){
+                            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+                        }
+                        JSONObject(stored.getString("details_json"))
                     }
-                    val stored=head.getJSONObject("body").getJSONObject("record")
-                    val reference=JSONObject(stored.getString("manifest_json"))
-                    check(stored.get("space_id")==spaceId&&stored.get("project_id")==binding.resourceId&&
-                        E2eeProductJson.same(reference,payload.getJSONObject("record"))){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+                    check(E2eeProductJson.same(reference,payload.getJSONObject("record"))){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
                     val client=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client
-                    client.openProductProtectedTemplate(templateId,binding.resourceId,spaceId,revision,reference)
-                        .also{current()}
+                    val opened=client.openProductProtectedTemplate(batch,templateId,revision,reference,eventId)
+                    current();opened?:JSONObject.NULL
                 }
                 "heads"->{E2eeKeys.exact(payload,emptySet());check(heads.isEmpty()){"E2EE_PRODUCT_INDEX_INVALID"};val (rows,bootstrapTaskIds)=records.product.versionSnapshot(account.offline);val ids=JSONArray();for(at in 0 until rows.length()){val row=rows.getJSONObject(at);val id=row.getString("entityId");check(heads.put(id,row)==null){"E2EE_PRODUCT_INDEX_INVALID"};ids.put(JSONObject().put("entityId",id).put("bootstrapTask",id in bootstrapTaskIds))};ids}
                 "version"->{E2eeKeys.exact(payload,setOf("entityId"));JSONObject((heads[payload.getString("entityId")]?:error("E2EE_PRODUCT_ENTITY_MISSING")).toString())}
                 "localVersions"->{E2eeKeys.exact(payload,emptySet());records.product.localVersions()}
                 "history"->{E2eeKeys.exact(payload,setOf("entityId","before"));check(!account.offline){"E2EE_ONLINE_REQUIRED"};records.product.history(payload.getString("entityId"),E2eeCommands.integer(payload.get("before"),1))}
-                "sourceTable"->{E2eeKeys.exact(payload,setOf("table"));check(payload.getString("table") in setOf("shared_audit_events","shared_mindmap_versions","shared_project_workflow_versions","shared_data_import_records","shared_automation_runs")){"E2EE_SOURCE_PATH_FORBIDDEN"};records.sourceTable(payload.getString("table"))}
+                "sourceTable"->{
+                    E2eeKeys.exact(payload,setOf("table"))
+                    val table=payload.getString("table")
+                    check(table in setOf("shared_audit_events","shared_mindmap_versions","shared_project_workflow_versions","shared_data_import_records","shared_automation_runs")){"E2EE_SOURCE_PATH_FORBIDDEN"}
+                    val rows=records.sourceTable(table)
+                    if(table=="shared_audit_events"){
+                        check(rows.length()<=10000){"E2EE_SHARED_QUERY_TOO_LARGE"}
+                        templateAudits.clear()
+                        for(at in 0 until rows.length()){
+                            val row=rows.getJSONObject(at)
+                            if(row.getString("action").startsWith("template."))
+                                check(templateAudits.put(row.getString("id"),row)==null){"E2EE_SHARED_DOMAIN_INVALID"}
+                        }
+                    }
+                    rows
+                }
                 "eventLoad"->{E2eeKeys.exact(payload,emptySet());eventStore.load()?.value?.getJSONArray("events")?:JSONObject.NULL}
                 "eventSave"->{E2eeKeys.exact(payload,setOf("events"));val old=eventStore.load();eventStore.save(JSONObject().put("scopeId",binding.scopeId).put("events",payload.getJSONArray("events")),old?.serial);JSONObject().put("saved",true)}
                 "completionProposals"->{E2eeKeys.exact(payload,emptySet());records.product.completionProposals()}

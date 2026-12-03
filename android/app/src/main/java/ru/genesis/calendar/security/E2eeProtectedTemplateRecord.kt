@@ -37,6 +37,7 @@ internal object E2eeProtectedTemplateRecord {
         revision: Long,
         directory: E2eeDirectory.Verified,
         device: E2eeScopeDevice,
+        eventId: String? = null,
         requireCurrent: () -> Unit,
     ): JSONObject {
         requireCurrent()
@@ -48,8 +49,9 @@ internal object E2eeProtectedTemplateRecord {
         val manifest = E2eeEnvelope.Envelope.fromJson(record.getJSONObject("manifest"))
         val context = manifest.context.toJson()
         val templateScope = "template:" + lineage.getString("templateId")
+        val objectId = eventId?.let { "template-audit:" + E2eeKeys.technical(it) } ?: templateScope
         val epoch = E2eeCommands.integer(context.get("cryptoEpoch"), 1)
-        check(context.get("scopeId") == templateScope && context.get("objectId") == templateScope &&
+        check(context.get("scopeId") == templateScope && context.get("objectId") == objectId &&
             context.get("domain") == "shared-project" && context.get("ownerId") == directory.ownerId &&
             E2eeCommands.integer(context.get("dataGeneration"), 1) == directory.generation &&
             E2eeCommands.integer(context.get("securityEpoch"), 1) <= directory.securityEpoch &&
@@ -99,6 +101,7 @@ internal object E2eeProtectedTemplateRecord {
                 "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
             }
             val content = value.getJSONObject("content")
+            if (eventId != null) return content
             E2eeKeys.exact(content, setOf("title", "manifest", "notices"))
             val title = content.get("title") as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID")
             check(title.isNotBlank() && title.length <= 2000 &&
