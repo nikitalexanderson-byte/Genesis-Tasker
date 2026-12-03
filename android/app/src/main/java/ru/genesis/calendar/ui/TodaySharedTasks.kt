@@ -24,6 +24,7 @@ internal fun TodaySharedTasks(reader: SharedTaskListReader, date: String,
     dropHighlighted: Boolean = false) {
     val scope = rememberCoroutineScope()
     val page = reader.pageState.value
+    val total = page?.optInt("total") ?: 0
     val rows = page?.optJSONArray("tasks")
     var taskFeedback by remember(date) { mutableStateOf<Pair<String, Boolean>?>(null) }
     val en = LocalGenesisLanguage.current == "en"
@@ -31,10 +32,10 @@ internal fun TodaySharedTasks(reader: SharedTaskListReader, date: String,
         try { if (more) reader.more() else reader.refresh() }
         catch (cancelled: CancellationException) { throw cancelled }
     } }
-    TodayTaskGroup("${genesisTranslate("Общие")} · ${page?.optInt("total") ?: 0}",
+    TodayTaskGroup("${genesisTranslate("Общие")} · $total",
         modifier.testTag("today-shared-tasks"), dropHighlighted = dropHighlighted) {
             if (reader.busy && page == null) WorkspaceLoadingLine(Modifier.fillMaxWidth())
-            else if (page != null && (page.optInt("total") == 0)) TodayTaskEmptyState("На сегодня задач нет")
+            else if (total == 0 && reader.error.isBlank()) TodayTaskEmptyState()
             for (index in 0 until (rows?.length() ?: 0)) {
                 val row = rows!!.getJSONObject(index)
                 if (row.optString("dueDate") != date) continue
