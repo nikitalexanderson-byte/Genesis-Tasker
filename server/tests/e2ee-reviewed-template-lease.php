@@ -134,6 +134,10 @@ try {
     storeCheck($rosters===[$template=>hash('sha256',genesisE2eeCanonical([
         ['deviceId'=>'device-a','userId'=>$owner],['deviceId'=>$recipientDevice,'userId'=>$recipient]
     ]))]);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,[$library],[])===$rosters);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,[],[$space])===$rosters);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,[$foreign,$library],[$space])===$rosters);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,['unrelated-project'],['unrelated-space'])===[]);
     storeReject(fn()=>genesisE2eeApplyAclRows($db,$remove),'E2EE_TEMPLATE_REKEY_REQUIRED');
     storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);
     storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',

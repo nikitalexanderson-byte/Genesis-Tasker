@@ -21,16 +21,21 @@ function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array 
 {
     if (!$projects && !$spaces) return [];
     $affected = $db->prepare(<<<'SQL'
-        WITH projects(id) AS (SELECT value FROM json_each(?)), spaces(id) AS (SELECT value FROM json_each(?))
+        WITH projects(id) AS (
+            SELECT value FROM json_each(?)
+            UNION
+            SELECT p.id FROM json_each(?) space JOIN shared_projects p ON p.space_id=space.value
+        ), affected_templates(id) AS (
+            SELECT t.id FROM projects p JOIN shared_templates t ON t.project_id=p.id
+            UNION
+            SELECT x.template_id FROM projects p JOIN shared_template_sources x ON x.project_id=p.id
+        )
         SELECT t.id, p.id AS library_id, s.scope_id
-        FROM shared_templates t
+        FROM affected_templates affected
+        JOIN shared_templates t ON t.id=affected.id
         JOIN shared_projects p ON p.id=t.project_id
         JOIN e2ee_scopes s ON s.kind='project' AND s.resource_id=p.id AND s.state IN ('active','retirement')
         WHERE EXISTS (SELECT 1 FROM shared_template_sources x WHERE x.template_id=t.id AND x.project_id<>p.id)
-          AND (p.id IN (SELECT id FROM projects) OR p.space_id IN (SELECT id FROM spaces)
-            OR EXISTS (SELECT 1 FROM shared_template_sources x JOIN shared_projects origin ON origin.id=x.project_id
-                WHERE x.template_id=t.id AND (origin.id IN (SELECT id FROM projects)
-                  OR origin.space_id IN (SELECT id FROM spaces))))
         ORDER BY t.id LIMIT 10001
         SQL);
     $affected->execute([genesisE2eeJson($projects), genesisE2eeJson($spaces)]);
