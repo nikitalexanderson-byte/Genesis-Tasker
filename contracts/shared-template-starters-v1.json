@@ -1,0 +1,702 @@
+[
+    {
+        "id": "system:event",
+        "title": "Мероприятие",
+        "kind": "project",
+        "revision": 1,
+        "deleted": false,
+        "system": true,
+        "canEdit": false,
+        "spaceId": null,
+        "projectId": null,
+        "ownerId": null,
+        "projectCount": 1,
+        "taskCount": 3,
+        "updatedAt": null,
+        "manifest": {
+            "schemaVersion": 1,
+            "kind": "project",
+            "calendarMode": "profane",
+            "calendarContext": {
+                "version": 2,
+                "timeZone": "Europe/Moscow",
+                "gregorianYearStart": "january"
+            },
+            "projects": [
+                {
+                    "key": "project",
+                    "parentKey": null,
+                    "title": "Мероприятие",
+                    "description": "Программа, участники и проверка готовности.",
+                    "layout": "list",
+                    "kind": "project",
+                    "statuses": [
+                        {
+                            "key": "open",
+                            "title": "Подготовка",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "progress",
+                            "title": "В работе",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "done",
+                            "title": "Готово",
+                            "isDone": true,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 2,
+                            "visibleTaskCount": 5
+                        }
+                    ],
+                    "categories": [],
+                    "boardStatusKey": null,
+                    "labelKeys": [],
+                    "tags": []
+                }
+            ],
+            "labels": [],
+            "fields": [],
+            "tasks": [
+                {
+                    "key": "task-0",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Подготовить программу",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 0,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [
+                        {
+                            "key": "checklist",
+                            "title": "Готовность",
+                            "items": [
+                                {
+                                    "key": "criteria",
+                                    "title": "Согласовать критерии готовности",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                },
+                                {
+                                    "key": "materials",
+                                    "title": "Проверить материалы",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                }
+                            ]
+                        }
+                    ],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-1",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Пригласить участников",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 1,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-2",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Провести мероприятие",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 2,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                }
+            ]
+        },
+        "notices": []
+    },
+    {
+        "id": "system:publication",
+        "title": "Публикация",
+        "kind": "task",
+        "revision": 1,
+        "deleted": false,
+        "system": true,
+        "canEdit": false,
+        "spaceId": null,
+        "projectId": null,
+        "ownerId": null,
+        "projectCount": 1,
+        "taskCount": 3,
+        "updatedAt": null,
+        "manifest": {
+            "schemaVersion": 1,
+            "kind": "task",
+            "calendarMode": "profane",
+            "calendarContext": {
+                "version": 2,
+                "timeZone": "Europe/Moscow",
+                "gregorianYearStart": "january"
+            },
+            "projects": [
+                {
+                    "key": "project",
+                    "parentKey": null,
+                    "title": "Публикация",
+                    "description": "От замысла до опубликованного материала.",
+                    "layout": "list",
+                    "kind": "project",
+                    "statuses": [
+                        {
+                            "key": "open",
+                            "title": "Подготовка",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "progress",
+                            "title": "В работе",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "done",
+                            "title": "Готово",
+                            "isDone": true,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 2,
+                            "visibleTaskCount": 5
+                        }
+                    ],
+                    "categories": [],
+                    "boardStatusKey": null,
+                    "labelKeys": [],
+                    "tags": []
+                }
+            ],
+            "labels": [],
+            "fields": [],
+            "tasks": [
+                {
+                    "key": "task-0",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Подготовить публикацию",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 2,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [
+                        {
+                            "key": "checklist",
+                            "title": "Готовность",
+                            "items": [
+                                {
+                                    "key": "criteria",
+                                    "title": "Согласовать критерии готовности",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                },
+                                {
+                                    "key": "materials",
+                                    "title": "Проверить материалы",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                }
+                            ]
+                        }
+                    ],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-1",
+                    "projectKey": "project",
+                    "parentKey": "task-0",
+                    "title": "Написать текст",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 1,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-2",
+                    "projectKey": "project",
+                    "parentKey": "task-0",
+                    "title": "Опубликовать материал",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 2,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                }
+            ]
+        },
+        "notices": []
+    },
+    {
+        "id": "system:launch",
+        "title": "Запуск проекта",
+        "kind": "project",
+        "revision": 1,
+        "deleted": false,
+        "system": true,
+        "canEdit": false,
+        "spaceId": null,
+        "projectId": null,
+        "ownerId": null,
+        "projectCount": 1,
+        "taskCount": 3,
+        "updatedAt": null,
+        "manifest": {
+            "schemaVersion": 1,
+            "kind": "project",
+            "calendarMode": "profane",
+            "calendarContext": {
+                "version": 2,
+                "timeZone": "Europe/Moscow",
+                "gregorianYearStart": "january"
+            },
+            "projects": [
+                {
+                    "key": "project",
+                    "parentKey": null,
+                    "title": "Запуск проекта",
+                    "description": "План, подготовка и запуск проекта.",
+                    "layout": "list",
+                    "kind": "project",
+                    "statuses": [
+                        {
+                            "key": "open",
+                            "title": "Подготовка",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "progress",
+                            "title": "В работе",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "done",
+                            "title": "Готово",
+                            "isDone": true,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 2,
+                            "visibleTaskCount": 5
+                        }
+                    ],
+                    "categories": [],
+                    "boardStatusKey": null,
+                    "labelKeys": [],
+                    "tags": []
+                }
+            ],
+            "labels": [],
+            "fields": [],
+            "tasks": [
+                {
+                    "key": "task-0",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Согласовать план",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 0,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [
+                        {
+                            "key": "checklist",
+                            "title": "Готовность",
+                            "items": [
+                                {
+                                    "key": "criteria",
+                                    "title": "Согласовать критерии готовности",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                },
+                                {
+                                    "key": "materials",
+                                    "title": "Проверить материалы",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                }
+                            ]
+                        }
+                    ],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-1",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Подготовить запуск",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 1,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-2",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Проверить результат",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 2,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                }
+            ]
+        },
+        "notices": []
+    },
+    {
+        "id": "system:control",
+        "title": "Проверка и контроль",
+        "kind": "task",
+        "revision": 1,
+        "deleted": false,
+        "system": true,
+        "canEdit": false,
+        "spaceId": null,
+        "projectId": null,
+        "ownerId": null,
+        "projectCount": 1,
+        "taskCount": 3,
+        "updatedAt": null,
+        "manifest": {
+            "schemaVersion": 1,
+            "kind": "task",
+            "calendarMode": "profane",
+            "calendarContext": {
+                "version": 2,
+                "timeZone": "Europe/Moscow",
+                "gregorianYearStart": "january"
+            },
+            "projects": [
+                {
+                    "key": "project",
+                    "parentKey": null,
+                    "title": "Проверка и контроль",
+                    "description": "Проверьте критерии и зафиксируйте результат.",
+                    "layout": "list",
+                    "kind": "project",
+                    "statuses": [
+                        {
+                            "key": "open",
+                            "title": "Подготовка",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "progress",
+                            "title": "В работе",
+                            "isDone": false,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 0,
+                            "visibleTaskCount": 0
+                        },
+                        {
+                            "key": "done",
+                            "title": "Готово",
+                            "isDone": true,
+                            "color": "#2d6c68",
+                            "taskTitleLines": 2,
+                            "visibleTaskCount": 5
+                        }
+                    ],
+                    "categories": [],
+                    "boardStatusKey": null,
+                    "labelKeys": [],
+                    "tags": []
+                }
+            ],
+            "labels": [],
+            "fields": [],
+            "tasks": [
+                {
+                    "key": "task-0",
+                    "projectKey": "project",
+                    "parentKey": null,
+                    "title": "Провести проверку",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 2,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [
+                        {
+                            "key": "checklist",
+                            "title": "Готовность",
+                            "items": [
+                                {
+                                    "key": "criteria",
+                                    "title": "Согласовать критерии готовности",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                },
+                                {
+                                    "key": "materials",
+                                    "title": "Проверить материалы",
+                                    "assigneeId": null,
+                                    "due": null,
+                                    "linkedTaskKey": null
+                                }
+                            ]
+                        }
+                    ],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-1",
+                    "projectKey": "project",
+                    "parentKey": "task-0",
+                    "title": "Проверить критерии",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 1,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                },
+                {
+                    "key": "task-2",
+                    "projectKey": "project",
+                    "parentKey": "task-0",
+                    "title": "Зафиксировать результат",
+                    "description": "",
+                    "entryType": "task",
+                    "statusKey": "open",
+                    "categoryKey": null,
+                    "priority": 0,
+                    "tags": [],
+                    "assigneeId": null,
+                    "approvalRequired": false,
+                    "approverIds": [],
+                    "labelKeys": [],
+                    "dependsOnKeys": [],
+                    "due": {
+                        "amount": 2,
+                        "unit": "day"
+                    },
+                    "start": null,
+                    "startTime": null,
+                    "endTime": null,
+                    "checklists": [],
+                    "customValues": {},
+                    "storyPoints": null,
+                    "estimateHours": null
+                }
+            ]
+        },
+        "notices": []
+    }
+]

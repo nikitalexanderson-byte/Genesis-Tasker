@@ -493,6 +493,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     @Synchronized fun readStoicheionState():JSONObject=readPacket("stoicheion-state",JSONObject().put("protocol",1))
     @Synchronized fun readBootstrapState(afterPart:Int=-1):JSONObject{check(afterPart in -1..4095){"E2EE_INVALID_LIMIT"};return readPacket("product-bootstrap-state",JSONObject().put("afterPart",if(afterPart == -1)JSONObject.NULL else afterPart))}
     @Synchronized fun readProductContext():JSONObject=readPacket("product-context",JSONObject().put("protocol",1))
+    @Synchronized fun readProductTemplateAccess():JSONObject=readPacket("product-context",JSONObject().put("protocol",2))
     @Synchronized fun readTransitionCandidates():JSONObject=readPacket("resource-transition-candidates",JSONObject().put("protocol",1))
     /** Proposed routing only: no consent, journal advancement or trust grant. */
     @Synchronized fun readProjectCreationPreview(resourceId:String,input:JSONObject):JSONObject{

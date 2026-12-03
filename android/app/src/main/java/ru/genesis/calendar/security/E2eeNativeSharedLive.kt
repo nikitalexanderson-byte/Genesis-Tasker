@@ -68,6 +68,13 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
                     readContext().also{verifiedSpaceId.set(E2eeKeys.technical(it.getString("spaceId")))}
                 }
                 "workspaceFields"->workspaceFields(payload,verifiedSpaceId.get())
+                "templateAccess"->{
+                    E2eeKeys.exact(payload,emptySet())
+                    check(!account.offline&&binding.scopeKind=="project"){"E2EE_ONLINE_REQUIRED"}
+                    val response=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client.readProductTemplateAccess()
+                    current();E2eeKeys.exact(response,setOf("templateAccess","checkpointHash","directoryRevision"))
+                    response.getJSONObject("templateAccess")
+                }
                 "heads"->{E2eeKeys.exact(payload,emptySet());check(heads.isEmpty()){"E2EE_PRODUCT_INDEX_INVALID"};val (rows,bootstrapTaskIds)=records.product.versionSnapshot(account.offline);val ids=JSONArray();for(at in 0 until rows.length()){val row=rows.getJSONObject(at);val id=row.getString("entityId");check(heads.put(id,row)==null){"E2EE_PRODUCT_INDEX_INVALID"};ids.put(JSONObject().put("entityId",id).put("bootstrapTask",id in bootstrapTaskIds))};ids}
                 "version"->{E2eeKeys.exact(payload,setOf("entityId"));JSONObject((heads[payload.getString("entityId")]?:error("E2EE_PRODUCT_ENTITY_MISSING")).toString())}
                 "localVersions"->{E2eeKeys.exact(payload,emptySet());records.product.localVersions()}
@@ -195,6 +202,8 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
         current();val uri=Uri.parse(path);val parts=uri.pathSegments;check(parts.firstOrNull()=="shared"){"E2EE_SHARED_REQUEST_INVALID"};val query=uri.encodedQuery?.let{"?$it"}?:"";val input=body?.let{JSONObject(it.toString())}?:JSONObject()
         if(parts.getOrNull(1)=="bulk")return@withLock bulk(method,path,input)
         if(parts.getOrNull(1)=="invitations"){val recipient=E2eeInvitationRecipient(account,::current);if(method=="GET"&&parts.size==2)return@withLock JSONObject().put("invitations",recipient.list());if(method=="POST"&&parts.size==3){if(parts[2]=="accept"){E2eeKeys.exact(input,setOf("id"));return@withLock recipient.respond(E2eeKeys.technical(input.getString("id")),true)};E2eeKeys.exact(input,emptySet());return@withLock recipient.respond(E2eeKeys.technical(parts[2]),false)};error("E2EE_SHARED_OPERATION_REVIEW_REQUIRED")}
+        if(method=="GET"&&(parts.size==4&&parts[1]=="spaces"&&parts[3]=="templates"||parts.size==3&&parts[1]=="templates"))
+            return@withLock aggregate(method,path,input)
         if(parts.getOrNull(1) in setOf("views","overview","inbox","notifications")||parts.getOrNull(1)=="spaces"&&(parts.getOrNull(3)=="mindmaps"||parts.getOrNull(3)=="ui"&&parts.size==4)||parts.size==6&&parts[1]=="projects"&&parts[3]=="tasks"&&parts[5] in setOf("read","watch")||method=="GET"&&(parts.size==2&&parts[1]=="tasks"||parts.size==4&&parts[1]=="spaces"&&parts[3]=="search"))return@withLock aggregate(method,path,input)
         if(method=="GET"&&parts.getOrNull(1)=="tasks"&&(parts.size==4&&parts[3]=="image"||parts.size==5&&parts[3]=="attachments")){
             for(binding in bindings())if(binding.getString("kind")=="project"){val live=open("project",binding.getString("resourceId"));val entities=live.records.index()
