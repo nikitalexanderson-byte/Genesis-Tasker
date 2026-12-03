@@ -467,6 +467,7 @@ export class E2eeScopeClient {
   async readStoicheionState():Promise<unknown>{return this.#readPacket('stoicheion-state',{protocol:1});}
   async readBootstrapState(afterPart=-1){if(!Number.isInteger(afterPart)||afterPart< -1||afterPart>4095)throw new Error('E2EE_INVALID_LIMIT');return this.#readPacket('product-bootstrap-state',{afterPart:afterPart===-1?null:afterPart});}
   async readProductContext(){return this.#readPacket('product-context',{protocol:1});}
+  async readProductTemplateAccess(){return this.#readPacket('product-context',{protocol:2});}
   async readTransitionCandidates(){return this.#readPacket('resource-transition-candidates',{protocol:1});}
   /** Routing proposal only. The UI must separately obtain explicit consent,
    * and the creation journal must independently verify its pinned anchors. */

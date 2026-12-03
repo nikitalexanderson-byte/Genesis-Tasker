@@ -24,6 +24,28 @@ function genesisE2eeProductContext(PDO $db,string $actor,array $scope):array
     }
     return ['ownerId'=>$scope['owner_id'],'spaceId'=>$spaceId,'role'=>$project?$project['member_role']:$space['member_role'],'spaceRole'=>$space['member_role'],'permissions'=>$permissions,'members'=>$members,'invitations'=>$invitations];
 }
+
+/** The private catalogue uses these technical denials to retain source-project ACLs. */
+function genesisE2eeProductTemplateAccess(PDO $db,string $actor,array $scope):array
+{
+    genesisSharedRequireEnabled($actor);
+    if($scope['kind']!=='project'||$scope['state']!=='active')throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    $project=genesisSharedProjectAccess($scope['resource_id'],$actor,'read',true);
+    $query=$db->prepare("SELECT DISTINCT t.id
+        FROM shared_templates t JOIN shared_template_sources r ON r.template_id=t.id
+        WHERE t.project_id=? AND t.space_id=? AND NOT EXISTS(
+            SELECT 1 FROM shared_projects p
+            JOIN shared_project_members pm ON pm.project_id=p.id AND pm.user_id=?
+            JOIN shared_space_members sm ON sm.space_id=p.space_id AND sm.user_id=pm.user_id
+            WHERE p.id=r.project_id AND NOT EXISTS(
+                SELECT 1 FROM shared_trash tr WHERE tr.kind='project' AND tr.object_id=p.id)
+        ) ORDER BY t.id LIMIT 10001");
+    $query->execute([$scope['resource_id'],$project['space_id'],$actor]);
+    $blocked=$query->fetchAll(PDO::FETCH_COLUMN);
+    if(count($blocked)>10000)throw new GenesisResourceLimitException(413,'E2EE_PRODUCT_CONTEXT_TOO_LARGE');
+    return ['spaceId'=>$project['space_id'],'blockedTemplateIds'=>$blocked];
+}
+
 function genesisE2eeProductDomain(string $kind): string
 {
     return match($kind){'comment','project-comment'=>'shared-comment','mindmap'=>'mindmap','file'=>'attachment',default=>'shared-project'};

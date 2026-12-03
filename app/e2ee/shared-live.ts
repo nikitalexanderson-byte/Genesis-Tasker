@@ -16,7 +16,8 @@ import {sharedInvitationService,verifySharedInvitationResult,type SharedInvitati
 import {membershipOperationForSharedRequest} from './membership-operation-request.ts';
 import type {MembershipOperation} from './membership-operation-plan.ts';
 import {SharedClientExecution} from './shared-client-execution.ts';
-import {privateAutomationDefinition} from './shared-execution-values.ts';
+import {privateAutomationDefinition,privateAutomationTemplateIds} from './shared-execution-values.ts';
+import {sharedTemplateSummary} from './shared-template-catalog.ts';
 
 type ObjectValue=Record<string,unknown>;
 export type SharedLiveContext={ownerId:string;spaceId:string;role:string;spaceRole:string;permissions:Record<string,boolean>;members:ObjectValue[];invitations:ObjectValue[]};
@@ -28,6 +29,7 @@ export interface SharedLivePorts{
  binding:SharedDomainBinding;actorId:string;online:boolean;current:()=>void;
  context:()=>Promise<SharedLiveContext>;versions:()=>Promise<ProductVersion[]|ProductVersionSnapshot>;
  workspaceFields?:(spaceId:string)=>Promise<{binding:SharedDomainBinding;versions:ProductVersion[]}|null>;
+ templateAccess?:()=>Promise<unknown>;
  localVersions?:()=>Promise<PendingProductVersion[]>;
  history?:(entityId:string,before:number)=>Promise<{versions:ProductVersion[];origins:VerifiedProductOrigin[];nextBefore:number|null}>;
  sourceTable?:(table:string)=>Promise<ObjectValue[]>;
@@ -150,7 +152,9 @@ export class SharedLiveModel{
   if(body.kind==='comment'){result.mentionIds=(body.related.shared_comment_mentions??[]).map(row=>row.user_id);result.authorName=String(context.members.find(member=>member.userId===source.author_id)?.displayName??'');}
   if(body.kind==='project')result.labelIds=(body.related.shared_project_labels??[]).map(row=>row.label_id);
   if(body.kind==='mindmap')result.document=parse(source.content);
-  if(body.kind==='template')Object.assign(result,{manifest:parse(source.manifest_json),notices:parse(source.source_notices_json),deleted:source.deleted_at!==null,system:false,canEdit:context.permissions.manageProjects});
+  if(body.kind==='template')Object.assign(result,{manifest:parse(source.manifest_json),notices:parse(source.source_notices_json),deleted:source.deleted_at!==null,system:false,
+   canEdit:context.permissions.editTasks&&(source.owner_id===this.ports.actorId||context.permissions.manageProjects),
+   libraryPermissions:structuredClone(context.permissions)});
   if(body.kind==='sprint'){const content=parse(source.content_json);object(content);Object.assign(result,content);}
   if(body.kind==='view')Object.assign(result,{definition:parse(source.payload),invalid:false,canEdit:source.owner_id===this.ports.actorId||context.permissions.manageProjects});
   if(body.kind==='category'&&body.table==='shared_member_categories')result.permissions=parse(source.permissions_json);
@@ -178,6 +182,41 @@ export class SharedLiveModel{
   const rows=fields.map(row=>this.#row(row,context));
   if(new Set(rows.map(row=>row.id)).size!==rows.length)throw new Error('E2EE_SHARED_DOMAIN_INVALID');
   return rows.sort((left,right)=>Number(left.position)-Number(right.position)||String(left.id).localeCompare(String(right.id),'en'));
+ }
+ #requireTemplateProject(versions:ProductVersion[],context:SharedLiveContext){
+  const binding=this.ports.binding;
+  if(binding.kind!=='project')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  const root=plain(this.#find(versions,'project',binding.resourceId));
+  if(root.record.space_id!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+ }
+ async #authorizedTemplates(versions:ProductVersion[],context:SharedLiveContext,ids:ReadonlySet<string>|null){
+  if(ids?.size===0)return[];
+  const found=versions.filter(row=>!row.deleted&&row.kind==='template'&&(!ids||ids.has(String(plain(row).record.id))));
+  if(!found.length)return[];
+  this.#requireTemplateProject(versions,context);
+  if(!this.ports.online||!this.ports.templateAccess)throw new Error('E2EE_ONLINE_REQUIRED');
+  const access=await this.ports.templateAccess();this.ports.current();
+  exactKeys(access,['spaceId','blockedTemplateIds']);
+  if(access.spaceId!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  if(!Array.isArray(access.blockedTemplateIds)||access.blockedTemplateIds.length>10000||new Set(access.blockedTemplateIds).size!==access.blockedTemplateIds.length)throw new Error('E2EE_SHARED_DOMAIN_INVALID');
+  for(const id of access.blockedTemplateIds)assertTechnical(id);
+  const blocked=new Set(access.blockedTemplateIds);
+  return found.filter(row=>!blocked.has(plain(row).record.id))
+   .map(row=>{const {record}=plain(row);if(record.space_id!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');return this.#row(row,context);});
+ }
+ async #templateRead(url:URL,segments:string[],versions:ProductVersion[],context:SharedLiveContext){
+  this.#requireTemplateProject(versions,context);
+  const expectedSpace=url.searchParams.get('spaceId');
+  if(segments[1]==='catalog'&&expectedSpace!==null&&expectedSpace!==context.spaceId)return{spaceId:context.spaceId,templates:[]};
+  if(expectedSpace!==null&&expectedSpace!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  const matchingId=segments[1]==='catalog'?url.searchParams.get('id'):segments[1];
+  if(matchingId!=null)assertTechnical(matchingId);
+  const catalog=segments[1]===undefined||segments[1]==='catalog';
+  const templates=await this.#authorizedTemplates(versions,context,matchingId===null||matchingId===undefined?null:new Set([matchingId]));
+  if(catalog)return{spaceId:context.spaceId,templates:templates.map(sharedTemplateSummary)};
+  const template=templates.find(row=>row.id===segments[1]&&(url.searchParams.get('deleted')==='true'||row.deleted===false));
+  if(!template)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');
+  return{template};
  }
  async #fingerprint(versions:ProductVersion[],input:unknown){const bytes=new TextEncoder().encode(JSON.stringify({scopeId:this.ports.binding.scopeId,versions:[...versions].sort((a,b)=>a.entityId<b.entityId?-1:a.entityId>b.entityId?1:0),input}));
   try{return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)));}finally{bytes.fill(0);}}
@@ -503,7 +542,8 @@ export class SharedLiveModel{
    const fields=await this.#customFieldDefinitions(versions,context,url.searchParams.get('spaceId'));
    return{fields:url.searchParams.get('archived')==='true'?fields:fields.filter(row=>!row.archived)};
   }
-  const collections:Record<string,[ProductKind,string?]>={statuses:['status'],categories:['category','shared_project_categories'],labels:['label'],comments:['project-comment'],mindmaps:['mindmap'],'project-categories':['category','shared_space_project_categories'],'member-categories':['category','shared_member_categories'],'custom-fields':['custom-field'],templates:['template'],views:['view']};
+  if(segments[0]==='templates'&&segments.length<=2)return this.#templateRead(url,segments,versions,context);
+  const collections:Record<string,[ProductKind,string?]>={statuses:['status'],categories:['category','shared_project_categories'],labels:['label'],comments:['project-comment'],mindmaps:['mindmap'],'project-categories':['category','shared_space_project_categories'],'member-categories':['category','shared_member_categories'],'custom-fields':['custom-field'],views:['view']};
   if(Object.hasOwn(collections,segments[0])){const [kind,table]=collections[segments[0]],rows=list(kind,table);return segments[1]?{[kind]:rows.find(row=>row.id===segments[1])??(()=>{throw new Error('E2EE_PRODUCT_ENTITY_MISSING');})()}:{[segments[0]==='project-categories'||segments[0]==='member-categories'?'categories':segments[0]]:rows};}
   throw new Error('E2EE_SHARED_OPERATION_REVIEW_REQUIRED');
  }
@@ -518,7 +558,7 @@ export class SharedLiveModel{
    if(Object.hasOwn(input,name))value=input[name];row[key]=value as SharedContentRecord[string];
   }return row;
  }
- #execution(context:SharedLiveContext,versions:ProductVersion[],bootstrapTaskIds:ReadonlySet<string>=new Set()):SharedClientExecution{return new SharedClientExecution({binding:this.ports.binding,actorId:this.ports.actorId,context,versions,bootstrapTaskIds,row:version=>this.#taskOrRow(version,versions,context),body:(kind,table,record)=>this.#body(kind,table,record),newRecord:(table,input,time,id)=>this.#newRecord(table,input,context,time,id),history:this.ports.history,customFields:()=>this.#customFieldDefinitions(versions,context),task:(input,id,expected,request,rows)=>this.#prepare({...request,method:expected===null?'POST':'PATCH',path:expected===null?'tasks':`tasks/${id}`,body:input},{context,versions:rows,bootstrapTaskIds},expected===null?id??undefined:undefined)});}
+ #execution(context:SharedLiveContext,versions:ProductVersion[],bootstrapTaskIds:ReadonlySet<string>=new Set()):SharedClientExecution{return new SharedClientExecution({binding:this.ports.binding,actorId:this.ports.actorId,context,versions,bootstrapTaskIds,row:version=>this.#taskOrRow(version,versions,context),body:(kind,table,record)=>this.#body(kind,table,record),newRecord:(table,input,time,id)=>this.#newRecord(table,input,context,time,id),history:this.ports.history,customFields:()=>this.#customFieldDefinitions(versions,context),templates:ids=>this.#authorizedTemplates(versions,context,ids),task:(input,id,expected,request,rows)=>this.#prepare({...request,method:expected===null?'POST':'PATCH',path:expected===null?'tasks':`tasks/${id}`,body:input},{context,versions:rows,bootstrapTaskIds},expected===null?id??undefined:undefined)});}
  #taskOrRow(version:ProductVersion,versions:ProductVersion[],context:SharedLiveContext){return version.kind==='task'?this.#task(version,versions,context):this.#row(version,context);}
  async #prepare(request:SavedRequest,observed?:SharedReadSnapshot,forcedTaskId?:string):Promise<{edits:ProductEdit[];result:ObjectValue}>{
   const {context,versions,bootstrapTaskIds}=observed??await this.#snapshot(),parts=request.path.split('?')[0].split('/').filter(Boolean),input=request.body,edits:ProductEdit[]=[];let output:ObjectValue;
@@ -647,7 +687,8 @@ export class SharedLiveModel{
   if(kind==='automation'){
    if(create){body.record.enabled=body.record.enabled??0;body.record.deleted_at=null;body.record.owner_id=input.ownerId as string??this.ports.actorId;}
    assertTechnical(body.record.owner_id);if(!context.members.some(row=>row.userId===body.record.owner_id))throw new Error('INVALID_ASSIGNEE');
-   body.record.definition_json=JSON.stringify(privateAutomationDefinition(parse(body.record.definition_json),{projectId:this.ports.binding.resourceId,members:context.members,statuses:versions.filter(v=>!v.deleted&&v.kind==='status').map(v=>this.#row(v,context)),labels:versions.filter(v=>!v.deleted&&v.kind==='label').map(v=>this.#row(v,context)),fields:await this.#customFieldDefinitions(versions,context),templates:versions.filter(v=>!v.deleted&&v.kind==='template').map(v=>this.#row(v,context))}));
+   const definition=parse(body.record.definition_json);
+   body.record.definition_json=JSON.stringify(privateAutomationDefinition(definition,{projectId:this.ports.binding.resourceId,members:context.members,statuses:versions.filter(v=>!v.deleted&&v.kind==='status').map(v=>this.#row(v,context)),labels:versions.filter(v=>!v.deleted&&v.kind==='label').map(v=>this.#row(v,context)),fields:await this.#customFieldDefinitions(versions,context),templates:await this.#authorizedTemplates(versions,context,privateAutomationTemplateIds(definition))}));
   }
   if(kind==='template'){
    const manifest=parse(body.record.manifest_json);object(manifest);if(!Array.isArray(manifest.projects)||!Array.isArray(manifest.tasks))throw new Error('E2EE_SHARED_DOMAIN_INVALID');body.record.kind=manifest.kind as string;body.record.project_count=manifest.projects.length;body.record.task_count=manifest.tasks.length;

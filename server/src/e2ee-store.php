@@ -595,7 +595,12 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
         return ['history'=>['ownerId'=>$actor,'readFlags'=>(object)$flags,'watching'=>(object)$watch],'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     if($c['action']==='product-context'){
-        genesisE2eeReadPayload($c['payload']);require_once __DIR__.'/e2ee-product.php';
+        require_once __DIR__.'/e2ee-product.php';
+        if(($c['payload']['protocol']??null)===2){
+            genesisE2eeExactFields($c['payload'],['protocol']);
+            return ['templateAccess'=>genesisE2eeProductTemplateAccess(genesisDb(),$actor,$scope),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        }
+        genesisE2eeReadPayload($c['payload']);
         return ['context'=>genesisE2eeProductContext(genesisDb(),$actor,$scope),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     if($c['action']==='product-bootstrap-state'){

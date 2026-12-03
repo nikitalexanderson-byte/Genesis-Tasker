@@ -7,7 +7,7 @@ $config=genesisConfig();$ciDirectory=getenv('GENESIS_LOCAL_CI_DIR')?:getenv('GEN
 $browser=$config['app_url']==='http://127.0.0.1:4338'&&basename($config['db_path'])==='improvements-test.sqlite';
 $ci=$config['app_url']==='https://localhost.invalid'&&is_string($ciDirectory)&&$ciDirectory!==''&&str_replace('\\','/',$config['db_path'])===str_replace('\\','/',$ciDirectory).'/genesis.sqlite';
 if(!$browser&&!$ci)throw new RuntimeException('Non-fixture refused.');
-foreach(['repository','google','shared-projects','shared-google','template-apply'] as $module)require_once __DIR__.'/../src/'.$module.'.php';
+foreach(['repository','google','shared-projects','shared-google','template-apply','e2ee-product'] as $module)require_once __DIR__.'/../src/'.$module.'.php';
 function taCheck(bool $ok,string $message):void{if(!$ok)throw new RuntimeException($message);}
 function taReject(callable $action,string $code):void{try{$action();}catch(InvalidArgumentException|GenesisSharedAccessException $e){taCheck($e->getMessage()===$code,'Unexpected '.$e->getMessage().' instead of '.$code);return;}throw new RuntimeException('Expected '.$code);}
 $db=genesisDb();$user=null;$spaceId=null;$member=null;
@@ -124,6 +124,16 @@ try{
     $db->prepare('INSERT INTO shared_task_approvals(id,task_id,user_id) VALUES(?,?,NULL)')->execute([genesisUuid(),$result['taskIds']['parent']]);
     $former=genesisSharedSaveTemplate($user,$spaceId,$library['id'],['operationId'=>genesisUuid(),'title'=>'Former approver policy','sourceProjectId'=>$result['rootProjectId'],'sourceTaskId'=>$result['taskIds']['parent'],
         'capture'=>['calendarMode'=>'profane','calendarContext'=>$context,'anchorDate'=>'2026-10-18']]);
+    genesisBeginWriteTransaction($db);
+    $scope=['kind'=>'project','state'=>'active','resource_id'=>$library['id']];
+    $db->prepare("INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,'viewer',?)")
+        ->execute([$library['id'],$member,genesisNow()]);
+    $denied=genesisE2eeProductTemplateAccess($db,$member,$scope);
+    taCheck($denied===['spaceId'=>$spaceId,'blockedTemplateIds'=>[$former['id']]],'The encrypted template catalogue exposed a template from an inaccessible source project');
+    $db->prepare("INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,'viewer',?)")
+        ->execute([$result['rootProjectId'],$member,genesisNow()]);
+    taCheck(genesisE2eeProductTemplateAccess($db,$member,$scope)['blockedTemplateIds']===[],'The encrypted catalogue failed to restore a template after admitting its source project');
+    $db->rollBack();
     $formerOptions=['spaceId'=>$spaceId,'projectId'=>$result['rootProjectId'],'anchorDate'=>'2026-10-18'];$formerPreview=genesisSharedPreviewTemplate($user,$former['id'],$formerOptions);
     taCheck(!$formerPreview['canApply']&&in_array('TEMPLATE_APPROVERS_REQUIRED',array_column($formerPreview['blockers'],'code'),true),'A partly deleted approval list silently weakened the completion policy');
     $omitted=genesisSharedPreviewTemplate($user,$former['id'],[...$formerOptions,'include'=>['approvals'=>false]]);taCheck($omitted['canApply'],'Explicit approval exclusion did not resolve missing former approver');

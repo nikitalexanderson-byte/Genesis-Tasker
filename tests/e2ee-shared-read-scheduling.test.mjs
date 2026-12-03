@@ -5,6 +5,7 @@ import {SharedLiveModel} from '../app/e2ee/shared-live.ts';
 import {SharedClientExecution} from '../app/e2ee/shared-client-execution.ts';
 import {sharedBodyMetadata,sharedBodyParent,sharedRecordKey} from '../app/e2ee/shared-domain.ts';
 import {SharedAggregateModel,seedPersonalSharedLayouts,validatePersonalSharedState} from '../app/e2ee/shared-aggregate.ts';
+import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import sourceCatalogue from '../contracts/e2ee/private-path-sources-v1.json' with {type:'json'};
 
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return{promise,resolve};};
@@ -252,6 +253,48 @@ function aggregateFixture(){
   personal:{read:async()=>view(),write:async value=>{document=validatePersonalSharedState(structuredClone(value),'owner');writes++;return view();},flush:async()=>view(),resolve:async()=>{throw Error('Unexpected conflict');}}};
  return{ports,model:new SharedAggregateModel(ports),document:()=>structuredClone(document),writes:()=>writes,seedReads:()=>seedReads};
 }
+
+test('an encrypted workspace template library keeps its response contract and refuses blocked sources',async()=>{
+ const fixture=liveFixture();
+ const aggregate=aggregateFixture();
+ function version(kind,table,values){
+  const columns=sourceCatalogue.tables.find(row=>row.table===table).columns;
+  const record={...Object.fromEntries(columns.map(key=>[key,null])),revision:1,...values};
+  const body={format:'genesis-shared-record-v1',kind,scopeId:binding.scopeId,scopeKind:binding.kind,
+   resourceId:binding.resourceId,table,record,related:{},execution:'live'};
+  return{protocol:1,scopeId:binding.scopeId,entityId:sharedRecordKey(kind,record),kind,revision:1,
+   parentId:sharedBodyParent(body),metadata:sharedBodyMetadata(body),deleted:false,body};
+ }
+ const root=version('project','shared_projects',{id:'project',space_id:'space',title:'Project',tags_json:'[]',
+  kind:'project',layout:'board',is_inbox:0});
+ const {manifest}=sharedPublicTemplateStarters('ru')[1];
+ const template=(id,title,deleted_at=null)=>version('template','shared_templates',{id,title,owner_id:'owner',
+  project_id:'project',space_id:'space',kind:'task',project_count:1,task_count:3,deleted_at,updated_at:'2026-12-03T10:00:00Z',
+  manifest_json:JSON.stringify(manifest),source_notices_json:'[]'});
+ fixture.ports.versions=async()=>[root,template('kept','Kept template'),template('blocked','Blocked template'),
+  template('archived','Archived template','2026-12-03T10:00:00Z')];
+ fixture.ports.context=async()=>({...structuredClone(context),members:[{userId:'owner',displayName:'Owner'}]});
+ fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:['blocked']});
+ aggregate.ports.request=(_scope,method,path)=>fixture.model.request(method,path);
+ const list='/shared/spaces/space/templates?language=en&deleted=';
+ const page=await aggregate.model.request('GET',list+'false');
+ assert.deepEqual(page.templates.map(row=>row.id),['kept']);
+ assert.deepEqual([page.total,page.hasMore,page.nextCursor],[1,false,null]);
+ assert.equal(page.systemTemplates.length,4);
+ assert.equal(page.systemTemplates[1].id,'system:publication');
+ assert.notEqual(page.systemTemplates[1].title,sharedPublicTemplateStarters('ru')[1].title);
+ assert.equal(Object.hasOwn(page.templates[0],'manifest'),false);
+ const retained=await aggregate.model.request('GET','/shared/templates/kept?language=en&deleted=false');
+ assert.deepEqual(retained.template.manifest,manifest);
+ assert.deepEqual((await aggregate.model.request('GET',list+'true')).templates.map(row=>row.id),['archived']);
+ await assert.rejects(aggregate.model.request('GET','/shared/templates/blocked'),/E2EE_PRODUCT_ENTITY_MISSING/);
+ await assert.rejects(fixture.model.request('POST','automations/preview',{ownerId:'owner',taskId:'task',definition:{
+  schemaVersion:1,trigger:{type:'created'},conditions:[],actions:[{type:'createTemplate',templateId:'blocked'}],
+  calendarMode:'profane',calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}}}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+ await assert.rejects(aggregate.model.request('GET','/shared/spaces/foreign/templates'),/E2EE_SHARED_SCOPE_FORBIDDEN/);
+ fixture.ports.templateAccess=async()=>({spaceId:'foreign',blockedTemplateIds:[]});
+ await assert.rejects(aggregate.model.request('GET',list+'false'),/E2EE_SCOPE_BINDING_MISMATCH/);
+});
 
 test('independent shared queries overlap while an intervening write remains a barrier',{timeout:5000},async()=>{
  const f=aggregateFixture(),both=deferred(),release=deferred();let calls=0,bindings=0;
