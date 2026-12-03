@@ -273,6 +273,7 @@ test('an encrypted workspace template library keeps its response contract and re
   manifest_json:JSON.stringify(manifest),source_notices_json:'[]'});
  fixture.ports.versions=async()=>[root,template('kept','Kept template'),template('blocked','Blocked template'),
   template('archived','Archived template','2026-12-03T10:00:00Z')];
+ fixture.ports.context=async()=>({...structuredClone(context),members:[{userId:'owner',displayName:'Owner'}]});
  fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:['blocked']});
  aggregate.ports.request=(_scope,method,path)=>fixture.model.request(method,path);
  const list='/shared/spaces/space/templates?language=en&deleted=';
@@ -287,6 +288,9 @@ test('an encrypted workspace template library keeps its response contract and re
  assert.deepEqual(retained.template.manifest,manifest);
  assert.deepEqual((await aggregate.model.request('GET',list+'true')).templates.map(row=>row.id),['archived']);
  await assert.rejects(aggregate.model.request('GET','/shared/templates/blocked'),/E2EE_PRODUCT_ENTITY_MISSING/);
+ await assert.rejects(fixture.model.request('POST','automations/preview',{ownerId:'owner',taskId:'task',definition:{
+  schemaVersion:1,trigger:{type:'created'},conditions:[],actions:[{type:'createTemplate',templateId:'blocked'}],
+  calendarMode:'profane',calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}}}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
  await assert.rejects(aggregate.model.request('GET','/shared/spaces/foreign/templates'),/E2EE_SHARED_SCOPE_FORBIDDEN/);
  fixture.ports.templateAccess=async()=>({spaceId:'foreign',blockedTemplateIds:[]});
  await assert.rejects(aggregate.model.request('GET',list+'false'),/E2EE_SCOPE_BINDING_MISMATCH/);
