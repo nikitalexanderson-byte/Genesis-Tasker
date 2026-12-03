@@ -698,6 +698,9 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
             'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     genesisE2eeExactFields($c['payload'],$c['action']==='get'?['domain','objectId']:['domain','after','limit']);
+    if (!in_array($scope['state'], ['active','retirement'], true)) {
+        genesisE2eeRequireTemplateMigrationBoundary(genesisDb(), $scope);
+    }
     if (!in_array($c['payload']['domain'],GENESIS_E2EE_DOMAINS,true)) genesisE2eeInvalid();
     $single=$c['action']==='get';$after=$single?genesisE2eeIdentifier($c['payload']['objectId']):$c['payload']['after']; if ($after!=='') genesisE2eeIdentifier($after);
     $limit=$single?1:genesisE2eeInteger($c['payload']['limit'],1); if ($limit>50) genesisE2eeInvalid();

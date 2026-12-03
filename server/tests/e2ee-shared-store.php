@@ -56,6 +56,10 @@ $db->prepare('INSERT INTO e2ee_migrations(scope_id,migration_id,device_id,source
 $db->prepare("UPDATE e2ee_scopes SET state='uploading' WHERE scope_id=?")->execute([$scopeId]);
 storeReject(fn()=>genesisE2eeExecute($owner,storePut('template-migration-shadow',0,[
     'migrationId'=>'earlier-template-migration','fence'=>1],'shared-project'),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('get',[
+    'domain'=>'shared-project','objectId'=>'template-migration-shadow']),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('read',[
+    'domain'=>'shared-project','after'=>'','limit'=>1]),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
 storeCheck(genesisE2eeRow($db,'SELECT 1 FROM e2ee_objects WHERE scope_id=?',[$scopeId])===false);
 genesisE2eeExecute($owner,storeCommand('migration-cancel',['migrationId'=>'earlier-template-migration','fence'=>1]),$session);
 storeCheck(genesisE2eeScope($owner,$scopeId)['state']==='preparing');
