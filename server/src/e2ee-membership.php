@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/e2ee-membership-hash.php';
+require_once __DIR__.'/e2ee-template-membership.php';
 
 function genesisE2eeAclBindings(): WeakMap {static $bindings;return $bindings??=new WeakMap();}
 function genesisE2eeAclRow(mixed $value): mixed
@@ -89,13 +90,30 @@ function genesisE2eeMembershipScopes(PDO $db,array $prepared): array
 function genesisE2eeApplyAclRows(PDO $db,array $rows): void
 {
     $bindings=genesisE2eeAclBindings();if(isset($bindings[$db]))throw new LogicException('E2EE_ACL_CONTEXT_NESTED');$permitted=[];
+    $templateRosters=genesisE2eeTemplateMembershipRosters($db,$rows);
     foreach($rows as $row){$verb=$row['after']===null?'DELETE':($row['before']===null?'INSERT':'UPDATE');$permitted[genesisE2eeAclPermitKey($row['table'],$verb,$row['before'],$row['after'])]=true;}
+    if($templateRosters){
+        if(!$db->inTransaction())throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
+        $db->exec('SAVEPOINT e2ee_template_membership_guard');
+    }
     $bindings[$db]=$permitted;
     try{foreach($rows as $row){$table=$row['table'];$after=$row['after'];
         if($after===null)$db->prepare('DELETE FROM "'.$table.'" WHERE '.$row['where'])->execute($row['parameters']);
         elseif($row['before']===null){$names=array_keys($after);$db->prepare('INSERT INTO "'.$table.'"("'.implode('","',$names).'") VALUES('.implode(',',array_fill(0,count($names),'?')).')')->execute(array_values($after));}
         else{$fields=array_values(array_diff(array_keys($after),$row['keys']));$db->prepare('UPDATE "'.$table.'" SET '.implode(',',array_map(static fn(string $field):string=>'"'.$field.'"=?',$fields)).' WHERE '.$row['where'])->execute([...array_map(static fn(string $field)=>$after[$field],$fields),...$row['parameters']]);}
-    }}finally{unset($bindings[$db]);}
+    }
+        if($templateRosters){
+            if($templateRosters!==genesisE2eeTemplateMembershipRosters($db,$rows))
+                throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
+            $db->exec('RELEASE e2ee_template_membership_guard');
+        }
+    }catch(Throwable $error){
+        if($templateRosters){
+            $db->exec('ROLLBACK TO e2ee_template_membership_guard');
+            $db->exec('RELEASE e2ee_template_membership_guard');
+        }
+        throw $error;
+    }finally{unset($bindings[$db]);}
 }
 /** Relayed owner signatures authorize a specific complete membership change.
  * Every affected scope rotates under the same SQLite writer transaction. */

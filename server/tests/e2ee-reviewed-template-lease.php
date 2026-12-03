@@ -98,3 +98,68 @@ storeCheck($execute('migration-cancel',['migrationId'=>$lease['migrationId'],'fe
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('get',$shadow),$session),'E2EE_MIGRATION_FENCED');
 $db->prepare('UPDATE shared_templates SET title=? WHERE id=?')->execute(['Synthetic title after cancellation',$template]);
 echo "PASS reviewed template source, signed staging lease, stale directory and device refusal, resume, cutover fence, cancellation.\n";
+
+// Model an active protected library to exercise membership after a future cutover.
+require_once dirname(__DIR__).'/src/e2ee-membership.php';
+$recipient='reviewed-template-recipient';
+$recipientDevice='recipient-template-device';
+$db->prepare("INSERT INTO users(id,google_sub,email,display_name,subscription_plan,subscription_valid_until,shared_projects_enabled,created_at,updated_at)
+    VALUES(?,?,?,'Synthetic recipient','business','2035-01-01T00:00:00Z',1,?,?)")
+    ->execute([$recipient,$recipient,$recipient.'@example.invalid',$now,$now]);
+$spaceGrant=['table'=>'shared_space_members','key'=>['space_id'=>$space,'user_id'=>$recipient],
+    'expectedHash'=>'absent','after'=>['role'=>'member','can_organize_tasks'=>0,'all_projects'=>1,'permissions_json'=>null,
+        'member_category_id'=>null,'project_access_restricted'=>0,'project_access_revision'=>1]];
+$aclChange=static function(string $project, ?array $after) use($db,$recipient):array {
+    $table='shared_project_members';
+    $before=genesisE2eeRow($db,'SELECT * FROM shared_project_members WHERE project_id=? AND user_id=?',[$project,$recipient]);
+    return ['table'=>$table,'key'=>['project_id'=>$project,'user_id'=>$recipient],
+        'expectedHash'=>genesisE2eeAclBeforeHash($before,genesisE2eeAclSpec($table)),'after'=>$after];
+};
+genesisBeginWriteTransaction($db);
+genesisE2eeApplyAclRows($db,genesisE2eeAclChanges($db,$owner,[
+    $spaceGrant,$aclChange($library,['role'=>'viewer']),$aclChange($foreign,['role'=>'viewer'])])['rows']);
+$db->commit();
+$recipientKeys=storePair();
+$addDevice=$db->prepare("INSERT INTO e2ee_devices VALUES(?,?,?,'reader',?,?,?,0,?)");
+foreach([$libraryScope,$foreignScope] as $sharedScope){
+    $addDevice->execute([$sharedScope,$recipientDevice,$recipient,$recipientKeys['signingKey'],
+        $recipientKeys['receivingKey'],genesisE2eeJson(storeCapsule($recipientKeys)),$now]);
+}
+$db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$libraryScope]);
+genesisBeginWriteTransaction($db);
+try {
+    genesisE2eeApplyAclRows($db,genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,['role'=>'commenter'])])['rows']);
+    $remove=genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,null)])['rows'];
+    $rosters=genesisE2eeTemplateMembershipRosters($db,$remove);
+    storeCheck($rosters===[$template=>hash('sha256',genesisE2eeCanonical([
+        ['deviceId'=>'device-a','userId'=>$owner],['deviceId'=>$recipientDevice,'userId'=>$recipient]
+    ]))]);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,[$library],[])===$rosters);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,[],[$space])===$rosters);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,[$foreign,$library],[$space])===$rosters);
+    storeCheck(genesisE2eeTemplateRostersForResources($db,['unrelated-project'],['unrelated-space'])===[]);
+    storeReject(fn()=>genesisE2eeApplyAclRows($db,$remove),'E2EE_TEMPLATE_REKEY_REQUIRED');
+    storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);
+    storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',
+        [$foreign,$recipient])['role']==='commenter');
+} finally {
+    $db->rollBack();
+}
+storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',
+    [$foreign,$recipient])['role']==='viewer');
+$scopeId=$foreignScope;
+$beforeRotate=genesisE2eeScope($owner,$scopeId);
+$retired=genesisE2eeManifest($db,$beforeRotate);
+$rotate=storeCommand('rotate',['revokedDeviceIds'=>[$recipientDevice],'cryptoEpoch'=>2,'securityEpoch'=>2,'keyId'=>'synthetic-next-origin-root',
+    'capsules'=>[['deviceId'=>'device-a','capsule'=>storeCapsule($device)]],'recoveryCapsule'=>storeCapsule($authority),
+    'retiredManifestHash'=>$retired['manifestHash'],'retiredObjectCount'=>$retired['objectCount']]);
+storeReject(fn()=>genesisE2eeExecute($owner,$rotate,$session),'E2EE_TEMPLATE_REKEY_REQUIRED');
+storeCheck(genesisE2eeScope($owner,$scopeId)['checkpoint_hash']===$beforeRotate['checkpoint_hash']);
+storeCheck((int)genesisE2eeRow($db,'SELECT revoked FROM e2ee_devices WHERE scope_id=? AND device_id=?',
+    [$foreignScope,$recipientDevice])['revoked']===0);
+$sameRecipients=$rotate['command']['payload'];
+$sameRecipients['revokedDeviceIds']=[];
+$sameRecipients['capsules'][]=['deviceId'=>$recipientDevice,'capsule'=>storeCapsule($recipientKeys)];
+$rotated=$execute('rotate',$sameRecipients);
+storeCheck($rotated['cryptoEpoch']===2 && $rotated['signInRequired']===false);
+echo "PASS template recipient changes in an origin require rekey even when the library ACL is unchanged.\n";

@@ -210,6 +210,11 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
         if ($c['securityEpoch'] !== (int)$scope['security_epoch']) throw new DomainException('E2EE_STALE_EPOCH');
         if ($c['expectedRevision'] !== (int)$scope['directory_revision']) throw new DomainException('E2EE_DIRECTORY_CONFLICT');
         if (!hash_equals($scope['checkpoint_hash'],$c['checkpointHash'])) throw new DomainException('E2EE_CHECKPOINT_MISMATCH');
+        $templateRosters=[];
+        if($scope['kind']==='project' && in_array($c['action'],['enroll','rotate','rotate-membership'],true)){
+            require_once __DIR__.'/e2ee-template-membership.php';
+            $templateRosters=genesisE2eeTemplateRostersForResources($db,[$scope['resource_id']],[]);
+        }
         $p = $c['payload'];
         if ($c['action'] === 'enroll') {
             // The submitter is the candidate session; approval may be signed by a different trusted device.
@@ -375,6 +380,8 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             genesisE2eeAccess($actor,$scope['kind'],$scope['resource_id'],'manage');
             $result=genesisE2eeMigrationCommand($db,$scope,$c,$packet);
         } else throw new InvalidArgumentException('E2EE_UNKNOWN_ACTION');
+        if($templateRosters && $templateRosters!==genesisE2eeTemplateRostersForResources($db,[$scope['resource_id']],[]))
+            throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
         $db->prepare('INSERT INTO e2ee_receipts VALUES(?,?,?,?)')->execute([$c['scopeId'],$c['operationId'],$fingerprint,genesisE2eeJson($result)]);
         if($owns)$db->commit(); return $result;
     } catch (Throwable $error) { if ($owns&&$db->inTransaction()) $db->rollBack(); throw $error; }
