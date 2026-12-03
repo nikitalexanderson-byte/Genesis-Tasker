@@ -7,6 +7,7 @@ import {normalizeLanguage} from './i18n';
 import {useBackupCopy} from './use-backup-copy';
 import {useDataTransferGuard} from './FeatureAccessContext';
 import {requirePrivateAccount,subscribePrivateAccount} from './e2ee/product-session';
+import {holdPrivateSharedSecurityPanel} from './private-membership-ui';
 
 /** Reuses the existing independently keyed backup format. The recovery key is
  * never included in the file, storage, queue, analytics or a network request. */
@@ -15,7 +16,11 @@ export function PrivateContentExport({owner,language,capture,label,deliver,deliv
  const running=useRef(false),generation=useRef(0);
  useEffect(()=>{const clear=()=>{generation.current++;setKey('');setSaved(false);setConsent(false);setError('');},hide=()=>{if(document.visibilityState!=='visible')clear();};const unsubscribe=subscribePrivateAccount(clear);document.addEventListener('visibilitychange',hide);return()=>{generation.current++;unsubscribe();document.removeEventListener('visibilitychange',hide);};},[owner]);
  const save=async()=>{if(running.current||!saved||!consent||!key.trim()||!transfer.check())return;running.current=true;setBusy(true);setError('');
-  const token=generation.current;let url:string|undefined;try{const account=requirePrivateAccount(owner),payload=await capture();account.requireOpen();
+  const token=generation.current;let url:string|undefined;try{
+   const account=requirePrivateAccount(owner),resume=holdPrivateSharedSecurityPanel();
+   let payload:BackupPayload;
+   try{payload=await capture();}finally{resume();}
+   account.requireOpen();
    if(payload.ownerId!==owner||payload.billingEvidence!==null)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
    const file=await sealBackup(payload,key.trim());account.requireOpen();if(token!==generation.current||requirePrivateAccount(owner)!==account||!transfer.check())throw new Error('E2EE_ACCOUNT_CHANGED');
    if(deliver){await deliver(file,payload);account.requireOpen();if(token!==generation.current||requirePrivateAccount(owner)!==account)throw new Error('E2EE_ACCOUNT_CHANGED');setKey('');setSaved(false);return;}

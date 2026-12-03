@@ -108,8 +108,16 @@ export class SharedLiveModel{
   this.#completion=this.ports.completionProposals?await this.ports.completionProposals():[];this.ports.current();
   return{context,versions:overlayPendingSharedVersions(this.ports.binding,versions,local),bootstrapTaskIds};
  }
+ #automationRule(version:ProductVersion,context:SharedLiveContext,withDefinition=true):ObjectValue{
+  const value=plain(version).record;
+  return {id:value.id,projectId:value.project_id,ownerId:value.owner_id,title:value.title,
+   enabled:value.enabled===1,revision:version.revision,deleted:value.deleted_at!==null,
+   canManage:context.permissions.manageProjects,createdAt:value.created_at,updatedAt:value.updated_at,
+   ...(withDefinition?{definition:parse(value.definition_json)}:{})};
+ }
  #row(version:ProductVersion,context:SharedLiveContext):ObjectValue{
   const body=plain(version),source=body.record,result:ObjectValue={};
+  if(body.kind==='automation')return this.#automationRule(version,context);
   for(const [key,value]of Object.entries(source)){
    if(key.endsWith('_json')){result[camel(key.slice(0,-5))]=value===null?null:parse(value);}
    else if(key!=='content'&&key!=='payload'&&key!=='file')result[camel(key)]=value;
@@ -135,7 +143,6 @@ export class SharedLiveModel{
   if(body.kind==='comment'){result.mentionIds=(body.related.shared_comment_mentions??[]).map(row=>row.user_id);result.authorName=String(context.members.find(member=>member.userId===source.author_id)?.displayName??'');}
   if(body.kind==='project')result.labelIds=(body.related.shared_project_labels??[]).map(row=>row.label_id);
   if(body.kind==='mindmap')result.document=parse(source.content);
-  if(body.kind==='automation')Object.assign(result,{definition:parse(source.definition_json),enabled:source.enabled===1,deleted:source.deleted_at!==null,canManage:context.permissions.manageProjects,workerCompletedAt:null});
   if(body.kind==='template')Object.assign(result,{manifest:parse(source.manifest_json),notices:parse(source.source_notices_json),deleted:source.deleted_at!==null,system:false,canEdit:context.permissions.manageProjects});
   if(body.kind==='custom-field'){const definition=parse(source.definition_json);object(definition);Object.assign(result,definition,{required:source.required===1,showCard:source.show_card===1,showList:source.show_list===1,archived:source.archived_at!==null});}
   if(body.kind==='sprint'){const content=parse(source.content_json);object(content);Object.assign(result,content);}
@@ -442,9 +449,17 @@ export class SharedLiveModel{
    const sprints=list('sprint');for(const id of ['backlog',...sprints.map(row=>String(row.id))]){const rows=tasks.filter(row=>(row.sprintId??'backlog')===id);totals[id]=summarize(rows);byAssignee[id]=Object.fromEntries([...new Set(rows.map(row=>String(row.assigneeId??'')))].map(userId=>[userId,summarize(rows.filter(row=>String(row.assigneeId??'')===userId))]));}
    return{config:{enabled:raw?.enabled===1,estimateUnit:raw?.estimate_unit??'points',revision:saved?.revision??0},sprints,totals,byAssignee,fingerprint:await this.#fingerprint(versions,null),context:{permissions:context.permissions}};
   }
-  if(segments[0]==='automations'){const rules=list('automation').filter(row=>row.deleted===(url.searchParams.get('deleted')==='true'));
-   if(segments.length===1)return{rules,nextCursor:null,canCreate:context.permissions.manageProjects,workerCompletedAt:null};
-   if(segments.length===2){const rule=rules.find(row=>row.id===segments[1]);if(!rule)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');return{rule};}
+  if(segments[0]==='automations'){
+   if(segments.length===2)return{rule:this.#automationRule(this.#find(versions,'automation',segments[1]),context)};
+   if(segments.length===1){
+    const deleted=url.searchParams.get('deleted')==='true',cursor=url.searchParams.get('cursor');
+    if(cursor!==null)assertTechnical(cursor);
+    const rules=live.filter(row=>row.kind==='automation'&&(plain(row).record.deleted_at!==null)===deleted)
+     .map(row=>this.#automationRule(row,context,false))
+     .filter(row=>cursor===null||String(row.id)>cursor)
+     .sort((left,right)=>String(left.id)<String(right.id)?-1:String(left.id)>String(right.id)?1:0);
+    return{rules:rules.slice(0,50),nextCursor:rules.length>50?rules[49].id:null,canCreate:context.permissions.manageProjects,workerCompletedAt:null};
+   }
   }
   if(segments.length===3&&segments[2]==='history'&&['mindmaps','custom-fields','templates','tasks'].includes(segments[0])){
    if(!this.ports.history)throw new Error('E2EE_SHARED_HISTORY_READER_REQUIRED');const kinds:Record<string,ProductKind>={mindmaps:'mindmap','custom-fields':'custom-field',templates:'template',tasks:'task'},kind=kinds[segments[0]],entity=this.#find(versions,kind,segments[1]);

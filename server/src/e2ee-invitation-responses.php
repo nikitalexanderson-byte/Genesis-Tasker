@@ -63,9 +63,26 @@ function genesisE2eeInvitationPage(PDO $db,string $actor,array $scope,array $pay
         $join=$space?'JOIN shared_spaces s ON s.id=i.space_id':'JOIN shared_projects p ON p.id=i.project_id JOIN shared_spaces s ON s.id=p.space_id';$resource=$space?'i.space_id':'i.project_id';
         $member=$space?'EXISTS(SELECT 1 FROM shared_space_members m WHERE m.space_id=i.space_id AND m.user_id=:actor)':'EXISTS(SELECT 1 FROM shared_project_members m WHERE m.project_id=i.project_id AND m.user_id=:actor)';
         $pendingDevice="r.state='admitted' AND i.consumed_at IS NOT NULL AND ".$member.' AND NOT EXISTS(SELECT 1 FROM e2ee_devices d WHERE d.scope_id=es.scope_id AND d.user_id=:actor AND d.device_id=:device AND d.revoked=0)';
-        $query=$db->prepare("SELECT i.id,i.role,i.created_by,i.expires_at,s.title AS space_title,".($space?"''":"p.title")." AS project_title,es.scope_id,ss.scope_id AS space_scope_id,".($space?'i.assigned_role':"''")." AS assigned_role,r.state AS response_state,COALESCE(NULLIF(u.display_name,''),'GENESIS') AS inviter_name FROM ".$table." i ".$join." LEFT JOIN e2ee_scopes es ON es.kind=:kind AND es.resource_id=".$resource." LEFT JOIN e2ee_scopes ss ON ss.kind='space' AND ss.resource_id=s.id LEFT JOIN users u ON u.id=i.created_by LEFT JOIN e2ee_invitation_responses r ON r.invitation_id=i.id AND r.user_id=:actor WHERE (i.email=:email COLLATE NOCASE OR r.user_id=:actor) AND i.id>:after AND ((i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>:now) OR (".$pendingDevice.")) ".($space?'':'AND p.archived_at IS NULL ').'ORDER BY i.id LIMIT :maximum');
+        $targetAvailable=genesisE2eeLegacyAvailableSql($kind,$resource,true);
+        $spaceAvailable=genesisE2eeLegacyAvailableSql('space',$space?'i.space_id':'p.space_id',$space);
+        $projectTitle=$space?"''":"CASE WHEN es.scope_id IS NULL AND $targetAvailable THEN p.title ELSE '' END";
+        $query=$db->prepare("SELECT i.id,i.role,i.created_by,i.expires_at,
+            CASE WHEN ss.scope_id IS NULL AND $spaceAvailable THEN s.title ELSE 'GENESIS' END AS space_title,
+            $projectTitle AS project_title,(es.scope_id IS NOT NULL OR NOT ($targetAvailable)) AS needs_approval,"
+            .($space?'i.assigned_role':"''")." AS assigned_role,r.state AS response_state,COALESCE(NULLIF(u.display_name,''),'GENESIS') AS inviter_name
+            FROM $table i $join
+            LEFT JOIN e2ee_scopes es ON es.kind=:kind AND es.resource_id=$resource
+            LEFT JOIN e2ee_scopes ss ON ss.kind='space' AND ss.resource_id=s.id
+            LEFT JOIN users u ON u.id=i.created_by
+            LEFT JOIN e2ee_invitation_responses r ON r.invitation_id=i.id AND r.user_id=:actor
+            WHERE (i.email=:email COLLATE NOCASE OR r.user_id=:actor) AND i.id>:after
+            AND ((i.consumed_at IS NULL AND i.revoked_at IS NULL AND i.expires_at>:now) OR ($pendingDevice)) "
+            .($space?'':'AND p.archived_at IS NULL ').'ORDER BY i.id LIMIT :maximum');
         foreach(['kind'=>$kind,'actor'=>$actor,'device'=>$deviceId,'email'=>$user['email'],'after'=>$after,'now'=>genesisNow()]as $name=>$value)$query->bindValue(':'.$name,$value);$query->bindValue(':maximum',$limit+1,PDO::PARAM_INT);$query->execute();
-        try{while($row=$query->fetch())$all[]=['id'=>$row['id'],'role'=>$row['assigned_role']?:$row['role'],'expiresAt'=>$row['expires_at'],'scope'=>$kind,'spaceTitle'=>$row['space_scope_id']===null?$row['space_title']:'GENESIS','projectTitle'=>$row['scope_id']===null?$row['project_title']:'','inviterName'=>$row['inviter_name'],'encrypted'=>$row['scope_id']!==null,'pendingApproval'=>$row['response_state']==='pending','admitted'=>$row['response_state']==='admitted','deviceApprovalRequired'=>$row['scope_id']!==null];}finally{$query->closeCursor();}
+        try{while($row=$query->fetch())$all[]=['id'=>$row['id'],'role'=>$row['assigned_role']?:$row['role'],'expiresAt'=>$row['expires_at'],'scope'=>$kind,
+            'spaceTitle'=>$row['space_title'],'projectTitle'=>$row['project_title'],'inviterName'=>$row['inviter_name'],
+            'encrypted'=>(bool)$row['needs_approval'],'pendingApproval'=>$row['response_state']==='pending',
+            'admitted'=>$row['response_state']==='admitted','deviceApprovalRequired'=>(bool)$row['needs_approval']];}finally{$query->closeCursor();}
     }
     usort($all,static fn($a,$b)=>strcmp($a['id'],$b['id']));$seen=[];foreach($all as $item){if(isset($seen[$item['id']]))throw new DomainException('E2EE_INVITATION_RESPONSE_INVALID');$seen[$item['id']]=true;}$more=count($all)>$limit;$items=array_slice($all,0,$limit);
     return['invitations'=>$items,'nextAfter'=>$more?$items[count($items)-1]['id']:null,'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];

@@ -128,17 +128,54 @@ test('a signed bootstrap task head is not a new creation for a retained active r
  assert.equal((await read([migrated,fresh])).automation,true);
 });
 
-test('shared automation history displays migrated runs without making them executable',async()=>{
- const fixture=liveFixture(),at='2026-11-25T10:00:00Z';
- const columns=sourceCatalogue.tables.find(row=>row.table==='shared_automation_rules').columns;
- const record={...Object.fromEntries(columns.map(column=>[column,null])),id:'rule',project_id:'project',owner_id:'owner',
-  title:'Retained rule',enabled:0,revision:3,created_at:at,updated_at:at,
+const automationCreatedAt='2026-11-25T10:00:00Z';
+function retainedAutomation(id,deletedAt=null){
+ const at=automationCreatedAt,columns=sourceCatalogue.tables.find(row=>row.table==='shared_automation_rules').columns;
+ const record={...Object.fromEntries(columns.map(column=>[column,null])),id,project_id:'project',owner_id:'owner',
+  title:'Retained rule',enabled:0,revision:3,created_at:at,updated_at:at,deleted_at:deletedAt,
   definition_json:JSON.stringify({schemaVersion:1,trigger:{type:'created'},conditions:[],actions:[{type:'priority',value:2}],
    calendarMode:'profane',calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}})};
  const body={format:'genesis-shared-record-v1',kind:'automation',scopeId:binding.scopeId,scopeKind:binding.kind,
   resourceId:binding.resourceId,table:'shared_automation_rules',record,related:{},execution:'live'};
- fixture.ports.versions=async()=>[{protocol:1,scopeId:binding.scopeId,entityId:'automation:rule',kind:'automation',
-  revision:1,parentId:sharedBodyParent(body),metadata:sharedBodyMetadata(body),deleted:false,body}];
+ return {protocol:1,scopeId:binding.scopeId,entityId:'automation:'+id,kind:'automation',
+  revision:1,parentId:sharedBodyParent(body),metadata:sharedBodyMetadata(body),deleted:false,body};
+}
+
+test('encrypted rule reads match the strict automation contract and paginate summaries',async()=>{
+ const fixture=liveFixture(),at=automationCreatedAt;
+ fixture.ports.versions=async()=>[retainedAutomation('archived',at),
+  ...Array.from({length:51},(_,index)=>retainedAutomation('rule-'+String(index).padStart(2,'0'))).reverse()];
+ const first=await fixture.model.request('GET','automations');
+ const summary={id:'rule-00',projectId:'project',ownerId:'owner',title:'Retained rule',enabled:false,
+  revision:1,deleted:false,canManage:true,createdAt:at,updatedAt:at};
+ assert.deepEqual(first.rules[0],summary);
+ assert.equal(first.rules.length,50);
+ assert.equal(first.nextCursor,'rule-49');
+ const second=await fixture.model.request('GET','automations?cursor='+first.nextCursor);
+ assert.deepEqual(second.rules,[{...summary,id:'rule-50'}]);
+ assert.equal(second.nextCursor,null);
+ const archived=await fixture.model.request('GET','automations?deleted=true');
+ assert.deepEqual(archived.rules,[{...summary,id:'archived',deleted:true}]);
+ const detail=await fixture.model.request('GET','automations/archived');
+ assert.deepEqual(detail.rule,{...archived.rules[0],definition:JSON.parse(retainedAutomation('archived',at).body.record.definition_json)});
+});
+
+test('live automation history and retry use the originating rule revision',async()=>{
+ const run={kind:'automation-run',entityId:'automation-run:run',deleted:false,body:{id:'run',ruleId:'rule',ruleRevision:3,
+  taskId:null,state:'failed',attempts:1,retryCount:0,errorCode:'AUTOMATION_ACTION_REJECTED',
+  result:null,payload:{},createdAt:automationCreatedAt,finishedAt:automationCreatedAt}};
+ const rule={kind:'automation',entityId:'automation:rule',deleted:false,body:{id:'rule',revision:4}};
+ const model=new SharedClientExecution({binding,actorId:'owner',context,versions:[run,rule],row:version=>version.body});
+ assert.equal(model.automationRuns('rule').runs[0].revision,3);
+ const request=expectedRevision=>({id:'retry-operation',path:'automations/rule/runs/run/retry',
+  createdAt:automationCreatedAt,body:{operationId:'retry-operation',expectedRevision}});
+ await assert.rejects(model.automation(request(1)),/AUTOMATION_CONFLICT/);
+ await assert.rejects(model.automation(request(4)),/AUTOMATION_STALE/);
+});
+
+test('shared automation history displays migrated runs without making them executable',async()=>{
+ const fixture=liveFixture(),at=automationCreatedAt;
+ fixture.ports.versions=async()=>[retainedAutomation('rule')];
  const run={id:'old-run',rule_id:'rule',rule_revision:3,task_id:null,state:'failed',attempts:1,retry_count:0,
   error_code:'AUTOMATION_ACTION_REJECTED',result_json:null,created_at:at,finished_at:at};
  fixture.ports.sourceTable=async table=>{

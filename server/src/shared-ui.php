@@ -70,10 +70,11 @@ function genesisSharedSpaceInvite(string $userId, string $spaceId, array $input,
     if ($member->fetchColumn()) throw new InvalidArgumentException('ALREADY_SPACE_MEMBER');
     $id = $preparedId===null?genesisUuid():genesisE2eeIdentifier($preparedId); $now = genesisNow(); $expires = gmdate('Y-m-d\TH:i:s\Z', time() + 7 * 86400);
     $ownsTransaction = !$db->inTransaction();
-    if ($ownsTransaction) $db->beginTransaction();
+    if ($ownsTransaction) genesisBeginWriteTransaction($db);
     try {
         $currentSpace = genesisSharedSpaceAccess($spaceId, $userId);
         if (!genesisSharedSpacePermission($currentSpace, 'inviteMembers')) throw new GenesisSharedAccessException('SHARED_SPACE_FORBIDDEN', 403);
+        if ($preparedId === null) genesisE2eeRequireLegacyInvitation('space', $spaceId);
         $db->prepare('UPDATE shared_space_invitations SET revoked_at = :now WHERE space_id = :space
             AND email = :email COLLATE NOCASE AND consumed_at IS NULL AND revoked_at IS NULL')->execute([
                 'now' => $now, 'space' => $spaceId, 'email' => $email,
@@ -91,8 +92,9 @@ function genesisSharedSpaceInvite(string $userId, string $spaceId, array $input,
 function genesisSharedSpaceInvitations(string $userId): array
 {
     $user = genesisSharedRequireEligible($userId);
+    $available = genesisE2eeLegacyAvailableSql('space', 'i.space_id', true);
     $query = genesisDb()->prepare("SELECT i.id, COALESCE(NULLIF(i.assigned_role, ''), i.role) AS role, i.expires_at AS expiresAt,
-        s.title AS spaceTitle, '' AS projectTitle, 'space' AS scope,
+        CASE WHEN $available THEN s.title ELSE 'GENESIS' END AS spaceTitle, '' AS projectTitle, 'space' AS scope,
         COALESCE(NULLIF(u.display_name, ''), 'GENESIS') AS inviterName
         FROM shared_space_invitations i JOIN shared_spaces s ON s.id = i.space_id
         JOIN users u ON u.id = i.created_by WHERE i.email = :email COLLATE NOCASE
@@ -107,12 +109,15 @@ function genesisSharedRespondSpaceInvitation(string $userId, string $id, bool $a
     $db = genesisDb();
     $query = $db->prepare('SELECT * FROM shared_space_invitations WHERE id = :id');
     $query->execute(['id' => $id]);
-    if (!$query->fetch()) return null;
-    $db->beginTransaction();
+    $exists = $query->fetch();
+    $query->closeCursor();
+    if (!$exists) return null;
+    genesisBeginWriteTransaction($db);
     try {
-        $query->execute(['id' => $id]); $invite = $query->fetch(); $now = genesisNow();
+        $query->execute(['id' => $id]); $invite = $query->fetch(); $query->closeCursor(); $now = genesisNow();
         if (!$invite || strcasecmp($invite['email'], $user['email']) !== 0 || $invite['consumed_at']
             || $invite['revoked_at'] || $invite['expires_at'] <= $now) throw new GenesisSharedAccessException('INVITATION_UNAVAILABLE', 409);
+        genesisE2eeRequireLegacyInvitation('space', $invite['space_id']);
         if ($accept) {
             $role = $invite['assigned_role'] ?: $invite['role'];
             $inviter = genesisSharedSpaceAccess($invite['space_id'], $invite['created_by']);
