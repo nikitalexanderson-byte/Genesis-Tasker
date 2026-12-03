@@ -255,20 +255,32 @@ function genesisE2eeProjectImportVisibleSql(): string
     return "EXISTS(SELECT 1 FROM shared_data_imports i JOIN shared_projects p ON p.space_id=i.space_id WHERE i.id=r.import_id AND i.state='active' AND p.id=r.project_id)";
 }
 
-/** A project key cannot encode the intersection of independent source ACLs. */
+/** A project key cannot encode the intersection of independent source ACLs.
+ * The destination of a legacy template application may have different members
+ * from the template library and its source projects. Keep that audit fenced too. */
 function genesisE2eeRequireTemplateMigrationBoundary(PDO $db, array $scope): void
 {
     if ($scope['kind'] !== 'project') return;
 
-    $query = $db->prepare('SELECT 1
+    $query = $db->prepare(<<<'SQL'
+        SELECT 1
         FROM shared_templates t
         JOIN shared_template_sources s ON s.template_id = t.id
         WHERE t.project_id = ? AND s.project_id <> t.project_id
-        LIMIT 1');
-    $query->execute([$scope['resource_id']]);
-    $hasCrossProjectTemplate = $query->fetchColumn() !== false;
+        UNION ALL
+        SELECT 1
+        FROM shared_audit_events a
+        LEFT JOIN shared_templates t ON t.id = a.object_id
+        WHERE a.project_id = ? AND a.action GLOB 'template.*'
+          AND NOT (a.action = 'template.applied' AND a.object_id IN
+            ('system:event','system:publication','system:launch','system:control'))
+          AND (t.id IS NULL OR t.project_id <> a.project_id)
+        LIMIT 1
+        SQL);
+    $query->execute([$scope['resource_id'], $scope['resource_id']]);
+    $needsTemplateReview = $query->fetchColumn() !== false;
     $query->closeCursor();
-    if ($hasCrossProjectTemplate) {
+    if ($needsTemplateReview) {
         throw new GenesisResourceLimitException(409, 'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
     }
 }

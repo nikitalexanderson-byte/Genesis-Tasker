@@ -22,10 +22,21 @@ export type TemplateMigrationPlan = {
 };
 export type TemplateMigrationPlanProvider = (context: MigrationSourceContext) => Promise<TemplateMigrationPlan | undefined>;
 
+export type TemplateSourceCheckpoint = {
+  projectId: string;
+  scopeId: string;
+  checkpointHash: string;
+  directoryRevision: number;
+};
+export type TemplateMigrationReview = {
+  lineages: ProtectedTemplateLineage[];
+  sourceCheckpoints: ReadonlyMap<string, TemplateSourceCheckpoint>;
+};
+
 export async function prepareTemplateMigrationPlan(input: {
   binding: Binding;
   sourceHash: string;
-  readLineages: () => Promise<ProtectedTemplateLineage[]>;
+  readReview: () => Promise<TemplateMigrationReview>;
   openSourceDirectory: (projectId: string) => Promise<VerifiedDirectory>;
 }): Promise<TemplateMigrationPlan | undefined> {
   const {binding,sourceHash}=input;
@@ -35,7 +46,7 @@ export async function prepareTemplateMigrationPlan(input: {
   const own=library.devices.get(deviceId);
   if(library.kind!=='project'||!own||own.revoked||own.userId!==library.ownerId||own.role!=='owner')
     throw new Error('E2EE_OWNER_REQUIRED');
-  const reviewed=await input.readLineages();requireCurrent();
+  const {lineages:reviewed,sourceCheckpoints}=await input.readReview();requireCurrent();
   if(!reviewed.length)return undefined;
   const lineages=new Map<string,ProtectedTemplateLineage>(),sourceIds=new Set<string>();
   const spaceId=reviewed[0].spaceId;
@@ -47,8 +58,13 @@ export async function prepareTemplateMigrationPlan(input: {
     for(const id of lineage.sourceProjectIds)if(id!==library.resourceId)sourceIds.add(id);
   }
   const sources=new Map<string,VerifiedDirectory>();
+  if(sourceCheckpoints.size!==sourceIds.size)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
   for(const id of sourceIds){
+    const checkpoint=sourceCheckpoints.get(id);
+    if(!checkpoint||checkpoint.projectId!==id)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
     const directory=await input.openSourceDirectory(id);requireCurrent();
+    if(directory.scopeId!==checkpoint.scopeId||directory.checkpoint.hash!==checkpoint.checkpointHash||
+      directory.checkpoint.revision!==checkpoint.directoryRevision)throw new Error('E2EE_DIRECTORY_CONFLICT');
     const peer=directory.devices.get(deviceId);
     if(directory.kind!=='project'||directory.state!=='active'||directory.resourceId!==id||
       !peer||peer.revoked||peer.userId!==own.userId||peer.receivingKey!==own.receivingKey||peer.signingKey!==own.signingKey)

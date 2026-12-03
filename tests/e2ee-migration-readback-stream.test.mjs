@@ -55,13 +55,15 @@ test('migration preview binds every reviewed template to the signed library and 
   securityEpoch:2,checkpoint:{revision:7,hash:'A'.repeat(43)}};
  const templates=Array.from({length:51},(_,index)=>({templateId:'template-'+String(index).padStart(2,'0'),
   projectId:'library',spaceId:'space',sourceProjectIds:['source']}));
+ const source={projectId:'source',scopeId:'project:source',checkpointHash:directory.checkpoint.hash,directoryRevision:3};
+ const review={lineages:templates,sourceCheckpoints:new Map([['source',source]])};
  const calls=[],operations=[];
  let mode='normal';
  const transport=new SignedMigrationTransport(device,directory,['shared-project'],async(path,packet)=>{
   assert.equal(path,'/read');
   const command=await verifyE2eeCommand(packet,keys.signing.publicKey);
   assert.equal(command.action,'product-context');
-  assert.equal(command.payload.protocol,5);
+  assert.equal(command.payload.protocol,6);
   assert.equal(command.checkpointHash,directory.checkpoint.hash);
   assert.equal(command.expectedRevision,directory.checkpoint.revision);
   const after=command.payload.after;
@@ -74,18 +76,23 @@ test('migration preview binds every reviewed template to the signed library and 
   const page=templates.filter(template=>template.templateId>after).slice(0,50);
   return{checkpointHash:directory.checkpoint.hash,directoryRevision:mode==='stale'?6:7,
    templateMigrationPreview:{projectId:'library',spaceId:mode==='different-space'&&after?'other':'space',
-    templates:page,nextAfter:page.length===50?(mode==='bad-cursor'?'template-48':page.at(-1).templateId):null}};
+    templates:page,nextAfter:page.length===50?(mode==='bad-cursor'?'template-48':page.at(-1).templateId):null,
+    sourceCheckpoints:mode==='missing-source'?[]:[{...source,directoryRevision:mode==='changed-source'&&after?4:3}]}};
  });
- assert.deepEqual(await transport.templateMigrationLineages(),templates);
+ assert.deepEqual(await transport.templateMigrationReview(),review);
  assert.deepEqual(calls,['','template-49']);
  mode='stale';
- await assert.rejects(transport.templateMigrationLineages(),/E2EE_DIRECTORY_CONFLICT/);
+ await assert.rejects(transport.templateMigrationReview(),/E2EE_DIRECTORY_CONFLICT/);
  mode='different-space';
- await assert.rejects(transport.templateMigrationLineages(),/E2EE_SCOPE_BINDING_MISMATCH/);
+ await assert.rejects(transport.templateMigrationReview(),/E2EE_SCOPE_BINDING_MISMATCH/);
  mode='bad-cursor';
- await assert.rejects(transport.templateMigrationLineages(),/E2EE_PROTECTED_TEMPLATE_INVALID/);
+ await assert.rejects(transport.templateMigrationReview(),/E2EE_PROTECTED_TEMPLATE_INVALID/);
+ mode='changed-source';
+ await assert.rejects(transport.templateMigrationReview(),/E2EE_DIRECTORY_CONFLICT/);
+ mode='missing-source';
+ await assert.rejects(transport.templateMigrationReview(),/E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
  mode='retry';
- assert.deepEqual(await transport.templateMigrationLineages(),templates);
+ assert.deepEqual(await transport.templateMigrationReview(),review);
  assert.deepEqual(calls.slice(-3),['','','template-49']);
  assert.equal(operations.at(-3),operations.at(-2));
 });

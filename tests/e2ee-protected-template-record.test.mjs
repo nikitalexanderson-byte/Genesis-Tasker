@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { E2EE_SUITE, openE2eeEnvelope } from '../app/e2ee/envelope.ts';
-import { generateDeviceKeys, openRoot, publicDeviceKeys } from '../app/e2ee/keys.ts';
+import { E2EE_SUITE, importE2eeRoot, openE2eeEnvelope } from '../app/e2ee/envelope.ts';
+import { sealE2eeFile } from '../app/e2ee/files.ts';
+import { freshSecret, generateDeviceKeys, openRoot, publicDeviceKeys, sealRoot } from '../app/e2ee/keys.ts';
 import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateRecord, rekeyProtectedTemplateRecord, sealProtectedTemplateRecord, verifyProtectedTemplateRekey } from '../app/e2ee/protected-template-record.ts';
 import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
 
@@ -53,7 +54,7 @@ async function fixture() {
     return verifyProtectedTemplateRekey({...access,context:context(1),record:previous},
       {...access,context:context(2),record:next,libraryDirectory,sourceDirectories});
   };
-  return { seal, open, rotate, review, signer, approved, libraryOnly, removed, sourceDirectories };
+  return { seal, open, rotate, review, signer, approved, libraryOnly, removed, libraryDirectory, sourceDirectories };
 }
 
 test('template data is encrypted for approved devices and keyed to the exact source projects', async () => {
@@ -123,4 +124,28 @@ test('a source device identifier alone does not grant a template capsule', async
   sealed = await f.seal(1);
   assert(!sealed.capsules.some(row => row.deviceId === 'approved-device'));
   await assert.rejects(f.open(sealed, 1), /E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+});
+
+test('owner review refuses a successor that only changes the key identifier', async () => {
+  const f = await fixture();
+  const secret = freshSecret();
+  const bytes = new TextEncoder().encode(JSON.stringify({lineage,content:content()}));
+  try {
+    const root = await importE2eeRoot(secret);
+    async function record(revision) {
+      const {manifest,chunks} = await sealE2eeFile(root,f.signer.signing.privateKey,context(revision),bytes,
+        {filename:'',mediaType:'application/json'});
+      const capsules=[];
+      for (const id of ['approved-device','owner-device','removed-device']) {
+        const key=f.libraryDirectory.devices.get(id).receivingKey;
+        capsules.push({deviceId:id,capsule:await sealRoot(secret,key,recipientContext(revision,id))});
+      }
+      return {format:'genesis-protected-shared-template-v1',lineage,manifest,chunks,capsules};
+    }
+    const previous=await record(1),successor=await record(2);
+    await assert.rejects(f.review(previous,successor),/E2EE_TEMPLATE_REKEY_KEY_REUSED/);
+  } finally {
+    secret.fill(0);
+    bytes.fill(0);
+  }
 });

@@ -3,7 +3,7 @@ import {assertTechnical,exactKeys} from './keys.ts';
 import {encodeE2eeBytes} from './envelope.ts';
 import {canonicalJson} from '../aurora/forecast.ts';
 import {samePrivateJson as same} from './product-json.ts';
-import {isProtectedSharedTemplate,sharedRecordKey,sharedBodyParent,sharedRestoreContentAllowed,validateSharedRecordBody,type SharedDomainBinding,type SharedRecordBody} from './shared-domain.ts';
+import {protectedSharedTemplateReference,sharedRecordKey,sharedBodyParent,sharedRestoreContentAllowed,validateSharedRecordBody,type SharedDomainBinding,type SharedRecordBody} from './shared-domain.ts';
 import {sharedFileReference,type SharedFileReference} from './shared-file-values.ts';
 import {openContentArchiveValue,type ContentArchiveValue} from './content-archive.ts';
 import {privateExecutionId} from './shared-execution-values.ts';
@@ -35,7 +35,7 @@ async function plan(journal:SharedRestoreJournal,captured:unknown):Promise<Plan>
  const before=validateSharedRestoreCapture(captured),source=journal.source;if(before.binding.kind!==source.binding.kind||before.binding.resourceId!==source.binding.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
  const existing=new Set(before.versions.map(row=>row.entityId)),members=new Set(before.context.members.map(row=>row.userId)),records:SharedRecordBody[]=[],files:Plan['files']=[];let skipped=0;
  for(const original of source.records){const id=sharedRecordKey(original.kind,original.record);if(existing.has(id)){skipped++;continue;}
-  if(isProtectedSharedTemplate(original))throw new Error('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
+  if(protectedSharedTemplateReference(original))throw new Error('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
   if(!sharedRestoreContentAllowed(original)){skipped++;continue;}
   const value=structuredClone(original);Object.assign(value,{scopeId:before.binding.scopeId,execution:'live'});const row=value.record;
   if(row.revision!==undefined)row.revision=1;if(row.deleted_at!==undefined)row.deleted_at=null;

@@ -15,11 +15,13 @@ export type SharedContentRecord=Record<string,RecordValue|{objectId:string;size:
 export type SharedRecordBody={format:'genesis-shared-record-v1';kind:ProductKind;scopeId:string;scopeKind:'project'|'space';resourceId:string;table:string;record:SharedContentRecord;
  related:Record<string,SharedContentRecord[]>;execution:'live'|'history-only'};
 export type SharedDomainBinding={scopeId:string;kind:'project'|'space';resourceId:string};
-export function isProtectedSharedTemplate(body:SharedRecordBody){
- return body.kind==='template'&&isProtectedTemplateRecord(json(body.record.manifest_json));
+export function protectedSharedTemplateReference(body:SharedRecordBody){
+ if(body.kind!=='template')return null;
+ const manifest=json(body.record.manifest_json);
+ return isProtectedTemplateRecord(manifest)?protectedTemplateReference(manifest):null;
 }
 export function sharedRestoreContentAllowed(body:SharedRecordBody){
- if(isProtectedSharedTemplate(body))return false;
+ if(protectedSharedTemplateReference(body))return false;
  return ['task','comment','project-comment','status','category','label','mindmap','sprint','template','custom-field','view','automation','series'].includes(body.kind)&&body.table!=='shared_member_categories';
 }
 const decoder=new TextDecoder('utf-8',{fatal:true});

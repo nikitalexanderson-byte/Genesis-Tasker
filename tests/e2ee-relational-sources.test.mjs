@@ -95,17 +95,22 @@ test('a reviewed migration projects cross-project template content before serial
  const devices=new Map([[deviceId,eligible]]);
  const library={scopeId:f.target.scopeId,resourceId:f.target.resourceId,ownerId:f.target.ownerId,
   kind:'project',devices,securityEpoch:1};
- const source={...library,resourceId:'source-project',scopeId:'project:source-project',state:'active'};
+ const source={...library,resourceId:'source-project',scopeId:'project:source-project',state:'active',
+  checkpoint:{hash:'A'.repeat(43),revision:3}};
  const lineage={templateId:row.id,projectId:f.target.resourceId,spaceId:row.space_id,
   sourceProjectIds:[source.resourceId]};
  const inspection={binding:{library,deviceId,signingKey:keys.signing.privateKey,requireCurrent},
-  sourceHash:f.context.sourceHash,readLineages:async()=>[lineage]};
+  sourceHash:f.context.sourceHash,readReview:async()=>({lineages:[lineage],sourceCheckpoints:new Map([[source.resourceId,
+   {projectId:source.resourceId,scopeId:source.scopeId,checkpointHash:source.checkpoint.hash,directoryRevision:3}]])})};
  const plan=await prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async id=>{
   assert.equal(id,source.resourceId);
   return source;
  }});
  const revoked={...source,devices:new Map([[deviceId,{...eligible,revoked:true}]])};
  await assert.rejects(prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async()=>revoked}),/E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+ await assert.rejects(prepareTemplateMigrationPlan({...inspection,openSourceDirectory:async()=>({
+  ...source,checkpoint:{...source.checkpoint,revision:4},
+ })}),/E2EE_DIRECTORY_CONFLICT/);
  const adapter=new RelationalPrivatePathSource(f.target,{assertCurrent:requireCurrent,capture:async()=>f.local,
   read:async()=>structuredClone(f.remote),templatePlan:async()=>plan});
  const captured=await adapter.captureLocal(),result=await adapter.reconcile(captured,[],f.context);

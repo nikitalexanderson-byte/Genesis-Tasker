@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {SharedLiveModel} from '../app/e2ee/shared-live.ts';
 import {SharedClientExecution} from '../app/e2ee/shared-client-execution.ts';
 import {SharedContentRestore} from '../app/e2ee/shared-content-restore.ts';
+import {sharedRestoreArchiveSource} from '../app/e2ee/shared-content-restore-archive.ts';
 import {sharedBodyMetadata,sharedBodyParent,sharedRecordKey} from '../app/e2ee/shared-domain.ts';
 import {SharedAggregateModel,seedPersonalSharedLayouts,validatePersonalSharedState} from '../app/e2ee/shared-aggregate.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
@@ -341,8 +343,11 @@ test('an encrypted workspace template library keeps its response contract and re
 test('a protected template in an archive requires review before any record can be restored',async()=>{
  const manifest=sharedPublicTemplateStarters('en')[1].manifest;
  const columns=sourceCatalogue.tables.find(row=>row.table==='shared_templates').columns;
+ const archiveValue=(id,bytes)=>({id,encoding:'base64url',bytes:bytes.toString('base64url'),
+  sha256:createHash('sha256').update(bytes).digest('base64url'),size:bytes.length,filename:'',mediaType:'application/json'});
+ const originalPayload=archiveValue('original',Buffer.from('original protected ciphertext'));
  const reference={format:'genesis-protected-shared-template-ref-v1',objectId:'protected-template:archive',
-  size:1,sha256:'A'.repeat(43)};
+  size:originalPayload.size,sha256:originalPayload.sha256};
  const body={format:'genesis-shared-record-v1',kind:'template',scopeId:binding.scopeId,scopeKind:'project',
   resourceId:'project',table:'shared_templates',execution:'history-only',related:{},record:{
    ...Object.fromEntries(columns.map(name=>[name,null])),id:'archive-template',title:'',owner_id:'owner',space_id:'space',
@@ -351,6 +356,21 @@ test('a protected template in an archive requires review before any record can b
   }};
  const ordinary=structuredClone(body);
  Object.assign(ordinary.record,{id:'ordinary-template',title:'Ordinary template',manifest_json:JSON.stringify(manifest)});
+ const scope={...binding,ownerId:'owner'},at='2026-12-03T00:00:00Z';
+ const selected={scope,placement:'remote',domain:'shared-project',objectId:'private-shared-record',pending:false,
+  current:archiveValue('current',Buffer.from(JSON.stringify({records:[ordinary,body]}))),history:[]};
+ const file={...selected,objectId:reference.objectId,history:[originalPayload],
+  current:archiveValue('current',Buffer.from('different protected ciphertext'))};
+ const foreign={...file,scope:{...scope,ownerId:'other'}};
+ const archive={schema:1,backupId:'e247c904-b011-4601-8c48-3c7f781f9340',source:'server_snapshot',ownerId:'owner',
+  createdAt:at,client:'web',billingEvidence:null,sections:[{id:'shared-drafts',source:'server',count:3,pending:0,
+   notices:[],completeness:'available',capturedAt:at,revision:null,
+   data:{format:'genesis-content-only-v1',execution:'history-only',entries:[selected,foreign,file]}}]};
+ const {source}=await sharedRestoreArchiveSource('owner',archive,0,0,'current',()=>{});
+ assert.deepEqual(source.files,[{objectId:reference.objectId,value:originalPayload}]);
+ const withoutBoundFile=structuredClone(archive);
+ withoutBoundFile.sections[0].data.entries[2].history=[];
+ assert.deepEqual((await sharedRestoreArchiveSource('owner',withoutBoundFile,0,0,'current',()=>{})).source.files,[]);
  const saved=new Map();
  let writes=0;
  const restore=new SharedContentRestore({ownerId:'owner',current:()=>{},
@@ -364,11 +384,12 @@ test('a protected template in an archive requires review before any record can b
   capture:async()=>({binding,context,versions:[]}),
   request:async()=>{writes++;throw new Error('Unexpected shared write');},
  });
- const id=await restore.create('archive-id',{binding,records:[ordinary,body],files:[]});
+ const id=await restore.create(archive.backupId,source);
  await assert.rejects(restore.preview(id),/E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
  await assert.rejects(restore.apply(id),/E2EE_RESTORE_REVIEW_REQUIRED/);
  const retained=await restore.inspect(id);
  assert.deepEqual(retained.source.records,[ordinary,body]);
+ assert.deepEqual(retained.source.files,source.files);
  assert.equal(retained.proposal,null);
  assert.equal(writes,0);
 });

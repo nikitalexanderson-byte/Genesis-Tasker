@@ -8,6 +8,7 @@ import type {E2eeHttpObservation} from './http-observation.ts';
 import type {MigrationPlanningSession,MigrationLegacyAction} from './migration-session.ts';
 import {validatePrivatePathPage} from './private-path-source.ts';
 import {protectedTemplateLineage,type ProtectedTemplateLineage} from './protected-template-record.ts';
+import type {TemplateMigrationReview,TemplateSourceCheckpoint} from './protected-template-migration.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
 
 export type E2eeMigrationRequest=(path:'/source'|'/command'|'/read',body:unknown,observation?:E2eeHttpObservation,signal?:AbortSignal)=>Promise<Record<string,WireValue>>;
@@ -29,34 +30,51 @@ export class SignedMigrationTransport implements MigrationTransport {
     this.#device.requireOpen();const response=await this.#request(path,body,observation,signal);this.#device.requireOpen();return response;
   }
   async sourceHash(){const result=await this.#call('/source',{scopeId:this.#scope});decodeE2eeBytes(result.sourceHash,32);return result.sourceHash as string;}
-  async templateMigrationLineages():Promise<ProtectedTemplateLineage[]>{
+  async templateMigrationReview():Promise<TemplateMigrationReview>{
     if(this.#kind!=='project')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
     let after='',spaceId:string|undefined;
     const lineages:ProtectedTemplateLineage[]=[];
+    const sourceCheckpoints=new Map<string,TemplateSourceCheckpoint>();
     do{
-      const response=await this.#read('product-context',{protocol:5,after});
+      const response=await this.#read('product-context',{protocol:6,after});
       exactKeys(response,['templateMigrationPreview','checkpointHash','directoryRevision']);
       const page=response.templateMigrationPreview;
-      exactKeys(page,['projectId','spaceId','templates','nextAfter']);
+      exactKeys(page,['projectId','spaceId','templates','nextAfter','sourceCheckpoints']);
       assertTechnical(page.spaceId);
       if(page.projectId!==this.#resourceId||spaceId!==undefined&&page.spaceId!==spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
       spaceId=page.spaceId;
       if(!Array.isArray(page.templates)||page.templates.length>50||lineages.length+page.templates.length>10000)
         throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
       let previous=after;
+      const pageSources=new Set<string>();
       for(const row of page.templates){
         const lineage=protectedTemplateLineage(row);
         if(lineage.projectId!==this.#resourceId||lineage.spaceId!==spaceId||lineage.templateId<=previous)
           throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
         lineages.push(lineage);
+        for(const id of lineage.sourceProjectIds)if(id!==this.#resourceId)pageSources.add(id);
         previous=lineage.templateId;
+      }
+      if(!Array.isArray(page.sourceCheckpoints)||page.sourceCheckpoints.length!==pageSources.size)
+        throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+      for(const row of page.sourceCheckpoints){
+        exactKeys(row,['projectId','scopeId','checkpointHash','directoryRevision']);
+        assertTechnical(row.projectId);assertTechnical(row.scopeId);
+        if(!pageSources.delete(row.projectId)||!Number.isSafeInteger(row.directoryRevision)||Number(row.directoryRevision)<1)
+          throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+        decodeE2eeBytes(row.checkpointHash,32).fill(0);
+        const checkpoint={projectId:row.projectId,scopeId:row.scopeId,checkpointHash:row.checkpointHash as string,directoryRevision:Number(row.directoryRevision)};
+        const prior=sourceCheckpoints.get(checkpoint.projectId);
+        if(prior&&(prior.scopeId!==checkpoint.scopeId||prior.directoryRevision!==checkpoint.directoryRevision||
+          prior.checkpointHash!==checkpoint.checkpointHash))throw new Error('E2EE_DIRECTORY_CONFLICT');
+        sourceCheckpoints.set(checkpoint.projectId,checkpoint);
       }
       if(page.nextAfter!==null&&(page.templates.length!==50||page.nextAfter!==previous||previous<=after))
         throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
       after=page.nextAfter===null?'':previous;
     }while(after);
     this.#device.requireOpen();
-    return lineages;
+    return{lineages,sourceCheckpoints};
   }
   async command(packet:SignedE2eeCommand){
     if(packet.command.ownerId!==this.#owner||packet.command.scopeId!==this.#scope||packet.command.deviceId!==this.#device.deviceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');

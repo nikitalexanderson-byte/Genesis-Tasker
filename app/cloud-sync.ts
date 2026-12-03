@@ -3949,7 +3949,7 @@ export async function prepareCurrentSharedPrivateMigration(target:import('./e2ee
        };
        reviewed=prepareTemplateMigrationPlan({
          binding:{library:directory,deviceId:device.deviceId,signingKey:device.keys().signing.privateKey,requireCurrent},
-         sourceHash:context.sourceHash,readLineages:()=>transport.templateMigrationLineages(),
+         sourceHash:context.sourceHash,readReview:()=>transport.templateMigrationReview(),
          openSourceDirectory:async id=>{
            requireCurrent();
            const {directory:source}=await trust.openResource('project',id);

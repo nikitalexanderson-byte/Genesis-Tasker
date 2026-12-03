@@ -135,6 +135,39 @@ function genesisE2eeTemplateMigrationPreview(PDO $db, string $actor, array $scop
         'nextAfter' => $hasMore ? $ids[array_key_last($ids)] : null];
 }
 
+/** Pin each external project needed by this page to the current signed directory. */
+function genesisE2eeTemplateMigrationCheckpoints(PDO $db, array $preview, array $device): array
+{
+    $sources = [];
+    foreach ($preview['templates'] as $template) {
+        foreach ($template['sourceProjectIds'] as $id) {
+            if ($id !== $preview['projectId']) $sources[$id] = $id;
+        }
+    }
+    ksort($sources, SORT_STRING);
+    $checkpoints = [];
+    foreach (array_chunk($sources, 200) as $ids) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $query = $db->prepare("SELECT s.resource_id AS projectId, s.scope_id AS scopeId,
+            s.directory_revision AS directoryRevision, s.checkpoint_hash AS checkpointHash
+            FROM e2ee_scopes s JOIN e2ee_devices d ON d.scope_id = s.scope_id
+            WHERE s.kind = 'project' AND s.state = 'active' AND d.device_id = ? AND d.user_id = ?
+                AND d.revoked = 0 AND d.signing_key = ? AND d.receiving_key = ?
+                AND s.resource_id IN ($placeholders) ORDER BY s.resource_id");
+        $query->execute([$device['device_id'], $device['user_id'], $device['signing_key'], $device['receiving_key'], ...$ids]);
+        $rows = $query->fetchAll();
+        $query->closeCursor();
+        if (count($rows) !== count($ids)) {
+            throw new GenesisResourceLimitException(409, 'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+        }
+        foreach ($rows as $row) {
+            $row['directoryRevision'] = (int)$row['directoryRevision'];
+            $checkpoints[] = $row;
+        }
+    }
+    return $checkpoints;
+}
+
 function genesisE2eeProductDomain(string $kind): string
 {
     return match($kind){'comment','project-comment'=>'shared-comment','mindmap'=>'mindmap','file'=>'attachment',default=>'shared-project'};

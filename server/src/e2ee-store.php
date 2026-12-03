@@ -612,11 +612,13 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
             return ['templateSources'=>genesisE2eeProductTemplateSourcesBatch(genesisDb(),$actor,$scope,$payload['templateIds']),
                 'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
         }
-        if(($c['payload']['protocol']??null)===5){
+        if(in_array($c['payload']['protocol']??null,[5,6],true)){
             $payload=genesisE2eeExactFields($c['payload'],['protocol','after']);
             $after=$payload['after']===''?'':genesisE2eeIdentifier($payload['after']);
             genesisE2eeRequireDirectoryAuthority($scope,$device,false);
-            return ['templateMigrationPreview'=>genesisE2eeTemplateMigrationPreview(genesisDb(),$actor,$scope,$after),
+            $preview=genesisE2eeTemplateMigrationPreview(genesisDb(),$actor,$scope,$after);
+            if($payload['protocol']===6) $preview['sourceCheckpoints']=genesisE2eeTemplateMigrationCheckpoints(genesisDb(),$preview,$device);
+            return ['templateMigrationPreview'=>$preview,
                 'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
         }
         genesisE2eeReadPayload($c['payload']);
