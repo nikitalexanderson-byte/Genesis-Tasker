@@ -7,7 +7,7 @@ $config=genesisConfig();$ciDirectory=getenv('GENESIS_LOCAL_CI_DIR')?:getenv('GEN
 $browser=$config['app_url']==='http://127.0.0.1:4338'&&basename($config['db_path'])==='improvements-test.sqlite';
 $ci=$config['app_url']==='https://localhost.invalid'&&is_string($ciDirectory)&&$ciDirectory!==''&&str_replace('\\','/',$config['db_path'])===str_replace('\\','/',$ciDirectory).'/genesis.sqlite';
 if(!$browser&&!$ci)throw new RuntimeException('Non-fixture refused.');
-foreach(['repository','google','shared-projects','shared-google','template-apply','e2ee-product'] as $module)require_once __DIR__.'/../src/'.$module.'.php';
+foreach(['repository','google','shared-projects','shared-google','template-apply','e2ee-product','shared-data-export'] as $module)require_once __DIR__.'/../src/'.$module.'.php';
 function taCheck(bool $ok,string $message):void{if(!$ok)throw new RuntimeException($message);}
 function taReject(callable $action,string $code):void{try{$action();}catch(InvalidArgumentException|DomainException|GenesisSharedAccessException $e){taCheck($e->getMessage()===$code,'Unexpected '.$e->getMessage().' instead of '.$code);return;}throw new RuntimeException('Expected '.$code);}
 $db=genesisDb();$user=null;$spaceId=null;$member=null;
@@ -132,9 +132,21 @@ try{
     taCheck($denied===['spaceId'=>$spaceId,'blockedTemplateIds'=>[$former['id']]],'The encrypted template catalogue exposed a template from an inaccessible source project');
     taReject(fn()=>genesisE2eeProductTemplateSources($db,$member,$scope,$former['id']),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
     taReject(fn()=>genesisE2eeProductTemplateSourcesBatch($db,$member,$scope,[$former['id']]),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
+    $templateEvent=static fn(array $events):array=>array_values(array_filter($events,static fn(array $event):bool=>
+        $event['action']==='template.created'&&$event['objectId']===$former['id']))[0];
+    $deniedEvent=$templateEvent(genesisSharedActivity($member,$library['id'],null,null)['events']);
+    taCheck($deniedEvent['details']===[],'Template activity must enforce source-project access');
+    $exportEvent=static function()use($member,$spaceId,$library,$deniedEvent):array{
+        $export=genesisDataExportManifest($member,$spaceId,['scope'=>'project','projectId'=>$library['id']]);
+        return array_values(array_filter($export['history'],static fn(array $event):bool=>$event['key']===$deniedEvent['id']))[0];
+    };
+    taCheck(!isset($exportEvent()['details']['objectTitle']),'Export must enforce the same template source access');
     $db->prepare("INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,'viewer',?)")
         ->execute([$result['rootProjectId'],$member,genesisNow()]);
     taCheck(genesisE2eeProductTemplateAccess($db,$member,$scope)['blockedTemplateIds']===[],'The encrypted catalogue failed to restore a template after admitting its source project');
+    $allowedEvent=$templateEvent(genesisSharedActivity($member,$library['id'],null,null)['events']);
+    taCheck($allowedEvent['details']['objectTitle']==='Former approver policy','Authorized activity must retain the saved template title');
+    taCheck($exportEvent()['details']['objectTitle']==='Former approver policy','Authorized export must retain the saved template title');
     taCheck(genesisE2eeProductTemplateSources($db,$member,$scope,$former['id'])===[
         'projectId'=>$library['id'],'spaceId'=>$spaceId,'templateId'=>$former['id'],'sourceProjectIds'=>[$result['rootProjectId']],
     ],'Authorized template provenance must be exact and contain no template body');
