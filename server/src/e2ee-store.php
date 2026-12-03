@@ -382,7 +382,8 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
 
 function genesisE2eeMigrationLease(PDO $db, string $scopeId): array|false
 {
-    return genesisE2eeRow($db, 'SELECT m.*, r.review_hash FROM e2ee_migrations m
+    return genesisE2eeRow($db, 'SELECT m.*, r.review_hash, r.checkpoint_hash AS review_checkpoint_hash,
+        r.directory_revision AS review_directory_revision, r.sources_json AS review_sources FROM e2ee_migrations m
         LEFT JOIN e2ee_reviewed_template_leases r ON r.scope_id=m.scope_id AND r.migration_id=m.migration_id
         WHERE m.scope_id=?', [$scopeId]);
 }
@@ -397,7 +398,7 @@ function genesisE2eeRequireLease(PDO $db,array $scope,string $device): array
     if ($lease['review_hash'] === null) genesisE2eeRequireTemplateMigrationBoundary($db, $scope);
     else {
         require_once __DIR__.'/e2ee-reviewed-template-lease.php';
-        genesisE2eeRequireTemplateLeaseReview($db, $scope, $device, $lease['review_hash']);
+        genesisE2eeRequireTemplateLeaseAnchors($db, $scope, $lease);
     }
     if($scope['kind']==='personal') {
         $legacy=genesisE2eeRow($db,'SELECT data_generation FROM users WHERE id=?',[$scope['resource_id']]);
@@ -474,7 +475,7 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         if($lease['review_hash']===null)$source=genesisE2eeSourceHash($db,$scope);
         else{
             require_once __DIR__.'/e2ee-reviewed-template-lease.php';
-            $source=genesisE2eeReviewedTemplateLeaseSource($db,$scope,$c['deviceId'],$lease['review_hash']);
+            $source=genesisE2eeReviewedTemplateLeaseSource($db,$scope,$c['deviceId'],$lease['review_hash'])['sourceHash'];
         }
         if(!hash_equals($lease['source_hash'],$source))
             throw new DomainException('E2EE_SOURCE_CHANGED');
@@ -502,7 +503,8 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         if($reviewHash===null)$source=genesisE2eeSourceHash($db,$scope);
         else{
             require_once __DIR__.'/e2ee-reviewed-template-lease.php';
-            $source=genesisE2eeReviewedTemplateLeaseSource($db,$scope,$c['deviceId'],$reviewHash);
+            $reviewed=genesisE2eeReviewedTemplateLeaseSource($db,$scope,$c['deviceId'],$reviewHash);
+            $source=$reviewed['sourceHash'];
         }
         if (!hash_equals($source,$p['sourceHash'])) throw new DomainException('E2EE_SOURCE_CHANGED');
         if($previous && $previous['migration_id']===$p['migrationId'] && !hash_equals($previous['source_hash'],$source))throw new DomainException('E2EE_SOURCE_CHANGED');
@@ -530,8 +532,11 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         if($reviewHash===null && $previous)
             $db->prepare('DELETE FROM e2ee_reviewed_template_leases WHERE scope_id=?')->execute([$scope['scope_id']]);
         if($reviewHash!==null)
-            $db->prepare('INSERT INTO e2ee_reviewed_template_leases VALUES(?,?,?) ON CONFLICT(scope_id) DO UPDATE SET migration_id=excluded.migration_id,review_hash=excluded.review_hash')
-                ->execute([$scope['scope_id'],$p['migrationId'],$reviewHash]);
+            $db->prepare('INSERT INTO e2ee_reviewed_template_leases VALUES(?,?,?,?,?,?)
+                ON CONFLICT(scope_id) DO UPDATE SET migration_id=excluded.migration_id, review_hash=excluded.review_hash,
+                    checkpoint_hash=excluded.checkpoint_hash, directory_revision=excluded.directory_revision, sources_json=excluded.sources_json')
+                ->execute([$scope['scope_id'],$p['migrationId'],$reviewHash,$scope['checkpoint_hash'],
+                    $scope['directory_revision'],genesisE2eeJson($reviewed['sources'])]);
         $db->prepare("UPDATE e2ee_scopes SET state='uploading' WHERE scope_id=?")->execute([$scope['scope_id']]);
         return ['migrationId'=>$p['migrationId'],'fence'=>$fence,'leaseUntil'=>$until,'generation'=>(int)$scope['generation']];
     }
@@ -663,7 +668,7 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
             $payload=genesisE2eeExactFields($c['payload'],['protocol','reviewHash']);
             genesisE2eeDecode($payload['reviewHash'],32);
             genesisE2eeRequireDirectoryAuthority($scope,$device,false);
-            $review=genesisE2eeTemplateMigrationReviewHash(genesisDb(),$actor,$scope,$device);
+            $review=genesisE2eeTemplateMigrationReview(genesisDb(),$actor,$scope,$device)['reviewHash'];
             if(!hash_equals($review,$payload['reviewHash']))throw new DomainException('E2EE_SOURCE_CHANGED');
             $result=['templateMigrationReviewHash'=>$review,'checkpointHash'=>$scope['checkpoint_hash'],
                 'directoryRevision'=>(int)$scope['directory_revision']];

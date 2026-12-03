@@ -83,6 +83,10 @@ $db->prepare('INSERT INTO e2ee_devices SELECT scope_id,?,user_id,role,signing_ke
 $shadow=['domain'=>'shared-project','objectId'=>'reviewed-template-shadow'];
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('get',$shadow,'other-owner-device'),$session),'E2EE_MIGRATION_FENCED');
 storeCheck(count(genesisE2eeRead($owner,storeCommand('get',$shadow),$session)['envelopes'])===1);
+$originDevice=$db->prepare('UPDATE e2ee_devices SET revoked=? WHERE scope_id=? AND device_id=?');
+$originDevice->execute([1,$foreignScope,'device-a']);
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('get',$shadow),$session),'E2EE_SOURCE_CHANGED');
+$originDevice->execute([0,$foreignScope,'device-a']);
 $resume=$execute('migration-resume',['migrationId'=>$lease['migrationId'],'fence'=>$lease['fence'],'sourceHash'=>$start['sourceHash'],
     'pendingOperationId'=>$write['command']['operationId'],'pendingHash'=>genesisE2eeCommandHash($write['command'])]);
 storeCheck($resume['fence']===$lease['fence']+1 && $resume['pendingReceipt']['result']===$receipt);

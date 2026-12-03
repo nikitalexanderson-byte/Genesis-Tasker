@@ -169,7 +169,7 @@ function genesisE2eeTemplateMigrationCheckpoints(PDO $db, array $preview, array 
 }
 
 /** Bind the reviewed pages to one library directory and one device in a single database snapshot. */
-function genesisE2eeTemplateMigrationReviewHash(PDO $db, string $actor, array $scope, array $device): string
+function genesisE2eeTemplateMigrationReview(PDO $db, string $actor, array $scope, array $device): array
 {
     if (!$db->inTransaction()) throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
     $digest = hash_init('sha256');
@@ -182,15 +182,19 @@ function genesisE2eeTemplateMigrationReviewHash(PDO $db, string $actor, array $s
         'deviceId' => $device['device_id']]);
     $after = '';
     $count = 0;
+    $sources = [];
     do {
         $page = genesisE2eeTemplateMigrationPreview($db, $actor, $scope, $after);
         $count += count($page['templates']);
         if ($count > 10000) throw new GenesisResourceLimitException(413, 'E2EE_PRODUCT_CONTEXT_TOO_LARGE');
         $page['sourceCheckpoints'] = genesisE2eeTemplateMigrationCheckpoints($db, $page, $device);
+        foreach ($page['sourceCheckpoints'] as $entry) $sources[$entry['scopeId']] = $entry;
         $append($page);
         $after = $page['nextAfter'];
     } while ($after !== null);
-    return rtrim(strtr(base64_encode(hash_final($digest, true)), '+/', '-_'), '=');
+    ksort($sources, SORT_STRING);
+    return ['reviewHash' => rtrim(strtr(base64_encode(hash_final($digest, true)), '+/', '-_'), '='),
+        'sources' => array_values($sources)];
 }
 
 /** An opaque source revision for an already verified review in the same writer transaction. */
