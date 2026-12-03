@@ -6,6 +6,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
 import ru.genesis.calendar.auth.nativeTemplateMigrationPlanProvider
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 
 class E2eeScopeClientTest {
@@ -341,18 +343,35 @@ class E2eeScopeClientTest {
                 assertEquals("/read",path)
                 val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
                 assertEquals("product-context",command.get("action"))
-                assertEquals(6,command.getJSONObject("payload").getInt("protocol"))
-                assertEquals("",command.getJSONObject("payload").get("after"))
-                previewReads++
-                JSONObject().put("checkpointHash",command.get("checkpointHash"))
+                val request=command.getJSONObject("payload")
+                val result=JSONObject().put("checkpointHash",command.get("checkpointHash"))
                     .put("directoryRevision",command.get("expectedRevision"))
-                    .put("templateMigrationPreview",JSONObject().put("projectId",f.owner).put("spaceId","space")
+                val page=JSONObject().put("projectId",f.owner).put("spaceId","space")
                         .put("templates",JSONArray(listOf(sources))).put("nextAfter",JSONObject.NULL)
                         .put("sourceCheckpoints",JSONArray(approvedSources.map{source->
                             JSONObject().put("projectId",source.resourceId).put("scopeId",source.scopeId)
                                 .put("checkpointHash",source.checkpoint.hash)
                                 .put("directoryRevision",source.checkpoint.revision + if(staleSource) 1 else 0)
-                        })))
+                        }))
+                if(request.getInt("protocol")==7){
+                    val header=JSONObject().put("format","genesis-template-migration-review-v1")
+                        .put("scopeId",f.scope).put("checkpointHash",command.get("checkpointHash"))
+                        .put("directoryRevision",command.get("expectedRevision")).put("deviceId",f.device.deviceId)
+                    val digest=MessageDigest.getInstance("SHA-256")
+                    for(row in listOf(header,page)){
+                        val bytes=E2eeCommands.canonical(row)
+                        digest.update(ByteBuffer.allocate(4).putInt(bytes.size).array())
+                        digest.update(bytes)
+                    }
+                    val expected=E2eeEnvelope.encode(digest.digest())
+                    assertEquals(expected,request.get("reviewHash"))
+                    result.put("templateMigrationReviewHash",expected)
+                }else{
+                    assertEquals(6,request.getInt("protocol"))
+                    assertEquals("",request.get("after"))
+                    previewReads++
+                    result.put("templateMigrationPreview",page)
+                }
             }
             val legacyRow=JSONObject().put("id","template").put("project_id",f.owner).put("space_id","space")
                 .put("title","Private migration title").put("kind","task").put("project_count",1).put("task_count",0)
