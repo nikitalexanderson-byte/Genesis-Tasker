@@ -65,6 +65,50 @@ function genesisE2eeProductTemplateSources(PDO $db,string $actor,array $scope,st
         'sourceProjectIds'=>$sourceProjects];
 }
 
+/** Read the catalogue provenance in one ACL snapshot, without loading legacy template content. */
+function genesisE2eeProductTemplateSourcesBatch(PDO $db, string $actor, array $scope, mixed $templateIds): array
+{
+    require_once __DIR__.'/e2ee-commands.php';
+    $ids = genesisE2eeProductIds($templateIds, 500);
+    if (!$ids) throw new InvalidArgumentException('E2EE_PRODUCT_METADATA_INVALID');
+    if ($scope['kind'] !== 'project' || $scope['state'] !== 'active') throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    genesisSharedRequireEnabled($actor);
+    $projectId = $scope['resource_id'];
+    $project = genesisSharedProjectAccess($projectId, $actor, 'read', true);
+    $spaceId = $project['space_id'];
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $query = $db->prepare("SELECT t.id, s.project_id, sm.user_id AS source_member
+        FROM shared_templates t
+        LEFT JOIN shared_template_sources s ON s.template_id = t.id
+        LEFT JOIN shared_projects p ON p.id = s.project_id AND NOT EXISTS (
+            SELECT 1 FROM shared_trash tr WHERE tr.kind = 'project' AND tr.object_id = p.id)
+        LEFT JOIN shared_project_members pm ON pm.project_id = p.id AND pm.user_id = ?
+        LEFT JOIN shared_space_members sm ON sm.space_id = p.space_id AND sm.user_id = pm.user_id
+        WHERE t.project_id = ? AND t.space_id = ? AND t.id IN ($placeholders)
+        ORDER BY t.id, s.project_id");
+    $query->execute([$actor, $projectId, $spaceId, ...$ids]);
+    $sources = [];
+    try {
+        while ($row = $query->fetch()) {
+            $id = $row['id'];
+            $sources[$id] ??= [];
+            if ($row['project_id'] === null) continue;
+            if ($row['source_member'] !== $actor) throw new GenesisSharedAccessException('TEMPLATE_SOURCE_SCOPE_UNAVAILABLE', 403);
+            if (count($sources[$id]) >= 50) throw new InvalidArgumentException('E2EE_PRODUCT_METADATA_INVALID');
+            $sources[$id][] = genesisE2eeIdentifier($row['project_id']);
+        }
+    } finally {
+        $query->closeCursor();
+    }
+    $result = [];
+    foreach ($ids as $id) {
+        if (!array_key_exists($id, $sources)) throw new DomainException('E2EE_PRODUCT_ENTITY_MISSING');
+        $result[] = ['projectId' => $projectId, 'spaceId' => $spaceId, 'templateId' => $id,
+            'sourceProjectIds' => $sources[$id]];
+    }
+    return $result;
+}
+
 function genesisE2eeProductDomain(string $kind): string
 {
     return match($kind){'comment','project-comment'=>'shared-comment','mindmap'=>'mindmap','file'=>'attachment',default=>'shared-project'};

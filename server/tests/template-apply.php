@@ -131,12 +131,17 @@ try{
     $denied=genesisE2eeProductTemplateAccess($db,$member,$scope);
     taCheck($denied===['spaceId'=>$spaceId,'blockedTemplateIds'=>[$former['id']]],'The encrypted template catalogue exposed a template from an inaccessible source project');
     taReject(fn()=>genesisE2eeProductTemplateSources($db,$member,$scope,$former['id']),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
+    taReject(fn()=>genesisE2eeProductTemplateSourcesBatch($db,$member,$scope,[$former['id']]),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
     $db->prepare("INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,'viewer',?)")
         ->execute([$result['rootProjectId'],$member,genesisNow()]);
     taCheck(genesisE2eeProductTemplateAccess($db,$member,$scope)['blockedTemplateIds']===[],'The encrypted catalogue failed to restore a template after admitting its source project');
     taCheck(genesisE2eeProductTemplateSources($db,$member,$scope,$former['id'])===[
         'projectId'=>$library['id'],'spaceId'=>$spaceId,'templateId'=>$former['id'],'sourceProjectIds'=>[$result['rootProjectId']],
     ],'Authorized template provenance must be exact and contain no template body');
+    taCheck(genesisE2eeProductTemplateSourcesBatch($db,$member,$scope,[$former['id'],$id])===[
+        ['projectId'=>$library['id'],'spaceId'=>$spaceId,'templateId'=>$former['id'],'sourceProjectIds'=>[$result['rootProjectId']]],
+        genesisE2eeProductTemplateSources($db,$member,$scope,$id),
+    ],'Batched provenance must enforce the same source ACLs as the single read');
     taReject(fn()=>genesisE2eeProductTemplateSources($db,$member,['kind'=>'project','resource_id'=>$target['id']],$former['id']),'E2EE_PRODUCT_ENTITY_MISSING');
     $db->rollBack();
     $formerOptions=['spaceId'=>$spaceId,'projectId'=>$result['rootProjectId'],'anchorDate'=>'2026-10-18'];$formerPreview=genesisSharedPreviewTemplate($user,$former['id'],$formerOptions);
