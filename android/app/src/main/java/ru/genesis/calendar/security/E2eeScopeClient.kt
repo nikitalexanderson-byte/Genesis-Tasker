@@ -514,6 +514,23 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
         return sources
     }
+    @Synchronized fun openProductProtectedTemplate(templateId:String,projectId:String,spaceId:String,revision:Long,reference:JSONObject):JSONObject{
+        check(revision>0){"E2EE_PROTECTED_TEMPLATE_INVALID"}
+        val sources=readProductTemplateSources(templateId,projectId,spaceId)
+        check(sources.any{it!=projectId}){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+        val directory=current()
+        val lineage=JSONObject().put("templateId",templateId).put("projectId",projectId)
+            .put("spaceId",spaceId).put("sourceProjectIds",JSONArray(sources))
+        val objectId=E2eeProtectedTemplateRecord.objectId(reference)
+        val file=read("attachment",objectId)?:error("E2EE_TEMPLATE_KEY_UNAVAILABLE")
+        val record=try{
+            check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+            E2eeProtectedTemplateRecord.decode(reference,file)
+        }finally{file.bytes.fill(0)}
+        return E2eeProtectedTemplateRecord.open(record,lineage,revision,directory,device){
+            check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+        }
+    }
     @Synchronized fun readTransitionCandidates():JSONObject=readPacket("resource-transition-candidates",JSONObject().put("protocol",1))
     /** Proposed routing only: no consent, journal advancement or trust grant. */
     @Synchronized fun readProjectCreationPreview(resourceId:String,input:JSONObject):JSONObject{

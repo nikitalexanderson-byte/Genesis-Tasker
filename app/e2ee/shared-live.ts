@@ -18,6 +18,8 @@ import type {MembershipOperation} from './membership-operation-plan.ts';
 import {SharedClientExecution} from './shared-client-execution.ts';
 import {privateAutomationDefinition,privateAutomationTemplateIds} from './shared-execution-values.ts';
 import {sharedTemplateSummary} from './shared-template-catalog.ts';
+import {validateSharedTemplateManifest} from './shared-domain-values.ts';
+import {isProtectedTemplateRecord,validateProtectedTemplateContent} from './protected-template-record.ts';
 
 type ObjectValue=Record<string,unknown>;
 export type SharedLiveContext={ownerId:string;spaceId:string;role:string;spaceRole:string;permissions:Record<string,boolean>;members:ObjectValue[];invitations:ObjectValue[]};
@@ -30,6 +32,8 @@ export interface SharedLivePorts{
  context:()=>Promise<SharedLiveContext>;versions:()=>Promise<ProductVersion[]|ProductVersionSnapshot>;
  workspaceFields?:(spaceId:string)=>Promise<{binding:SharedDomainBinding;versions:ProductVersion[]}|null>;
  templateAccess?:()=>Promise<unknown>;
+ openProtectedTemplate?:(templateId:string,spaceId:string,revision:number,record:unknown)=>Promise<unknown>;
+ openProtectedTemplates?:(entries:{templateId:string;revision:number;record:unknown}[],spaceId:string)=>Promise<unknown[]>;
  localVersions?:()=>Promise<PendingProductVersion[]>;
  history?:(entityId:string,before:number)=>Promise<{versions:ProductVersion[];origins:VerifiedProductOrigin[];nextBefore:number|null}>;
  sourceTable?:(table:string)=>Promise<ObjectValue[]>;
@@ -201,8 +205,33 @@ export class SharedLiveModel{
   if(!Array.isArray(access.blockedTemplateIds)||access.blockedTemplateIds.length>10000||new Set(access.blockedTemplateIds).size!==access.blockedTemplateIds.length)throw new Error('E2EE_SHARED_DOMAIN_INVALID');
   for(const id of access.blockedTemplateIds)assertTechnical(id);
   const blocked=new Set(access.blockedTemplateIds);
-  return found.filter(row=>!blocked.has(plain(row).record.id))
-   .map(row=>{const {record}=plain(row);if(record.space_id!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');return this.#row(row,context);});
+  const rows=[];
+  const protectedRows=[];
+  for(const row of found){
+   const {record}=plain(row);
+   if(blocked.has(record.id))continue;
+   if(record.space_id!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+   const result=this.#row(row,context);
+   if(isProtectedTemplateRecord(result.manifest))protectedRows.push({result,request:{templateId:String(record.id),revision:row.revision,record:result.manifest}});
+   rows.push(result);
+  }
+  if(protectedRows.length){
+   const entries=protectedRows.map(row=>row.request);
+   const opened=this.ports.openProtectedTemplates?await this.ports.openProtectedTemplates(entries,context.spaceId):[];
+   this.ports.current();
+   if(this.ports.openProtectedTemplates&&opened.length!==entries.length)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+   for(const [index,{result,request}]of protectedRows.entries()){
+    const raw=this.ports.openProtectedTemplates?opened[index]:
+     await this.ports.openProtectedTemplate?.(request.templateId,context.spaceId,request.revision,request.record);
+    this.ports.current();
+    if(raw===undefined)throw new Error('E2EE_TEMPLATE_KEY_UNAVAILABLE');
+    const content=validateProtectedTemplateContent(raw),manifest=validateSharedTemplateManifest(content.manifest);
+    if(manifest.kind!==result.kind||manifest.projects.length!==result.projectCount||manifest.tasks.length!==result.taskCount)
+     throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+    Object.assign(result,content,{manifest,canEdit:false});
+   }
+  }
+  return rows;
  }
  async #templateRead(url:URL,segments:string[],versions:ProductVersion[],context:SharedLiveContext){
   this.#requireTemplateProject(versions,context);
@@ -673,6 +702,8 @@ export class SharedLiveModel{
  }
  async #prepareAdvancedRecord(request:SavedRequest,context:SharedLiveContext,versions:ProductVersion[],body:SharedRecordBody,expected:number,create:boolean){
   const {kind}=body,input=request.body,fields:Record<string,string>=kind==='automation'?{title:'title',definition:'definition_json',enabled:'enabled',deleted:'deleted_at',ownerId:'owner_id'}:kind==='template'?{title:'title',manifest:'manifest_json',notices:'source_notices_json',deleted:'deleted_at'}:kind==='mindmap'?{document:'content'}:kind==='view'?{visibility:'visibility',definition:'payload'}:kind==='workflow'?{enabled:'enabled',statuses:'definition_json',transitions:'definition_json'}:kind==='planning'?{enabled:'enabled',estimateUnit:'estimate_unit'}:{body:'body',mentionIds:'mention_ids_json',boardId:'board_id'};
+  if(kind==='template'&&!create&&isProtectedTemplateRecord(parse(body.record.manifest_json)))
+   throw new Error('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
   const allowed=[...Object.keys(fields),'expectedRevision','requestId','operationId',...(kind==='template'?['projectId']:[])];if(Object.keys(input).some(key=>!allowed.includes(key)))throw new Error('E2EE_SHARED_OPERATION_REVIEW_REQUIRED');
   if(!['POST','PATCH','PUT','DELETE'].includes(request.method)||create&&!['POST','PUT'].includes(request.method)||request.method==='DELETE'&&['workflow','planning'].includes(kind))throw new Error('E2EE_SHARED_OPERATION_REVIEW_REQUIRED');
   if(kind==='workflow'){

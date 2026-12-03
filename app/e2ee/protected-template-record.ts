@@ -1,0 +1,241 @@
+import { snapshotE2eeValue } from './commands.ts';
+import type { VerifiedDirectory } from './directory.ts';
+import { decodeE2eeBytes, encodeE2eeBytes, validateE2eeContext, validateE2eeEnvelope, importE2eeRoot, type E2eeContext, type E2eeEnvelope } from './envelope.ts';
+import { E2EE_CHUNK_BYTES, E2EE_MAX_FILE_BYTES, openE2eeFile, sealE2eeFile } from './files.ts';
+import { assertTechnical, exactKeys, freshSecret, openRoot, sealRoot, type RootCapsule } from './keys.ts';
+import { parseLegacyMigrationJson } from './legacy-json.ts';
+
+const FORMAT = 'genesis-protected-shared-template-v1';
+const REFERENCE = 'genesis-protected-shared-template-ref-v1';
+const MEDIA = 'application/json';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+export type ProtectedTemplateLineage = {
+  templateId: string;
+  projectId: string;
+  spaceId: string;
+  sourceProjectIds: string[];
+};
+type TemplateDirectory = Pick<VerifiedDirectory, 'kind' | 'resourceId' | 'ownerId' | 'devices'>;
+type RecipientCapsule = { deviceId: string; capsule: RootCapsule };
+export type ProtectedTemplateContent = { title: string; manifest: unknown; notices: unknown[] };
+type ProtectedTemplateRecord = {
+  format: typeof FORMAT;
+  lineage: ProtectedTemplateLineage;
+  capsules: RecipientCapsule[];
+  manifest: E2eeEnvelope;
+  chunks: E2eeEnvelope[];
+};
+
+function invalid(): never {
+  throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
+}
+
+function lineage(value: unknown): ProtectedTemplateLineage {
+  exactKeys(value, ['templateId', 'projectId', 'spaceId', 'sourceProjectIds']);
+  const { templateId, projectId, spaceId, sourceProjectIds } = value;
+  assertTechnical(templateId);
+  assertTechnical(projectId);
+  assertTechnical(spaceId);
+  if (!Array.isArray(sourceProjectIds) || !sourceProjectIds.length || sourceProjectIds.length > 50) invalid();
+  const sources = sourceProjectIds.map(id => { assertTechnical(id); return id; });
+  if (sources.every(id => id === projectId) ||
+      sources.some((id, index) => index > 0 && sources[index - 1] >= id)) invalid();
+  return { templateId, projectId, spaceId, sourceProjectIds: sources };
+}
+
+function sameLineage(value: unknown, expected: ProtectedTemplateLineage): void {
+  const actual = lineage(value);
+  if (actual.templateId !== expected.templateId || actual.projectId !== expected.projectId ||
+      actual.spaceId !== expected.spaceId || actual.sourceProjectIds.length !== expected.sourceProjectIds.length ||
+      actual.sourceProjectIds.some((id, index) => id !== expected.sourceProjectIds[index])) {
+    throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+  }
+}
+
+export function isProtectedTemplateRecord(value: unknown): boolean {
+  return value !== null && typeof value === 'object' &&
+    Object.getOwnPropertyDescriptor(value, 'format')?.value === REFERENCE;
+}
+
+export function protectedTemplateReference(value: unknown) {
+  exactKeys(value, ['format', 'objectId', 'size', 'sha256']);
+  const { format, objectId, size, sha256 } = value;
+  assertTechnical(objectId);
+  if (format !== REFERENCE || !objectId.startsWith('protected-template:') ||
+      typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1 || size > E2EE_MAX_FILE_BYTES ||
+      typeof sha256 !== 'string') invalid();
+  decodeE2eeBytes(sha256, 32);
+  return { format, objectId, size, sha256 };
+}
+
+async function payloadHash(bytes: Uint8Array) {
+  return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))));
+}
+
+/** The product body carries only a signed reference to the encrypted file. */
+export async function encodeProtectedTemplatePayload(record: ProtectedTemplateRecord, objectId: string) {
+  const bytes = encoder.encode(JSON.stringify(record));
+  try {
+    const reference = protectedTemplateReference({ format: REFERENCE, objectId, size: bytes.length, sha256: await payloadHash(bytes) });
+    return { reference, bytes };
+  } catch (error) {
+    bytes.fill(0);
+    throw error;
+  }
+}
+
+export async function decodeProtectedTemplatePayload(value: unknown, file: {
+  bytes: Uint8Array; filename: string; mediaType: string; revision: number;
+}) {
+  const reference = protectedTemplateReference(value);
+  if (file.revision !== 1 || file.filename !== '' || file.mediaType !== MEDIA ||
+      file.bytes.length !== reference.size || await payloadHash(file.bytes) !== reference.sha256) invalid();
+  return parseLegacyMigrationJson(decoder.decode(file.bytes), 'E2EE_PROTECTED_TEMPLATE_INVALID', E2EE_MAX_FILE_BYTES);
+}
+
+export function validateProtectedTemplateContent(value: unknown) {
+  exactKeys(value, ['title', 'manifest', 'notices']);
+  if (typeof value.title !== 'string' || !value.title.trim() || value.title.length > 2000 ||
+      !value.manifest || typeof value.manifest !== 'object' || Array.isArray(value.manifest) ||
+      !Array.isArray(value.notices)) invalid();
+  return { title: value.title, manifest: value.manifest, notices: value.notices };
+}
+
+function contextFor(expected: ProtectedTemplateLineage, source: E2eeContext): E2eeContext {
+  const context = validateE2eeContext(source);
+  const expectedScope = 'template:' + expected.templateId;
+  if (context.scopeId !== expectedScope || context.objectId !== expectedScope ||
+      context.domain !== 'shared-project' || context.cryptoEpoch !== context.revision) {
+    throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+  }
+  return context;
+}
+
+function recipientContext(context: E2eeContext, recipientId: string) {
+  const { ownerId, scopeId, cryptoEpoch, keyId } = context;
+  return { ownerId, scopeId, cryptoEpoch, keyId, recipientId };
+}
+
+function templateRecipients(bound: ProtectedTemplateLineage, library: TemplateDirectory, sources: TemplateDirectory[]) {
+  const expectedSources = bound.sourceProjectIds.filter(id => id !== bound.projectId);
+  const indexed = new Map(sources.map(source => [source.resourceId, source]));
+  if (library.kind !== 'project' || library.resourceId !== bound.projectId ||
+      indexed.size !== sources.length || indexed.size !== expectedSources.length ||
+      sources.some(source => source.kind !== 'project') || expectedSources.some(id => !indexed.has(id))) {
+    throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+  }
+  const recipients = [];
+  for (const [deviceId, device] of library.devices) {
+    if (device.revoked || device.deviceId !== deviceId) continue;
+    const hasEverySource = sources.every(source => {
+      const peer = source.devices.get(deviceId);
+      return peer && !peer.revoked && peer.deviceId === deviceId && peer.userId === device.userId &&
+        peer.receivingKey === device.receivingKey && peer.signingKey === device.signingKey;
+    });
+    if (!hasEverySource) continue;
+    assertTechnical(deviceId);
+    recipients.push({ deviceId, receivingKey: device.receivingKey });
+  }
+  return recipients.sort((left, right) => left.deviceId < right.deviceId ? -1 : left.deviceId > right.deviceId ? 1 : 0);
+}
+
+/** Callers supply verified library and source directories, never a list of requested recipients. */
+export async function sealProtectedTemplateRecord(input: {
+  lineage: ProtectedTemplateLineage;
+  context: E2eeContext;
+  content: ProtectedTemplateContent;
+  libraryDirectory: TemplateDirectory;
+  sourceDirectories: TemplateDirectory[];
+  signingKey: CryptoKey;
+  requireCurrent: () => void;
+}): Promise<ProtectedTemplateRecord> {
+  const { requireCurrent, signingKey } = input;
+  requireCurrent();
+  const bound = lineage(input.lineage);
+  const context = contextFor(bound, input.context);
+  const body = validateProtectedTemplateContent(snapshotE2eeValue(input.content));
+  const recipients = templateRecipients(bound, input.libraryDirectory, input.sourceDirectories);
+  if (context.ownerId !== input.libraryDirectory.ownerId || !recipients.some(device => device.deviceId === context.deviceId))
+    throw new Error('E2EE_TEMPLATE_KEY_UNAVAILABLE');
+  if (recipients.length > 2048) invalid();
+  const plaintext = encoder.encode(JSON.stringify({ lineage: bound, content: body }));
+  const secret = freshSecret();
+  try {
+    const root = await importE2eeRoot(secret);
+    requireCurrent();
+    const { manifest, chunks } = await sealE2eeFile(root, signingKey, context, plaintext, { filename: '', mediaType: MEDIA });
+    const capsules: RecipientCapsule[] = [];
+    for (const { deviceId, receivingKey } of recipients) {
+      requireCurrent();
+      const capsule = await sealRoot(secret, receivingKey, recipientContext(context, deviceId));
+      capsules.push({ deviceId, capsule });
+    }
+    requireCurrent();
+    return { format: FORMAT, lineage: bound, capsules, manifest, chunks };
+  } finally {
+    secret.fill(0);
+    plaintext.fill(0);
+  }
+}
+
+/** The expected context and signer come from the verified library operation, never from this record. */
+export async function openProtectedTemplateRecord(input: {
+  lineage: ProtectedTemplateLineage;
+  context: E2eeContext;
+  record: unknown;
+  deviceId: string;
+  receivingKey: CryptoKey;
+  signer: CryptoKey;
+  requireCurrent: () => void;
+}): Promise<ProtectedTemplateContent> {
+  const { requireCurrent, signer, receivingKey, deviceId } = input;
+  requireCurrent();
+  assertTechnical(deviceId);
+  const bound = lineage(input.lineage);
+  const context = contextFor(bound, input.context);
+  const record = input.record;
+  exactKeys(record, ['format', 'lineage', 'capsules', 'manifest', 'chunks']);
+  if (record.format !== FORMAT || !Array.isArray(record.capsules) || !record.capsules.length ||
+      record.capsules.length > 2048 || !Array.isArray(record.chunks) ||
+      record.chunks.length > Math.ceil(E2EE_MAX_FILE_BYTES / E2EE_CHUNK_BYTES)) invalid();
+  sameLineage(record.lineage, bound);
+
+  let capsule: unknown;
+  let previous = '';
+  for (const candidate of record.capsules) {
+    exactKeys(candidate, ['deviceId', 'capsule']);
+    assertTechnical(candidate.deviceId);
+    if (previous >= candidate.deviceId) invalid();
+    previous = candidate.deviceId;
+    if (candidate.deviceId === deviceId) capsule = snapshotE2eeValue(candidate.capsule);
+  }
+  if (!capsule) throw new Error('E2EE_TEMPLATE_KEY_UNAVAILABLE');
+  const manifest = validateE2eeEnvelope(record.manifest);
+  const chunks = new Map<string, E2eeEnvelope>();
+  for (const source of record.chunks) {
+    const chunk = validateE2eeEnvelope(source);
+    if (chunks.has(chunk.context.objectId)) invalid();
+    chunks.set(chunk.context.objectId, chunk);
+  }
+  const root = await openRoot(capsule, receivingKey, recipientContext(context, deviceId));
+  requireCurrent();
+  const file = await openE2eeFile(root, signer, context, manifest, async id => {
+    requireCurrent();
+    const chunk = chunks.get(id);
+    if (!chunk) invalid();
+    chunks.delete(id);
+    return chunk;
+  });
+  try {
+    requireCurrent();
+    if (file.filename !== '' || file.mediaType !== MEDIA || chunks.size) invalid();
+    const value: unknown = JSON.parse(decoder.decode(file.bytes));
+    exactKeys(value, ['lineage', 'content']);
+    sameLineage(value.lineage, bound);
+    return validateProtectedTemplateContent(value.content);
+  } finally {
+    file.bytes.fill(0);
+  }
+}

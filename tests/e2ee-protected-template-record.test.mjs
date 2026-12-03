@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { E2EE_SUITE, openE2eeEnvelope } from '../app/e2ee/envelope.ts';
+import { generateDeviceKeys, openRoot, publicDeviceKeys } from '../app/e2ee/keys.ts';
+import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateRecord, sealProtectedTemplateRecord } from '../app/e2ee/protected-template-record.ts';
+import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
+
+const lineage = { templateId: 'old-template', projectId: 'library', spaceId: 'space',
+  sourceProjectIds: ['source-a', 'source-b'] };
+const context = revision => ({
+  cryptoProtocol: 1, suite: E2EE_SUITE, ownerId: 'owner', scopeId: 'template:old-template',
+  domain: 'shared-project', objectId: 'template:old-template', schemaVersion: 1,
+  dataGeneration: 1, writerProtocol: 9, cryptoEpoch: revision, securityEpoch: 1, revision,
+  keyId: 'template-key-' + revision, deviceId: 'owner-device', operationId: 'template-revision-' + revision,
+});
+const recipientContext = (revision, recipientId) => ({
+  ownerId: 'owner', scopeId: 'template:old-template', cryptoEpoch: revision, keyId: 'template-key-' + revision, recipientId,
+});
+const content = () => ({
+  title: 'Private synthetic template title',
+  manifest: structuredClone(sharedPublicTemplateStarters('en')[1].manifest),
+  notices: [{ code: 'SYNTHETIC_NOTICE' }],
+});
+
+async function fixture() {
+  const signer = await generateDeviceKeys();
+  const approved = await generateDeviceKeys();
+  const libraryOnly = await generateDeviceKeys();
+  const removed = await generateDeviceKeys();
+  const listed = async (deviceId, device) => ({ deviceId, userId: 'user-' + deviceId,
+    revoked: false, ...await publicDeviceKeys(device) });
+  const ownerEntry = await listed('owner-device', signer);
+  const eligible = [ownerEntry, await listed('removed-device', removed), await listed('approved-device', approved)];
+  const extra = await listed('library-only', libraryOnly);
+  const directory = (resourceId, entries) => ({ kind: 'project', resourceId, ownerId: 'owner',
+    devices: new Map(entries.map(entry => [entry.deviceId, entry])) });
+  const libraryDirectory = directory('library', [...eligible, extra]);
+  const sourceDirectories = [directory('source-a', [...eligible, extra]), directory('source-b', eligible)];
+  const requireCurrent = () => {};
+  const seal = (revision, body = content(), sources = sourceDirectories) =>
+    sealProtectedTemplateRecord({ lineage, context: context(revision), content: body,
+      libraryDirectory, sourceDirectories: sources, signingKey: signer.signing.privateKey, requireCurrent });
+  const open = (record, revision, overrides = {}) =>
+    openProtectedTemplateRecord({ lineage, context: context(revision), record, deviceId: 'approved-device',
+      receivingKey: approved.receiving.privateKey, signer: signer.signing.publicKey, requireCurrent, ...overrides });
+  return { seal, open, signer, approved, libraryOnly, removed, sourceDirectories };
+}
+
+test('template data is encrypted for approved devices and keyed to the exact source projects', async () => {
+  const f = await fixture();
+  const original = content();
+  const sealed = await f.seal(1, original);
+  assert.deepEqual(sealed.capsules.map(item => item.deviceId), ['approved-device', 'owner-device', 'removed-device']);
+  assert(!JSON.stringify(sealed).includes(original.title));
+  assert.deepEqual(await f.open(sealed, 1), original);
+  await assert.rejects(f.open(sealed, 1, { deviceId: 'library-only', receivingKey: f.libraryOnly.receiving.privateKey }),
+    /E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+  await assert.rejects(f.open(sealed, 1, { receivingKey: f.libraryOnly.receiving.privateKey }), /E2EE_CORRUPT_ROOT/);
+  await assert.rejects(f.open(sealed, 1, { lineage: { ...lineage, sourceProjectIds: ['source-a'] } }),
+    /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
+  const capsule = sealed.capsules.find(item => item.deviceId === 'removed-device').capsule;
+  const previous = await openRoot(capsule, f.removed.receiving.privateKey, recipientContext(1, 'removed-device'));
+  await assert.rejects(f.seal(2, original, f.sourceDirectories.slice(0, 1)), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
+  const source = f.sourceDirectories[1].devices;
+  source.set('removed-device', { ...source.get('removed-device'), revoked: true });
+  const replacement = await f.seal(2, original);
+  await assert.rejects(f.open(replacement, 2, { deviceId: 'removed-device', receivingKey: f.removed.receiving.privateKey }),
+    /E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+  await assert.rejects(openE2eeEnvelope(previous, f.signer.signing.publicKey, context(2), replacement.manifest), /E2EE_CORRUPT_ENVELOPE/);
+  assert.deepEqual(await f.open(replacement, 2), original);
+});
+
+test('legacy-sized template content survives chunking and refuses incomplete and extra parts', async () => {
+  const f = await fixture();
+  const original = content();
+  const sample = original.manifest.tasks[0];
+  original.manifest.tasks = Array.from({ length: 49 }, (_, index) => ({
+    ...structuredClone(sample), key: 'synthetic-task-' + index, parentKey: null, dependsOnKeys: [], checklists: [],
+    description: 'x'.repeat(100000),
+  }));
+  assert(Buffer.byteLength(JSON.stringify(original.manifest)) > 4 * 1024 * 1024);
+  assert(Buffer.byteLength(JSON.stringify(original.manifest)) <= 5_000_000);
+  const sealed = await f.seal(1, original);
+  assert(sealed.chunks.length > 10);
+  const { reference, bytes } = await encodeProtectedTemplatePayload(sealed, 'protected-template:fixture');
+  assert(bytes.length > 4 * 1024 * 1024);
+  assert(Buffer.byteLength(JSON.stringify(reference)) < 256);
+  const file = { bytes, filename: '', mediaType: 'application/json', revision: 1 };
+  assert.deepEqual(await f.open(await decodeProtectedTemplatePayload(reference, file), 1), original);
+  await assert.rejects(decodeProtectedTemplatePayload(reference, { ...file, revision: 2 }), /E2EE_PROTECTED_TEMPLATE_INVALID/);
+  bytes[bytes.length - 1] ^= 1;
+  await assert.rejects(decodeProtectedTemplatePayload(reference, file), /E2EE_PROTECTED_TEMPLATE_INVALID/);
+  await assert.rejects(f.open({ ...sealed, chunks: sealed.chunks.slice(1) }, 1), /E2EE_CORRUPT_FILE/);
+  await assert.rejects(f.open({ ...sealed, chunks: [...sealed.chunks, sealed.chunks[0]] }, 1), /E2EE_PROTECTED_TEMPLATE_INVALID/);
+});

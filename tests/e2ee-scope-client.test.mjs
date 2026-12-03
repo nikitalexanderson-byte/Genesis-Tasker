@@ -5,7 +5,7 @@ import {E2eeScopeClient} from '../app/e2ee/scope-client.ts';
 import {E2eeReadRateError} from '../app/e2ee/read-rate-retry.ts';
 import {E2eeEditorQueue} from '../app/e2ee/editor-queue.ts';
 import {createRecoveryKit,freshSecret,sealRoot,publicDeviceKeys} from '../app/e2ee/keys.ts';
-import {encodeE2eeBytes,importE2eeRoot,sealE2eeEnvelope} from '../app/e2ee/envelope.ts';
+import {E2EE_SUITE,encodeE2eeBytes,importE2eeRoot,sealE2eeEnvelope} from '../app/e2ee/envelope.ts';
 import {signE2eeCommand,verifyE2eeCommand,e2eeCommandHash} from '../app/e2ee/commands.ts';
 import {envelopePayloadHash,objectManifestHash,sealE2eeFile} from '../app/e2ee/files.ts';
 import {verifyDeviceDirectory} from '../app/e2ee/directory.ts';
@@ -14,6 +14,8 @@ import {holdPrivateProductMutations,requirePrivateProductMutation} from '../app/
 import {inspectRetainedProductCustody} from '../app/e2ee/retained-product-custody.ts';
 import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
+import {encodeProtectedTemplatePayload,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
+import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 
 class Records {
   rows=new Map();fail=false;
@@ -647,6 +649,53 @@ test('template origins are returned only for the exact template, library, space 
     }
     responseSources=sources;stale=true;
     await assert.rejects(client.readProductTemplateSources('template',library,'space'),/E2EE_DIRECTORY_CONFLICT/);
+    assert.equal(f.server.writes,0);
+  }finally{f.device.lock();}
+});
+
+test('one checkpoint-bound batch opens separately stored protected templates in request order',async()=>{
+  const f=await fixture({kind:'project'}),client=f.make(),projectId='scope-resource',spaceId='space';
+  const requireCurrent=()=>f.device.requireOpen();
+  const transportRead=f.transport.read;
+  const lineages=[],entries=[],content=[];
+  let batchReads=0,fileReads=0,reverse=false;
+  f.transport.read=async packet=>{
+    const command=await verifyE2eeCommand(packet,f.keys.signing.publicKey);
+    if(command.action!=='product-context'){
+      if(command.action==='get')fileReads++;
+      return transportRead(packet);
+    }
+    batchReads++;
+    assert.deepEqual(command.payload,{protocol:4,templateIds:entries.map(entry=>entry.templateId)});
+    return{checkpointHash:command.checkpointHash,directoryRevision:command.expectedRevision,
+      templateSources:reverse?lineages.toReversed():lineages};
+  };
+  try{
+    const directory=await client.refresh();
+    const source={...directory,resourceId:'source'};
+    for(const templateId of ['second','first']){
+      const lineage={templateId,projectId,spaceId,sourceProjectIds:['source']},scopeId='template:'+templateId;
+      const context={cryptoProtocol:1,suite:E2EE_SUITE,ownerId:directory.ownerId,scopeId,domain:'shared-project',
+        objectId:scopeId,schemaVersion:1,dataGeneration:1,writerProtocol:9,cryptoEpoch:1,securityEpoch:1,
+        revision:1,keyId:'protected-'+templateId,deviceId:f.device.deviceId,operationId:'seal-'+templateId};
+      const body={title:templateId,manifest:sharedPublicTemplateStarters('en')[1].manifest,notices:[]};
+      const record=await sealProtectedTemplateRecord({lineage,context,content:body,libraryDirectory:directory,
+        sourceDirectories:[source],signingKey:f.keys.signing.privateKey,requireCurrent});
+      const {reference,bytes}=await encodeProtectedTemplatePayload(record,'protected-template:'+templateId);
+      try{
+        const outer=await sealE2eeFile(await importE2eeRoot(f.raw),f.keys.signing.privateKey,
+          {...context,scopeId:directory.scopeId,objectId:reference.objectId,domain:'attachment',keyId:directory.keyId},
+          bytes,{filename:'',mediaType:'application/json'});
+        for(const envelope of [outer.manifest,...outer.chunks])f.server.objects.set('attachment\0'+envelope.context.objectId,envelope);
+      }finally{bytes.fill(0);}
+      content.push(body); lineages.push(lineage); entries.push({templateId,revision:1,record:reference});
+    }
+    assert.deepEqual(await client.openProductProtectedTemplates(entries,projectId,spaceId),content);
+    assert.equal(batchReads,1);
+    const reads=fileReads;
+    reverse=true;
+    await assert.rejects(client.openProductProtectedTemplates(entries,projectId,spaceId),/E2EE_SCOPE_BINDING_MISMATCH/);
+    assert.equal(fileReads,reads);
     assert.equal(f.server.writes,0);
   }finally{f.device.lock();}
 });

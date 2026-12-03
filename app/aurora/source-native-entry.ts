@@ -204,6 +204,7 @@ async function run(encoded:string){
         context:async()=>validateSharedLiveContext(await invoke('context')),
         workspaceFields:async spaceId=>await invoke('workspaceFields',{spaceId}) as {binding:SharedDomainBinding;versions:ProductVersion[]}|null,
         templateAccess:()=>invoke('templateAccess'),
+        openProtectedTemplate:(templateId,spaceId,revision,record)=>invoke('openProtectedTemplate',{templateId,spaceId,revision,record}),
         localVersions:async()=>await invoke('localVersions') as import('../e2ee/shared-product.ts').PendingProductVersion[],
           history:async(entityId,before)=>await invoke('history',{entityId,before}) as {versions:ProductVersion[];origins:import('../e2ee/product-proofs.ts').VerifiedProductOrigin[];nextBefore:number|null},
           sourceTable:async table=>await invoke('sourceTable',{table}) as Record<string,unknown>[],

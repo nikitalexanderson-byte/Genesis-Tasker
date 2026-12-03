@@ -75,6 +75,17 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
                     current();E2eeKeys.exact(response,setOf("templateAccess","checkpointHash","directoryRevision"))
                     response.getJSONObject("templateAccess")
                 }
+                "openProtectedTemplate"->{
+                    E2eeKeys.exact(payload,setOf("templateId","spaceId","revision","record"))
+                    check(!account.offline&&binding.scopeKind=="project"){"E2EE_ONLINE_REQUIRED"}
+                    val spaceId=E2eeKeys.technical(payload.getString("spaceId"))
+                    check(spaceId==verifiedSpaceId.get()){"E2EE_SCOPE_BINDING_MISMATCH"}
+                    val templateId=E2eeKeys.technical(payload.getString("templateId"))
+                    val revision=E2eeCommands.integer(payload.get("revision"),1)
+                    val client=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client
+                    client.openProductProtectedTemplate(templateId,binding.resourceId,spaceId,revision,payload.getJSONObject("record"))
+                        .also{current()}
+                }
                 "heads"->{E2eeKeys.exact(payload,emptySet());check(heads.isEmpty()){"E2EE_PRODUCT_INDEX_INVALID"};val (rows,bootstrapTaskIds)=records.product.versionSnapshot(account.offline);val ids=JSONArray();for(at in 0 until rows.length()){val row=rows.getJSONObject(at);val id=row.getString("entityId");check(heads.put(id,row)==null){"E2EE_PRODUCT_INDEX_INVALID"};ids.put(JSONObject().put("entityId",id).put("bootstrapTask",id in bootstrapTaskIds))};ids}
                 "version"->{E2eeKeys.exact(payload,setOf("entityId"));JSONObject((heads[payload.getString("entityId")]?:error("E2EE_PRODUCT_ENTITY_MISSING")).toString())}
                 "localVersions"->{E2eeKeys.exact(payload,emptySet());records.product.localVersions()}

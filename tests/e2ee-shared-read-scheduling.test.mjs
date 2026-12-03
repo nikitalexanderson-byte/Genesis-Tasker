@@ -3,6 +3,7 @@ import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {SharedLiveModel} from '../app/e2ee/shared-live.ts';
 import {SharedClientExecution} from '../app/e2ee/shared-client-execution.ts';
+import {SharedContentRestore} from '../app/e2ee/shared-content-restore.ts';
 import {sharedBodyMetadata,sharedBodyParent,sharedRecordKey} from '../app/e2ee/shared-domain.ts';
 import {SharedAggregateModel,seedPersonalSharedLayouts,validatePersonalSharedState} from '../app/e2ee/shared-aggregate.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
@@ -309,6 +310,67 @@ test('an encrypted workspace template library keeps its response contract and re
  await assert.rejects(aggregate.model.request('GET','/shared/spaces/foreign/templates'),/E2EE_SHARED_SCOPE_FORBIDDEN/);
  fixture.ports.templateAccess=async()=>({spaceId:'foreign',blockedTemplateIds:[]});
  await assert.rejects(aggregate.model.request('GET',list+'false'),/E2EE_SCOPE_BINDING_MISMATCH/);
+ const encoded={format:'genesis-protected-shared-template-ref-v1',objectId:'protected-template:synthetic',size:1,sha256:'A'.repeat(43)};
+ const restricted=version('template','shared_templates',{id:'restricted',title:'',owner_id:'owner',
+  project_id:'project',space_id:'space',kind:manifest.kind,project_count:manifest.projects.length,
+  task_count:manifest.tasks.length,manifest_json:JSON.stringify(encoded),source_notices_json:'[]'});
+ const originalVersions=fixture.ports.versions;
+ fixture.ports.versions=async()=>[...await originalVersions(),restricted];
+ fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:[]});
+ await assert.rejects(fixture.model.request('GET','templates/restricted'),/E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+ let opened=0;
+ fixture.ports.openProtectedTemplate=async(id,spaceId,revision,record)=>{
+  assert.deepEqual([id,spaceId,revision,record],['restricted','space',1,encoded]);
+  opened++;
+  return{title:'Restricted title',manifest,notices:[]};
+ };
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.title,'Restricted title');
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.canEdit,false);
+ fixture.ports.openProtectedTemplates=async(entries,spaceId)=>{
+  assert.deepEqual([entries,spaceId],[[{templateId:'restricted',revision:1,record:encoded}],'space']);
+  return[{title:'Batch title',manifest,notices:[]}];
+ };
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.title,'Batch title');
+ await assert.rejects(fixture.model.request('PATCH','templates/restricted',{expectedRevision:1,title:'New title'}),
+  /E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
+ fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:['restricted']});
+ await assert.rejects(fixture.model.request('GET','templates/restricted'),/E2EE_PRODUCT_ENTITY_MISSING/);
+ assert.equal(opened,2);
+});
+
+test('a protected template in an archive requires review before any record can be restored',async()=>{
+ const manifest=sharedPublicTemplateStarters('en')[1].manifest;
+ const columns=sourceCatalogue.tables.find(row=>row.table==='shared_templates').columns;
+ const reference={format:'genesis-protected-shared-template-ref-v1',objectId:'protected-template:archive',
+  size:1,sha256:'A'.repeat(43)};
+ const body={format:'genesis-shared-record-v1',kind:'template',scopeId:binding.scopeId,scopeKind:'project',
+  resourceId:'project',table:'shared_templates',execution:'history-only',related:{},record:{
+   ...Object.fromEntries(columns.map(name=>[name,null])),id:'archive-template',title:'',owner_id:'owner',space_id:'space',
+   project_id:'project',kind:manifest.kind,project_count:manifest.projects.length,task_count:manifest.tasks.length,
+   revision:1,manifest_json:JSON.stringify(reference),source_notices_json:'[]',
+  }};
+ const ordinary=structuredClone(body);
+ Object.assign(ordinary.record,{id:'ordinary-template',title:'Ordinary template',manifest_json:JSON.stringify(manifest)});
+ const saved=new Map();
+ let writes=0;
+ const restore=new SharedContentRestore({ownerId:'owner',current:()=>{},
+  load:async id=>saved.get(id)??null,
+  save:async (id,value,expected)=>{
+   assert.equal(saved.get(id)?.serial??null,expected);
+   const serial=(expected??0)+1;
+   saved.set(id,{value:structuredClone(value),serial});return serial;
+  },
+  list:async()=>[...saved.keys()],
+  capture:async()=>({binding,context,versions:[]}),
+  request:async()=>{writes++;throw new Error('Unexpected shared write');},
+ });
+ const id=await restore.create('archive-id',{binding,records:[ordinary,body],files:[]});
+ await assert.rejects(restore.preview(id),/E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
+ await assert.rejects(restore.apply(id),/E2EE_RESTORE_REVIEW_REQUIRED/);
+ const retained=await restore.inspect(id);
+ assert.deepEqual(retained.source.records,[ordinary,body]);
+ assert.equal(retained.proposal,null);
+ assert.equal(writes,0);
 });
 
 test('independent shared queries overlap while an intervening write remains a barrier',{timeout:5000},async()=>{

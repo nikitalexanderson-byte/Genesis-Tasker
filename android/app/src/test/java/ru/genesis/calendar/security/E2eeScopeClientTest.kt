@@ -294,6 +294,48 @@ class E2eeScopeClientTest {
             sources.put("sourceProjectIds",JSONArray(listOf("source-a","source-a")))
             reject("E2EE_SHARED_DOMAIN_INVALID"){client.readProductTemplateSources("template",f.owner,"space")}
             sources.put("sourceProjectIds",JSONArray(listOf("source-a","source-b")))
+            val templateScope="template:template"
+            val envelopeContext=E2eeEnvelope.Context.fromJson(JSONObject()
+                .put("cryptoProtocol",1).put("suite",E2eeEnvelope.SUITE).put("ownerId",f.owner)
+                .put("scopeId",templateScope).put("domain","shared-project").put("objectId",templateScope)
+                .put("schemaVersion",1).put("dataGeneration",1).put("writerProtocol",9).put("cryptoEpoch",1)
+                .put("securityEpoch",1).put("revision",1).put("keyId","template-key")
+                .put("deviceId",f.device.deviceId).put("operationId","synthetic-template-read"))
+            val protectedContent=JSONObject().put("title","Synthetic template")
+                .put("manifest",JSONObject()).put("notices",JSONArray())
+            val plaintext=JSONObject().put("lineage",sources).put("content",protectedContent)
+                .toString().toByteArray(Charsets.UTF_8)
+            val raw=E2eeKeys.freshSecret()
+            val record=try{
+                val sealed=E2eeFiles.seal(E2eeEnvelope.importRoot(raw),f.device.keys().signing.private,
+                    envelopeContext,plaintext,"","application/json")
+                val recipient=E2eeKeys.RootRecipient(f.owner,templateScope,1,"template-key",f.device.deviceId)
+                val receivingKey=E2eeKeys.publicKeys(f.device.keys()).getString("receivingKey")
+                JSONObject().put("format","genesis-protected-shared-template-v1")
+                    .put("lineage",JSONObject(sources.toString()))
+                    .put("manifest",sealed.manifest.toJson()).put("chunks",JSONArray(sealed.chunks.map{it.toJson()}))
+                    .put("capsules",JSONArray(listOf(JSONObject().put("deviceId",f.device.deviceId)
+                        .put("capsule",E2eeKeys.sealRoot(raw,receivingKey,recipient)))))
+            }finally{raw.fill(0);plaintext.fill(0)}
+            val objectId="protected-template:fixture"
+            val bytes=record.toString().toByteArray(Charsets.UTF_8)
+            val reference=JSONObject().put("format","genesis-protected-shared-template-ref-v1")
+                .put("objectId",objectId).put("size",bytes.size)
+                .put("sha256",E2eeEnvelope.encode(java.security.MessageDigest.getInstance("SHA-256").digest(bytes)))
+            val outerContext=E2eeEnvelope.Context.fromJson(envelopeContext.toJson().put("scopeId",f.scope)
+                .put("objectId",objectId).put("domain","attachment").put("keyId","root-one")
+                .put("operationId","synthetic-template-file"))
+            val outer=try{E2eeFiles.seal(E2eeEnvelope.importRoot(f.root),f.device.keys().signing.private,
+                outerContext,bytes,"","application/json")}finally{bytes.fill(0)}
+            f.objects["attachment\u0000$objectId"]=outer.manifest
+            for(chunk in outer.chunks)f.objects["attachment\u0000${chunk.context.toJson().getString("objectId")}"]=chunk
+            val opened=client.openProductProtectedTemplate("template",f.owner,"space",1,reference)
+            assertTrue(E2eeProductJson.same(protectedContent,opened))
+            val changed=JSONObject(reference.toString()).put("sha256","A".repeat(43))
+            reject("E2EE_PROTECTED_TEMPLATE_INVALID"){client.openProductProtectedTemplate("template",f.owner,"space",1,changed)}
+            sources.put("sourceProjectIds",JSONArray(listOf("source-a","source-c")))
+            reject("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"){client.openProductProtectedTemplate("template",f.owner,"space",1,reference)}
+            sources.put("sourceProjectIds",JSONArray(listOf("source-a","source-b")))
             stale=true
             reject("E2EE_DIRECTORY_CONFLICT"){client.readProductTemplateSources("template",f.owner,"space")}
             assertEquals(0,f.writes)

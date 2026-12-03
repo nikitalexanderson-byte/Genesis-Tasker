@@ -72,6 +72,12 @@ class WebSharedLive{
     const response=await account.shared(binding.scopeId,binding.kind,binding.resourceId).client.readProductTemplateAccess();account.requireOpen();
     exactKeys(response,['templateAccess','checkpointHash','directoryRevision']);return response.templateAccess;
    },
+   openProtectedTemplates:async (entries,spaceId)=>{
+    const {client}=account.shared(binding.scopeId,binding.kind,binding.resourceId);
+    const opened=await client.openProductProtectedTemplates(entries,binding.resourceId,spaceId);
+    account.requireOpen();
+    return opened;
+   },
    localVersions:()=>records.product.localVersions(),
    history:(entityId,before)=>records.product.history(entityId,before),
    sourceTable:table=>records.sourceTable(table),
