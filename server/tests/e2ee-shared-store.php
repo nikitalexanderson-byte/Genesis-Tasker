@@ -80,10 +80,18 @@ try {
     $pageBytes=genesisE2eeCanonical($boundPage);
     $reviewHash=storeB64(hash('sha256',pack('N',strlen($header)).$header.pack('N',strlen($pageBytes)).$pageBytes,true));
     $validateReview=fn()=>genesisE2eeReadLocked($owner,storeCommand('product-context',['protocol'=>7,'reviewHash'=>$reviewHash]),$session);
+    $readReviewedSource=fn()=>genesisE2eeReadLocked($owner,storeCommand('product-context',['protocol'=>8,'reviewHash'=>$reviewHash]),$session);
     storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
+    $reviewedSource=$readReviewedSource()['reviewedSourceHash'];
+    genesisE2eeDecode($reviewedSource,32);
+    storeCheck($readReviewedSource()['reviewedSourceHash']===$reviewedSource);
+    $db->prepare('UPDATE shared_templates SET title=? WHERE id=?')->execute(['Changed synthetic title',$template]);
+    storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
+    storeCheck($readReviewedSource()['reviewedSourceHash']!==$reviewedSource);
     $setCheckpoint=$db->prepare('UPDATE e2ee_scopes SET checkpoint_hash=? WHERE scope_id=?');
     $setCheckpoint->execute([storeB64(random_bytes(32)),$foreignScope]);
     storeReject(fn()=>$validateReview(),'E2EE_SOURCE_CHANGED');
+    storeReject(fn()=>$readReviewedSource(),'E2EE_SOURCE_CHANGED');
     $setCheckpoint->execute([$foreignDirectory['checkpoint_hash'],$foreignScope]);
     storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
     storeCheck($reviewLocked($template)['templateMigrationPreview']['sourceCheckpoints']===[]);

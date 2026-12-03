@@ -293,6 +293,11 @@ function genesisE2eeSourceHash(PDO $db,array $scope): string
 function genesisE2eeSourceHashLocked(PDO $db,array $scope): string
 {
     genesisE2eeRequireTemplateMigrationBoundary($db, $scope);
+    return genesisE2eeLegacyInventoryHash($db, $scope);
+}
+
+function genesisE2eeLegacyInventoryHash(PDO $db, array $scope): string
+{
     // This is a server-authenticated opaque revision token for LEGACY data, not a public
     // plaintext hash. It never serves as a client key or signs/decrypts E2EE content.
     $hash=hash_init('sha256',HASH_HMAC,(string)genesisConfig()['crypto_key']);$bytes=0;

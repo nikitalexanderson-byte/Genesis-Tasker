@@ -193,6 +193,17 @@ function genesisE2eeTemplateMigrationReviewHash(PDO $db, string $actor, array $s
     return rtrim(strtr(base64_encode(hash_final($digest, true)), '+/', '-_'), '=');
 }
 
+/** An opaque source revision for an already verified review in the same writer transaction. */
+function genesisE2eeReviewedTemplateSourceHash(PDO $db, array $scope, string $reviewHash): string
+{
+    if (!$db->inTransaction() || $scope['kind'] !== 'project') throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
+    $bound = genesisE2eeCanonical(['format' => 'genesis-template-migration-source-v1',
+        'scopeId' => $scope['scope_id'], 'reviewHash' => $reviewHash,
+        'legacySourceHash' => genesisE2eeLegacyInventoryHash($db, $scope)]);
+    $digest = hash_hmac('sha256', $bound, (string)genesisConfig()['crypto_key'], true);
+    return rtrim(strtr(base64_encode($digest), '+/', '-_'), '=');
+}
+
 function genesisE2eeProductDomain(string $kind): string
 {
     return match($kind){'comment','project-comment'=>'shared-comment','mindmap'=>'mindmap','file'=>'attachment',default=>'shared-project'};
