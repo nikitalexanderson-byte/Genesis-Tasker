@@ -37,7 +37,8 @@ async function fixture() {
   const ownerEntry = await listed('owner-device', signer);
   const eligible = [ownerEntry, await listed('removed-device', removed), await listed('approved-device', approved)];
   const extra = await listed('library-only', libraryOnly);
-  const directory = (resourceId, entries) => ({ kind: 'project', scopeId: 'project:' + resourceId, resourceId, ownerId: 'owner',
+  const directory = (resourceId, entries) => ({ kind: 'project', scopeId: 'project:' + resourceId, resourceId,
+    ownerId: resourceId === 'library' ? 'owner' : 'different-owner:' + resourceId,
     devices: new Map(entries.map(entry => [entry.deviceId, entry])) });
   const libraryDirectory = directory('library', [...eligible, extra]);
   const sourceDirectories = [directory('source-a', [...eligible, extra]), directory('source-b', eligible)];

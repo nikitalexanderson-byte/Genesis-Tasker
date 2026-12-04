@@ -465,7 +465,7 @@ class E2eeScopeClientTest {
             .put("spaceId", "space").put("sourceProjectIds", JSONArray(listOf("source")))
         val details = JSONObject().put("objectTitle", "Synthetic history")
         val library = f.verified
-        val source = E2eeDirectory.Verified(library.ownerId, "project:source", "source", "project",
+        val source = E2eeDirectory.Verified("independent-source-owner", "project:source", "source", "project",
             library.cryptoEpoch, library.securityEpoch, library.keyId, library.generation, library.state,
             library.checkpoint, library.recoveryKit, library.recoveryCapsule, library.devices.toMutableMap())
         for (directory in listOf(library, source)) {
