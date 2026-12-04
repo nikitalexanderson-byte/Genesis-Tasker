@@ -47,6 +47,8 @@ test('a protected scope approval signs only the displayed complete review for it
  await assert.rejects(approve(target,'owner-source',verified),/E2EE_OWNER_REQUIRED/);
  await assert.rejects(prepareMembershipTemplateScopeApproval({...review,rosterChangesHash:membershipAtomicDigest('unseen-template')},
   verified,target,'owner-library',open,async()=>{},()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const unrelated={...review,planHash:membershipAtomicDigest('different-plan')};
+ await assert.rejects(prepareMembershipTemplateScopeApproval(unrelated,verified,target,'owner-library',open,async()=>{},()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  assert.deepEqual(seen,[]);
  const result=await approve(target,'owner-library',verified);
  assert.deepEqual(result.publications,[{publication:true}]);assert.deepEqual(result.consent,{consent:true});
@@ -80,6 +82,8 @@ test('the initiator reopens exact protected template imports and verifies signed
  }
  const [library,source]=files;
  const combine=input=>combineMembershipTemplateScopeApprovals(review,verified,input,directories,()=>{});
+ const replacedPlan={...review,templatePlans:review.templatePlans.map(row=>({...row,revision:row.revision+1}))};
+ await assert.rejects(combineMembershipTemplateScopeApprovals(replacedPlan,verified,[],directories,()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  const partial=await combine([library,library]);
  assert.equal(partial.acceptedApprovals.length,1);
  assert.equal(partial.requiredScopeCount,2);
