@@ -20,6 +20,7 @@ import {InvitationRecipient,validateRecipientRequest} from '../../app/e2ee/invit
 import {invitationAdmissionPage} from '../../app/e2ee/invitation-admission.ts';
 import {sharedInvitationService,verifySharedInvitationResult} from '../../app/e2ee/shared-invitation-request.ts';
 import {E2eeDeviceDocument} from '../../app/e2ee/device-document.ts';
+import {E2eeSharedRecords} from '../../app/e2ee/shared-records.ts';
 import {resolveBackendPhp} from './backend-php.mjs';
 import {cleanupBackendRuntime} from './backend-cleanup.mjs';
 
@@ -57,6 +58,28 @@ const transport=actor=>({directory:async scopeId=>store('directory',{},actor,sco
 const scopeClient=(device,scopeId,actor='business')=>new E2eeScopeClient(device,setup.ownerId,scopeId,owner.authority.kit.authority,transport(actor));
 const send=async(scopeId,action,payload)=>store('command',await signed(scopeId,action,payload));
 const text=value=>new TextDecoder().decode(value.bytes);
+
+function projectCommentRecords(device,client,resourceId){
+ const scopeId='project:'+resourceId;
+ return new E2eeSharedRecords({
+  device,mode:'online',requireOpen:()=>device.requireOpen(),
+  shared: (requested,kind,id)=>{
+   assert.deepEqual([requested,kind,id],[scopeId,'project',resourceId]);
+   return {client};
+  },
+ },{scopeId,kind:'project',resourceId});
+}
+
+async function writeProjectComment(records,authorId,body){
+ const {scopeId,resourceId}=records.binding,id=crypto.randomUUID();
+ const row={id,project_id:resourceId,board_id:null,author_id:authorId,body,mention_ids_json:'[]',created_at:new Date().toISOString()};
+ const intentId=await records.stage({
+  format:'genesis-shared-record-v1',kind:'project-comment',scopeId,scopeKind:'project',resourceId,
+  table:'shared_project_comments',record:row,related:{},execution:'live',
+ },0,'create');
+ await records.flush(intentId);
+ return row;
+}
 
 async function seedScope(kind,resourceId) {
  const scopeId=kind+':'+resourceId,rootBytes=freshSecret(),keyId=crypto.randomUUID();secrets.push(rootBytes);scopeRoots.set(scopeId,{bytes:rootBytes,keyId,epoch:1});
@@ -167,6 +190,22 @@ try {
  else {
  const memberClient=await enroll(member,'premium',scopeId);
  await check('current member decrypts original shared history through the production scope reader',async()=>{const value=await memberClient.read('shared-project','client-history');assert.equal(text(value),oldText);value.bytes.fill(0);});
+ const ownerRecords=projectCommentRecords(owner.device,client,setup.projectId);
+ const memberRecords=projectCommentRecords(member.device,memberClient,setup.projectId);
+ const comments=[];
+ await check('owner and member each publish an encrypted project comment and read the other comment with its signed author',async()=>{
+  await client.refresh();
+  for(const [writer,reader,author,body] of [
+   [ownerRecords,memberRecords,setup.ownerId,'COMMENT FROM THE OWNER'],
+   [memberRecords,ownerRecords,setup.memberId,'COMMENT FROM THE MEMBER'],
+  ]){
+   const comment=await writeProjectComment(writer,author,body);
+   const entity=(await reader.index()).find(item=>item.entityId==='project-comment:'+comment.id);
+   assert.equal(entity?.authorId,author);
+   assert.deepEqual((await reader.read(entity)).body.record,comment);
+   comments.push(comment);
+  }
+ });
  const before=await directory(scopeId),pendingFile=await sealE2eeFile(await importE2eeRoot(oldRoot.bytes),member.device.keys().signing.privateKey,{cryptoProtocol:1,suite:E2EE_SUITE,ownerId:setup.ownerId,scopeId,domain:'shared-project',objectId:'removed-write',schemaVersion:1,dataGeneration:1,writerProtocol:9,cryptoEpoch:1,securityEpoch:before.securityEpoch,revision:1,keyId:oldRoot.keyId,deviceId:member.device.deviceId,operationId:crypto.randomUUID()},new TextEncoder().encode('DRAFT SIGNED BEFORE REVOCATION'),{filename:'draft.json',mediaType:'application/json'});
  const pendingPut=await signed(scopeId,'put',{envelope:pendingFile.chunks[0],expectedObjectRevision:0,migrationId:null,fence:0},'business',member.device);
  const oldSignedPut=await signE2eeCommand({...pendingPut.command,operationId:pendingFile.chunks[0].context.operationId},member.device.keys().signing.privateKey);
@@ -201,9 +240,16 @@ try {
  await check('first trusted device of another member decrypts old and current epochs with explicit history grants',async()=>{
   const old=await fresh.read('shared-project','client-history'),current=await fresh.read('shared-project','client-future');assert.equal(text(old),oldText);assert.equal(text(current),newText);old.bytes.fill(0);current.bytes.fill(0);
  });
- await check('owner normal reader retains old and new ciphertext after a separate cold device unlock',async()=>{
+ await check('owner normal reader retains old and new ciphertext and both project comments after a separate cold unlock',async()=>{
   owner.device.lock();const coldDevice=await UnlockedWebDevice.unlock(setup.ownerId,owner.authority.secret,owner.storage,owner.keyStorage);devices.push(coldDevice);
-  const cold=scopeClient(coldDevice,scopeId);await cold.refresh();try{const before=await cold.read('shared-project','client-history'),after=await cold.read('shared-project','client-future');assert.equal(text(before),oldText);assert.equal(text(after),newText);before.bytes.fill(0);after.bytes.fill(0);}finally{cold.close();}
+  const cold=scopeClient(coldDevice,scopeId);
+  try{
+   await cold.refresh();
+   const before=await cold.read('shared-project','client-history'),after=await cold.read('shared-project','client-future');
+   assert.equal(text(before),oldText);assert.equal(text(after),newText);before.bytes.fill(0);after.bytes.fill(0);
+   const records=projectCommentRecords(coldDevice,cold,setup.projectId);
+   for(const comment of comments)assert.deepEqual((await records.get('project-comment',comment.id)).body.record,comment);
+  }finally{cold.close();}
  });
  }
  report.status='PASS';report.scopes=3;
