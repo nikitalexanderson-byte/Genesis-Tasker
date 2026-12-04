@@ -515,7 +515,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             override fun membershipAtomicCommit(input:JSONObject)=call("/membership-atomic-commit",input)
             override fun membershipAtomicReceipt(input:JSONObject)=call("/membership-atomic-receipt",input)
             override fun membershipAtomicReceiptPage(input:JSONObject)=call("/membership-atomic-receipt-page",input)
-            override fun membershipAtomicPreview(input:JSONObject)=call("/membership-atomic-preview",input)
+            override fun membershipAtomicPreview(input:JSONObject)=read("/membership-atomic-preview",input)
         }
         val peers=object:ru.genesis.calendar.security.E2eeMembershipPeerPorts{
             override fun current()=current.invoke()

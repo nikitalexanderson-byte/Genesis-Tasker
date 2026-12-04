@@ -9,7 +9,8 @@ import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLoca
  validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState as State,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
 import {validateMembershipAtomicPlan,validateMembershipAtomicPage,membershipAtomicDigest,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload,membershipAtomicBatchHash,MembershipAtomicPacketBindings,
- type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicAnchor,type MembershipAtomicStagingAction,type MembershipAtomicTransport} from './membership-atomic-contract.ts';
+ type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicAnchor,type MembershipAtomicPreviewInput,type MembershipAtomicStagingAction,type MembershipAtomicTransport} from './membership-atomic-contract.ts';
+import {retryE2eeRead} from './read-rate-retry.ts';
 
 type Stored={value:unknown;serial:number};
 export interface MembershipAtomicStagingPorts{
@@ -77,6 +78,10 @@ export class MembershipAtomicStager{
  async #staging(intentId:string,planHash:string){const {state}=await this.#load(intentId);
   if(state.planHash!==planHash)throw new Error('E2EE_IDEMPOTENCY_CONFLICT');if(state.cancelRequested)throw new Error('E2EE_MEMBERSHIP_CANCELLED');if(!state.ready)throw new Error('E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED');
  }
+ #readPreview(input:MembershipAtomicPreviewInput){
+  const submitted=structuredClone(input);
+  return retryE2eeRead(()=>this.ports.transport.membershipAtomicPreview(structuredClone(submitted)),this.ports.current);
+ }
  stagePlan(intentId:string){return this.#run(()=>this.#stagePlan(intentId));}
  reviewAuthorization(intentId:string){return this.#run(async()=>{const {state}=await this.#load(intentId);await this.#staging(intentId,state.planHash);return this.#request('membership-atomic-begin',{intentId,planHash:state.planHash});});}
  async #anchors(state:State){
@@ -91,7 +96,7 @@ export class MembershipAtomicStager{
   if(after===0)await this.#stagePlan(intentId);
   const payload={intentId,planHash:state.planHash,after,...(includeTemplateChanges?{templateReview:'scope-plans' as const}:{})};
   const authorization=await this.#request('membership-atomic-preview',payload);await this.#staging(intentId,state.planHash);
-  const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
+  const response=await this.#readPreview({...payload,authorization});this.ports.current();
   return validateMembershipAtomicPreviewPage(response,state.plan,state.planHash,after,anchors);
  });}
  async #templatePreviewPage(state:State,anchors:ReadonlyMap<string,MembershipAtomicAnchor>,after:number,rosterChangesHash?:string){
@@ -100,7 +105,7 @@ export class MembershipAtomicStager{
    ...(rosterChangesHash===undefined?{}:{rosterChangesHash})};
   await this.#staging(plan.intentId,planHash);
   const authorization=await this.#request('membership-atomic-preview',payload);await this.#staging(plan.intentId,planHash);
-  const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
+  const response=await this.#readPreview({...payload,authorization});this.ports.current();
   return validateMembershipTemplatePreviewPage(response,plan,planHash,after,anchors,rosterChangesHash);
  }
  templatePreviewPage(intentId:string,after=0,rosterChangesHash?:string){
@@ -135,7 +140,7 @@ export class MembershipAtomicStager{
    const payload={intentId,planHash:state.planHash,after:0,templateReview:'library-scope' as const,templateId:template.templateId,rosterChangesHash};
    const authorization=await this.#request('membership-atomic-preview',payload);
    await this.#staging(intentId,state.planHash);
-   const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
+   const response=await this.#readPreview({...payload,authorization});this.ports.current();
    return validateMembershipTemplateLibraryPreview(response,state.plan,template,rosterChangesHash);
   });
  }
@@ -158,7 +163,7 @@ export class MembershipAtomicStager{
   const request=validateMembershipTemplateLibraryRequest(input,this.ports.ownerId);
   return this.#run(async()=>{
    this.ports.current();
-   const response=await this.ports.transport.membershipAtomicPreview(request);this.ports.current();
+   const response=await this.#readPreview(request);this.ports.current();
    return {request,...validateMembershipTemplateLibraryHandoff(response,request)};
   });
  }

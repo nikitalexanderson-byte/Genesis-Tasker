@@ -6,6 +6,7 @@ import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPageRe
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId} from '../app/e2ee/membership-atomic-local.ts';
 import {commandBytes} from '../app/e2ee/commands.ts';
 import {templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
+import {E2eeReadRateError} from '../app/e2ee/read-rate-retry.ts';
 
 const ownerId='stage-owner',deviceId='stage-device',intentId='stage-intent';
 function fixture(){
@@ -68,6 +69,13 @@ test('template preview signs its mode and cursor, retries the original and valid
  const previews=h.calls.filter(call=>call.action==='membership-atomic-preview');
  assert.deepEqual(previews[0],previews[1]);
  assert.deepEqual(previews[0].input.authorization.command.payload,{intentId,planHash,after:0,templateReview:true});
+ let rateLimited=true;
+ h.preview(input=>{
+  if(rateLimited){rateLimited=false;throw new E2eeReadRateError(0);}
+  return respond(input);
+ });
+ assert.deepEqual(await h.model().templatePreviewPage(intentId),response([row],1));
+ assert.deepEqual(h.calls.at(-2),h.calls.at(-1));
  assert.equal((await h.model().templatePreviewPage(intentId,1,rosterChangesHash)).next,null);
  assert.deepEqual(h.calls.at(-1).input.authorization.command.payload,{intentId,planHash,after:1,templateReview:true,rosterChangesHash});
  assert.deepEqual(await h.model().templatePreview(intentId),{intentId,planHash,changeHash,rosterChangesHash,templatePlans:[row,second]});
