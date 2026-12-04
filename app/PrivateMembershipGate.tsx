@@ -97,7 +97,7 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  };
  const importTemplateApproval=async(file:File)=>{
   if(!protectedReview?.preparationFingerprint||!('prepared'in protectedReview)||!protectedReview.prepared.approvalSet)return;
-  const limit=2*1024*1024;
+  const {MAX_MEMBERSHIP_LIBRARY_CONTRIBUTION_BYTES:limit}=await import('./e2ee/membership-atomic-review');current();
   if(file.size<1||file.size>limit)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
   const approval=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',limit);current();
   const {acceptedContributions,approvalSet}=protectedReview.prepared;
@@ -114,7 +114,7 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  };
  const importApproval=async(file:File)=>{if(file.size<1||file.size>2*1024*1024)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');const approval=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',2*1024*1024) as MembershipAtomicOwnerApproval;current();await acceptCurrentPrivateAtomicOwnerApproval(fingerprint,approval);current();setMessage(c.approvalSaved);};
  const displayFingerprint=(value:string)=><code className="private-membership-code" dir="ltr">{value}</code>;
- const selectedTemplate=protectedReview?.templatePlans[templateIndex],protectedScope=protectedReview?.scopePlans[scopeIndex];
+ const selectedTemplate=protectedReview?.templatePlans[templateIndex],protectedScope=protectedReview?.approvalScopes[scopeIndex];
  const libraryRequest=protectedReview&&'prepared'in protectedReview?
   protectedReview.prepared.libraryRequests.find(request=>request.templateId===selectedTemplate?.templateId):undefined;
  const protectedOwnerReview=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.ownerReview:null;
@@ -154,10 +154,10 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
    </>:null}
    {protectedScope?<details><summary>{c.recipients}</summary>{displayFingerprint(protectedScope.scopeId)}
     <ul className="private-membership-roster">{protectedScope.roles.map(row=><li key={row.deviceId}><strong>{roleName(row.role)}</strong><small>{displayFingerprint(row.userId)}{displayFingerprint(row.deviceId)}</small></li>)}</ul>
-    {protectedReview.scopePlans.length>1?<nav className="workspace-recovery-actions" aria-label={c.scopes}>
+    {protectedReview.approvalScopes.length>1?<nav className="workspace-recovery-actions" aria-label={c.scopes}>
      <button type="button" disabled={busy||scopeIndex===0} onClick={()=>{setScopeIndex(scopeIndex-1);setAck(false);}}>{c.previous}</button>
-     <span>{formatCount.format(scopeIndex+1)} / {formatCount.format(protectedReview.scopePlans.length)}</span>
-     <button type="button" disabled={busy||scopeIndex+1>=protectedReview.scopePlans.length} onClick={()=>{setScopeIndex(scopeIndex+1);setAck(false);}}>{c.next}</button>
+     <span>{formatCount.format(scopeIndex+1)} / {formatCount.format(protectedReview.approvalScopes.length)}</span>
+     <button type="button" disabled={busy||scopeIndex+1>=protectedReview.approvalScopes.length} onClick={()=>{setScopeIndex(scopeIndex+1);setAck(false);}}>{c.next}</button>
     </nav>:null}
    </details>:null}
    {'prepared'in protectedReview&&protectedReview.prepared?<>

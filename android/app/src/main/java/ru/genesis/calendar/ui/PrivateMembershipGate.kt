@@ -101,7 +101,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     val templateApprovalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
         val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
         val prepared=review.getJSONObject("prepared")
-        val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current)}
+        val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current,E2eeMembershipAtomicReview.MAX_LIBRARY_CONTRIBUTION_BYTES)}
         current()
         val approvals=JSONArray(prepared.getJSONObject("approvalSet").getJSONArray("acceptedApprovals").toString()).put(input)
         val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),
@@ -168,7 +168,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                     UntranslatedText("${count.format(templateIndex+1)} / ${count.format(templates.length())}")
                     OutlinedButton({templateIndex++},enabled=!busy&&templateIndex+1<templates.length(),modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("next"))}
                 }
-                val scopePlans=review.getJSONArray("scopePlans")
+                val scopePlans=review.getJSONArray("approvalScopes")
                 if(scopePlans.length()>0){
                     OutlinedButton({showProtectedRecipients=!showProtectedRecipients},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("recipients"))}
                     if(showProtectedRecipients){

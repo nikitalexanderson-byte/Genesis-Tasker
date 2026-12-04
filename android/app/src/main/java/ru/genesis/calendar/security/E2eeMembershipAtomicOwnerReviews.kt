@@ -35,7 +35,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         if(templates.length()==0){
             check(displayedPreparationFingerprint==null){"E2EE_MEMBERSHIP_STALE"}
             return review.put("templateRecords",JSONArray()).put("auditRecords",JSONArray()).put("scopePlans",JSONArray())
-                .put("preparationFingerprint",JSONObject.NULL)
+                .put("approvalScopes",JSONArray()).put("preparationFingerprint",JSONObject.NULL)
         }
         val directories=E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
         val scopes=JSONArray()
@@ -52,13 +52,21 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             scopes.put(stager.templateLibraryPreview(intentId,template,review.getString("rosterChangesHash")));current()
         }
         val excluded=E2eeMembershipAtomicReview.verifyTemplateRosters(templates,directories,scopes,::current)
+        val projectedScopes=rows(scopes).associateBy{it.getString("scopeId")}
+        val approvalScopes=JSONArray(directories.toSortedMap().map{(scope,directory)->
+            val updated=projectedScopes[scope]
+            val roles=updated?.getJSONArray("roles")?:JSONArray(directory.devices.values.filterNot{it.revoked}.sortedBy{it.deviceId}.map{device->
+                JSONObject().put("deviceId",device.deviceId).put("userId",device.userId).put("role",device.role)
+            })
+            JSONObject().put("scopeId",scope).put("ownerId",directory.ownerId).put("roles",roles)
+        })
         val templateOriginals=readTemplateOriginals(context,templates)
         val (originals,audits)=templateOriginals
         val result=review.put("scopePlans",scopes).put("templateRecords",JSONArray(originals.sortedBy{it.getString("templateId")}))
             .put("auditRecords",JSONArray(audits.sortedWith(compareBy({it.getString("libraryScopeId")},
             {it.getString("templateId")},{it.getString("eventId")}))))
         val preparationFingerprint=E2eeMembershipAtomicReview.templatePreparationFingerprint(result)
-        result.put("preparationFingerprint",preparationFingerprint)
+        result.put("approvalScopes",approvalScopes).put("preparationFingerprint",preparationFingerprint)
         if(displayedPreparationFingerprint==null)return result
         check(preparationFingerprint==displayedPreparationFingerprint){"E2EE_MEMBERSHIP_STALE"}
         val planHash=review.getString("planHash")

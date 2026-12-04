@@ -4060,7 +4060,7 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
  const stager=account.membershipAtomic(),review=await stager.templatePreview(intentId);current();
  if(!review.templatePlans.length){
   if(displayedPreparationFingerprint!==undefined)throw new Error('E2EE_MEMBERSHIP_STALE');
-  return {...review,templateRecords:[],auditRecords:[],scopePlans:[],preparationFingerprint:null};
+  return {...review,templateRecords:[],auditRecords:[],scopePlans:[],approvalScopes:[],preparationFingerprint:null};
  }
  const directories=await verifyMembershipTemplateDirectories(review.templatePlans,{...peers,current});current();
  const scopes:import('./e2ee/membership-atomic-preview').MembershipAtomicScopePreview[]=[];
@@ -4078,6 +4078,17 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
   scopes.push(scope);covered.add(scope.scopeId);
  }
  const projected=await verifyMembershipTemplateRosters(review.templatePlans,directories,scopes,current);
+ const projectedScopes=new Map(scopes.map(scope=>[scope.scopeId,scope]));
+ const approvalScopes=[...directories.keys()].sort().map(scopeId=>{
+  const updated=projectedScopes.get(scopeId);
+  if(updated)return {scopeId,ownerId:updated.ownerId,roles:updated.roles};
+  const {ownerId,devices}=directories.get(scopeId)!;
+  const roles=[...devices.keys()].sort().flatMap(deviceId=>{
+   const device=devices.get(deviceId)!;
+   return device.revoked?[]:[{deviceId,userId:device.userId,role:device.role}];
+  });
+  return {scopeId,ownerId,roles};
+ });
  const auditUploads=new Map<string,string>();
  const originals=await verifyMembershipTemplatePredecessors(review.templatePlans,async(scopeId,projectId)=>
   (await account.sharedRecords(scopeId,'project',projectId)).records,current,
@@ -4087,7 +4098,7 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
    return value.reference;
   });
  const view={...review,...originals,scopePlans:scopes};
- const preparationFingerprint=membershipTemplatePreparationFingerprint(view),result={...view,preparationFingerprint};
+ const preparationFingerprint=membershipTemplatePreparationFingerprint(view),result={...view,approvalScopes,preparationFingerprint};
  if(displayedPreparationFingerprint===undefined)return result;
  if(preparationFingerprint!==displayedPreparationFingerprint)throw new Error('E2EE_MEMBERSHIP_STALE');
  const active=async()=>{
