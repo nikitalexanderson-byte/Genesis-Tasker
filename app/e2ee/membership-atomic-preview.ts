@@ -11,6 +11,9 @@ export type TemplateRekeyPreview={templateId:string;libraryScopeId:string;revisi
 export type MembershipTemplatePreviewPage={intentId:string;planHash:string;changeHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[];next:number|null};
 export type MembershipTemplateLibraryRequest={intentId:string;planHash:string;after:0;templateReview:'library-scope';rosterChangesHash:string;
  templateId:string;libraryOwner:{ownerId:string;scopeId:string};templateHash:string;authorization:SignedE2eeCommand};
+const LIBRARY_REQUEST_SET='genesis-membership-library-review-set-v1';
+export const MAX_MEMBERSHIP_LIBRARY_REQUEST_BYTES=32*1024*1024;
+type MembershipTemplateLibraryRequestFile=MembershipTemplateLibraryRequest|{format:typeof LIBRARY_REQUEST_SET;requests:MembershipTemplateLibraryRequest[]};
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');}
 const integer=(value:unknown,min=0,max=Number.MAX_SAFE_INTEGER-1)=>{if(!Number.isSafeInteger(value)||Number(value)<min||Number(value)>max)invalid();};
 function scopePreviewRow(row:unknown,anchor:Pick<MembershipAtomicAnchor,'scopeId'|'ownerId'|'kind'|'resourceId'|'generation'|'directoryRevision'|'checkpointHash'>){
@@ -50,6 +53,25 @@ export function validateMembershipTemplateLibraryRequest(input:unknown,ownerId:s
  if(packet.command.action!=='membership-atomic-preview'||packet.command.ownerId===ownerId||
    !same(packet.command.payload,expected))invalid();
  return structuredClone(input) as MembershipTemplateLibraryRequest;
+}
+export function readMembershipTemplateLibraryRequestFile(input:unknown,ownerId:string):MembershipTemplateLibraryRequest[]{
+ if(!input||typeof input!=='object'||!('format' in input))return [validateMembershipTemplateLibraryRequest(input,ownerId)];
+ exactKeys(input,['format','requests']);
+ if(input.format!==LIBRARY_REQUEST_SET||!Array.isArray(input.requests)||input.requests.length<2||input.requests.length>10000)invalid();
+ const requests=input.requests.map(row=>validateMembershipTemplateLibraryRequest(row,ownerId))
+  .sort((left,right)=>left.templateId<right.templateId?-1:left.templateId>right.templateId?1:0);
+ const first=requests[0];
+ if(requests.some((row,index)=>row.templateId===requests[index-1]?.templateId||row.intentId!==first.intentId||
+  row.planHash!==first.planHash||row.rosterChangesHash!==first.rosterChangesHash||row.libraryOwner.scopeId!==first.libraryOwner.scopeId||
+  row.authorization.command.ownerId!==first.authorization.command.ownerId))invalid();
+ return requests;
+}
+export function membershipTemplateLibraryRequestFile(requests:MembershipTemplateLibraryRequest[]):MembershipTemplateLibraryRequestFile{
+ if(!requests.length)invalid();
+ if(requests.length===1)return validateMembershipTemplateLibraryRequest(requests[0],requests[0].libraryOwner.ownerId);
+ const packed={format:LIBRARY_REQUEST_SET,requests:readMembershipTemplateLibraryRequestFile({format:LIBRARY_REQUEST_SET,requests},requests[0].libraryOwner.ownerId)} as const;
+ if(new TextEncoder().encode(JSON.stringify(packed)).byteLength>MAX_MEMBERSHIP_LIBRARY_REQUEST_BYTES)throw new Error('E2EE_MEMBERSHIP_FILE_TOO_LARGE');
+ return packed;
 }
 export function validateMembershipTemplateLibraryHandoff(input:unknown,request:MembershipTemplateLibraryRequest){
  exactKeys(input,['intentId','planHash','changeHash','templateId','rosterChangesHash','scopePlan','template','recipientDeviceIds']);

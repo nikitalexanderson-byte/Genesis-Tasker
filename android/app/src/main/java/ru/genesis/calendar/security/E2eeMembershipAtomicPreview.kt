@@ -4,6 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object E2eeMembershipAtomicPreview {
+    private const val LIBRARY_REQUEST_SET="genesis-membership-library-review-set-v1"
+    const val MAX_LIBRARY_REQUEST_BYTES=32*1024*1024
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
     private fun number(input:Any,min:Long=0,max:Long=9007199254740990L)=E2eeCommands.integer(input,min).also{if(it>max)invalid()}
     private fun scopeRow(row:JSONObject,anchor:JSONObject){
@@ -52,6 +54,31 @@ internal object E2eeMembershipAtomicPreview {
         if(command.get("action")!="membership-atomic-preview"||command.get("ownerId")==ownerId||
             !E2eeProductJson.same(command.get("payload"),expected))invalid()
         return JSONObject(input.toString())
+    }
+    fun readLibraryRequestFile(input:JSONObject,ownerId:String):List<JSONObject> {
+        if(!input.has("format"))return listOf(templateLibraryRequest(input,ownerId))
+        E2eeKeys.exact(input,setOf("format","requests"))
+        val rows=input.getJSONArray("requests")
+        if(input.get("format")!=LIBRARY_REQUEST_SET||rows.length() !in 2..10000)invalid()
+        val requests=(0 until rows.length()).map{templateLibraryRequest(rows.getJSONObject(it),ownerId)}
+            .sortedBy{it.getString("templateId")}
+        val first=requests.first()
+        for((index,row) in requests.withIndex()){
+            if(row.get("templateId")==requests.getOrNull(index-1)?.get("templateId")||
+                listOf("intentId","planHash","rosterChangesHash").any{row.get(it)!=first.get(it)}||
+                row.getJSONObject("libraryOwner").get("scopeId")!=first.getJSONObject("libraryOwner").get("scopeId")||
+                row.getJSONObject("authorization").getJSONObject("command").get("ownerId")!=
+                first.getJSONObject("authorization").getJSONObject("command").get("ownerId"))invalid()
+        }
+        return requests
+    }
+    fun libraryRequestFile(requests:List<JSONObject>):JSONObject {
+        val owner=requests.firstOrNull()?.getJSONObject("libraryOwner")?.getString("ownerId")?:invalid()
+        if(requests.size==1)return templateLibraryRequest(requests.single(),owner)
+        val packed=JSONObject().put("format",LIBRARY_REQUEST_SET).put("requests",JSONArray(requests))
+        packed.put("requests",JSONArray(readLibraryRequestFile(packed,owner)))
+        check(packed.toString().toByteArray(Charsets.UTF_8).size<=MAX_LIBRARY_REQUEST_BYTES){"E2EE_MEMBERSHIP_FILE_TOO_LARGE"}
+        return packed
     }
     fun templateLibraryHandoff(input:JSONObject,request:JSONObject):JSONObject {
         E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","templateId","rosterChangesHash","scopePlan","template","recipientDeviceIds"))

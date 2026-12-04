@@ -5,7 +5,7 @@ import {MembershipAtomicStager} from '../app/e2ee/membership-atomic-stager.ts';
 import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId} from '../app/e2ee/membership-atomic-local.ts';
 import {commandBytes} from '../app/e2ee/commands.ts';
-import {templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
+import {membershipTemplateLibraryRequestFile,readMembershipTemplateLibraryRequestFile,templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
 
 const ownerId='stage-owner',deviceId='stage-device',intentId='stage-intent';
 function fixture(){
@@ -87,6 +87,16 @@ test('template preview signs its mode and cursor, retries the original and valid
   libraryOwner:{ownerId:libraryAnchor.ownerId,scopeId:libraryAnchor.scopeId},templateHash:membershipAtomicDigest(externalTemplate)});
  assert.deepEqual(authorization.command.payload,unsigned);
  assert.deepEqual(await h.model().exportTemplateLibraryRequest(intentId,externalTemplate,rosterChangesHash),handoff);
+ assert.equal(h.calls.length,callsBeforeHandoff);
+ const secondRequest=await model.exportTemplateLibraryRequest(intentId,{...externalTemplate,templateId:second.templateId},rosterChangesHash);
+ const group=membershipTemplateLibraryRequestFile([secondRequest,handoff]);
+ assert.deepEqual(readMembershipTemplateLibraryRequestFile(group,libraryAnchor.ownerId),[handoff,secondRequest]);
+ assert.deepEqual(membershipTemplateLibraryRequestFile([handoff]),handoff);
+ assert.throws(()=>membershipTemplateLibraryRequestFile([handoff,handoff]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const {authorization:_,...secondPayload}=secondRequest;
+ const anotherLibrary={...secondPayload,libraryOwner:{...secondPayload.libraryOwner,scopeId:'project:another-library'}};
+ const anotherRequest={...anotherLibrary,authorization:await h.ports.sign('membership-atomic-preview',anotherLibrary)};
+ assert.throws(()=>membershipTemplateLibraryRequestFile([handoff,anotherRequest]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  assert.equal(h.calls.length,callsBeforeHandoff);
  const recipientDeviceIds=['library-device'],ownerHandoff={...libraryResponse,template:externalTemplate,recipientDeviceIds};
  let handoffResponse=ownerHandoff,ownerReads=0;

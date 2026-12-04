@@ -261,50 +261,73 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         displayedFingerprint:String?=null,displayedOwnerFingerprint:String?=null):JSONObject{
         current()
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
-        val view=stager.readTemplateLibraryRequest(input);current()
-        val request=view.getJSONObject("request")
-        val template=view.getJSONObject("template")
-        val scope=view.getJSONObject("scopePlan")
-        val templates=JSONArray().put(template)
+        val requests=E2eeMembershipAtomicPreview.readLibraryRequestFile(input,account.ownerId)
+        val request=requests.first()
+        val handoffs=requests.map{stager.readTemplateLibraryRequest(it).also{current()}}
+        val templates=JSONArray(handoffs.map{it.getJSONObject("template")})
+        val scopePlans=JSONArray(handoffs.map{it.getJSONObject("scopePlan")})
         val directories=E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
-        val scopeId=scope.getString("scopeId")
+        val scopeId=request.getJSONObject("libraryOwner").getString("scopeId")
         val directory=directories[scopeId]?:invalid()
-        val roles=scope.getJSONArray("roles")
-        if(directory.ownerId!=account.ownerId||directory.cryptoEpoch!=E2eeCommands.integer(scope.get("cryptoEpoch"),1)||
-            directory.securityEpoch!=E2eeCommands.integer(scope.get("securityEpoch"),1)||roles.length()!=directory.devices.values.count{!it.revoked})invalid()
-        for(role in rows(roles)){
-            val device=directory.devices[role.getString("deviceId")]?:invalid()
-            if(device.revoked||device.userId!=role.get("userId")||(role.get("role")=="owner")!=(device.userId==directory.ownerId))invalid()
-        }
-        val authorization=request.getJSONObject("authorization")
-        val command=authorization.getJSONObject("command")
-        val signer=directories.values.firstNotNullOfOrNull{directoryValue->
-            directoryValue.devices[command.getString("deviceId")]?.takeIf{device->
-                !device.revoked&&device.userId==command.get("ownerId")&&device.role in setOf("owner","writer")
+        if(directory.ownerId!=account.ownerId)invalid()
+        val views=JSONArray()
+        fun recipientIds(handoff:JSONObject)=handoff.getJSONArray("recipientDeviceIds").let{ids->(0 until ids.length()).map(ids::getString)}
+        for(handoff in handoffs){
+            val template=handoff.getJSONObject("template")
+            val templateId=template.getString("templateId")
+            val scope=handoff.getJSONObject("scopePlan")
+            val roles=scope.getJSONArray("roles")
+            if(directory.cryptoEpoch!=E2eeCommands.integer(scope.get("cryptoEpoch"),1)||
+                directory.securityEpoch!=E2eeCommands.integer(scope.get("securityEpoch"),1)||roles.length()!=directory.devices.values.count{!it.revoked})invalid()
+            for(role in rows(roles)){
+                val device=directory.devices[role.getString("deviceId")]?:invalid()
+                if(device.revoked||device.userId!=role.get("userId")||(role.get("role")=="owner")!=(device.userId==directory.ownerId))invalid()
             }
-        }?:invalid()
-        E2eeCommands.verify(authorization,E2eeDirectory.signingKey(signer.signingKey));current()
-        val recipients=view.getJSONArray("recipientDeviceIds")
-        val recipientIds=(0 until recipients.length()).map{recipients.getString(it)}
-        val sources=directories.values.filter{it.scopeId!=scopeId}
-        E2eeProtectedTemplateRecord.verifyProjectedRecipients(template.getString("templateId"),directory,sources,
-            template.getString("priorRosterHash"),template.getString("nextRosterHash"),recipientIds);current()
+            val authorization=handoff.getJSONObject("request").getJSONObject("authorization")
+            val command=authorization.getJSONObject("command")
+            val linked=rows(template.getJSONArray("directories")).map{directories[it.getString("scopeId")]?:invalid()}
+            val signer=linked.firstNotNullOfOrNull{entry->
+                entry.devices[command.getString("deviceId")]?.takeIf{device->
+                    !device.revoked&&device.userId==command.get("ownerId")&&device.role in setOf("owner","writer")
+                }
+            }?:invalid()
+            E2eeCommands.verify(authorization,E2eeDirectory.signingKey(signer.signingKey));current()
+            val recipientIds=recipientIds(handoff)
+            E2eeProtectedTemplateRecord.verifyProjectedRecipients(templateId,directory,linked.filter{it.scopeId!=scopeId},
+                template.getString("priorRosterHash"),template.getString("nextRosterHash"),recipientIds);current()
+            val selected=recipientIds.toSet()
+            val projected=JSONArray(rows(roles).map{row->JSONObject(row.toString()).apply{
+                if(getString("deviceId") !in selected)put("role",JSONObject.NULL)
+            }})
+            views.put(JSONObject().put("templateId",templateId).put("roles",projected))
+        }
         val originals=readTemplateOriginals(context,templates);current()
-        val selected=recipientIds.toSet()
-        val projected=JSONArray(rows(roles).map{row->JSONObject(row.toString()).apply{
-            if(getString("deviceId") !in selected)put("role",JSONObject.NULL)
-        }})
+        val auditCounts=originals.audits.groupingBy{it.getString("templateId")}.eachCount()
+        for(view in rows(views))view.put("auditCount",auditCounts[view.getString("templateId")]?:0)
         val fingerprintInput=JSONObject().put("planHash",request.get("planHash")).put("rosterChangesHash",request.get("rosterChangesHash"))
-            .put("templatePlans",templates).put("scopePlans",JSONArray().put(scope))
-            .put("templateRecords",JSONArray(originals.records)).put("auditRecords",JSONArray(originals.audits.sortedBy{it.getString("eventId")}))
+            .put("templatePlans",templates).put("scopePlans",scopePlans)
+            .put("templateRecords",JSONArray(originals.records.sortedBy{it.getString("templateId")}))
+            .put("auditRecords",JSONArray(originals.audits.sortedWith(compareBy({it.getString("libraryScopeId")},{it.getString("templateId")},{it.getString("eventId")}))))
         val fingerprint=E2eeMembershipAtomicReview.templatePreparationFingerprint(fingerprintInput)
-        val result=JSONObject().put("request",request).put("templateId",template.get("templateId")).put("templateHash",request.get("templateHash"))
-            .put("scopeId",scopeId).put("roles",projected).put("auditCount",originals.audits.size).put("fingerprint",fingerprint)
+        val result=JSONObject().put("request",E2eeMembershipAtomicPreview.libraryRequestFile(requests))
+            .put("scopeId",scopeId).put("templates",views).put("fingerprint",fingerprint)
         if(displayedFingerprint==null)return result
         check(displayedFingerprint==fingerprint){"E2EE_MEMBERSHIP_STALE"}
-        val (files,products,repositories)=prepareTemplateSuccessors(context,request.getString("intentId"),request.getString("planHash"),templates,originals,
-            directories,mapOf(scopeId to (directory.devices.keys-selected))){current()}
-        current()
+        val files=JSONArray()
+        val products=JSONArray()
+        val contributions=JSONArray()
+        val repositories=mutableMapOf<String,E2eeSharedProduct>()
+        for(handoff in handoffs){
+            val selected=recipientIds(handoff).toSet()
+            val part=prepareTemplateSuccessors(context,request.getString("intentId"),request.getString("planHash"),
+                JSONArray().put(handoff.getJSONObject("template")),originals,directories,mapOf(scopeId to (directory.devices.keys-selected))){current()}
+            current()
+            for(file in rows(part.files))files.put(file)
+            for(product in rows(part.products))products.put(product)
+            repositories.putAll(part.repositories)
+            contributions.put(JSONObject().put("format","genesis-membership-library-successors-v1")
+                .put("request",handoff.getJSONObject("request")).put("files",part.files).put("products",part.products))
+        }
         val complete=E2eeMembershipAtomicPreview.templateRosterChangesDigest(templates)==request.get("rosterChangesHash")
         val ownerReview=if(!complete)null else {
             val review=JSONObject(request.toString()).put("templatePlans",templates)
@@ -316,16 +339,15 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         }
         val scopeApproval=displayedOwnerFingerprint?.let{
             signTemplateScopeApproval(request,templates,ownerReview,scopeId,it){
-                val live=stager.readTemplateLibraryRequest(request);current()
-                val refreshed=JSONObject(fingerprintInput.toString()).put("templatePlans",JSONArray().put(live.getJSONObject("template")))
-                    .put("scopePlans",JSONArray().put(live.getJSONObject("scopePlan")))
+                val live=requests.map{stager.readTemplateLibraryRequest(it).also{current()}}
+                val refreshed=JSONObject(fingerprintInput.toString()).put("templatePlans",JSONArray(live.map{it.getJSONObject("template")}))
+                    .put("scopePlans",JSONArray(live.map{it.getJSONObject("scopePlan")}))
                 check(E2eeMembershipAtomicReview.templatePreparationFingerprint(refreshed)==fingerprint&&
-                    same(live.getJSONArray("recipientDeviceIds"),recipients)){"E2EE_MEMBERSHIP_STALE"}
+                    live.indices.all{recipientIds(live[it])==recipientIds(handoffs[it])}){"E2EE_MEMBERSHIP_STALE"}
             }
         }
         return result.put("ownerFingerprint",ownerReview?.fingerprint?:JSONObject.NULL).put("scopeApproval",scopeApproval?:JSONObject.NULL)
-            .put("contribution",JSONObject().put("format","genesis-membership-library-successors-v1")
-            .put("request",request).put("files",files).put("products",products))
+            .put("contributions",contributions)
     }
     private data class TemplateOriginals(val records:List<JSONObject>,val audits:List<JSONObject>,
         val uploads:Map<Triple<String,String,String>,String>)
