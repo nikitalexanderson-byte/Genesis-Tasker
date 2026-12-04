@@ -370,7 +370,8 @@ test('a protected template in an archive requires review before any record can b
  assert.deepEqual(source.files,[{objectId:reference.objectId,value:originalPayload}]);
  const withoutBoundFile=structuredClone(archive);
  withoutBoundFile.sections[0].data.entries[2].history=[];
- assert.deepEqual((await sharedRestoreArchiveSource('owner',withoutBoundFile,0,0,'current',()=>{})).source.files,[]);
+ const incomplete=(await sharedRestoreArchiveSource('owner',withoutBoundFile,0,0,'current',()=>{})).source;
+ assert.deepEqual(incomplete.files,[]);
  const saved=new Map();
  let writes=0;
  const restore=new SharedContentRestore({ownerId:'owner',current:()=>{},
@@ -387,6 +388,9 @@ test('a protected template in an archive requires review before any record can b
  const id=await restore.create(archive.backupId,source);
  await assert.rejects(restore.preview(id),/E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
  await assert.rejects(restore.apply(id),/E2EE_RESTORE_REVIEW_REQUIRED/);
+ const incompleteId=await restore.create(archive.backupId,incomplete);
+ await assert.rejects(restore.preview(incompleteId),/E2EE_RESTORE_FILE_REQUIRED/);
+ assert.deepEqual((await restore.inspect(incompleteId)).source.records,[ordinary,body]);
  const retained=await restore.inspect(id);
  assert.deepEqual(retained.source.records,[ordinary,body]);
  assert.deepEqual(retained.source.files,source.files);
