@@ -4,6 +4,7 @@ import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
 import {verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
 import {openRoot} from '../app/e2ee/keys.ts';
@@ -38,6 +39,18 @@ test('substituted recipient identities or a different pinned authority never rea
   const h=ownerModel(f,{peers}),model=h.model();await upload(model,f);
   await assert.rejects(model.approve(f.fingerprint,f.scopeId,f.fingerprint,f.scope.roles),/E2EE_/);assert.equal(h.counts().rotations,0);
  }
+});
+test('ordinary preparation leaves product signatures available for protected owner review',async()=>{
+ const handled=[];
+ const stager={inspect:async()=>({ready:true,cancelRequested:false}),previewPage:async(_id,after)=>{
+  handled.push(after);
+  if(after===0)return {next:1};
+  throw new Error('E2EE_TEMPLATE_REKEY_REQUIRED');
+ }};
+ const sign=async()=>{assert.fail('Unreviewed change hash must not reach the product signer');};
+ await assert.rejects(prepareMembershipAtomicReview(stager,{},'protected-review',sign,()=>{},'2026-12-04T00:00:00.000Z'),
+  /E2EE_TEMPLATE_REKEY_REQUIRED/);
+ assert.deepEqual(handled,[0,1]);
 });
 test('template review verifies fresh pinned directories for independently owned source projects',async()=>{
  const library=await membershipRuntime('library'),source=await membershipRuntime('source');

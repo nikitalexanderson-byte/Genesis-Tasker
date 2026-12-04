@@ -87,14 +87,18 @@ async function payloadHash(bytes: Uint8Array<ArrayBuffer>) {
   return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 }
 
+export async function protectedTemplateFileReference(objectId: string, revision: number, bytes: Uint8Array<ArrayBuffer>) {
+  const fields = { objectId, size: bytes.length, sha256: await payloadHash(bytes) };
+  return protectedTemplateReference(revision === 1 ? { ...fields, format: REFERENCE } :
+    { ...fields, format: REKEYED_REFERENCE, revision });
+}
+
 /** The product body carries only a signed reference to the encrypted file. */
 export async function encodeProtectedTemplatePayload(record: ProtectedTemplateRecord, objectId: string) {
   const bytes = encoder.encode(JSON.stringify(record));
   try {
     const revision = validateE2eeEnvelope(record.manifest).context.revision;
-    const fields = { objectId, size: bytes.length, sha256: await payloadHash(bytes) };
-    const reference = protectedTemplateReference(revision === 1 ? { ...fields, format: REFERENCE } :
-      { ...fields, format: REKEYED_REFERENCE, revision });
+    const reference = await protectedTemplateFileReference(objectId, revision, bytes);
     return { reference, bytes };
   } catch (error) {
     bytes.fill(0);

@@ -9,6 +9,7 @@ import ru.genesis.calendar.auth.nativeTemplateMigrationPlanProvider
 import java.io.File
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.security.Signature
 import java.util.UUID
 
 class E2eeScopeClientTest {
@@ -78,7 +79,7 @@ class E2eeScopeClientTest {
         }
         fun reopen(): Device { vault.lock(); return Device(ownerId, storage, privateKeys, deviceId, localRoot) }
     }
-    private class Fixture(val crashAtWrite: Int = 0, val crashBeforePut: Boolean = false, val crashAfterCancel: Boolean = false,
+    private class Fixture(var crashAtWrite: Int = 0, val crashBeforePut: Boolean = false, val crashAfterCancel: Boolean = false,
         val kind:String="personal",val owner:String="native-owner") : E2eeScopeTransport {
         val scope = "$kind:$owner"; val storage = Memory()
         var device = Device(owner, storage)
@@ -343,6 +344,70 @@ class E2eeScopeClientTest {
             f.recovery.secret.fill(0)
             f.root.fill(0)
         }
+    }
+
+    @Test
+    fun reviewedTemplateReplacementSurvivesALostUploadReplyWithoutAnotherFile() {
+        val f=Fixture(kind="project")
+        val member=E2eeKeys.generateDeviceKeys()
+        val applicant=E2eeKeys.publicKeys(member)
+        val reader="template-member"
+        val challenge=JSONObject(applicant.toString()).put("id","template-challenge").put("scopeId",f.scope)
+            .put("userId","template-reader").put("role","reader").put("sessionHash","a".repeat(64)).put("nonce","b".repeat(64))
+            .put("deviceId",reader).put("expiresAt",2_000_000_000)
+        val proofBytes=E2eeDeviceAccessContract.proof(challenge)
+        val signature=try{Signature.getInstance("SHA256withECDSA").run{
+            initSign(member.signing.private);update(proofBytes);E2eeEnvelope.encode(E2eeEnvelope.derToP1363(sign()))
+        }}finally{proofBytes.fill(0)}
+        f.append("enroll",JSONObject().put("challenge",challenge).put("selfProof",signature).put("historyCapsules",JSONArray())
+            .put("capsule",E2eeKeys.sealRoot(f.root,applicant.getString("receivingKey"),E2eeKeys.RootRecipient(f.owner,f.scope,1,"root-one",reader))))
+        val library=f.verified
+        val source=E2eeDirectory.Verified("source-owner","project:source","source","project",1,1,library.keyId,
+            1,"active",library.checkpoint,library.recoveryKit,library.recoveryCapsule,library.devices.toMutableMap())
+        val templateId="review-template";val spaceId="review-space";val sources=JSONArray().put("source")
+        val lineage=JSONObject().put("templateId",templateId).put("projectId",f.owner).put("spaceId",spaceId).put("sourceProjectIds",sources)
+        fun anchor(directory:E2eeDirectory.Verified)=JSONObject().put("scopeId",directory.scopeId).put("projectId",directory.resourceId)
+            .put("ownerId",directory.ownerId).put("generation",directory.generation).put("directoryRevision",directory.checkpoint.revision)
+            .put("checkpointHash",directory.checkpoint.hash)
+        val excluded=mapOf(source.scopeId to setOf(reader))
+        val template=JSONObject().put("templateId",templateId).put("libraryScopeId",f.scope).put("revision",1)
+            .put("directories",JSONArray().put(anchor(library)).put(anchor(source))).put("auditEventIds",JSONArray())
+            .put("nextRosterHash",E2eeProtectedTemplateRecord.rosterFingerprint(templateId,library,listOf(source),excluded))
+        val transport=object:E2eeScopeTransport by f{
+            override fun read(packet:JSONObject):JSONObject {
+                if(packet.getJSONObject("command").get("action")!="product-context")return f.read(packet)
+                val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
+                assertEquals(templateId,command.getJSONObject("payload").get("templateId"))
+                return JSONObject().put("templateSources",lineage).put("checkpointHash",library.checkpoint.hash)
+                    .put("directoryRevision",library.checkpoint.revision)
+            }
+        }
+        fun client()=E2eeScopeClient(f.device,f.owner,f.scope,f.recovery.kit.getJSONObject("authority"),transport)
+        val context=E2eeEnvelope.Context.fromJson(JSONObject().put("cryptoProtocol",1).put("suite",E2eeEnvelope.SUITE)
+            .put("ownerId",f.owner).put("scopeId","template:$templateId").put("domain","shared-project").put("objectId","template:$templateId")
+            .put("schemaVersion",1).put("dataGeneration",1).put("writerProtocol",9).put("cryptoEpoch",1).put("securityEpoch",1)
+            .put("revision",1).put("keyId","prior-key").put("deviceId",f.device.deviceId).put("operationId","prior-template"))
+        var client=client().also{it.refresh()}
+        val original=E2eeProtectedTemplateRecord.seal(JSONObject().put("title","Private source").put("manifest",JSONObject())
+            .put("notices",JSONArray()),lineage,context,library,listOf(source),f.device,requireCurrent=f.device::requireOpen)
+        try {
+            val id=original.reference.getString("objectId")
+            client.prepare("shared-project",id,original.bytes,0)
+            client.flush("shared-project",id)
+            f.crashAtWrite=f.writes+1
+            fun prepare()=client.prepareMembershipTemplateReplacement("template-rekey","A".repeat(43),template,spaceId,
+                original.reference,mapOf(library.scopeId to library,source.scopeId to source),excluded,guard=f.device::requireOpen)
+            reject("SYNTHETIC_PROCESS_DEATH"){prepare()}
+            assertEquals(f.crashAtWrite,f.writes)
+            f.reopen()
+            client=client().also{it.refresh()}
+            val replacement=prepare()
+            assertEquals(2,replacement.getJSONObject("reference").getInt("revision"))
+            assertEquals(id,replacement.getJSONObject("proof").getJSONObject("previous").getString("objectId"))
+            val writes=f.writes
+            assertTrue(E2eeProductJson.same(replacement,prepare()))
+            assertEquals(writes,f.writes)
+        }finally{original.bytes.fill(0);f.device.vault.lock();f.recovery.secret.fill(0);f.root.fill(0)}
     }
 
     @Test

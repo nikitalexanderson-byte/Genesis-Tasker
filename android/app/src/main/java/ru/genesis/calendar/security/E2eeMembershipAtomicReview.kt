@@ -77,7 +77,7 @@ internal object E2eeMembershipAtomicReview {
         return verified
     }
     /** A role projection can remove a device, but cannot supply new keys. */
-    fun verifyTemplateRosters(templates:JSONArray,directories:Map<String,E2eeDirectory.Verified>,scopes:JSONArray,current:()->Unit) {
+    fun verifyTemplateRosters(templates:JSONArray,directories:Map<String,E2eeDirectory.Verified>,scopes:JSONArray,current:()->Unit):Map<String,Set<String>> {
         val excluded=mutableMapOf<String,Set<String>>()
         for(scope in rows(scopes)){
             val id=scope.getString("scopeId")
@@ -108,6 +108,7 @@ internal object E2eeMembershipAtomicReview {
                 E2eeProtectedTemplateRecord.rosterFingerprint(id,library,sources,excluded)!=template.get("nextRosterHash"))invalid()
             current()
         }
+        return excluded
     }
     data class TemplateOwnerReview(val fingerprint:String,val pages:JSONArray)
 

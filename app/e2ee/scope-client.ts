@@ -13,7 +13,8 @@ import type {TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicApplyPayload,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import {requirePrivateProductMutation} from './product-mutation-fence.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
-import {decodeProtectedTemplatePayload,openProtectedTemplateAudit,openProtectedTemplateRecord,protectedTemplateReference} from './protected-template-record.ts';
+import {decodeProtectedTemplatePayload,openProtectedTemplateAudit,openProtectedTemplateRecord,prepareProtectedTemplateRekeyFile,
+  protectedTemplateFileReference,protectedTemplateReference,verifyProtectedTemplateRekeyFiles} from './protected-template-record.ts';
 
 export interface ScopeTransport {
   directory(scopeId:string):Promise<{events:SignedE2eeCommand[]}>;
@@ -229,7 +230,7 @@ export class E2eeScopeClient {
       await this.#saveJob(id,job,previous?.serial??null,changes,expectedDirectory);
     }finally{bytes.fill(0);changes.forEach(change=>change.value.fill(0));}
   }
-  async readDraft(domain:E2eeContext['domain'],objectId:string):Promise<Uint8Array|null> {
+  async readDraft(domain:E2eeContext['domain'],objectId:string):Promise<Uint8Array<ArrayBuffer>|null> {
     this.#device.requireOpen();const state=await this.#loadJob(await this.#id(domain,objectId));if(!state)return null;
     const bytes=new Uint8Array(state.job.size);let offset=0;
     try {
@@ -694,6 +695,77 @@ export class E2eeScopeClient {
       directory.checkpoint.hash!==anchor.checkpointHash)throw new Error('E2EE_MEMBERSHIP_STALE');
     return directory;
   }
+  /** Prepare one immutable successor for the verified owner review. Publishing
+   * it still requires the separate signatures and atomic membership commit. */
+  async prepareMembershipTemplateReplacement(input:{
+    intentId:string;planHash:string;template:TemplateRekeyPreview;spaceId:string;
+    reference:unknown;eventId?:string;previousPayloadHash?:string;
+  },projected:ReadonlyMap<string,VerifiedDirectory>,guard:()=>void){
+    const {intentId,planHash,template,spaceId,reference:previousInput,eventId,previousPayloadHash}=snapshotE2eeValue(input);
+    const previousReference=protectedTemplateReference(previousInput);
+    assertTechnical(intentId);decodeE2eeBytes(planHash,32);
+    if(eventId!==undefined&&!template.auditEventIds.includes(eventId))throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    const anchor=template.directories.find(row=>row.scopeId===template.libraryScopeId);
+    if(!anchor||template.libraryScopeId!==this.#scopeId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    if(eventId===undefined&&(previousReference.revision??1)!==template.revision)throw new Error('E2EE_MEMBERSHIP_STALE');
+    const selected=new Map(projected);
+    await this.#waitForRefresh();
+    const directory=this.#membershipTemplateDirectory(anchor);
+    const current=()=>{guard();if(!this.#refreshed||this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');};
+    current();
+    const {projectId}=anchor,templateId=template.templateId;
+    const sourceProjectIds=await this.readProductTemplateSources(templateId,projectId,spaceId);
+    current();
+    const lineage={templateId,projectId,spaceId,sourceProjectIds};
+    const libraryDirectory=selected.get(anchor.scopeId);
+    const sourceDirectories=template.directories.filter(row=>row.scopeId!==anchor.scopeId).map(row=>{
+      const source=selected.get(row.scopeId);
+      if(!source)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+      return source;
+    });
+    if(!libraryDirectory)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    const objectId='protected-template:'+membershipAtomicDigest({format:'genesis-membership-template-file-v1',intentId,planHash,
+      templateId,eventId:eventId??null,scopeId:anchor.scopeId,reference:previousReference,nextRosterHash:template.nextRosterHash});
+    const original=await this.read('shared-project',previousReference.objectId,
+      previousPayloadHash?{revision:1,payloadHash:previousPayloadHash,currentGeneration:true}:undefined);
+    if(!original)throw new Error('E2EE_PRIVATE_FILE_UNAVAILABLE');
+    let bytes:Uint8Array<ArrayBuffer>|null=null;
+    try {
+      current();
+      const record=await decodeProtectedTemplatePayload(previousReference,original);
+      const {context}=validateE2eeEnvelope(record.manifest);
+      const writer=directory.devices.get(context.deviceId);
+      if(!writer||context.ownerId!==directory.ownerId||context.dataGeneration!==directory.generation||
+        context.securityEpoch>directory.securityEpoch)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+      const keys=this.#device.keys(),previous={lineage,context,reference:previousReference,file:original,
+        deviceId:this.#device.deviceId,receivingKey:keys.receiving.privateKey,signer:await signingPublicKey(writer.signingKey),requireCurrent:current};
+      current();
+      const revision=(previousReference.revision??1)+1;
+      const signer=keys.signing.publicKey;
+      const nextScope={lineage,libraryDirectory,sourceDirectories,deviceId:this.#device.deviceId,
+        receivingKey:keys.receiving.privateKey,signer,requireCurrent:current};
+      bytes=await this.readDraft('shared-project',objectId);
+      if(!bytes){
+        const prepared=await prepareProtectedTemplateRekeyFile(previous,{...nextScope,
+          context:{...context,revision,cryptoEpoch:revision,securityEpoch:directory.securityEpoch,
+            keyId:crypto.randomUUID(),deviceId:this.#device.deviceId,operationId:crypto.randomUUID()},
+          signingKey:keys.signing.privateKey},template.nextRosterHash,eventId);
+        bytes=prepared.bytes;
+      }
+      const reference=await protectedTemplateFileReference(objectId,revision,bytes);
+      const file={bytes,filename:'',mediaType:'application/json',revision:1};
+      const successor=await decodeProtectedTemplatePayload(reference,file);
+      const nextContext=validateE2eeEnvelope(successor.manifest).context;
+      if(nextContext.deviceId!==this.#device.deviceId)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+      const proof=await verifyProtectedTemplateRekeyFiles(previous,{...nextScope,context:nextContext,reference,file},template.nextRosterHash,eventId);
+      current();
+      await this.stageMembershipTemplateRekeyFile(intentId,{reference,bytes},anchor);
+      current();
+      const upload=await this.uploadStagedMembershipTemplateRekeyFile(intentId,reference,anchor);
+      current();
+      return {proof,upload,reference};
+    } finally {original.bytes.fill(0);bytes?.fill(0);}
+  }
   /** Queue the immutable encrypted replacement in the normal file outbox. */
   async stageMembershipTemplateRekeyFile(intentId:string,input:{reference:unknown;bytes:Uint8Array},expected:TemplateRekeyPreview['directories'][number]){
     assertTechnical(intentId);
@@ -885,7 +957,7 @@ export class E2eeScopeClient {
       throw new Error('E2EE_PRODUCT_PROOF_INVALID');
     return {reference,upload,next:response.next as number|null};
   }
-  async currentTemplateAuditReference(templateId:string,eventId:string,input:unknown){
+  async currentTemplateAuditPredecessor(templateId:string,eventId:string,input:unknown){
     assertTechnical(templateId);assertTechnical(eventId);
     const reference=protectedTemplateReference(input);
     await this.#waitForRefresh();
@@ -894,7 +966,7 @@ export class E2eeScopeClient {
     const current=()=>{if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');};
     const publication=await this.#latestTemplateAuditPublication(templateId,eventId,reference,current);
     current();
-    return publication?.reference??reference;
+    return {reference:publication?.reference??reference,upload:publication?.upload??null};
   }
   async #latestTemplateAuditPublication(templateId:string,eventId:string,reference:ReturnType<typeof protectedTemplateReference>,current:()=>void){
     if(![...this.#directoryFrames.values()].some(frame=>frame.membershipHash!==undefined))return null;

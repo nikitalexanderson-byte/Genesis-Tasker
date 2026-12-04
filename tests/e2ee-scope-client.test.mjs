@@ -4,7 +4,8 @@ import {UnlockedWebDevice} from '../app/e2ee/device-vault.ts';
 import {E2eeScopeClient} from '../app/e2ee/scope-client.ts';
 import {E2eeReadRateError} from '../app/e2ee/read-rate-retry.ts';
 import {E2eeEditorQueue} from '../app/e2ee/editor-queue.ts';
-import {createRecoveryKit,freshSecret,sealRoot,publicDeviceKeys} from '../app/e2ee/keys.ts';
+import {createRecoveryKit,freshSecret,generateDeviceKeys,sealRoot,publicDeviceKeys} from '../app/e2ee/keys.ts';
+import {deviceAccessProofBytes} from '../app/e2ee/device-access-contract.ts';
 import {E2EE_SUITE,encodeE2eeBytes,importE2eeRoot,sealE2eeEnvelope} from '../app/e2ee/envelope.ts';
 import {signE2eeCommand,verifyE2eeCommand,e2eeCommandHash} from '../app/e2ee/commands.ts';
 import {envelopePayloadHash,objectManifestHash,sealE2eeFile} from '../app/e2ee/files.ts';
@@ -14,7 +15,7 @@ import {holdPrivateProductMutations,requirePrivateProductMutation} from '../app/
 import {inspectRetainedProductCustody} from '../app/e2ee/retained-product-custody.ts';
 import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
-import {encodeProtectedTemplatePayload,sealProtectedTemplateAudit,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
+import {encodeProtectedTemplatePayload,protectedTemplateRosterFingerprint,sealProtectedTemplateAudit,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import {membershipAtomicDigest,membershipTemplateRotationHash,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipTemplateBodyFingerprint,membershipTemplateOwnerReviewFingerprint} from '../app/e2ee/membership-atomic-review.ts';
@@ -252,6 +253,15 @@ async function fixture(options={}){
     events.push(await signE2eeCommand(c,keys.signing.privateKey));directory=await verifyDeviceDirectory(ownerId,scopeId,recovery.kit.authority,events);
   };
   await append('migration-commit',{generation:1,migrationId:'synthetic-migration',fence:1,manifestHash:await objectManifestHash([]),objectCount:0,verifiedCheckpoint:encodeE2eeBytes(freshSecret())});
+  if(options.member){
+    const applicant=await publicDeviceKeys(options.member);
+    const challenge={id:'synthetic-joining-device',scopeId,userId:'template-reader',role:'reader',sessionHash:'a'.repeat(64),
+      deviceId:'template-reader-device',...applicant,nonce:'b'.repeat(64),expiresAt:2_000_000_000};
+    const selfProof=encodeE2eeBytes(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},
+      options.member.signing.privateKey,deviceAccessProofBytes(challenge))));
+    await append('enroll',{challenge,selfProof,historyCapsules:[],
+      capsule:await sealRoot(raw,applicant.receivingKey,{...rootContext,recipientId:challenge.deviceId})});
+  }
   const server={objects:new Map(),receipts:new Map(),writes:0,crashed:false};
   const transport={
     async directory(){return {events:structuredClone(events)};},
@@ -296,6 +306,64 @@ async function fixture(options={}){
   };
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
+test('a project owner prepares an authenticated rekey and resumes the same ciphertext after a lost reply',async()=>{
+ const options={kind:'project',member:await generateDeviceKeys(),crashAfterPut:false,crashAtWrite:0};
+ const f=await fixture(options);
+ let client=f.make();const library=await client.refresh();
+ const {scopeId,resourceId:projectId,ownerId,checkpoint}=library;
+ const source={...library,resourceId:'source',scopeId:'project:source'};
+ const removed=library.devices.get('template-reader-device');
+ const nextSource={...source,devices:new Map(source.devices).set(removed.deviceId,{...removed,revoked:true})};
+ const templateId='ordinary-rekey',spaceId='space',planHash='A'.repeat(43),intentId='template-prepare';
+ const lineage={templateId,projectId,spaceId,sourceProjectIds:['source']};
+ const from=frame=>({scopeId:frame.scopeId,projectId:frame.resourceId,ownerId:frame.ownerId,generation:frame.generation,
+   directoryRevision:checkpoint.revision,checkpointHash:checkpoint.hash});
+ const template={templateId,libraryScopeId:scopeId,revision:1,payloadHash:planHash,directories:[from(library),from(source)],
+  priorRosterHash:await protectedTemplateRosterFingerprint(templateId,library,[source]),
+  nextRosterHash:await protectedTemplateRosterFingerprint(templateId,library,[nextSource]),auditEventIds:[]};
+ const projected=new Map([[scopeId,library],[source.scopeId,nextSource]]);
+ const context={cryptoProtocol:1,suite:E2EE_SUITE,ownerId,scopeId:'template:'+templateId,objectId:'template:'+templateId,
+  domain:'shared-project',schemaVersion:1,dataGeneration:1,writerProtocol:9,cryptoEpoch:1,securityEpoch:1,revision:1,
+  keyId:'prior-inner-key',deviceId:f.device.deviceId,operationId:'prior-template'};
+ const record=await sealProtectedTemplateRecord({lineage,context,libraryDirectory:library,sourceDirectories:[source],
+  signingKey:f.keys.signing.privateKey,requireCurrent:()=>f.device.requireOpen(),
+  content:{title:'Private rekey source',manifest:sharedPublicTemplateStarters('en')[1].manifest,notices:[]}});
+ const original=await encodeProtectedTemplatePayload(record,'protected-template:original-for-rekey');
+ const read=f.transport.read;
+ f.transport.read=async packet=>{
+  if(packet.command.action!=='product-context')return read(packet);
+  const command=await verifyE2eeCommand(packet,f.keys.signing.publicKey);
+  assert.deepEqual(command.payload,{protocol:3,templateId});
+  return {templateSources:lineage,checkpointHash:checkpoint.hash,directoryRevision:checkpoint.revision};
+ };
+ try{
+  await client.prepare('shared-project',original.reference.objectId,original.bytes,0);
+  await client.flush('shared-project',original.reference.objectId);
+  const baseline=f.server.writes;
+  options.crashAfterPut=true;
+  options.crashAtWrite=baseline+1;
+  const input={intentId,planHash,template,spaceId,reference:original.reference};
+  await assert.rejects(client.prepareMembershipTemplateReplacement(input,projected,()=>{}),/SYNTHETIC_PROCESS_DEATH/);
+  assert.equal(f.server.writes,baseline+1);
+  const interrupted=f.server.lastPut;
+  const attempts=[];const send=f.transport.command;
+  f.transport.command=packet=>{attempts.push(structuredClone(packet));return send(packet);};
+  client=await f.reopen();await client.refresh();
+  const result=await client.prepareMembershipTemplateReplacement(input,projected,()=>{});
+  assert.deepEqual(attempts[0],interrupted);
+  const writes=f.server.writes,requests=attempts.length;
+  assert.equal(writes,baseline+requests);
+  assert.equal(result.proof.previous.objectId,original.reference.objectId);
+  assert.equal(result.reference.revision,2);
+  assert.equal(result.proof.rosterHash,template.nextRosterHash);
+  assert.equal(result.upload.objectId,result.reference.objectId);
+  assert.deepEqual(await client.prepareMembershipTemplateReplacement(input,projected,()=>{}),result);
+  assert.equal(attempts.length,requests);
+  await assert.rejects(client.prepareMembershipTemplateReplacement(input,new Map([[scopeId,library],[source.scopeId,source]]),()=>{}),
+   /E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED/);
+  assert.equal(f.server.writes,writes);
+ }finally{original.bytes.fill(0);f.device.lock();f.raw.fill(0);}
+});
 test('a project owner signs template consent and resumes the exact staged ciphertext after restart',{timeout:10000},async()=>{
  const f=await fixture({kind:'project',crashAfterPut:true});
  let client=f.make();await client.refresh();

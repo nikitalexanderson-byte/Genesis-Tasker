@@ -91,12 +91,7 @@ internal object E2eeProtectedTemplateRecord {
                 .toString().toByteArray(Charsets.UTF_8)
             try {
                 requireCurrent()
-                check(bytes.size in 1..E2eeFiles.MAX_FILE_BYTES) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
-                val reference = JSONObject().put("format", if (epoch == 1L) REFERENCE else REKEYED_REFERENCE)
-                    .put("objectId", "protected-template:" + UUID.randomUUID())
-                    .put("size", bytes.size).put("sha256", E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes)))
-                if (epoch > 1L) reference.put("revision", epoch)
-                return Sealed(reference, bytes)
+                return Sealed(fileReference("protected-template:" + UUID.randomUUID(),epoch,bytes), bytes)
             } catch (error: Throwable) {
                 bytes.fill(0)
                 throw error
@@ -139,6 +134,15 @@ internal object E2eeProtectedTemplateRecord {
             content.get("manifest") is JSONObject && content.get("notices") is JSONArray) {
             "E2EE_PROTECTED_TEMPLATE_INVALID"
         }
+    }
+
+    fun fileReference(objectId:String,revision:Long,bytes:ByteArray):JSONObject {
+        val reference=JSONObject().put("format",if(revision==1L)REFERENCE else REKEYED_REFERENCE)
+            .put("objectId",objectId).put("size",bytes.size)
+            .put("sha256",E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes)))
+        if(revision>1L)reference.put("revision",revision)
+        referenceRevision(reference)
+        return reference
     }
 
     fun referenceRevision(reference: JSONObject): Long {

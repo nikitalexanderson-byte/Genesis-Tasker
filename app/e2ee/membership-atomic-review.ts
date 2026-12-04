@@ -124,6 +124,7 @@ export async function verifyMembershipTemplateRosters(templates:readonly Templat
   await compare(directories,template.priorRosterHash);
   await compare(nextDirectories,template.nextRosterHash);
  }
+ return nextDirectories;
 }
 /** A recipient rotation may only replace the authenticated manifest reference. */
 export function membershipTemplateBodyFingerprint(body:SharedRecordBody){

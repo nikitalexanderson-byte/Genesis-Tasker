@@ -546,9 +546,12 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     internal suspend fun approvePrivateAtomicOwner(fingerprint:String,scopeId:String,displayedFingerprint:String,roles:JSONArray):JSONObject=privateMembershipSession{value->value.atomicOwnerReview.approve(fingerprint,scopeId,displayedFingerprint,roles).also{value.current()}}
     internal suspend fun acceptPrivateAtomicOwnerApproval(fingerprint:String,input:String):JSONObject=privateMembershipSession{value->value.atomicOwnerReview.acceptApproval(fingerprint,privateMembershipInput(input)).also{value.current()}}
     internal suspend fun exportPrivateAtomicOwnerApproval(fingerprint:String,scopeId:String):JSONObject=privateMembershipSession{value->value.atomicOwnerReview.exportApproval(fingerprint,scopeId).also{value.current()}}
-    internal suspend fun preparePrivateAtomicReview(intentId:String,productPackets:JSONArray,createdAt:String):JSONObject=privateMembershipSession{value->ru.genesis.calendar.security.E2eeNativeMembershipAtomicReview.prepare(value.stager,value.atomicOwnerReview,intentId,productPackets,value.current,createdAt).also{value.current()}}
-    internal suspend fun preparePrivateTemplateMembershipReview(intentId:String):JSONObject=privateMembershipSession { value ->
-        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId).also{value.current()}
+    internal suspend fun preparePrivateAtomicReview(intentId:String,productPackets:JSONArray,createdAt:String):JSONObject=privateMembershipSession{value->
+        val held=JSONArray(productPackets.toString())
+        ru.genesis.calendar.security.E2eeNativeMembershipAtomicReview.prepare(value.stager,value.atomicOwnerReview,intentId,{held},value.current,createdAt).also{value.current()}
+    }
+    internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPlanHash:String?=null):JSONObject=privateMembershipSession { value ->
+        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPlanHash).also{value.current()}
     }
     internal suspend fun pendingPrivateInvitationAdmissions():JSONArray=privateMembershipSession{value->val account=ru.genesis.calendar.security.NativePrivateProducts.currentAccount(app.workspaceScope);value.current();ru.genesis.calendar.security.E2eeInvitationAdmission(app,account,value.current).list().also{value.current()}}
     internal suspend fun createPrivateMembershipOperation(input:JSONObject):JSONObject=privateMembershipSession{value->val created=value.operations.execute("create",JSONObject().put("operation",JSONObject(input.toString())));value.current();value.operations.execute("preview",JSONObject().put("id",created.getString("id"))).also{value.current()}}

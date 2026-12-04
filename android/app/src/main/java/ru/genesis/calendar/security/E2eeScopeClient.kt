@@ -688,6 +688,75 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             directory.checkpoint.hash==anchor.get("checkpointHash")){"E2EE_MEMBERSHIP_STALE"}
         return directory
     }
+    /** Prepare a replacement for owner review without changing the product head. */
+    @Synchronized internal fun prepareMembershipTemplateReplacement(intentId:String,planHash:String,templateInput:JSONObject,spaceId:String,
+        previousInput:JSONObject,directories:Map<String,E2eeDirectory.Verified>,excluded:Map<String,Set<String>>,eventId:String?=null,
+        previousPayloadHash:String?=null,guard:()->Unit):JSONObject {
+        E2eeKeys.technical(intentId);E2eeEnvelope.decode(planHash,32)
+        val template=JSONObject(templateInput.toString())
+        val reference=JSONObject(previousInput.toString())
+        val before=E2eeProtectedTemplateRecord.referenceRevision(reference)
+        val anchors=template.getJSONArray("directories")
+        val scopes=(0 until anchors.length()).map{anchors.getJSONObject(it)}
+        val anchor=scopes.singleOrNull{it.get("scopeId")==scopeId}?:error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
+        check(template.get("libraryScopeId")==scopeId){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+        if(eventId==null)check(before==template.getLong("revision")){"E2EE_MEMBERSHIP_STALE"}
+        else check((0 until template.getJSONArray("auditEventIds").length()).any{
+            template.getJSONArray("auditEventIds").getString(it)==eventId
+        }){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+        val directory=membershipTemplateDirectory(anchor)
+        fun requireCurrent(){guard();check(refreshed&&current()===directory){"E2EE_DIRECTORY_CONFLICT"}}
+        fun projected(id:String):E2eeDirectory.Verified {
+            val frame=directories[id]?:error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
+            return E2eeDirectory.Verified(frame.ownerId,frame.scopeId,frame.resourceId,frame.kind,frame.cryptoEpoch,frame.securityEpoch,
+                frame.keyId,frame.generation,frame.state,frame.checkpoint,frame.recoveryKit,frame.recoveryCapsule,
+                frame.devices.filterKeys{it !in excluded[id].orEmpty()}.toMutableMap())
+        }
+        requireCurrent()
+        val templateId=template.getString("templateId")
+        val projectId=anchor.getString("projectId")
+        val sourceIds=readProductTemplateSources(templateId,projectId,spaceId)
+        val lineage=JSONObject().put("templateId",templateId).put("projectId",projectId)
+            .put("spaceId",spaceId).put("sourceProjectIds",JSONArray(sourceIds))
+        val futureLibrary=projected(scopeId)
+        val futureSources=scopes.map{it.getString("scopeId")}.filter{it!=scopeId}.map(::projected)
+        val roster=template.getString("nextRosterHash")
+        val id="protected-template:"+E2eeMembershipAtomicContract.digest(JSONObject()
+            .put("format","genesis-membership-template-file-v1").put("intentId",intentId).put("planHash",planHash)
+            .put("templateId",templateId).put("eventId",eventId?:JSONObject.NULL).put("scopeId",scopeId)
+            .put("reference",reference).put("nextRosterHash",roster))
+        val expected=previousPayloadHash?.let{JSONObject().put("revision",1).put("payloadHash",it).put("currentGeneration",true)}
+        val original=read("shared-project",reference.getString("objectId"),expected)?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
+        var ownedBytes:ByteArray?=null
+        try {
+            requireCurrent()
+            val previous=E2eeProtectedTemplateRecord.ReviewFile(reference,original)
+            val beforeRecord=E2eeProtectedTemplateRecord.decode(reference,original)
+            val nextRevision=before+1
+            val bytes=readDraft("shared-project",id)?:run {
+                val context=E2eeEnvelope.Envelope.fromJson(beforeRecord.getJSONObject("manifest")).context.toJson()
+                    .put("revision",nextRevision).put("cryptoEpoch",nextRevision).put("securityEpoch",directory.securityEpoch)
+                    .put("keyId",UUID.randomUUID().toString()).put("deviceId",device.deviceId).put("operationId",UUID.randomUUID().toString())
+                E2eeProtectedTemplateRecord.prepareRekeyFile(previous,lineage,directory,E2eeEnvelope.Context.fromJson(context),
+                    futureLibrary,futureSources,device,roster,eventId,::requireCurrent).bytes
+            }
+            ownedBytes=bytes
+            val next=E2eeProtectedTemplateRecord.fileReference(id,nextRevision,bytes)
+            val successor=E2eeProtectedTemplateRecord.ReviewFile(next,Opened(bytes,"","application/json",1))
+            val staged=E2eeProtectedTemplateRecord.decode(next,successor.file)
+            check(staged.getJSONObject("manifest").getJSONObject("context").get("deviceId")==device.deviceId){
+                "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+            }
+            val proof=E2eeProtectedTemplateRecord.verifyRekeyFiles(previous,successor,lineage,directory,
+                futureLibrary,futureSources,device,roster,eventId,::requireCurrent)
+            requireCurrent()
+            stageMembershipTemplateRekeyFile(intentId,E2eeProtectedTemplateRecord.Sealed(next,bytes),anchor)
+            requireCurrent()
+            val upload=uploadStagedMembershipTemplateRekeyFile(intentId,next,anchor)
+            requireCurrent()
+            return JSONObject().put("proof",proof).put("upload",upload).put("reference",next)
+        }finally{original.bytes.fill(0);ownedBytes?.fill(0)}
+    }
     /** Queue the immutable encrypted replacement in the normal file outbox. */
     @Synchronized internal fun stageMembershipTemplateRekeyFile(intentId:String,input:E2eeProtectedTemplateRecord.Sealed,expected:JSONObject):JSONObject {
         E2eeKeys.technical(intentId)
@@ -869,13 +938,15 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         check(next==JSONObject.NULL||rows.length()==10&&E2eeCommands.integer(next,2)==reference.getLong("revision")){"E2EE_PRODUCT_PROOF_INVALID"}
         return JSONObject().put("reference",reference).put("upload",upload).put("next",next)
     }
-    @Synchronized fun currentTemplateAuditReference(templateId:String,eventId:String,input:JSONObject):JSONObject {
+    @Synchronized fun currentTemplateAuditPredecessor(templateId:String,eventId:String,input:JSONObject):JSONObject {
         E2eeKeys.technical(templateId);E2eeKeys.technical(eventId)
         val reference=JSONObject(input.toString())
         E2eeProtectedTemplateRecord.referenceRevision(reference)
         val directory=current()
         check(directory.kind=="project"){"E2EE_SCOPE_BINDING_MISMATCH"}
-        return latestTemplateAuditPublication(templateId,eventId,reference,directory)?.getJSONObject("reference")?:reference
+        val publication=latestTemplateAuditPublication(templateId,eventId,reference,directory)
+        return JSONObject().put("reference",publication?.getJSONObject("reference")?:reference)
+            .put("upload",publication?.optJSONObject("upload")?:JSONObject.NULL)
     }
     private fun latestTemplateAuditPublication(templateId:String,eventId:String,reference:JSONObject,directory:E2eeDirectory.Verified):JSONObject? {
         if(directoryFrames.values.none{it.membershipHash!=null})return null
