@@ -92,6 +92,12 @@ test('template review authenticates exact predecessor revisions through the shar
  await assert.rejects(verifyMembershipTemplatePredecessors([{...first,revision:2}],open,()=>{}),/E2EE_MEMBERSHIP_STALE/);
  assert.deepEqual(read,['template:first','template:second']);
  await assert.rejects(verifyMembershipTemplatePredecessors([{...first,auditEventIds:[]}],open,()=>{}),/E2EE_MEMBERSHIP_STALE/);
+ const published={...reference,format:'genesis-protected-shared-template-ref-v2',objectId:'protected-template:current-event',revision:2};
+ const repeated=await verifyMembershipTemplatePredecessors([first],open,()=>{},async(scope,project,template,event,baseline)=>{
+  assert.deepEqual([scope,project,template,event,baseline],[libraryScopeId,'library','first','old-event',reference]);
+  return published;
+ });
+ assert.deepEqual(repeated.auditRecords[0].reference,published);
  source=[{...audit,details_json:'{}'}];
  await assert.rejects(verifyMembershipTemplatePredecessors([first],open,()=>{}),/E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
 });

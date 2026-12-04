@@ -129,6 +129,7 @@ export async function verifyMembershipTemplatePredecessors(
  templates:readonly TemplateRekeyPreview[],
  open:(scopeId:string,projectId:string)=>Promise<Pick<E2eeSharedRecords,'index'|'read'|'sourceTable'>>,
  current:()=>void,
+ resolveAudit?:(scopeId:string,projectId:string,templateId:string,eventId:string,reference:ReturnType<typeof protectedTemplateReference>)=>Promise<ReturnType<typeof protectedTemplateReference>>,
 ){
  const libraries=new Map<string,{
   projectId:string;records:Pick<E2eeSharedRecords,'index'|'read'|'sourceTable'>;entities:Map<string,ProductEntity>;auditByTemplate:Map<string,string[]>;
@@ -168,7 +169,9 @@ export async function verifyMembershipTemplatePredecessors(
    found.add(row.id);
    const detail=parseLegacyMigrationJson(row.details_json,'E2EE_SHARED_DOMAIN_INVALID',4096);
    if(!isProtectedTemplateRecord(detail))throw new Error('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
-   auditRecords.push({libraryScopeId,templateId:row.object_id,eventId:row.id,reference:protectedTemplateReference(detail)});
+   const initial=protectedTemplateReference(detail);
+   const reference=resolveAudit?await resolveAudit(libraryScopeId,projectId,row.object_id,row.id,initial):initial;current();
+   auditRecords.push({libraryScopeId,templateId:row.object_id,eventId:row.id,reference});
    const ids=foundByTemplate.get(row.object_id)??[];
    ids.push(row.id);foundByTemplate.set(row.object_id,ids);
   }

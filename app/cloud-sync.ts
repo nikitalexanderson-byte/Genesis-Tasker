@@ -4055,7 +4055,7 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
  const {account,peers,current}=await privateMembershipSession();
  const {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters}=await import('./e2ee/membership-atomic-review');current();
  const stager=account.membershipAtomic(),review=await stager.templatePreview(intentId);current();
- if(!review.templatePlans.length)return {...review,templateRecords:[],auditRecords:[]};
+ if(!review.templatePlans.length)return {...review,templateRecords:[],auditRecords:[],scopePlans:[]};
  const directories=await verifyMembershipTemplateDirectories(review.templatePlans,peers);current();
  const scopes:import('./e2ee/membership-atomic-preview').MembershipAtomicScopePreview[]=[];
  for(let after=0;;){
@@ -4065,10 +4065,17 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
   if(page.next===null)break;
   after=page.next;
  }
+ const covered=new Set(scopes.map(scope=>scope.scopeId));
+ for(const template of review.templatePlans){
+  if(covered.has(template.libraryScopeId))continue;
+  const scope=await stager.templateLibraryPreview(intentId,template,review.rosterChangesHash);current();
+  scopes.push(scope);covered.add(scope.scopeId);
+ }
  await verifyMembershipTemplateRosters(review.templatePlans,directories,scopes,current);
  const originals=await verifyMembershipTemplatePredecessors(review.templatePlans,async(scopeId,projectId)=>
-  (await account.sharedRecords(scopeId,'project',projectId)).records,current);
- return {...review,...originals};
+  (await account.sharedRecords(scopeId,'project',projectId)).records,current,
+  (scopeId,projectId,templateId,eventId,reference)=>account.shared(scopeId,'project',projectId).client.currentTemplateAuditReference(templateId,eventId,reference));
+ return {...review,...originals,scopePlans:scopes};
 }
 export async function currentPrivatePersonalRestore(action:'pending'|'inspect'|'preview'|'confirm'|'apply',id?:string,fingerprint?:string,guard:()=>void=()=>{}){
  const {account,current:baseCurrent}=await privateMembershipSession(),current=()=>{baseCurrent();guard();},{webPersonalContentRestore}=await import('./e2ee/personal-content-restore-web');current();const restore=webPersonalContentRestore(account,current);

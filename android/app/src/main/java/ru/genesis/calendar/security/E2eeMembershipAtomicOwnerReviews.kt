@@ -30,7 +30,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val review=stager.templatePreview(intentId);current()
         val templates=review.getJSONArray("templatePlans")
-        if(templates.length()==0)return review.put("templateRecords",JSONArray()).put("auditRecords",JSONArray())
+        if(templates.length()==0)return review.put("templateRecords",JSONArray()).put("auditRecords",JSONArray()).put("scopePlans",JSONArray())
         val directories=E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
         val scopes=JSONArray()
         var after=0
@@ -40,6 +40,10 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             for(scope in rows(page.getJSONArray("scopePlans")))if(scope.getString("scopeId") in directories)scopes.put(scope)
             if(page.isNull("next"))break
             after=page.getInt("next")
+        }
+        val covered=rows(scopes).map{it.getString("scopeId")}.toMutableSet()
+        for(template in rows(templates))if(covered.add(template.getString("libraryScopeId"))){
+            scopes.put(stager.templateLibraryPreview(intentId,template,review.getString("rosterChangesHash")));current()
         }
         E2eeMembershipAtomicReview.verifyTemplateRosters(templates,directories,scopes,::current)
         val originals=mutableListOf<JSONObject>()
@@ -81,10 +85,11 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                     E2eeFileManifestJson.readPrivateValue(bytes)
                 }finally{bytes.fill(0)}
                 check(E2eeProtectedTemplateRecord.isReference(reference)){"E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED"}
-                E2eeProtectedTemplateRecord.referenceRevision(reference as JSONObject)
+                val latest=account.sharedScope(scope,"project",project).client.currentTemplateAuditReference(templateId,event,reference as JSONObject)
+                current()
                 eventsByTemplate.getOrPut(templateId){mutableListOf()}.add(event)
                 audits.add(JSONObject().put("libraryScopeId",scope).put("templateId",templateId)
-                    .put("eventId",event).put("reference",reference))
+                    .put("eventId",event).put("reference",latest))
             }
             for(plan in plans){
                 val expected=plan.getJSONArray("auditEventIds")
@@ -92,7 +97,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                 check(E2eeProductJson.same(actual,expected)){"E2EE_MEMBERSHIP_STALE"}
             }
         }
-        return review.put("templateRecords",JSONArray(originals.sortedBy{it.getString("templateId")}))
+        return review.put("scopePlans",scopes).put("templateRecords",JSONArray(originals.sortedBy{it.getString("templateId")}))
             .put("auditRecords",JSONArray(audits.sortedWith(compareBy({it.getString("libraryScopeId")},
             {it.getString("templateId")},{it.getString("eventId")}))))
     }

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "schemaThrough": 142,
+  "schemaThrough": 146,
   "productionEnabled": false,
   "meaning": "Complete schema disposition is not complete E2EE product integration. New tables or columns require deliberate reclassification before acceptance.",
   "groups": [
@@ -119,6 +119,7 @@
     {"table":"e2ee_retired_manifests","columns":["scope_id","crypto_epoch","generation","manifest_hash","objects_json"],"disposition":"e2ee-contract"},
     {"table":"e2ee_reviewed_template_leases","columns":["scope_id","migration_id","review_hash","checkpoint_hash","directory_revision","sources_json"],"disposition":"e2ee-contract"},
     {"table":"e2ee_scopes","columns":["scope_id","owner_id","kind","resource_id","state","directory_revision","crypto_epoch","security_epoch","key_id","generation","recovery_signing_key","recovery_receiving_key","recovery_kit","recovery_capsule","checkpoint_hash","seal_count","created_at","updated_at"],"disposition":"e2ee-contract"},
+    {"table":"e2ee_template_audit_publications","columns":["scope_id","generation","template_id","event_id","revision","replacement_json"],"disposition":"e2ee-contract"},
     {"table":"elite_plus_plan_migration","columns":["user_id","previous_plan","previous_valid_until","migrated_at"],"disposition":"billing-authority"},
     {"table":"email_registration_lifecycle","columns":["user_id","email","enrolled_at","deadline_at"],"disposition":"identity-security"},
     {"table":"email_registrations","columns":["user_id","email","token_hash","expires_at","confirmed_at","created_at"],"disposition":"identity-security"},

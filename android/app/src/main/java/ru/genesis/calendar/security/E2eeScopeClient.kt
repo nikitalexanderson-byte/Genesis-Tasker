@@ -835,6 +835,14 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         check(next==JSONObject.NULL||rows.length()==10&&E2eeCommands.integer(next,2)==reference.getLong("revision")){"E2EE_PRODUCT_PROOF_INVALID"}
         return JSONObject().put("reference",reference).put("upload",upload).put("next",next)
     }
+    @Synchronized fun currentTemplateAuditReference(templateId:String,eventId:String,input:JSONObject):JSONObject {
+        E2eeKeys.technical(templateId);E2eeKeys.technical(eventId)
+        val reference=JSONObject(input.toString())
+        E2eeProtectedTemplateRecord.referenceRevision(reference)
+        val directory=current()
+        check(directory.kind=="project"){"E2EE_SCOPE_BINDING_MISMATCH"}
+        return latestTemplateAuditPublication(templateId,eventId,reference,directory)?.getJSONObject("reference")?:reference
+    }
     private fun latestTemplateAuditPublication(templateId:String,eventId:String,reference:JSONObject,directory:E2eeDirectory.Verified):JSONObject? {
         if(directoryFrames.values.none{it.membershipHash!=null})return null
         var result=readTemplateAuditPublicationPage(templateId,eventId,reference)

@@ -854,6 +854,17 @@ export class E2eeScopeClient {
       throw new Error('E2EE_PRODUCT_PROOF_INVALID');
     return {reference,upload,next:response.next as number|null};
   }
+  async currentTemplateAuditReference(templateId:string,eventId:string,input:unknown){
+    assertTechnical(templateId);assertTechnical(eventId);
+    const reference=protectedTemplateReference(input);
+    await this.#waitForRefresh();
+    const directory=this.#open();
+    if(directory.kind!=='project')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    const current=()=>{if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');};
+    const publication=await this.#latestTemplateAuditPublication(templateId,eventId,reference,current);
+    current();
+    return publication?.reference??reference;
+  }
   async #latestTemplateAuditPublication(templateId:string,eventId:string,reference:ReturnType<typeof protectedTemplateReference>,current:()=>void){
     if(![...this.#directoryFrames.values()].some(frame=>frame.membershipHash!==undefined))return null;
     let result=await this.readTemplateAuditPublicationPage(templateId,eventId,reference);
