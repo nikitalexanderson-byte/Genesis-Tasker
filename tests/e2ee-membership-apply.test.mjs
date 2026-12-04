@@ -8,7 +8,7 @@ import {membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicBatchHa
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {openRoot} from '../app/e2ee/keys.ts';
 
-async function harness({templateConsent=false,templatePublication=false,boundRotation=true}={}){
+async function harness({templateConsent=false,templatePublication=false,boundRotation=true,externalLibrary=null}={}){
  const f=await membershipRuntime(),local=durableRows(),calls=[];let serial=0,committed=null,dropCommit=false,refuseReadback=false,reads=0,acks=0;
  const sign=async(action,payload)=>signE2eeCommand({protocol:1,ownerId:f.ownerId,scopeId:'personal:'+f.ownerId,deviceId:'review-owner-device',action,
   expectedRevision:1,checkpointHash:'A'.repeat(43),securityEpoch:1,operationId:'apply-auth-'+(++serial),payload},f.owner.signing.privateKey);
@@ -28,17 +28,21 @@ async function harness({templateConsent=false,templatePublication=false,boundRot
  const pages=[{kind:'rotation-packets',items:[f.rotation]}];
  if(templateConsent){
   const hash='A'.repeat(43),payload={intentId:f.plan.intentId,planHash:membershipAtomicPlanHash(f.plan),rosterChangesHash:hash,reviewFingerprint:hash};
-  const approval=await signE2eeCommand({...f.rotation.command,action:'membership-template-owner-consent',operationId:'template-approval',payload},f.owner.signing.privateKey);
-  pages.push({kind:'template-consents',items:[approval]});
+  const consent=runtime=>signE2eeCommand({...runtime.rotation.command,action:'membership-template-owner-consent',operationId:'template-approval',payload},runtime.owner.signing.privateKey);
+  const library=externalLibrary?await membershipRuntime('template-library'):f;
+  const approvals=await Promise.all((externalLibrary?[f,library]:[f]).map(consent));
+  pages.push({kind:'template-consents',items:approvals});
   const {proofs,uploads}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
-  const replacement={proof:proofs[0],upload:{...uploads[0],scopeId:f.scopeId},operation:null};
+  const replacement={proof:proofs[0],upload:{...uploads[0],scopeId:library.scopeId},operation:null};
   if(templatePublication){
    const {intentId,planHash,reviewFingerprint}=payload;
    const {proof,upload}=replacement;
-   replacement.publication=await signE2eeCommand({...f.rotation.command,action:'membership-template-publication',operationId:'template-publication',
-    payload:{intentId,planHash,reviewFingerprint,replacementHash:membershipAtomicDigest({proof,upload}),operation:null}},f.owner.signing.privateKey);
-   if(boundRotation)pages[0].items[0]=await signE2eeCommand({...f.rotation.command,
-    payload:{...f.rotation.command.payload,membershipHash:membershipAtomicChangeHash(f.plan,reviewFingerprint)}},f.owner.signing.privateKey);
+   replacement.publication=await signE2eeCommand({...library.rotation.command,action:'membership-template-publication',operationId:'template-publication',
+    payload:{intentId,planHash,reviewFingerprint,replacementHash:membershipAtomicDigest({proof,upload}),operation:null}},library.owner.signing.privateKey);
+   const rotation=runtime=>signE2eeCommand({...runtime.rotation.command,
+    payload:{...runtime.rotation.command.payload,membershipHash:membershipAtomicChangeHash(f.plan,reviewFingerprint)}},runtime.owner.signing.privateKey);
+   if(boundRotation)pages[0].items[0]=await rotation(f);
+   if(externalLibrary==='rotate')pages[0].items.push(await rotation(library));
   }
   pages.push({kind:'template-replacements',items:[replacement]});
  }
@@ -73,6 +77,14 @@ test('signed template publications require a matching rotation commitment and su
  await restarted.stagePackets(id);
  assert.deepEqual(await restarted.readPacketPage(id,2),original);
  assert.equal(original.items[0].publication.command.payload.reviewFingerprint,'A'.repeat(43));
+});
+test('a protected template in another library requires its own signed directory rotation',async()=>{
+ await assert.rejects(harness({templateConsent:true,templatePublication:true,externalLibrary:'missing'}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
+ const h=await harness({templateConsent:true,templatePublication:true,externalLibrary:'rotate'});
+ const page=await h.stager.readPacketPage(h.f.plan.intentId,0);
+ assert.equal(page.items.length,2);
+ assert(!h.f.plan.scopeIds.includes(page.items[1].command.scopeId));
+ await h.reopenStager().stagePackets(h.f.plan.intentId);
 });
 
 test('a lost final ACK resumes with the same signed POST, no restaging, and complete verified readback',async()=>{

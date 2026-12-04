@@ -197,8 +197,8 @@ internal object E2eeRetainedProductCustody {
                     if(frame.kind!="project"||signer.role!="owner"||signer.userId!=frame.ownerId)invalid()
                     continue
                 }
-                if(scope !in strings(plan.getJSONArray("scopeIds")))invalid()
                 if(kind=="product-packets"){
+                    if(scope !in strings(plan.getJSONArray("scopeIds")))invalid()
                     E2eeKeys.exact(payload,setOf("intentId","membershipHash","operations"));E2eeKeys.technical(payload.getString("intentId"));val operations=rows(payload.getJSONArray("operations"))
                     if(signer.role !in setOf("owner","writer")||operations.size !in 1..100)invalid();for(operation in operations)if(E2eeProductContract.operation(operation).get("action")=="propose-complete")invalid();continue
                 }

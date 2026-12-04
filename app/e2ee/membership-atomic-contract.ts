@@ -39,7 +39,7 @@ export type MembershipAtomicPageInput={intentId:string;planHash:string;phase:Mem
 export type MembershipAtomicStatusInput={intentId:string;planHash:string;phase:MembershipAtomicPhase;after:number;authorization:SignedE2eeCommand};
 export type MembershipAtomicCancelInput={intentId:string;planHash:string;authorization:SignedE2eeCommand};
 export type MembershipAtomicSealInput={intentId:string;planHash:string;packetPages:MembershipAtomicPageRef[];authorization:SignedE2eeCommand};
-export type MembershipAtomicPreviewInput={intentId:string;planHash:string;after:number;authorization:SignedE2eeCommand;templateReview?:true|'scope-plans';rosterChangesHash?:string};
+export type MembershipAtomicPreviewInput={intentId:string;planHash:string;after:number;authorization:SignedE2eeCommand;templateReview?:true|'scope-plans'|'library-scope';rosterChangesHash?:string;templateId?:string};
 export type MembershipTemplateConsentPayload={intentId:string;planHash:string;rosterChangesHash:string;reviewFingerprint:string};
 export type MembershipAtomicStagingAction='membership-atomic-begin'|'membership-atomic-page'|'membership-atomic-status'|'membership-atomic-cancel'|'membership-atomic-seal'|'membership-atomic-preview';
 export interface MembershipAtomicTransport{
@@ -64,9 +64,11 @@ export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAct
  const preview=action==='membership-atomic-preview'&&input!==null&&typeof input==='object'?input as Record<string,unknown>:null;
  const templateReview=preview!==null&&Object.hasOwn(preview,'templateReview');
  const continuingTemplates=preview?.templateReview===true&&typeof preview.after==='number'&&preview.after>0;
+ const libraryPreview=preview?.templateReview==='library-scope';
  const fields=action==='membership-atomic-page'?['intentId','planHash','phase','index','pageHash']:
   action==='membership-atomic-status'?['intentId','planHash','phase','after']:action==='membership-atomic-seal'?['intentId','planHash','batchHash']:action==='membership-atomic-preview'?
-   ['intentId','planHash','after',...(templateReview?['templateReview']:[]),...(continuingTemplates?['rosterChangesHash']:[])]:['intentId','planHash'];
+   ['intentId','planHash','after',...(templateReview?['templateReview']:[]),...(continuingTemplates||libraryPreview?['rosterChangesHash']:[]),
+    ...(libraryPreview?['templateId']:[])]:['intentId','planHash'];
  if(!['membership-atomic-begin','membership-atomic-page','membership-atomic-status','membership-atomic-cancel','membership-atomic-seal','membership-atomic-preview'].includes(action))invalid();exactKeys(input,fields);
  assertTechnical(input.intentId);decodeE2eeBytes(input.planHash,32);
  if(action==='membership-atomic-page'||action==='membership-atomic-status')if(!['plan','packets'].includes(String(input.phase)))invalid();
@@ -76,8 +78,9 @@ export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAct
  if(action==='membership-atomic-preview'){
   integer(input.after);
   if(Number(input.after)>(input.templateReview===true?10000:5001)||
-    templateReview&&input.templateReview!==true&&input.templateReview!=='scope-plans')invalid();
-  if(continuingTemplates)decodeE2eeBytes(input.rosterChangesHash,32);
+    templateReview&&input.templateReview!==true&&input.templateReview!=='scope-plans'&&!libraryPreview)invalid();
+  if(continuingTemplates||libraryPreview)decodeE2eeBytes(input.rosterChangesHash,32);
+  if(libraryPreview){if(input.after!==0)invalid();assertTechnical(input.templateId);}
  }
  return structuredClone(input) as Record<string,WireValue>;
 }
@@ -194,11 +197,13 @@ export function membershipTemplateRotationHash(planHash:string,reviewFingerprint
 export function membershipAtomicBatchHash(input:MembershipAtomicPlan,pages:MembershipAtomicPageRef[]){return membershipAtomicDigest({protocol:2,planHash:membershipAtomicPlanHash(input),packetPages:validateMembershipAtomicRefs(pages,true)});}
 /** Technical binding only. An imported owner packet still needs independent
  * pinned-directory verification/review; this collector grants no trust. */
+type MembershipRotationAnchor=Pick<SignedE2eeCommand['command'],'ownerId'|'expectedRevision'|'checkpointHash'|'securityEpoch'>;
 export class MembershipAtomicPacketBindings{
- #anchors=new Map<string,MembershipAtomicAnchor>();#products=new Map<string,string>();#rotations=new Set<string>();#seenProducts=new Set<string>();#packetChangeHash?:string;#plan:MembershipAtomicPlan;
+ #anchors=new Map<string,MembershipAtomicAnchor>();#products=new Map<string,string>();#rotations=new Map<string,MembershipRotationAnchor>();#seenProducts=new Set<string>();#packetChangeHash?:string;#plan:MembershipAtomicPlan;
  #templateConsents=new Set<string>();#templateBindingHash:string|undefined;
  #templateReviewFingerprint?:string;#publicationFingerprint?:string;#publications=0;#planHash:string;
  #templateReplacements=new Set<string>();#templateReplacementUploads=new Set<string>();
+ #libraryAnchors=new Map<string,MembershipRotationAnchor>();
  constructor(plan:MembershipAtomicPlan){this.#plan=validateMembershipAtomicPlan(plan);this.#planHash=membershipAtomicPlanHash(this.#plan);}
  planPage(input:MembershipAtomicPage){const page=validateMembershipAtomicPage(input);
   if(page.kind==='anchors')for(const row of page.items){if(this.#anchors.has(row.scopeId)||!this.#plan.scopeIds.includes(row.scopeId))invalid();this.#anchors.set(row.scopeId,row);}
@@ -220,9 +225,13 @@ export class MembershipAtomicPacketBindings{
     if(this.#templateReplacements.has(itemKey)||this.#templateReplacementUploads.has(uploadKey))invalid();
     this.#templateReplacements.add(itemKey);this.#templateReplacementUploads.add(uploadKey);
     if(publication){
-     const {intentId,planHash,reviewFingerprint}=publication.command.payload;
+     const {ownerId,expectedRevision,checkpointHash,securityEpoch,payload}=publication.command;
+     const {intentId,planHash,reviewFingerprint}=payload;
      if(intentId!==this.#plan.intentId||planHash!==this.#planHash||
        this.#publicationFingerprint!==undefined&&this.#publicationFingerprint!==reviewFingerprint)invalid();
+     const anchor={ownerId,expectedRevision,checkpointHash,securityEpoch},prior=this.#libraryAnchors.get(upload.scopeId);
+     if(prior&&!same(prior,anchor))invalid();
+     this.#libraryAnchors.set(upload.scopeId,anchor);
      this.#publicationFingerprint=String(reviewFingerprint);this.#publications++;
     }
    }
@@ -232,18 +241,21 @@ export class MembershipAtomicPacketBindings{
   for(const packet of page.items){const c=packet.command,anchor=this.#anchors.get(c.scopeId);
    const declaredHash=c.payload.membershipHash;
    decodeE2eeBytes(declaredHash,32);
-   if(!anchor||c.ownerId!==anchor.ownerId||c.expectedRevision!==anchor.directoryRevision||c.checkpointHash!==anchor.checkpointHash||
+   if(anchor&&(c.ownerId!==anchor.ownerId||c.expectedRevision!==anchor.directoryRevision||c.checkpointHash!==anchor.checkpointHash)||
      this.#packetChangeHash!==undefined&&declaredHash!==this.#packetChangeHash)invalid();
    this.#packetChangeHash=String(declaredHash);
-   if(page.kind==='rotation-packets'){if(this.#rotations.has(c.scopeId))invalid();this.#rotations.add(c.scopeId);}
-   else{const key=c.scopeId+'\0'+c.payload.intentId;exactKeys(c.payload,['intentId','membershipHash','operations']);assertTechnical(c.payload.intentId);
+   if(page.kind==='rotation-packets'){if(this.#rotations.has(c.scopeId))invalid();
+    const {ownerId,expectedRevision,checkpointHash,securityEpoch}=c;this.#rotations.set(c.scopeId,{ownerId,expectedRevision,checkpointHash,securityEpoch});}
+   else{if(!anchor)invalid();const key=c.scopeId+'\0'+c.payload.intentId;exactKeys(c.payload,['intentId','membershipHash','operations']);assertTechnical(c.payload.intentId);
     if(this.#seenProducts.has(key)||!this.#products.has(key)||this.#products.get(key)!==membershipAtomicDigest(c.payload.operations))invalid();this.#seenProducts.add(key);}
   }
  }
  complete(){
-  if(!same([...this.#anchors.keys()].sort(),this.#plan.scopeIds)||!same([...this.#rotations].sort(),this.#plan.scopeIds)||this.#seenProducts.size!==this.#products.size||
+  const required=new Set([...this.#plan.scopeIds,...this.#libraryAnchors.keys()]);
+  if(!same([...this.#anchors.keys()].sort(),this.#plan.scopeIds)||this.#rotations.size!==required.size||[...required].some(id=>!this.#rotations.has(id))||this.#seenProducts.size!==this.#products.size||
     this.#templateReplacements.size&&!this.#templateConsents.size)invalid();
   if(this.#publications&&(this.#publications!==this.#templateReplacements.size||this.#publicationFingerprint!==this.#templateReviewFingerprint))invalid();
+  for(const [id,anchor] of this.#libraryAnchors)if(!this.#templateConsents.has(id)||!same(this.#rotations.get(id),anchor))invalid();
   if(this.#packetChangeHash!==membershipAtomicChangeHash(this.#plan,this.#publicationFingerprint))invalid();
  }
 }

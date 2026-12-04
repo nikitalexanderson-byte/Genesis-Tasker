@@ -127,6 +127,21 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
         JSONObject().put("intentId",intent).put("planHash",hash).put("changeHash",page.getString("changeHash"))
             .put("rosterChangesHash",rosterChangesHash).put("templatePlans",templates)
     }}
+    suspend fun templateLibraryPreview(intent:String,input:JSONObject,rosterChangesHash:String):JSONObject {
+        val template=JSONObject(input.toString())
+        return withContext(Dispatchers.IO){mutex.withLock{
+            val state=load(intent).value
+            val hash=state.getString("planHash")
+            staging(intent,hash)
+            val payload=JSONObject().put("intentId",intent).put("planHash",hash).put("after",0)
+                .put("templateReview","library-scope").put("templateId",template.get("templateId")).put("rosterChangesHash",rosterChangesHash)
+            val authorization=request("membership-atomic-preview",payload)
+            staging(intent,hash)
+            val response=transport.membershipAtomicPreview(payload.put("authorization",authorization))
+            current()
+            E2eeMembershipAtomicPreview.templateLibrary(response,state.getJSONObject("plan"),template,rosterChangesHash)
+        }}
+    }
     private fun stagePlanLocked(intent:String):JSONObject {
         val state=load(intent).value;val hash=state.getString("planHash");staging(intent,hash);val plan=state.getJSONObject("plan");val refs=plan.getJSONArray("pages")
         for(at in 0 until refs.length())page(state,at)

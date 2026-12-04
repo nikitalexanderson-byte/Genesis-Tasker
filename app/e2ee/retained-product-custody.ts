@@ -183,10 +183,10 @@ export async function inspectRetainedProductCustody(options:Options){
   if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
   for(const signed of page.items){const c=signed.command,p=c.payload;
    const frame=await options.directory(c.scopeId,dir=>dir.checkpoint.revision===c.expectedRevision&&dir.checkpoint.hash===c.checkpointHash&&dir.securityEpoch===c.securityEpoch);current();
-   const signer=frame.devices.get(c.deviceId);if(frame.ownerId!==c.ownerId||!state.plan.scopeIds.includes(frame.scopeId)||!signer||signer.revoked)invalid();
+   const signer=frame.devices.get(c.deviceId);if(frame.ownerId!==c.ownerId||!signer||signer.revoked)invalid();
    await verifyE2eeCommand(signed,await signingPublicKey(signer.signingKey));current();
    if(page.kind==='product-packets'){
-    exactKeys(p,['intentId','membershipHash','operations']);assertTechnical(p.intentId);if(!['owner','writer'].includes(signer.role)||!Array.isArray(p.operations)||p.operations.length<1||p.operations.length>100)invalid();
+    exactKeys(p,['intentId','membershipHash','operations']);assertTechnical(p.intentId);if(!state.plan.scopeIds.includes(frame.scopeId)||!['owner','writer'].includes(signer.role)||!Array.isArray(p.operations)||p.operations.length<1||p.operations.length>100)invalid();
     for(const operation of p.operations)if(productMutation(operation).action==='propose-complete')invalid();continue;
    }
    if(signer.userId!==frame.ownerId||signer.role!=='owner')invalid();

@@ -2,7 +2,7 @@ import {commandBytes,type SignedE2eeCommand,type WireValue} from './commands.ts'
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
-import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,validateMembershipTemplatePreviewPage,
+import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,validateMembershipTemplateLibraryPreview,validateMembershipTemplatePreviewPage,
  type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
@@ -126,6 +126,18 @@ export class MembershipAtomicStager{
   requireCompleteTemplateRosterChanges(templatePlans,rosterChangesHash);
   return {intentId,planHash:state.planHash,changeHash:page.changeHash,rosterChangesHash,templatePlans};
  });}
+ templateLibraryPreview(intentId:string,input:TemplateRekeyPreview,rosterChangesHash:string){
+  const template=structuredClone(input);
+  return this.#run(async()=>{
+   const {state}=await this.#load(intentId);
+   await this.#staging(intentId,state.planHash);
+   const payload={intentId,planHash:state.planHash,after:0,templateReview:'library-scope' as const,templateId:template.templateId,rosterChangesHash};
+   const authorization=await this.#request('membership-atomic-preview',payload);
+   await this.#staging(intentId,state.planHash);
+   const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
+   return validateMembershipTemplateLibraryPreview(response,state.plan,template,rosterChangesHash);
+  });
+ }
  async #stagePlan(intentId:string){
   const {state}=await this.#load(intentId);if(state.cancelRequested)throw new Error('E2EE_MEMBERSHIP_CANCELLED');if(!state.ready)throw new Error('E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED');
   // Verify every local page before the first external request. Large pages are

@@ -89,6 +89,19 @@ class E2eeMembershipAtomicPreviewTest {
         val checked = E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 2, anchors, rosterChangesHash)
         assertEquals(3, checked.getInt("next"))
         E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(checked.getJSONArray("templatePlans"), rosterChangesHash)
+        val libraryRequest=JSONObject(request.toString()).put("templateReview","library-scope").put("after",0).put("templateId",row.get("templateId"))
+        assertEquals("library-scope",E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview",libraryRequest).get("templateReview"))
+        val libraryScope=JSONObject(source.toString()).apply{remove("projectId")}.put("kind","project").put("resourceId",source.get("projectId"))
+            .put("cryptoEpoch",1).put("securityEpoch",1).put("manifest",JSONObject().put("manifestHash",hash).put("objectCount",4))
+            .put("roles",JSONArray().put(JSONObject().put("deviceId","library-owner-device").put("userId",source.get("ownerId")).put("role","owner")))
+        val libraryResponse=JSONObject(page.toString()).apply{remove("templatePlans");remove("next")}
+            .put("templateId",row.get("templateId")).put("scopePlan",libraryScope)
+        val externalTemplate=JSONObject(row.toString()).put("libraryScopeId",source.get("scopeId"))
+        assertEquals(source.get("scopeId"),E2eeMembershipAtomicPreview.templateLibrary(libraryResponse,plan,externalTemplate,rosterChangesHash).get("scopeId"))
+        libraryScope.put("checkpointHash",alternateHash)
+        assertThrows(IllegalStateException::class.java){
+            E2eeMembershipAtomicPreview.templateLibrary(libraryResponse,plan,externalTemplate,rosterChangesHash)
+        }
         val staleRow=JSONObject(row.toString()).put("templateId", "stage-template-b")
         staleRow.getJSONArray("directories").getJSONObject(1).put("directoryRevision", 2)
         val twoChanges=JSONArray(changes.toString()).put(JSONObject(changes.getJSONObject(0).toString())

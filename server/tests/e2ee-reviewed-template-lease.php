@@ -196,9 +196,14 @@ try {
         ['templateId'=>$template,'priorRosterHash'=>$plans[0]['priorRosterHash'],'nextRosterHash'=>$plans[0]['nextRosterHash']],
     ]]);
     storeCheck($plan['rosterChangesHash']===$changesHash);
+    $libraryPreview=genesisMembershipAtomicPreviewLibrary($db,$owner,$remove,$template,$changesHash);
+    storeCheck($libraryPreview['scopePlan']['scopeId']===$libraryScope&&$libraryPreview['rosterChangesHash']===$changesHash);
+    storeCheck($libraryPreview['scopePlan']['manifest']===genesisE2eeManifest($db,$currentLibrary));
+    storeReject(fn()=>genesisMembershipAtomicPreviewLibrary($db,$owner,$remove,'unrelated-template',$changesHash),'E2EE_MEMBERSHIP_STALE');
+    storeReject(fn()=>genesisMembershipAtomicPreviewLibrary($db,$owner,$remove,$template,storeB64(random_bytes(32))),'E2EE_MEMBERSHIP_STALE');
     $intent=genesisMembershipAtomicPlan(['format'=>'genesis-membership-atomic-plan-v2','actorId'=>$owner,
         'intentId'=>'reviewed-template-consent-test','spaceId'=>$space,'reviewFingerprint'=>storeB64(random_bytes(32)),
-        'scopeIds'=>[$libraryScope,$foreignScope],
+        'scopeIds'=>[$foreignScope],
         'pages'=>[genesisMembershipAtomicPageRef(0,['kind'=>'operation','items'=>[
             ['kind'=>'project-grants','spaceId'=>$space,'userId'=>$recipient,'allProjects'=>false],
         ]])],
@@ -261,7 +266,23 @@ try {
     $auditPublication=array_replace($publicationPayload,['operation'=>null,
         'replacementHash'=>genesisMembershipAtomicDigest(['proof'=>$files[1]['proof'],'upload'=>$files[1]['upload']])]);
     $published[1]['publication']=storeCommand('membership-template-publication',$auditPublication);
-    genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$published);
+    $reviewed=genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$published);
+    storeCheck(array_keys($reviewed['libraries'])===[$libraryScope]);
+    $changeHash=genesisMembershipAtomicChangeHash($intent,$reviewed['fingerprint']);
+    $libraryPacket=storeCommand('rotate-membership',['membershipHash'=>$changeHash]);
+    $rotations=[$foreignScope=>[0,0],$libraryScope=>[0,1]];
+    $baseScopes=[$foreignScope=>$currentScopes[$foreignScope]];
+    $loadLibraryPacket=static function(int $page,int $item)use($libraryPacket):array{
+        storeCheck($page===0&&$item===1);
+        return $libraryPacket;
+    };
+    genesisMembershipAtomicVerifyTemplateRotations($db,$baseScopes,$reviewed['libraries'],$rotations,$changeHash,$loadLibraryPacket);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateRotations($db,$baseScopes,$reviewed['libraries'],
+        array_diff_key($rotations,[$libraryScope=>true]),$changeHash,$loadLibraryPacket),'E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateRotations($db,$baseScopes,$reviewed['libraries'],
+        $rotations+['project:unrelated'=>[0,2]],$changeHash,$loadLibraryPacket),'E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateRotations($db,$baseScopes,$reviewed['libraries'],$rotations,
+        genesisMembershipAtomicChangeHash($intent),$loadLibraryPacket),'E2EE_CONTEXT_MISMATCH');
     $missingAuditSignature=$published;unset($missingAuditSignature[1]['publication']);
     storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$missingAuditSignature),
         'E2EE_TEMPLATE_REKEY_REQUIRED');

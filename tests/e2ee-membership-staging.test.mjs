@@ -68,6 +68,17 @@ test('template preview signs its mode and cursor, retries the original and valid
  assert.equal((await h.model().templatePreviewPage(intentId,1,rosterChangesHash)).next,null);
  assert.deepEqual(h.calls.at(-1).input.authorization.command.payload,{intentId,planHash,after:1,templateReview:true,rosterChangesHash});
  assert.deepEqual(await h.model().templatePreview(intentId),{intentId,planHash,changeHash,rosterChangesHash,templatePlans:[row,second]});
+ const {projectId,...libraryAnchor}=row.directories[1];
+ const externalTemplate={...row,libraryScopeId:libraryAnchor.scopeId};
+ const libraryScopePlan={...libraryAnchor,kind:'project',resourceId:projectId,cryptoEpoch:1,securityEpoch:1,
+  roles:[{deviceId:'library-device',userId:libraryAnchor.ownerId,role:'owner'}],manifest:{manifestHash:hash,objectCount:4}};
+ const libraryResponse={intentId,planHash,changeHash,templateId:row.templateId,rosterChangesHash,scopePlan:libraryScopePlan};
+ h.preview(()=>libraryResponse);
+ assert.deepEqual(await h.model().templateLibraryPreview(intentId,externalTemplate,rosterChangesHash),libraryScopePlan);
+ assert.deepEqual(h.calls.at(-1).input.authorization.command.payload,
+  {intentId,planHash,after:0,templateReview:'library-scope',templateId:row.templateId,rosterChangesHash});
+ h.preview(()=>({...libraryResponse,scopePlan:{...libraryScopePlan,checkpointHash:alternateHash}}));
+ await assert.rejects(h.model().templateLibraryPreview(intentId,externalTemplate,rosterChangesHash),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(({after})=>after===0?response([row],1):response([],null));
  await assert.rejects(h.model().templatePreview(intentId),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(({after})=>after===0?response([row],1):{...response([second],null),rosterChangesHash:hash});
