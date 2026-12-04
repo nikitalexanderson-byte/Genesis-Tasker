@@ -133,6 +133,16 @@ foreach([...$sourcePlans,$libraryPlan] as $row){
     $packets['items'][]=$scopeId===$libraryScope?$asLibraryOwner(fn()=>storeCommand('rotate-membership',$payload)):storeCommand('rotate-membership',$payload);
 }
 $commit=atomicSeal($value,$packets,[['kind'=>'template-consents','items'=>$consents],['kind'=>'template-replacements','items'=>$proofs]]);
+$beforePublication=atomicSnapshot();
+// Simulate a storage failure at the final write, after publication and rotation.
+$db->exec("CREATE TEMP TRIGGER atomic_test_receipt_failure BEFORE UPDATE OF state ON e2ee_membership_atomic_plans
+    WHEN NEW.state='committed' BEGIN SELECT RAISE(ABORT,'SYNTHETIC_ATOMIC_RECEIPT_WRITE_FAILURE'); END");
+try {
+    storeReject(fn()=>genesisMembershipAtomicCommit($owner,$commit,$session),'SYNTHETIC_ATOMIC_RECEIPT_WRITE_FAILURE');
+    storeCheck(atomicSnapshot()===$beforePublication);
+}finally{
+    $db->exec('DROP TRIGGER temp.atomic_test_receipt_failure');
+}
 $receipt=genesisMembershipAtomicCommit($owner,$commit,$session);
 storeCheck($receipt['changeHash']===$value['changeHash']);
 $afterPublication=atomicSnapshot();
