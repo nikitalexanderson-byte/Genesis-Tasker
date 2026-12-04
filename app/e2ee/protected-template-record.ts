@@ -9,6 +9,7 @@ import { samePrivateJson } from './product-json.ts';
 
 const FORMAT = 'genesis-protected-shared-template-v1';
 const REFERENCE = 'genesis-protected-shared-template-ref-v1';
+const REKEYED_REFERENCE = 'genesis-protected-shared-template-ref-v2';
 const MEDIA = 'application/json';
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -29,6 +30,8 @@ type ProtectedTemplateRecord = {
   manifest: E2eeEnvelope;
   chunks: E2eeEnvelope[];
 };
+type ProtectedTemplateReference = { objectId: string; size: number; sha256: string } &
+  ({ format: typeof REFERENCE; revision?: never } | { format: typeof REKEYED_REFERENCE; revision: number });
 
 function invalid(): never {
   throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
@@ -57,19 +60,27 @@ function sameLineage(value: unknown, expected: ProtectedTemplateLineage): void {
 }
 
 export function isProtectedTemplateRecord(value: unknown): boolean {
-  return value !== null && typeof value === 'object' &&
-    Object.getOwnPropertyDescriptor(value, 'format')?.value === REFERENCE;
+  if (value === null || typeof value !== 'object') return false;
+  const format = Object.getOwnPropertyDescriptor(value, 'format')?.value;
+  return format === REFERENCE || format === REKEYED_REFERENCE;
 }
 
-export function protectedTemplateReference(value: unknown) {
-  exactKeys(value, ['format', 'objectId', 'size', 'sha256']);
+export function protectedTemplateReference(value: unknown): ProtectedTemplateReference {
+  const versioned = value !== null && typeof value === 'object' &&
+    Object.getOwnPropertyDescriptor(value, 'format')?.value === REKEYED_REFERENCE;
+  exactKeys(value, versioned ? ['format', 'objectId', 'size', 'sha256', 'revision'] : ['format', 'objectId', 'size', 'sha256']);
   const { format, objectId, size, sha256 } = value;
   assertTechnical(objectId);
-  if (format !== REFERENCE || !objectId.startsWith('protected-template:') ||
+  if (!objectId.startsWith('protected-template:') ||
       typeof size !== 'number' || !Number.isSafeInteger(size) || size < 1 || size > E2EE_MAX_FILE_BYTES ||
       typeof sha256 !== 'string') invalid();
   decodeE2eeBytes(sha256, 32);
-  return { format, objectId, size, sha256 };
+  if (format === REKEYED_REFERENCE && typeof value.revision === 'number' &&
+      Number.isSafeInteger(value.revision) && value.revision >= 2) {
+    return { format, objectId, size, sha256, revision: value.revision };
+  }
+  if (format === REFERENCE) return { format, objectId, size, sha256 };
+  invalid();
 }
 
 async function payloadHash(bytes: Uint8Array) {
@@ -80,7 +91,10 @@ async function payloadHash(bytes: Uint8Array) {
 export async function encodeProtectedTemplatePayload(record: ProtectedTemplateRecord, objectId: string) {
   const bytes = encoder.encode(JSON.stringify(record));
   try {
-    const reference = protectedTemplateReference({ format: REFERENCE, objectId, size: bytes.length, sha256: await payloadHash(bytes) });
+    const revision = validateE2eeEnvelope(record.manifest).context.revision;
+    const fields = { objectId, size: bytes.length, sha256: await payloadHash(bytes) };
+    const reference = protectedTemplateReference(revision === 1 ? { ...fields, format: REFERENCE } :
+      { ...fields, format: REKEYED_REFERENCE, revision });
     return { reference, bytes };
   } catch (error) {
     bytes.fill(0);
@@ -94,7 +108,11 @@ export async function decodeProtectedTemplatePayload(value: unknown, file: {
   const reference = protectedTemplateReference(value);
   if (file.revision !== 1 || file.filename !== '' || file.mediaType !== MEDIA ||
       file.bytes.length !== reference.size || await payloadHash(file.bytes) !== reference.sha256) invalid();
-  return parseLegacyMigrationJson(decoder.decode(file.bytes), 'E2EE_PROTECTED_TEMPLATE_INVALID', E2EE_MAX_FILE_BYTES);
+  const record = parseLegacyMigrationJson(decoder.decode(file.bytes), 'E2EE_PROTECTED_TEMPLATE_INVALID', E2EE_MAX_FILE_BYTES);
+  exactKeys(record, ['format', 'lineage', 'capsules', 'manifest', 'chunks']);
+  const { context } = validateE2eeEnvelope(record.manifest);
+  if (context.revision !== (reference.revision ?? 1) || context.cryptoEpoch !== context.revision) invalid();
+  return record;
 }
 
 export function validateProtectedTemplateContent(value: unknown) {

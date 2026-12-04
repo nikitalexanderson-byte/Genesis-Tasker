@@ -548,7 +548,7 @@ test('protected activity opens only authorized events on the visible page and ca
  const rows=Array.from({length:51},(_,index)=>({id:'protected-event-'+index,project_id:'project',
   actor_id:'owner',action:'template.updated',object_id:'protected-template',
   created_at:new Date(1795500000000+index*1000).toISOString(),task_id:null,board_id:null,
-  details_json:JSON.stringify(reference)}));
+  details_json:JSON.stringify(index===50?{...reference,format:'genesis-protected-shared-template-ref-v2',revision:2}:reference)}));
  let cached,blocked=[],opened=[];
  f.ports.eventCache={load:async()=>cached,save:async events=>{cached=structuredClone(events);}};
  f.ports.history=async()=>({versions:[],origins:[],nextBefore:null});
@@ -563,6 +563,7 @@ test('protected activity opens only authorized events on the visible page and ca
  assert.equal(first.events[0].details.objectTitle,'Private title');
  assert.equal(opened.length,50);
  assert.equal(opened[0].eventId,'protected-event-50');
+ assert.deepEqual(opened.slice(0,2).map(row=>row.revision),[2,1]);
  assert(!JSON.stringify(cached).includes('Private title'));
  assert(!cached.some(event=>event.protectedAudit));
  blocked=['protected-template'];opened=[];

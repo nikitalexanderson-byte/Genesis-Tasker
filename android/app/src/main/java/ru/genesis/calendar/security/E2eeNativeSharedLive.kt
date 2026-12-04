@@ -109,7 +109,7 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
                         JSONObject(stored.getString("manifest_json"))
                     }else{
                         val stored=templateAudits[eventId]?:error("E2EE_PRODUCT_ENTITY_MISSING")
-                        check(revision==1L&&stored.get("object_id")==templateId&&stored.get("project_id")==binding.resourceId){
+                        check(stored.get("object_id")==templateId&&stored.get("project_id")==binding.resourceId){
                             "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
                         }
                         JSONObject(stored.getString("details_json"))

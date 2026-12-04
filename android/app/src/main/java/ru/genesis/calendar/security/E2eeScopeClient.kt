@@ -567,7 +567,8 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         reference:JSONObject,directory:E2eeDirectory.Verified,sources:List<String>,eventId:String?):JSONObject{
         val lineage=JSONObject().put("templateId",templateId).put("projectId",projectId)
             .put("spaceId",spaceId).put("sourceProjectIds",JSONArray(sources))
-        val objectId=E2eeProtectedTemplateRecord.objectId(reference)
+        check(E2eeProtectedTemplateRecord.referenceRevision(reference)==revision){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+        val objectId=reference.getString("objectId")
         val file=read("shared-project",objectId)?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
         val record=try{
             check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}

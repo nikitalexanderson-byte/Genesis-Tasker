@@ -13,6 +13,7 @@ import javax.crypto.SecretKey
 internal object E2eeProtectedTemplateRecord {
     private const val FORMAT = "genesis-protected-shared-template-v1"
     private const val REFERENCE = "genesis-protected-shared-template-ref-v1"
+    private const val REKEYED_REFERENCE = "genesis-protected-shared-template-ref-v2"
 
     class Sealed(val reference: JSONObject, val bytes: ByteArray) {
         override fun toString() = "E2eeProtectedTemplateRecord.Sealed([redacted])"
@@ -85,8 +86,10 @@ internal object E2eeProtectedTemplateRecord {
             try {
                 requireCurrent()
                 check(bytes.size in 1..E2eeFiles.MAX_FILE_BYTES) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
-                val reference = JSONObject().put("format", REFERENCE).put("objectId", "protected-template:" + UUID.randomUUID())
+                val reference = JSONObject().put("format", if (epoch == 1L) REFERENCE else REKEYED_REFERENCE)
+                    .put("objectId", "protected-template:" + UUID.randomUUID())
                     .put("size", bytes.size).put("sha256", E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes)))
+                if (epoch > 1L) reference.put("revision", epoch)
                 return Sealed(reference, bytes)
             } catch (error: Throwable) {
                 bytes.fill(0)
@@ -128,23 +131,40 @@ internal object E2eeProtectedTemplateRecord {
         }
     }
 
-    fun objectId(reference: JSONObject): String {
-        E2eeKeys.exact(reference, setOf("format", "objectId", "size", "sha256"))
+    fun referenceRevision(reference: JSONObject): Long {
+        val format = reference.get("format")
+        val fields = setOf("format", "objectId", "size", "sha256")
+        val revision = when (format) {
+            REFERENCE -> {
+                E2eeKeys.exact(reference, fields)
+                1L
+            }
+            REKEYED_REFERENCE -> {
+                E2eeKeys.exact(reference, fields + "revision")
+                E2eeCommands.integer(reference.get("revision"), 2)
+            }
+            else -> error("E2EE_PROTECTED_TEMPLATE_INVALID")
+        }
         val id = E2eeKeys.technical(reference.get("objectId") as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID"))
-        check(reference.get("format") == REFERENCE && id.startsWith("protected-template:") &&
+        check(id.startsWith("protected-template:") &&
             E2eeCommands.integer(reference.get("size"), 1) <= E2eeFiles.MAX_FILE_BYTES &&
             reference.get("sha256") is String) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
         E2eeEnvelope.decode(reference.getString("sha256"), 32)
-        return id
+        return revision
     }
 
     fun decode(reference: JSONObject, file: E2eeScopeClient.Opened): JSONObject {
-        objectId(reference)
+        val revision = referenceRevision(reference)
         val hash = MessageDigest.getInstance("SHA-256").digest(file.bytes)
         check(file.revision == 1L && file.filename.isEmpty() && file.mediaType == "application/json" &&
             file.bytes.size.toLong() == E2eeCommands.integer(reference.get("size"), 1) &&
             E2eeEnvelope.encode(hash) == reference.getString("sha256")) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
-        return JSONObject(utf8(file.bytes))
+        val record = JSONObject(utf8(file.bytes))
+        val context = E2eeEnvelope.Envelope.fromJson(record.getJSONObject("manifest")).context.toJson()
+        check(context.getLong("revision") == revision && context.getLong("cryptoEpoch") == revision) {
+            "E2EE_PROTECTED_TEMPLATE_INVALID"
+        }
+        return record
     }
 
     private fun utf8(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()

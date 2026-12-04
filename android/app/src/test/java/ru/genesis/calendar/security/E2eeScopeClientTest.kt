@@ -478,12 +478,21 @@ class E2eeScopeClientTest {
                 .put("objectId", objectId).put("schemaVersion", 1).put("dataGeneration", 1).put("writerProtocol", 9)
                 .put("cryptoEpoch", revision).put("securityEpoch", 1).put("revision", revision)
                 .put("keyId", "template-key-$revision").put("deviceId", owner.deviceId).put("operationId", "rekey-$revision"))
-        fun decode(sealed: E2eeProtectedTemplateRecord.Sealed): JSONObject =
-            try { JSONObject(sealed.bytes.toString(Charsets.UTF_8)) } finally { sealed.bytes.fill(0) }
+        fun decode(sealed: E2eeProtectedTemplateRecord.Sealed, revision: Long): JSONObject {
+            val file = E2eeScopeClient.Opened(sealed.bytes, "", "application/json", 1)
+            try {
+                assertEquals(revision, E2eeProtectedTemplateRecord.referenceRevision(sealed.reference))
+                if (revision > 1) reject("E2EE_PROTECTED_TEMPLATE_INVALID") {
+                    val altered = JSONObject(sealed.reference.toString()).put("revision", revision + 1)
+                    E2eeProtectedTemplateRecord.decode(altered, file)
+                }
+                return E2eeProtectedTemplateRecord.decode(sealed.reference, file)
+            } finally { sealed.bytes.fill(0) }
+        }
 
         try {
             val original = decode(E2eeProtectedTemplateRecord.seal(details, lineage, context(1), library, listOf(source),
-                owner, eventId, owner::requireOpen))
+                owner, eventId, owner::requireOpen), 1)
             assertTrue(E2eeProductJson.same(details, E2eeProtectedTemplateRecord.open(original, lineage, 1, library,
                 removed, eventId, removed::requireOpen)))
             source.devices.getValue(removed.deviceId).revoked = true
@@ -492,7 +501,7 @@ class E2eeScopeClientTest {
                     library, listOf(source), owner, eventId, owner::requireOpen)
             }
             val replacement = decode(E2eeProtectedTemplateRecord.rekey(original, lineage, 1, library, context(2),
-                library, listOf(source), owner, eventId, owner::requireOpen))
+                library, listOf(source), owner, eventId, owner::requireOpen), 2)
             val reviewHash = E2eeProtectedTemplateRecord.verifyRekey(original, replacement, lineage, 1, library, library, listOf(source),
                 owner, eventId, owner::requireOpen)
             val rosterDevice = E2eeKeys.publicKeys(owner.keys()).put("deviceId", owner.deviceId).put("userId", owner.ownerId)
@@ -506,7 +515,7 @@ class E2eeScopeClientTest {
                 E2eeProtectedTemplateRecord.open(replacement, lineage, 2, library, removed, eventId, removed::requireOpen)
             }
             val changed = decode(E2eeProtectedTemplateRecord.seal(JSONObject().put("objectTitle", "Changed history"),
-                lineage, context(2), library, listOf(source), owner, eventId, owner::requireOpen))
+                lineage, context(2), library, listOf(source), owner, eventId, owner::requireOpen), 2)
             reject("E2EE_TEMPLATE_REKEY_CONTENT_CHANGED") {
                 E2eeProtectedTemplateRecord.verifyRekey(original, changed, lineage, 1, library, library, listOf(source),
                     owner, eventId, owner::requireOpen)

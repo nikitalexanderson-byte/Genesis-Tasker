@@ -19,7 +19,7 @@ import {SharedClientExecution} from './shared-client-execution.ts';
 import {privateAutomationDefinition,privateAutomationTemplateIds} from './shared-execution-values.ts';
 import {sharedTemplateSummary} from './shared-template-catalog.ts';
 import {validateSharedTemplateManifest} from './shared-domain-values.ts';
-import {isProtectedTemplateRecord,validateProtectedTemplateContent} from './protected-template-record.ts';
+import {isProtectedTemplateRecord,protectedTemplateReference,validateProtectedTemplateContent} from './protected-template-record.ts';
 
 type ObjectValue=Record<string,unknown>;
 export type SharedLiveContext={ownerId:string;spaceId:string;role:string;spaceRole:string;permissions:Record<string,boolean>;members:ObjectValue[];invitations:ObjectValue[]};
@@ -479,7 +479,7 @@ export class SharedLiveModel{
   if(this.ports.online&&protectedEvents.length&&this.ports.openProtectedTemplates){
    const blocked=await this.#blockedTemplates(context);
    const requests=protectedEvents.filter(row=>!blocked.has(row.objectId)).map(row=>({
-    templateId:String(row.objectId),revision:1,record:row.protectedAudit,eventId:String(row.id),
+    templateId:String(row.objectId),revision:protectedTemplateReference(row.protectedAudit).revision??1,record:row.protectedAudit,eventId:String(row.id),
    }));
    if(requests.length){
     const details=await this.ports.openProtectedTemplates(requests,context.spaceId);this.ports.current();

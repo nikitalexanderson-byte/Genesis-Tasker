@@ -110,6 +110,17 @@ test('template audit rekey preserves the event and notes for the remaining recip
 
   const successor = { ...signing, context: eventContext(2) };
   const replacement = await rekeyProtectedTemplateRecord(previous, successor, eventId);
+  const { reference, bytes } = await encodeProtectedTemplatePayload(replacement, 'protected-template:audit-successor');
+  assert.equal(reference.format, 'genesis-protected-shared-template-ref-v2');
+  assert.equal(reference.revision, 2);
+  const file = { bytes, filename: '', mediaType: 'application/json', revision: 1 };
+  assert.equal(JSON.stringify(await decodeProtectedTemplatePayload(reference, file)), JSON.stringify(replacement));
+  await assert.rejects(decodeProtectedTemplatePayload({ ...reference, revision: 3 }, file), /E2EE_PROTECTED_TEMPLATE_INVALID/);
+  const { revision, ...oldReference } = reference;
+  assert.equal(revision, 2);
+  await assert.rejects(decodeProtectedTemplatePayload({
+    ...oldReference, format: 'genesis-protected-shared-template-ref-v1',
+  }, file), /E2EE_PROTECTED_TEMPLATE_INVALID/);
   const review = { ...successor, ...reader, record: replacement };
   const fingerprint = await verifyProtectedTemplateRekey(previous, review, eventId);
   const devices = ['approved-device', 'owner-device'].map(id => {

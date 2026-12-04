@@ -496,7 +496,9 @@ export class E2eeScopeClient {
       assertTechnical(templateId);
       if(eventId!==undefined)assertTechnical(eventId);
       if(!Number.isSafeInteger(revision)||revision<1)throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
-      return{templateId,revision,reference:protectedTemplateReference(record),eventId};
+      const reference=protectedTemplateReference(record);
+      if((reference.revision??1)!==revision)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+      return{templateId,revision,reference,eventId};
     });
     if(new Set(requests.map(({templateId,eventId})=>templateId+'\0'+(eventId??''))).size!==entries.length)
       throw new Error('E2EE_SHARED_DOMAIN_INVALID');
