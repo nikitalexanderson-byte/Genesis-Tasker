@@ -97,16 +97,21 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
 function genesisMembershipAtomicPreviewScopePage(PDO $db,array $scopeIds,array $scopes,int $after):array
 {
     $plans=[];$next=null;
+    // The tagged list has a fixed header followed by each row's canonical bytes.
+    $bytes=strlen(genesisE2eeCanonical([]));
+    $devicesByScope=$db->prepare('SELECT device_id,user_id FROM e2ee_devices WHERE scope_id=? AND revoked=0 ORDER BY device_id');
     for($at=$after;$at<count($scopeIds)&&count($plans)<200;$at++){
         $id=$scopeIds[$at];$scope=$scopes[$id];genesisE2eeAccess($scope['owner_id'],$scope['kind'],$scope['resource_id'],'manage');
-        $q=$db->prepare('SELECT device_id,user_id FROM e2ee_devices WHERE scope_id=? AND revoked=0 ORDER BY device_id');$q->execute([$id]);$devices=$q->fetchAll();$q->closeCursor();$roles=[];
+        $devicesByScope->execute([$id]);$devices=$devicesByScope->fetchAll();$devicesByScope->closeCursor();$roles=[];
         foreach($devices as $device){$role=null;try{$role=genesisE2eeDeviceRole($device['user_id'],$scope);}catch(GenesisSharedAccessException|GenesisResourceLimitException $error){if(!in_array($error->status,[403,404],true))throw $error;}
             $roles[]=['deviceId'=>$device['device_id'],'userId'=>$device['user_id'],'role'=>$role];
         }
         $row=['scopeId'=>$id,'ownerId'=>$scope['owner_id'],'kind'=>$scope['kind'],'resourceId'=>$scope['resource_id'],'generation'=>(int)$scope['generation'],
             'directoryRevision'=>(int)$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash'],'cryptoEpoch'=>(int)$scope['crypto_epoch'],'securityEpoch'=>(int)$scope['security_epoch'],
-            'roles'=>$roles,'manifest'=>genesisE2eeManifest($db,$scope)];$plans[]=$row;
-        if(strlen(genesisE2eeCanonical($plans))>512*1024){array_pop($plans);if(!$plans)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');break;}
+            'roles'=>$roles,'manifest'=>genesisE2eeManifest($db,$scope)];
+        $bytes+=strlen(genesisE2eeCanonical($row));
+        if($bytes>512*1024){if(!$plans)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');break;}
+        $plans[]=$row;
     }
     if($after+count($plans)<count($scopeIds))$next=$after+count($plans);
     return ['scopePlans'=>$plans,'next'=>$next];
@@ -123,7 +128,7 @@ function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $ac
     $rosterChangesHash=genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-roster-changes-v1','changes'=>$rosterChanges]);
     if($expectedRosterChangesHash!==null&&!hash_equals($expectedRosterChangesHash,$rosterChangesHash))throw new DomainException('E2EE_MEMBERSHIP_STALE');
     if($after>count($changes))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
-    $plans=[];
+    $plans=[];$bytes=strlen(genesisE2eeCanonical([]));$scopesByProject=[];
     foreach(array_slice($changes,$after,50,true) as $templateId=>$rosters){
         $id=(string)$templateId;
         $template=genesisE2eeRow($db,'SELECT project_id FROM shared_templates WHERE id=?',[$id]);
@@ -134,7 +139,8 @@ function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $ac
         sort($projects,SORT_STRING);
         $directories=[];$library=null;
         foreach($projects as $projectId){
-            $scope=genesisE2eeRow($db,"SELECT * FROM e2ee_scopes WHERE kind='project' AND resource_id=? AND state IN ('active','retirement')",[$projectId]);
+            $scope=$scopesByProject[$projectId]??=genesisE2eeRow($db,
+                "SELECT * FROM e2ee_scopes WHERE kind='project' AND resource_id=? AND state IN ('active','retirement')",[$projectId]);
             if(!$scope)throw new DomainException('E2EE_SHARED_TRANSITION_REQUIRED');
             $directories[]=['projectId'=>$projectId,'scopeId'=>$scope['scope_id'],'ownerId'=>$scope['owner_id'],
                 'generation'=>(int)$scope['generation'],'directoryRevision'=>(int)$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash']];
@@ -142,13 +148,14 @@ function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $ac
         }
         $head=genesisE2eeProductRow($db,$library,'template:'.$id);
         if(!$head||$head['kind']!=='template')throw new DomainException('E2EE_PRODUCT_ENTITY_MISSING');
-        $plans[]=['templateId'=>$id,'libraryScopeId'=>$library['scope_id'],'revision'=>(int)$head['revision'],
+        $plan=['templateId'=>$id,'libraryScopeId'=>$library['scope_id'],'revision'=>(int)$head['revision'],
             'payloadHash'=>$head['payload_hash'],'priorRosterHash'=>$rosters['before'],'nextRosterHash'=>$rosters['after'],'directories'=>$directories];
-        if(strlen(genesisE2eeCanonical($plans))>512*1024){
-            array_pop($plans);
+        $bytes+=strlen(genesisE2eeCanonical($plan));
+        if($bytes>512*1024){
             if(!$plans)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');
             break;
         }
+        $plans[]=$plan;
     }
     $next=$after+count($plans);
     return ['rosterChangesHash'=>$rosterChangesHash,'templatePlans'=>$plans,'next'=>$next<count($changes)?$next:null];
