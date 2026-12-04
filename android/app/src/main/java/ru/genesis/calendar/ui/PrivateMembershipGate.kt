@@ -91,21 +91,18 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     val approvalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{val value=withContext(Dispatchers.IO){memberApproval(context,uri,::current)};current();controller.acceptPrivateAtomicOwnerApproval(fingerprint,value.toString());current();message=c.getString("approvalSaved")}}
     val contributionPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
         val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
-        val prepared=review.getJSONObject("prepared")
         val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current,E2eeMembershipAtomicReview.MAX_LIBRARY_CONTRIBUTION_BYTES)}
         current()
-        val contributions=JSONArray(prepared.getJSONArray("acceptedContributions").toString()).put(input)
-        val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),::current,contributions)
+        val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),::current,
+            contributions=JSONArray().put(input))
         current();protectedReview=result
     }}
     val templateApprovalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
         val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
-        val prepared=review.getJSONObject("prepared")
         val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current,E2eeMembershipAtomicReview.MAX_LIBRARY_CONTRIBUTION_BYTES)}
         current()
-        val approvals=JSONArray(prepared.getJSONObject("approvalSet").getJSONArray("acceptedApprovals").toString()).put(input)
         val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),
-            ::current,prepared.getJSONArray("acceptedContributions"),approvals=approvals)
+            ::current,approvals=JSONArray().put(input))
         current();protectedReview=result
     }}
     val exportPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->val request=export;export=null;if(uri!=null&&request!=null)run{
@@ -210,7 +207,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                                 ack=false
                                 val target=scopeId to ownerReview.getString("fingerprint")
                                 val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),preparationFingerprint,
-                                    ::current,prepared.getJSONArray("acceptedContributions"),target,approvals)
+                                    ::current,approvalTarget=target)
                                 current();protectedReview=result
                             }
                         }

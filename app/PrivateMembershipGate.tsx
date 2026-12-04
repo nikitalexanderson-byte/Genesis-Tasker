@@ -92,7 +92,7 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
   if(file.size<1||file.size>limit)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
   const contribution=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',limit);current();
   const result=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint,current,
-   [...protectedReview.prepared.acceptedContributions,contribution]);current();
+   [contribution]);current();
   setProtectedReview(result);
  };
  const importTemplateApproval=async(file:File)=>{
@@ -100,9 +100,8 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
   const {MAX_MEMBERSHIP_LIBRARY_CONTRIBUTION_BYTES:limit}=await import('./e2ee/membership-atomic-review');current();
   if(file.size<1||file.size>limit)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
   const approval=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',limit);current();
-  const {acceptedContributions,approvalSet}=protectedReview.prepared;
   const value=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint,current,
-   acceptedContributions,undefined,[...approvalSet.acceptedApprovals,approval]);current();
+   [],undefined,[approval]);current();
   setProtectedReview(value);
  };
  const saveReview=async()=>{
@@ -169,7 +168,7 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
       setAck(false);
       const approvalTarget={scopeId:protectedScope.scopeId,reviewFingerprint:protectedOwnerReview.fingerprint};
       const value=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint??undefined,current,
-       protectedReview.prepared.acceptedContributions,approvalTarget,templateApprovals?.acceptedApprovals);current();
+       [],approvalTarget);current();
       setProtectedReview(value);
      })}>{c.approve}</button>
      {scopeApproval?.scopeId===protectedScope.scopeId?<button type="button" disabled={busy} onClick={()=>void run(async()=>{

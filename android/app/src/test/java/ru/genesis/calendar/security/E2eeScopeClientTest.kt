@@ -84,6 +84,44 @@ class E2eeScopeClientTest {
         assertEquals(library.getJSONArray("publications").getJSONObject(0).get("signature"),published.get("signature"))
         val incomplete=JSONObject(library.toString()).put("publications",JSONArray())
         reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){combine(source,incomplete)}
+        val storage=Memory()
+        val device=Device("review-initiator",storage)
+        val preparation=E2eeMembershipAtomicContract.digest("preparation-accepted")
+        val intent=review.getString("intentId")
+        val plan=review.getString("planHash")
+        fun approvalSlot(local:Device,file:JSONObject,fingerprint:String=prepared.fingerprint)=
+            E2eeMembershipTemplateImportSlot(local,E2eeMembershipTemplateImportSlot.Binding(
+                intent,plan,preparation,"approval",file.getString("scopeId"),fingerprint),local::requireOpen)
+        val template=review.getJSONArray("templatePlans").getJSONObject(0)
+        val templateId=template.getString("templateId")
+        val request=JSONObject().put("intentId",intent).put("planHash",plan).put("templateId",templateId)
+            .put("libraryOwner",JSONObject().put("ownerId","owner-library").put("scopeId",template.get("libraryScopeId")))
+        val proof=data.getJSONArray("proofs").getJSONObject(0)
+        val input=JSONObject().put("format","genesis-membership-library-successors-v1").put("request",request)
+            .put("files",JSONArray().put(JSONObject().put("proof",proof).put("upload",data.getJSONArray("uploads").getJSONObject(0))
+                .put("reference",JSONObject(proof.getJSONObject("successor").toString()).put("format","genesis-protected-shared-template-ref-v2"))))
+            .put("products",JSONArray())
+        fun contributionSlot(local:Device)=E2eeMembershipTemplateImportSlot(local,E2eeMembershipTemplateImportSlot.Binding(
+            intent,plan,preparation,"contribution",templateId,null),local::requireOpen)
+        contributionSlot(device).retainVerified(input)
+        // Simulate another writer completing the same CAS immediately before this commit.
+        storage.beforeCommit={
+            storage.beforeCommit=null
+            approvalSlot(device,library).retainVerified(library)
+        }
+        approvalSlot(device,library).retainVerified(library)
+        approvalSlot(device,source).retainVerified(source)
+        reject("E2EE_LOCAL_CONFLICT"){approvalSlot(device,library).retainVerified(incomplete)}
+        val cold=device.reopen()
+        try {
+            assertTrue(E2eeProductJson.same(input,requireNotNull(contributionSlot(cold).read())))
+            val restored=files.map{requireNotNull(approvalSlot(cold,it).read())}
+            assertTrue(E2eeProductJson.same(pages,combine(*restored.toTypedArray()).getJSONArray("pages")))
+            assertNull(approvalSlot(cold,library,E2eeMembershipAtomicContract.digest("another-review")).read())
+            assertEquals(3,cold.vault.listLocal("draft",E2eeMembershipTemplateImportSlot.PREFIX).size)
+            assertEquals(3,cold.vault.listLocal("draft","device-doc:").size)
+            assertTrue(cold.vault.listContentArchiveDocuments().isEmpty())
+        } finally { cold.vault.lock() }
     }
 
     private class Memory : E2eeRecordStorage {

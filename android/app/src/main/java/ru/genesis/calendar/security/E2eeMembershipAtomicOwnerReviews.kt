@@ -85,14 +85,23 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             active()
             libraryRequests.put(stager.exportTemplateLibraryRequest(intentId,template,review.getString("rosterChangesHash")));current()
         }
+        fun importSlot(kind:String,slotId:String,reviewFingerprint:String?)=E2eeMembershipTemplateImportSlot(account.device,
+            E2eeMembershipTemplateImportSlot.Binding(intentId,planHash,preparationFingerprint,kind,slotId,reviewFingerprint),::current)
+        val contributionSlots=rows(libraryRequests).associate{request->
+            val id=request.getString("templateId")
+            id to importSlot("contribution",id,null)
+        }
         val accepted=linkedMapOf<String,Pair<JSONObject,E2eeMembershipAtomicReview.LibraryContribution>>()
-        for(raw in rows(contributions)){
+        fun collectContribution(raw:JSONObject):String {
             val input=JSONObject(raw.toString())
             val value=E2eeMembershipAtomicReview.libraryContribution(input,libraryRequests,templates,originals,audits)
             val templateId=value.template.getString("templateId")
             accepted[templateId]?.let{if(!same(it.first,input))invalid()}
             accepted[templateId]=input to value
+            return templateId
         }
+        for((templateId,slot) in contributionSlots)slot.read()?.let{if(collectContribution(it)!=templateId)invalid()}
+        for(raw in rows(contributions))collectContribution(raw)
         val otherLibraries=rows(libraryRequests).filter{it.getString("templateId") !in accepted}
             .map{it.getJSONObject("libraryOwner").getString("scopeId")}.toSortedSet()
         val delegatedFiles=JSONArray()
@@ -137,14 +146,29 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         }
         active()
         val ownerReview=verified?.takeIf{otherLibraries.isEmpty()}
-        val scopeApproval=approvalTarget?.let{(scopeId,reviewFingerprint)->
-            signTemplateScopeApproval(review,templates,ownerReview,scopeId,reviewFingerprint,::active)
-        }
         if(approvals.length()>0&&ownerReview==null)invalid()
-        val approvalSet=ownerReview?.let{
-            val input=JSONArray(approvals.toString())
-            if(scopeApproval!=null)input.put(scopeApproval)
-            E2eeMembershipAtomicReview.combineTemplateScopeApprovals(review,it,input,directories,::current)
+        val approvalSlots=ownerReview?.let{verifiedReview->
+            directories.keys.associateWith{scopeId->importSlot("approval",scopeId,verifiedReview.fingerprint)}
+        }.orEmpty()
+        val inputs=JSONArray(approvals.toString())
+        val retainedScopes=mutableSetOf<String>()
+        for((scopeId,slot) in approvalSlots)slot.read()?.let{inputs.put(it);retainedScopes.add(scopeId)}
+        // Verify restored originals before allowing explicit local signing.
+        var approvalSet=ownerReview?.let{E2eeMembershipAtomicReview.combineTemplateScopeApprovals(review,it,inputs,directories,::current)}
+        if(approvalTarget!=null){
+            val (scopeId,fingerprint)=approvalTarget
+            if(ownerReview==null||ownerReview.fingerprint!=fingerprint||directories[scopeId]?.ownerId!=account.ownerId)invalid()
+            if(scopeId !in retainedScopes){
+                inputs.put(signTemplateScopeApproval(review,templates,ownerReview,scopeId,fingerprint,::active))
+                approvalSet=E2eeMembershipAtomicReview.combineTemplateScopeApprovals(review,ownerReview,inputs,directories,::current)
+            }
+        }
+        active()
+        for((templateId,acceptedInput) in accepted){
+            contributionSlots.getValue(templateId).retainVerified(acceptedInput.first);current()
+        }
+        for(approval in approvalSet?.getJSONArray("acceptedApprovals")?.let(::rows).orEmpty()){
+            approvalSlots.getValue(approval.getString("scopeId")).retainVerified(approval);current()
         }
         active()
         return result.put("prepared",JSONObject().put("files",files).put("products",products)

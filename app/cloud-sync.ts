@@ -4116,14 +4116,24 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
   await active();
   libraryRequests.push(await stager.exportTemplateLibraryRequest(intentId,template,review.rosterChangesHash));current();
  }
- const {samePrivateJson}=await import('./e2ee/product-json');current();
+ const {samePrivateJson}=await import('./e2ee/product-json');
+ const {membershipTemplateImportSlot}=await import('./e2ee/membership-template-import-store');current();
+ const importBinding={intentId,planHash:review.planHash,preparationFingerprint};
+ const contributionSlots=new Map(libraryRequests.map(({templateId})=>[templateId,
+  membershipTemplateImportSlot(account.device,{...importBinding,kind:'contribution',slotId:templateId,reviewFingerprint:null},current)]));
  const accepted=new Map<string,{input:unknown;value:ReturnType<typeof membershipLibraryContribution>}>();
- for(const raw of contributions){
+ function collectContribution(raw:unknown){
   const input=structuredClone(raw),value=membershipLibraryContribution(input,libraryRequests,review.templatePlans,originals);
   const prior=accepted.get(value.template.templateId);
   if(prior&&!samePrivateJson(prior.input,input))throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
   accepted.set(value.template.templateId,{input,value});
+  return value.template.templateId;
  }
+ for(const [templateId,slot] of contributionSlots){
+  const saved=await slot.read();current();
+  if(saved!==undefined&&collectContribution(saved)!==templateId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+ }
+ for(const raw of contributions)collectContribution(raw);
  const otherLibraries=new Set(libraryRequests.filter(request=>!accepted.has(request.templateId)).map(request=>request.libraryOwner.scopeId));
  const {validateSharedLiveContext}=await import('./e2ee/shared-live');current();
  const delegatedFiles:Awaited<ReturnType<import('./e2ee/scope-client').E2eeScopeClient['verifyMembershipTemplateSuccessor']>>[]=[];
@@ -4166,11 +4176,33 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
   }):null;
  await active();
  const ownerReview=otherLibraries.size?null:verified;
- const scopeApproval=approvalTarget?await prepareMembershipTemplateScopeApproval(review,ownerReview,approvalTarget,account.ownerId,
-  anchor=>account.shared(anchor.scopeId,'project',anchor.projectId).client,active,current):undefined;
  if(approvals.length&&!ownerReview)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
- const approvalSet=ownerReview?await combineMembershipTemplateScopeApprovals(review,ownerReview,
-  scopeApproval?[...approvals,scopeApproval]:approvals,directories,current):null;
+ const approvalSlots=new Map(ownerReview?approvalScopes.map(({scopeId})=>[scopeId,
+  membershipTemplateImportSlot(account.device,{...importBinding,kind:'approval',slotId:scopeId,reviewFingerprint:ownerReview.fingerprint},current)] as const):[]);
+ const approvalInputs=[...approvals];
+ const retainedScopes=new Set<string>();
+ for(const [scopeId,slot] of approvalSlots){
+  const saved=await slot.read();current();
+  if(saved!==undefined){approvalInputs.push(saved);retainedScopes.add(scopeId);}
+ }
+ // Verify restored originals before allowing explicit local signing.
+ let approvalSet=ownerReview?await combineMembershipTemplateScopeApprovals(review,ownerReview,approvalInputs,directories,current):null;
+ if(approvalTarget){
+  if(!ownerReview||approvalTarget.reviewFingerprint!==ownerReview.fingerprint||
+   directories.get(approvalTarget.scopeId)?.ownerId!==account.ownerId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  if(!retainedScopes.has(approvalTarget.scopeId)){
+   approvalInputs.push(await prepareMembershipTemplateScopeApproval(review,ownerReview,approvalTarget,account.ownerId,
+    anchor=>account.shared(anchor.scopeId,'project',anchor.projectId).client,active,current));
+   approvalSet=await combineMembershipTemplateScopeApprovals(review,ownerReview,approvalInputs,directories,current);
+  }
+ }
+ await active();
+ for(const [templateId,{input}] of accepted){
+  await contributionSlots.get(templateId)!.retainVerified(input);current();
+ }
+ for(const approval of approvalSet?.acceptedApprovals??[]){
+  await approvalSlots.get(approval.scopeId)!.retainVerified(approval);current();
+ }
  await active();
  return {...result,prepared:{files,products,otherLibraries:[...otherLibraries].sort(),libraryRequests,
   acceptedContributions:[...accepted.values()].map(row=>row.input),ownerReview,approvalSet}};

@@ -9,8 +9,11 @@ import {membershipAtomicDigest} from '../app/e2ee/membership-atomic-contract.ts'
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
-import {generateDeviceKeys,openRoot,publicDeviceKeys} from '../app/e2ee/keys.ts';
+import {createRecoveryKit,generateDeviceKeys,openRoot,publicDeviceKeys} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope.ts';
+import {UnlockedWebDevice} from '../app/e2ee/device-vault.ts';
+import {inspectDeviceControlCustody} from '../app/e2ee/device-control-custody.ts';
+import {membershipTemplateImportSlot,MEMBERSHIP_TEMPLATE_IMPORT_PREFIX} from '../app/e2ee/membership-template-import-store.ts';
 
 test('a returned library file must cover exactly the predecessors in its retained request',()=>{
  const {review,originals,proofs,uploads}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
@@ -50,7 +53,7 @@ test('a protected scope approval signs only the displayed complete review for it
  }
 });
 
-test('the initiator assembles complete signed scope approvals against the verified review',async()=>{
+test('the initiator reopens exact protected template imports and verifies signed scope approval coverage',async t=>{
  const {review,originals,proofs,uploads,products}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
  const verified=await prepareMembershipTemplateOwnerReview(review,originals,proofs,products,uploads,()=>assert.fail('The fixture has no head to read'));
  const directories=new Map(),files=[];
@@ -83,6 +86,55 @@ test('the initiator assembles complete signed scope approvals against the verifi
  await assert.rejects(combine([source,{...library,publications:[]}]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  await assert.rejects(combine([library,{...library,consent:source.consent}]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  await assert.rejects(combine([{...library,reviewFingerprint:review.planHash}]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const ownerId='review-initiator',recovery=await createRecoveryKit(ownerId),rows=new Map(),keyRows=new Map();
+ const records={
+  get:async id=>structuredClone(rows.get(id)??null),
+  list:async prefix=>[...rows.keys()].filter(id=>id.startsWith(prefix)),
+  commit:async(changes,_signal,current)=>{
+   current?.();
+   if(changes.some(({key,expected})=>(rows.get(key)?.serial??null)!==expected))throw Error('E2EE_LOCAL_CONFLICT');
+   for(const {key,value} of changes)rows.set(key,structuredClone(value));
+  },
+ };
+ const keys={
+  get:async id=>structuredClone(keyRows.get(id)??null),
+  create:async(id,bundle)=>{assert(!keyRows.has(id));keyRows.set(id,{serial:1,bundle:structuredClone(bundle)});},
+ };
+ const {intentId,planHash}=review,digest=membershipAtomicDigest('preparation-accepted');
+ const binding={intentId,planHash,preparationFingerprint:digest};
+ const approval=(device,slotId,overrides={})=>membershipTemplateImportSlot(device,
+  {...binding,kind:'approval',slotId,reviewFingerprint:verified.fingerprint,...overrides},()=>device.requireOpen());
+ const [{templateId,libraryScopeId}]=review.templatePlans;
+ const contributionBinding={...binding,kind:'contribution',slotId:templateId,reviewFingerprint:null};
+ const contribution=device=>membershipTemplateImportSlot(device,contributionBinding,()=>device.requireOpen());
+ const request={intentId,planHash,templateId,rosterChangesHash:review.rosterChangesHash,
+  libraryOwner:{scopeId:libraryScopeId,ownerId:'owner-library'}};
+ const proof=proofs[0],input={format:'genesis-membership-library-successors-v1',request,
+  files:[{proof,upload:uploads[0],reference:{...proof.successor,format:'genesis-protected-shared-template-ref-v2'}}],products:[]};
+ const device=await UnlockedWebDevice.provision(ownerId,recovery.secret,recovery.kit,records,keys);
+ t.after(()=>{device.lock();recovery.secret.fill(0);});
+ await contribution(device).retainVerified(input);
+ await Promise.all([approval(device,library.scopeId).retainVerified(library),approval(device,library.scopeId).retainVerified(library)]);
+ await approval(device,source.scopeId).retainVerified(source);
+ await assert.rejects(approval(device,library.scopeId).retainVerified({...library,publications:[]}),/E2EE_LOCAL_CONFLICT/);
+ assert(!JSON.stringify([...rows.values()]).includes(library.consent.signature));
+ device.lock();
+ const cold=await UnlockedWebDevice.unlock(ownerId,recovery.secret,records,keys);
+ t.after(()=>cold.lock());
+ const restored=await contribution(cold).read();
+ assert.deepEqual(restored,input);
+ assert.equal(membershipLibraryContribution(restored,[request],review.templatePlans,originals).files.length,1);
+ const restoredApprovals=await Promise.all(files.map(file=>approval(cold,file.scopeId).read()));
+ assert.deepEqual(await combine(restoredApprovals),complete);
+ assert.equal(await approval(cold,library.scopeId,{reviewFingerprint:membershipAtomicDigest('another-review')}).read(),undefined);
+ assert.equal(await approval(cold,library.scopeId,{preparationFingerprint:membershipAtomicDigest('another-preparation')}).read(),undefined);
+ const claims=[];
+ await inspectDeviceControlCustody({device:cold,vault:cold.vault,personalScopeId:'scope:personal',current:()=>cold.requireOpen(),
+  claim:(...args)=>claims.push(args)});
+ assert.equal(claims.filter(([,id])=>id.startsWith(MEMBERSHIP_TEMPLATE_IMPORT_PREFIX)).length,3);
+ assert.equal(claims.filter(([,id])=>id.startsWith('device-doc:')).length,3);
+ assert(claims.every(([domain,,scope,role])=>domain==='draft'&&scope==='scope:personal'&&role==='device-control-history'));
+ assert.deepEqual(await cold.vault.listContentArchiveDocuments(),[]);
 });
 
 function ownerModel(f,extra={}){
