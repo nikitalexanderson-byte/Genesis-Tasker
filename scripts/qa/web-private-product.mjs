@@ -666,7 +666,7 @@ try{
    });
    await page.screenshot({path:`${output}/private-shared-task-readback.png`,fullPage:true,animations:'disabled'});
   });
-  if(protectedTemplatesJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{
+  if(protectedTemplatesJourney&&!protectedMembershipJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{
    const {template,task}=sharedFixture;
    const url=`/api/shared/templates/${template.id}?language=ru`;
    const legacy=await context.request.get(url);
@@ -686,8 +686,9 @@ try{
    const {template,task,project,member}=sharedFixture;
    const projectUrl=page.url(),scopeId='project:'+project.id;
    const library=page.getByRole('dialog',{name:'Шаблоны',exact:true});
-   await library.getByRole('button',{name:'Закрыть',exact:true}).click();
-   await library.waitFor({state:'hidden'});
+   const legacy=await context.request.get(`/api/shared/templates/${template.id}?language=ru`);
+   assert.equal(legacy.status(),409);
+   assert.equal((await legacy.json()).error,'E2EE_UPGRADE_REQUIRED');
 
    // Each browser keeps its own foreground page and normal vault lifecycle.
    const peerBrowser=await chromium.launch({headless:true});
