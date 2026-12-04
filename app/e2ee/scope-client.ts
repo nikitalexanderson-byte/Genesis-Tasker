@@ -548,7 +548,10 @@ export class E2eeScopeClient {
       const sourceProjectIds=lineage.get(templateId);
       if(!sourceProjectIds)throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
       try{
-        opened.push(await this.#openProtectedTemplate(templateId,projectId,spaceId,revision,reference,sourceProjectIds,directory,requireCurrent,eventId));
+        const published=eventId===undefined?null:await this.#latestTemplateAuditPublication(templateId,eventId,reference,requireCurrent);
+        const effective=published?.reference??reference;
+        opened.push(await this.#openProtectedTemplate(templateId,projectId,spaceId,published?(effective.revision??1):revision,
+          effective,sourceProjectIds,directory,requireCurrent,eventId,published?.upload?.payloadHash));
       }catch(error){
         if(eventId===undefined||!(error instanceof Error)||error.message!=='E2EE_TEMPLATE_KEY_UNAVAILABLE')throw error;
         opened.push(null);
@@ -558,8 +561,8 @@ export class E2eeScopeClient {
     return opened;
   }
   async #openProtectedTemplate(templateId:string,projectId:string,spaceId:string,revision:number,reference:ReturnType<typeof protectedTemplateReference>,
-      sourceProjectIds:string[],directory:VerifiedDirectory,requireCurrent:()=>void,eventId?:string) {
-    const file=await this.read('shared-project',reference.objectId);
+      sourceProjectIds:string[],directory:VerifiedDirectory,requireCurrent:()=>void,eventId?:string,publicationHash?:string) {
+    const file=await this.read('shared-project',reference.objectId,publicationHash?{revision:1,payloadHash:publicationHash,currentGeneration:true}:undefined);
     if(!file)throw new Error('E2EE_PRIVATE_FILE_UNAVAILABLE');
     let record:unknown;
     try {
@@ -833,6 +836,36 @@ export class E2eeScopeClient {
       proof.previous.size!==reference.size||proof.previous.sha256!==reference.sha256)throw new Error('E2EE_PRODUCT_PROOF_INVALID');
     await this.#verifyServiceProof(publication,true);
     return {reference:protectedTemplateReference({format:'genesis-protected-shared-template-ref-v2',...proof.successor}),upload};
+  }
+  async readTemplateAuditPublicationPage(templateId:string,eventId:string,previous:unknown){
+    assertTechnical(templateId);assertTechnical(eventId);
+    let reference=protectedTemplateReference(previous),upload:ReturnType<typeof validateMembershipTemplateReplacement>['upload']|null=null;
+    await this.#waitForRefresh();
+    const directory=this.#open();
+    const response=await this.#readPacket('template-audit-publications',{templateId,eventId,after:reference.revision??1});
+    exactKeys(response,['templateId','eventId','replacements','next','checkpointHash','directoryRevision']);
+    if(response.templateId!==templateId||response.eventId!==eventId||!Array.isArray(response.replacements)||response.replacements.length>10)
+      throw new Error('E2EE_PRODUCT_PROOF_INVALID');
+    for(const item of response.replacements){
+      ({reference,upload}=await this.verifyTemplateAuditPublication(item,templateId,eventId,reference));
+    }
+    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    if(response.next!==null&&(response.replacements.length!==10||response.next!==reference.revision))
+      throw new Error('E2EE_PRODUCT_PROOF_INVALID');
+    return {reference,upload,next:response.next as number|null};
+  }
+  async #latestTemplateAuditPublication(templateId:string,eventId:string,reference:ReturnType<typeof protectedTemplateReference>,current:()=>void){
+    if(![...this.#directoryFrames.values()].some(frame=>frame.membershipHash!==undefined))return null;
+    let result=await this.readTemplateAuditPublicationPage(templateId,eventId,reference);
+    current();
+    for(let pages=1;result.next!==null;pages++){
+      if(pages>=1000)throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
+      const nextResult=await this.readTemplateAuditPublicationPage(templateId,eventId,result.reference);
+      current();
+      if(!nextResult.upload)throw new Error('E2EE_PRODUCT_PROOF_INVALID');
+      result=nextResult;
+    }
+    return result;
   }
   async #verifyServiceProof(input:SignedE2eeCommand,audit=false){
     this.#open();const packet=snapshotE2eeValue(input),command=packet.command,frame=this.#directoryFrames.get(command.expectedRevision);

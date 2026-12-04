@@ -557,19 +557,24 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         check(revision>0){"E2EE_PROTECTED_TEMPLATE_INVALID"}
         val sources=batch.sources[templateId]?:error("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH")
         return try{
-            openProtectedTemplateFile(templateId,batch.projectId,batch.spaceId,revision,reference,batch.directory,sources,eventId)
+            val published=if(eventId==null)null else latestTemplateAuditPublication(templateId,eventId,reference,batch.directory)
+            val effective=published?.getJSONObject("reference")?:reference
+            openProtectedTemplateFile(templateId,batch.projectId,batch.spaceId,
+                if(published==null)revision else E2eeProtectedTemplateRecord.referenceRevision(effective),effective,batch.directory,sources,eventId,
+                published?.optJSONObject("upload")?.getString("payloadHash"))
         }catch(error:IllegalStateException){
             if(eventId==null||error.message!="E2EE_TEMPLATE_KEY_UNAVAILABLE")throw error
             null
         }
     }
     private fun openProtectedTemplateFile(templateId:String,projectId:String,spaceId:String,revision:Long,
-        reference:JSONObject,directory:E2eeDirectory.Verified,sources:List<String>,eventId:String?):JSONObject{
+        reference:JSONObject,directory:E2eeDirectory.Verified,sources:List<String>,eventId:String?,publicationHash:String?=null):JSONObject{
         val lineage=JSONObject().put("templateId",templateId).put("projectId",projectId)
             .put("spaceId",spaceId).put("sourceProjectIds",JSONArray(sources))
         check(E2eeProtectedTemplateRecord.referenceRevision(reference)==revision){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
         val objectId=reference.getString("objectId")
-        val file=read("shared-project",objectId)?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
+        val expected=publicationHash?.let{JSONObject().put("revision",1).put("payloadHash",it).put("currentGeneration",true)}
+        val file=read("shared-project",objectId,expected)?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
         val record=try{
             check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
             E2eeProtectedTemplateRecord.decode(reference,file)
@@ -812,6 +817,36 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         verifyServiceProof(row.getJSONObject("publication"),true)
         val reference=JSONObject(proof.getJSONObject("successor").toString()).put("format","genesis-protected-shared-template-ref-v2")
         return JSONObject().put("reference",reference).put("upload",upload)
+    }
+    @Synchronized fun readTemplateAuditPublicationPage(templateId:String,eventId:String,previous:JSONObject):JSONObject {
+        E2eeKeys.technical(templateId);E2eeKeys.technical(eventId)
+        var reference=JSONObject(previous.toString())
+        var upload:Any=JSONObject.NULL
+        val revision=E2eeProtectedTemplateRecord.referenceRevision(reference)
+        val response=readPacket("template-audit-publications",JSONObject().put("templateId",templateId).put("eventId",eventId).put("after",revision))
+        E2eeKeys.exact(response,setOf("templateId","eventId","replacements","next","checkpointHash","directoryRevision"))
+        val rows=response.getJSONArray("replacements")
+        check(response.get("templateId")==templateId&&response.get("eventId")==eventId&&rows.length()<=10){"E2EE_PRODUCT_PROOF_INVALID"}
+        for(index in 0 until rows.length()){
+            val verified=verifyTemplateAuditPublication(rows.getJSONObject(index),templateId,eventId,reference)
+            reference=verified.getJSONObject("reference");upload=verified.get("upload")
+        }
+        val next=response.get("next")
+        check(next==JSONObject.NULL||rows.length()==10&&E2eeCommands.integer(next,2)==reference.getLong("revision")){"E2EE_PRODUCT_PROOF_INVALID"}
+        return JSONObject().put("reference",reference).put("upload",upload).put("next",next)
+    }
+    private fun latestTemplateAuditPublication(templateId:String,eventId:String,reference:JSONObject,directory:E2eeDirectory.Verified):JSONObject? {
+        if(directoryFrames.values.none{it.membershipHash!=null})return null
+        var result=readTemplateAuditPublicationPage(templateId,eventId,reference)
+        check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+        var pages=1
+        while(!result.isNull("next")){
+            check(pages++<1000){"E2EE_SHARED_QUERY_TOO_LARGE"}
+            result=readTemplateAuditPublicationPage(templateId,eventId,result.getJSONObject("reference"))
+            check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+            check(!result.isNull("upload")){"E2EE_PRODUCT_PROOF_INVALID"}
+        }
+        return result
     }
     private fun verifyServiceProof(input:JSONObject,audit:Boolean):JSONObject{
         current();val packet=JSONObject(input.toString());val command=packet.getJSONObject("command");val frame=directoryFrames[command.getLong("expectedRevision")]?:error("E2EE_PRODUCT_PROOF_INVALID")

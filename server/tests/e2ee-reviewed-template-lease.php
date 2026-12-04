@@ -327,9 +327,23 @@ try {
     storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);
     storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',
         [$foreign,$recipient])['role']==='commenter');
+    $scopeId=$libraryScope;
+    $auditRead=['templateId'=>$template,'eventId'=>'reviewed-template-audit','after'=>1];
+    storeCheck(genesisE2eeReadLocked($owner,storeCommand('template-audit-publications',$auditRead),$session)['replacements']===[]);
+    genesisE2eeAppendTemplateAuditPublication($db,$currentLibrary,$published[1]);
+    $publishedRead=genesisE2eeReadLocked($owner,storeCommand('template-audit-publications',$auditRead),$session);
+    storeCheck($publishedRead['replacements']===[$published[1]]&&$publishedRead['next']===null);
+    storeReject(fn()=>genesisE2eeAppendTemplateAuditPublication($db,$currentLibrary,$published[1]),'E2EE_MEMBERSHIP_STALE');
+    storeReject(fn()=>genesisE2eeReadLocked($owner,storeCommand('template-audit-publications',
+        array_replace($auditRead,['eventId'=>'unrelated-event'])),$session),'E2EE_PRODUCT_ENTITY_MISSING');
+    genesisE2eeApplyAclRows($db,$remove,static function()use($db,$recipient,$currentLibrary,$auditRead):array{
+        storeReject(fn()=>genesisE2eeReadTemplateAuditPublications($db,$recipient,$currentLibrary,$auditRead),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
+        return [];
+    });
 } finally {
     $db->rollBack();
 }
+storeCheck((int)$db->query('SELECT COUNT(*) FROM e2ee_template_audit_publications')->fetchColumn()===0);
 storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',
     [$foreign,$recipient])['role']==='viewer');
 $scopeId=$foreignScope;

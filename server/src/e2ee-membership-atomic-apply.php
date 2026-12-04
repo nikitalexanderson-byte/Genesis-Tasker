@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/e2ee-membership-atomic-stage.php';
+require_once __DIR__.'/e2ee-template-audit-publications.php';
 
 /** One immutable page at a time; missing, duplicate, extra or substituted
  * originals fail before the containing writer can commit. */
@@ -343,7 +344,7 @@ function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor
                 !hash_equals(genesisMembershipAtomicDigest($operation['metadata']),
                     genesisMembershipAtomicDigest(json_decode($head['metadata_json'],true,16,JSON_THROW_ON_ERROR))))
                 throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
-        }
+        }else genesisE2eeCheckTemplateAuditPredecessor($db,$scope,$item['proof']);
         if(isset($item['publication'])){
             $packet=$item['publication'];$command=$packet['command'];$payload=$command['payload'];
             if($command['ownerId']!==$scope['owner_id']||$payload['intentId']!==$binding['intentId']||
@@ -469,6 +470,8 @@ function genesisMembershipAtomicCommit(string $actor,array $input,string $sessio
             $changeHash=genesisMembershipAtomicChangeHash($plan,$review['fingerprint']);
             if($packetChangeHash!==$changeHash)throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
             genesisMembershipAtomicVerifyTemplateRotations($db,$prepared['scopes'],$review['libraries'],$rotations,$changeHash,$loadPacket);
+            foreach($templateReplacements as $item)if($item['proof']['eventId']!==null)
+                genesisE2eeAppendTemplateAuditPublication($db,$review['libraries'][$item['upload']['scopeId']],$item);
             // Publication stays closed until clients can verify the replacement audit heads and the new directory together.
             throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
         }

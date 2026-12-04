@@ -418,6 +418,22 @@ class E2eeScopeClientTest {
             val auditSuccessor=cold.verifyTemplateAuditPublication(signedAudit,templateId,"audit-event",originalReference)
             assertEquals(E2eeMembershipAtomicContract.digest(replacementReference),E2eeMembershipAtomicContract.digest(auditSuccessor.getJSONObject("reference")))
             reject("E2EE_PRODUCT_PROOF_INVALID"){cold.verifyTemplateAuditPublication(signedAudit,templateId,"another-event",originalReference)}
+            var auditNext:Any=JSONObject.NULL
+            val auditTransport=object:E2eeScopeTransport by f{
+                override fun read(packet:JSONObject):JSONObject {
+                    val command=E2eeCommands.verify(packet,f.device.keys().signing.public)
+                    if(command.get("action")!="template-audit-publications")return f.read(packet)
+                    assertEquals(1L,command.getJSONObject("payload").getLong("after"))
+                    return JSONObject().put("templateId",templateId).put("eventId","audit-event").put("replacements",JSONArray().put(signedAudit))
+                        .put("next",auditNext).put("checkpointHash",command.get("checkpointHash")).put("directoryRevision",command.get("expectedRevision"))
+                }
+            }
+            val auditReader=E2eeScopeClient(f.device,f.owner,f.scope,f.recovery.kit.getJSONObject("authority"),auditTransport)
+            auditReader.refresh()
+            val auditPage=auditReader.readTemplateAuditPublicationPage(templateId,"audit-event",originalReference)
+            assertEquals(E2eeMembershipAtomicContract.digest(auditSuccessor),E2eeMembershipAtomicContract.digest(auditPage.apply{remove("next")}))
+            auditNext=2
+            reject("E2EE_PRODUCT_PROOF_INVALID"){auditReader.readTemplateAuditPublicationPage(templateId,"audit-event",originalReference)}
         } finally {
             f.device.vault.lock()
             f.recovery.secret.fill(0)

@@ -14,7 +14,7 @@ import {holdPrivateProductMutations,requirePrivateProductMutation} from '../app/
 import {inspectRetainedProductCustody} from '../app/e2ee/retained-product-custody.ts';
 import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
-import {encodeProtectedTemplatePayload,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
+import {encodeProtectedTemplatePayload,sealProtectedTemplateAudit,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import {membershipAtomicDigest,membershipTemplateRotationHash,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipTemplateOwnerReviewFingerprint} from '../app/e2ee/membership-atomic-review.ts';
@@ -451,12 +451,20 @@ test('template consent reads the exact prepared product version and requires the
   assert.equal(action,'update');assert.equal(proposalId,null);
   const entity={...reference,revision:expectedRevision+1,authorId:ownerId,deleted:false,updatedAt:'2026-12-04T00:00:00Z'};
   const read=f.transport.read;
-  f.transport.read=async packet=>packet.command.action==='product-index'?{
-   checkpointHash:packet.command.checkpointHash,directoryRevision:packet.command.expectedRevision,
-   entities:[entity],heads:[{entityId,revision:entity.revision,proofHash:proofRows[1].proofHash}],proofs:proofRows,
-   attestations:[],proposals:[],bootstrapProofHash:proofRows[0].proofHash,
-  }:read(packet);
+  let auditNext=null;
+  f.transport.read=async packet=>{
+   const command=packet.command,checkpointHash=command.checkpointHash,directoryRevision=command.expectedRevision;
+   if(command.action==='product-index')return{checkpointHash,directoryRevision,
+    entities:[entity],heads:[{entityId,revision:entity.revision,proofHash:proofRows[1].proofHash}],proofs:proofRows,
+    attestations:[],proposals:[],bootstrapProofHash:proofRows[0].proofHash};
+   if(command.action==='template-audit-publications'){
+    assert.deepEqual({...command.payload},{templateId,eventId:'audit-event',after:1});
+    return{checkpointHash,directoryRevision,templateId,eventId:'audit-event',replacements:[signedAudit],next:auditNext};
+   }
+   return read(packet);
+  };
   await assert.rejects(model.versions(),/E2EE_PRODUCT_PROOF_INVALID/);
+  await assert.rejects(client.readTemplateAuditPublicationPage(templateId,'audit-event',originalReference),/E2EE_PRODUCT_PROOF_INVALID/);
   (await f.rotate(membershipTemplateRotationHash(hash,reviewFingerprint))).fill(0);
   const cold=await f.reopen();
   const reader=new E2eeSharedProduct({scopeId,kind:'project',device:f.device,client:cold,assertCurrent:()=>f.device.requireOpen(),
@@ -464,6 +472,10 @@ test('template consent reads the exact prepared product version and requires the
   assert.equal((await reader.versions())[0].body.record.manifest_json,JSON.stringify(successorReference));
   assert.deepEqual((await cold.verifyTemplateAuditPublication(signedAudit,templateId,'audit-event',originalReference)).reference,successorReference);
   await assert.rejects(cold.verifyTemplateAuditPublication(signedAudit,templateId,'another-event',originalReference),/E2EE_PRODUCT_PROOF_INVALID/);
+  assert.deepEqual(structuredClone(await cold.readTemplateAuditPublicationPage(templateId,'audit-event',originalReference)),
+   {reference:successorReference,upload:uploads[0],next:null});
+  auditNext=2;
+  await assert.rejects(cold.readTemplateAuditPublicationPage(templateId,'audit-event',originalReference),/E2EE_PRODUCT_PROOF_INVALID/);
   entity.payloadHash=hash;
   await assert.rejects(reader.versions(),/E2EE_PRODUCT_PROOF_INVALID/);
  }finally{f.device.lock();f.raw.fill(0);}
@@ -878,4 +890,48 @@ test('one checkpoint-bound batch opens separately stored protected templates in 
     assert.equal(fileReads,reads);
     assert.equal(f.server.writes,0);
   }finally{f.device.lock();}
+});
+
+test('ordinary audit reading follows the owner-signed replacement after a cold directory read',async()=>{
+ const f=await fixture({kind:'project'}),client=f.make();
+ try{
+  const directory=await client.refresh(),projectId=directory.resourceId,spaceId='space',templateId='template-audit-owner',eventId='reviewed-event';
+  const hash='A'.repeat(43),lineage={templateId,projectId,spaceId,sourceProjectIds:['source']},details={objectTitle:'Synthetic retained activity'};
+  const prepare=async revision=>{
+   const context={...f.rootContext,ownerId:directory.ownerId,scopeId:'template:'+templateId,domain:'shared-project',
+    objectId:'template-audit:'+eventId,cryptoProtocol:1,suite:E2EE_SUITE,schemaVersion:1,dataGeneration:1,writerProtocol:9,
+    securityEpoch:1,cryptoEpoch:revision,revision,keyId:'audit-root-'+revision,deviceId:f.device.deviceId,operationId:'audit-revision-'+revision};
+   delete context.recipientId;
+   const record=await sealProtectedTemplateAudit({lineage,eventId,context,details,libraryDirectory:directory,
+    sourceDirectories:[{...directory,resourceId:'source'}],signingKey:f.keys.signing.privateKey,requireCurrent:()=>f.device.requireOpen()});
+   const {reference,bytes}=await encodeProtectedTemplatePayload(record,'protected-template:event-'+revision);
+   try{await client.prepare('shared-project',reference.objectId,bytes,0);await client.flush('shared-project',reference.objectId);}
+   finally{bytes.fill(0);}
+   return reference;
+  };
+  const initial=await prepare(1),latest=await prepare(2);
+  const coords=({objectId,size,sha256,revision=1})=>({objectId,size,sha256,revision});
+  const proof={format:'genesis-protected-template-rekey-proof-v1',templateId,eventId,previous:coords(initial),successor:coords(latest),rosterHash:hash};
+  proof.fingerprint=membershipAtomicDigest(proof);
+  const object=await client.objectReference('shared-project',latest.objectId);
+  const upload={scopeId:directory.scopeId,objectId:latest.objectId,revision:1,payloadHash:object.payloadHash};
+  const anchor={scopeId:directory.scopeId,projectId,ownerId:directory.ownerId,generation:directory.generation,
+   directoryRevision:directory.checkpoint.revision,checkpointHash:directory.checkpoint.hash};
+  const replacement={proof,upload,operation:null};
+  const publication=await client.prepareMembershipTemplatePublication({intentId:'audit-review',planHash:hash,rosterChangesHash:hash,reviewFingerprint:hash},replacement,anchor,hash);
+  const read=f.transport.read,reads=[];
+  f.transport.read=async packet=>{
+   const command=packet.command,checkpointHash=command.checkpointHash,directoryRevision=command.expectedRevision;
+   if(command.action==='product-context')return{checkpointHash,directoryRevision,templateSources:[lineage]};
+   if(command.action==='template-audit-publications')return{checkpointHash,directoryRevision,templateId,eventId,replacements:[{...replacement,publication}],next:null};
+   if(command.action==='get')reads.push(command.payload.objectId);
+   return read(packet);
+  };
+  (await f.rotate(membershipTemplateRotationHash(hash,hash))).fill(0);
+  const cold=await f.reopen();
+  await cold.refresh();
+  assert.deepEqual(await cold.openProductProtectedTemplates([{templateId,eventId,revision:1,record:initial}],projectId,spaceId),[details]);
+  assert(reads.includes(latest.objectId));
+  assert(!reads.includes(initial.objectId));
+ }finally{f.device.lock();f.raw.fill(0);}
 });
