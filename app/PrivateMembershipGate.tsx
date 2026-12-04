@@ -176,7 +176,9 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
      })}>{c.exportApproval}</button>:null}
     </section>:null}
     {libraryRequest?<button type="button" disabled={busy} onClick={()=>void run(async()=>{
-     current();download('genesis-template.genesis-library-review',[JSON.stringify(libraryRequest)],'application/octet-stream');
+     const {membershipTemplateLibraryRequestFile}=await import('./e2ee/membership-atomic-preview');current();
+     const requests=protectedReview.prepared.libraryRequests.filter(request=>request.libraryOwner.scopeId===libraryRequest.libraryOwner.scopeId);
+     download('genesis-template.genesis-library-review',[JSON.stringify(membershipTemplateLibraryRequestFile(requests))],'application/octet-stream');
     })}>{c.exportReview}</button>:null}
     {protectedReview.prepared.libraryRequests.length>0&&!protectedOwnerReview?<>
      <label>{c.importReview}<input type="file" accept=".genesis-library-successors,application/octet-stream" disabled={busy}
@@ -225,20 +227,25 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
   const alive=useRef(true),turn=useRef(0),locked=useRef(false);
   const [libraryView,setLibrary]=useState<{ownerId:string;review:Awaited<ReturnType<typeof inspectCurrentPrivateTemplateLibraryRequest>>}|null>(null);
   const [libraryAck,setLibraryAck]=useState(false);
+  const [libraryTemplateIndex,setLibraryTemplateIndex]=useState(0);
   const library=libraryView?.ownerId===ownerId?libraryView.review:null;
+  const selectedLibraryTemplate=library?.templates[libraryTemplateIndex];
+  const libraryContributions=library?.contributions;
+  const libraryContribution=libraryContributions?.[libraryTemplateIndex];
   const libraryOwnerFingerprint=library&&'ownerFingerprint'in library&&typeof library.ownerFingerprint==='string'?library.ownerFingerprint:undefined;
   const libraryApproval=library&&'scopeApproval'in library?library.scopeApproval:undefined;
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Owner changes retire private review state and its previous account capability.
-  useEffect(()=>{alive.current=true;locked.current=false;setBusy(false);setError('');setItems([]);setOwnerItems([]);setLoaded(false);setLibrary(null);setLibraryAck(false);return()=>{alive.current=false;turn.current++;};},[ownerId]);
+  useEffect(()=>{alive.current=true;locked.current=false;setBusy(false);setError('');setItems([]);setOwnerItems([]);setLoaded(false);setLibrary(null);setLibraryAck(false);setLibraryTemplateIndex(0);return()=>{alive.current=false;turn.current++;};},[ownerId]);
   const run=async(work:(current:()=>void)=>Promise<void>)=>{if(locked.current)return;locked.current=true;const token=turn.current;setBusy(true);setError('');
    try{const account=requirePrivateAccount(ownerId),current=()=>{account.requireOpen();if(!alive.current||turn.current!==token||requirePrivateAccount(ownerId)!==account||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};current();await work(current);current();}
    catch{if(alive.current&&turn.current===token)setError(c.error);}finally{if(turn.current===token){locked.current=false;if(alive.current)setBusy(false);}}};
   const load=()=>run(async current=>{const {pendingCurrentPrivateMembershipOperations}=await import('./cloud-sync');current();const rows=await pendingCurrentPrivateMembershipOperations();current();const owners=await pendingCurrentPrivateAtomicOwnerReviews();current();setItems(rows);setOwnerItems(owners.filter(row=>row.request.plan.actorId!==ownerId).map(row=>({fingerprint:row.fingerprint,count:row.request.plan.scopeIds.length})));setLoaded(true);});
   const importReview=(file:File)=>run(async current=>{
-   setLibrary(null);setLibraryAck(false);
+   setLibrary(null);setLibraryAck(false);setLibraryTemplateIndex(0);
    if(file.name.endsWith('.genesis-library-review')){
-    if(file.size<1||file.size>2*1024*1024)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
-    const request=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',2*1024*1024);current();
+    const {MAX_MEMBERSHIP_LIBRARY_REQUEST_BYTES:limit}=await import('./e2ee/membership-atomic-preview');current();
+    if(file.size<1||file.size>limit)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    const request=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',limit);current();
     const review=await inspectCurrentPrivateTemplateLibraryRequest(request,current);current();setLibrary({ownerId,review});return;
    }
    const result=await importCurrentPrivateMembershipReviewFile(file);current();const api=await import('./private-membership-ui');current();api.showPrivateMembershipOwner(ownerId,language,result.fingerprint);
@@ -250,22 +257,30 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
    <label>{c.importReview}<input type="file" accept=".genesis-review,.genesis-library-review,application/octet-stream" disabled={busy} onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void importReview(file);}}/></label>
   {library?<section aria-label={translateText('Шаблоны',lang)}>
    <h5>{translateText('Шаблоны',lang)}</h5>
-   <code className="private-membership-code" dir="ltr">{library.templateId}</code>
    <code className="private-membership-code" dir="ltr">{library.scopeId}</code>
    <code className="private-membership-code" dir="ltr">{library.fingerprint}</code>
-   <p>{c.history} · {new Intl.NumberFormat(lang).format(library.auditCount)}</p>
-   <details><summary>{c.recipients}</summary><ul className="private-membership-roster">{library.roles.map(row=><li key={row.deviceId}>
-    <strong>{row.role?rolesCopy[lang].roles[row.role]:c.noAccess}</strong><small>{row.userId} · {row.deviceId}</small>
-   </li>)}</ul></details>
-   {'contribution'in library&&library.contribution?<button type="button" disabled={busy} onClick={()=>void run(async current=>{
-    current();download('genesis-template.genesis-library-successors',[JSON.stringify(library.contribution)],'application/octet-stream');
-   })}>{c.exportReview}</button>:<>
+   {library.templates.length>1?<nav className="workspace-recovery-actions" aria-label={translateText('Шаблоны',lang)}>
+    <button type="button" disabled={busy||libraryTemplateIndex===0} onClick={()=>setLibraryTemplateIndex(index=>Math.max(0,index-1))}>{c.previous}</button>
+    <span>{new Intl.NumberFormat(lang).format(libraryTemplateIndex+1)} / {new Intl.NumberFormat(lang).format(library.templates.length)}</span>
+    <button type="button" disabled={busy||libraryTemplateIndex+1>=library.templates.length} onClick={()=>setLibraryTemplateIndex(index=>Math.min(library.templates.length-1,index+1))}>{c.next}</button>
+   </nav>:null}
+   {selectedLibraryTemplate?<section key={selectedLibraryTemplate.templateId}>
+    <code className="private-membership-code" dir="ltr">{selectedLibraryTemplate.templateId}</code>
+    <p>{c.history} · {new Intl.NumberFormat(lang).format(selectedLibraryTemplate.auditCount)}</p>
+    <details><summary>{c.recipients}</summary><ul className="private-membership-roster">{selectedLibraryTemplate.roles.map(row=><li key={row.deviceId}>
+     <strong>{row.role?rolesCopy[lang].roles[row.role]:c.noAccess}</strong><small>{row.userId} · {row.deviceId}</small>
+    </li>)}</ul></details>
+    {libraryContribution?<button type="button" disabled={busy} onClick={()=>void run(async current=>{
+     current();download(`genesis-template-${libraryTemplateIndex+1}.genesis-library-successors`,[JSON.stringify(libraryContribution)],'application/octet-stream');
+    })}>{c.exportReview}</button>:null}
+   </section>:null}
+   {!libraryContributions?<>
     <label className="backup-check"><input type="checkbox" checked={libraryAck} disabled={busy} onChange={event=>setLibraryAck(event.target.checked)}/>{c.ack}</label>
     <button type="button" disabled={busy||!libraryAck} onClick={()=>void run(async current=>{
      setLibraryAck(false);
      const review=await inspectCurrentPrivateTemplateLibraryRequest(library.request,current,library.fingerprint);current();setLibrary({ownerId,review});
     })}>{c.prepare}</button>
-   </>}
+   </>:null}
    {libraryOwnerFingerprint?<>
     <code className="private-membership-code" dir="ltr">{libraryOwnerFingerprint}</code>
     {libraryApproval?<button type="button" disabled={busy} onClick={()=>void run(async current=>{

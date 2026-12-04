@@ -7,7 +7,7 @@ import {validateMembershipChanges,membershipFields} from './membership-contract.
 import {validateMembershipOperation} from './membership-operation-plan.ts';
 import {membershipRotationShapeForHash,type MembershipPeerPorts} from './membership-exchange.ts';
 import {verifyMembershipAtomicPacket} from './membership-atomic-proofs.ts';
-import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
+import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
  type MembershipTemplateLibraryRequest,type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicDigest,membershipAtomicPages,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,membershipTemplatePublicationPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
  validateMembershipTemplateReplacement,type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts,type MembershipTemplateReplacement} from './membership-atomic-contract.ts';
@@ -252,10 +252,15 @@ export function membershipTemplatePreparationFingerprint(input:{planHash:string;
   originals:templateRecords.map(row=>membershipAtomicDigest(row)),
   audit:auditRecords.map(row=>membershipAtomicDigest(row)),scopes});
 }
+type MembershipTemplateReviewCoordinates={intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]};
+function templateOwnerReviewBinding(review:MembershipTemplateReviewCoordinates){
+ return membershipAtomicDigest({intentId:review.intentId,planHash:review.planHash,rosterChangesHash:review.rosterChangesHash,
+  templates:review.templatePlans.map(row=>membershipAtomicDigest(row))});
+}
 /** Bind the complete set of independently verified ciphertext proofs and
  * product writes to the original membership plan, before any owner signs. */
 export async function prepareMembershipTemplateOwnerReview(
- review:{intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]},
+ review:MembershipTemplateReviewCoordinates,
  originals:TemplateReviewOriginals,
  proofs:TemplateRekeyProof[],
  products:{scopeId:string;operation:ProductMutation}[],
@@ -333,13 +338,13 @@ export async function prepareMembershipTemplateOwnerReview(
  if(replacements.size||writes.size||audits.size||uploaded.size)invalid();
  const fingerprint=membershipAtomicDigest({format:'genesis-membership-template-owner-review-v1',intentId:review.intentId,planHash:review.planHash,
   rosterChangesHash:review.rosterChangesHash,plans});
- return {fingerprint,pages:membershipAtomicPages('template-replacements',staged)};
+ return {fingerprint,reviewBinding:templateOwnerReviewBinding(review),pages:membershipAtomicPages('template-replacements',staged)};
 }
 export async function membershipTemplateOwnerReviewFingerprint(...input:Parameters<typeof prepareMembershipTemplateOwnerReview>){
  return (await prepareMembershipTemplateOwnerReview(...input)).fingerprint;
 }
 export async function prepareMembershipTemplateScopeApproval(
- review:{intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]},
+ review:MembershipTemplateReviewCoordinates,
  verified:Awaited<ReturnType<typeof prepareMembershipTemplateOwnerReview>>|null,
  target:{scopeId:string;reviewFingerprint:string},ownerId:string,
  open:(anchor:TemplateRekeyPreview['directories'][number])=>Pick<import('./scope-client.ts').E2eeScopeClient,
@@ -347,7 +352,8 @@ export async function prepareMembershipTemplateScopeApproval(
  active:()=>Promise<void>,current:()=>void,
 ){
  const {scopeId,reviewFingerprint}=target;
- if(!verified||reviewFingerprint!==verified.fingerprint)invalid();
+ if(!verified||reviewFingerprint!==verified.fingerprint||verified.reviewBinding!==templateOwnerReviewBinding(review))invalid();
+ requireCompleteTemplateRosterChanges(review.templatePlans,review.rosterChangesHash);
  const anchor=review.templatePlans.flatMap(row=>row.directories).find(row=>row.scopeId===scopeId);
  if(!anchor||anchor.ownerId!==ownerId)throw new Error('E2EE_OWNER_REQUIRED');
  const payload=membershipTemplateConsentPayload({intentId:review.intentId,planHash:review.planHash,
@@ -376,10 +382,11 @@ async function verifyTemplateScopeSignature(packet:SignedE2eeCommand,directory:V
 /** Verify each returned signature only against the pinned frame and the exact
  * review already derived from client readback. A prefix cannot be staged. */
 export async function combineMembershipTemplateScopeApprovals(
- review:{intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]},
+ review:MembershipTemplateReviewCoordinates,
  verified:Awaited<ReturnType<typeof prepareMembershipTemplateOwnerReview>>,
  input:readonly unknown[],directories:ReadonlyMap<string,VerifiedDirectory>,current:()=>void,
 ){
+ if(verified.reviewBinding!==templateOwnerReviewBinding(review))invalid();
  const reviewFingerprint=verified.fingerprint;
  const binding=membershipTemplateConsentPayload({intentId:review.intentId,planHash:review.planHash,rosterChangesHash:review.rosterChangesHash,reviewFingerprint});
  const required=[...new Set(review.templatePlans.flatMap(row=>row.directories.map(anchor=>anchor.scopeId)))].sort();

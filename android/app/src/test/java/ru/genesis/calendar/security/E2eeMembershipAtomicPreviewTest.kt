@@ -127,6 +127,18 @@ class E2eeMembershipAtomicPreviewTest {
         delegated.put("authorization",JSONObject().put("command",signedRequest).put("signature","A".repeat(86)))
         val checkedRequest=E2eeMembershipAtomicPreview.templateLibraryRequest(delegated,libraryOwner)
         assertThrows(IllegalStateException::class.java){E2eeMembershipAtomicPreview.templateLibraryRequest(delegated,"someone-else")}
+        val second=JSONObject(delegated.toString()).apply{remove("authorization")}.put("templateId","stage-template-2")
+        val secondCommand=JSONObject(signedRequest.toString()).put("payload",JSONObject(second.toString()))
+        second.put("authorization",JSONObject().put("command",secondCommand).put("signature","A".repeat(86)))
+        val group=E2eeMembershipAtomicPreview.libraryRequestFile(listOf(second,delegated))
+        val unpacked=E2eeMembershipAtomicPreview.readLibraryRequestFile(group,libraryOwner)
+        assertEquals(listOf("stage-template","stage-template-2"),unpacked.map{it.getString("templateId")})
+        assertEquals(delegated.toString(),E2eeMembershipAtomicPreview.libraryRequestFile(listOf(delegated)).toString())
+        assertThrows(IllegalStateException::class.java){E2eeMembershipAtomicPreview.libraryRequestFile(listOf(delegated,delegated))}
+        val changed=JSONObject(second.toString()).apply{remove("authorization");getJSONObject("libraryOwner").put("scopeId","project:another-library")}
+        val changedCommand=JSONObject(secondCommand.toString()).put("payload",JSONObject(changed.toString()))
+        changed.put("authorization",JSONObject().put("command",changedCommand).put("signature","A".repeat(86)))
+        assertThrows(IllegalStateException::class.java){E2eeMembershipAtomicPreview.libraryRequestFile(listOf(delegated,changed))}
         val handoff=JSONObject(libraryResponse.toString()).put("template",externalTemplate)
             .put("recipientDeviceIds",JSONArray().put("library-owner-device"))
         assertEquals(source.get("scopeId"),E2eeMembershipAtomicPreview.templateLibraryHandoff(handoff,checkedRequest)

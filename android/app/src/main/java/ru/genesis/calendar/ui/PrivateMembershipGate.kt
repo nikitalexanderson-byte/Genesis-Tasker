@@ -216,8 +216,13 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                                 enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportApproval"))}
                         }
                     }
-                    memberRows(prepared.getJSONArray("libraryRequests")).firstOrNull{it.get("templateId")==template.get("templateId")}?.let{request->
-                        OutlinedButton({current();libraryExport=request;libraryPicker.launch("genesis-template.genesis-library-review")},
+                    val libraryRequests=memberRows(prepared.getJSONArray("libraryRequests"))
+                    libraryRequests.firstOrNull{it.get("templateId")==template.get("templateId")}?.let{request->
+                        OutlinedButton({run{
+                            val scope=request.getJSONObject("libraryOwner").get("scopeId")
+                            libraryExport=E2eeMembershipAtomicPreview.libraryRequestFile(libraryRequests.filter{it.getJSONObject("libraryOwner").get("scopeId")==scope})
+                            current();libraryPicker.launch("genesis-template.genesis-library-review")
+                        }},
                             enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
                     }
                     val requests=prepared.getJSONArray("libraryRequests").length()
@@ -259,15 +264,16 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     val roles=remember(language){memberCopy(context,language,"device-access-copy-v1.json").getJSONObject("roles")}
     var libraryView by remember(storage,account){mutableStateOf<JSONObject?>(null)}
     var libraryAck by remember(storage,account){mutableStateOf(false)}
+    var libraryTemplateIndex by remember(storage,account){mutableIntStateOf(0)}
     var libraryExport by remember(storage,account){mutableStateOf<JSONObject?>(null)}
     DisposableEffect(storage,lifecycle){alive.set(true);val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)jobs.coroutineContext.cancelChildren()};lifecycle.addObserver(observer);onDispose{alive.set(false);lifecycle.removeObserver(observer)}}
     fun current(){account.requireOpen();check(alive.get()&&app.workspaceScope==storage&&NativePrivateProducts.currentAccount(storage)===account&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){"E2EE_ACCOUNT_CHANGED"}}
     fun run(action:suspend()->Unit){if(busy)return;busy=true;error="";jobs.launch{try{current();action();current()}catch(cancel:CancellationException){throw cancel}catch(_:Exception){if(alive.get())error=c.getString("error")}finally{if(alive.get())busy=false}}}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
-        libraryView=null;libraryAck=false
+        libraryView=null;libraryAck=false;libraryTemplateIndex=0
         val json=withContext(Dispatchers.IO){
             current();val head=context.contentResolver.openInputStream(uri)?.use{it.read()}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()
-            if(head=='{'.code)memberApproval(context,uri,::current)else null
+            if(head=='{'.code)memberApproval(context,uri,::current,E2eeMembershipAtomicPreview.MAX_LIBRARY_REQUEST_BYTES)else null
         }
         if(json!=null){val preview=controller.inspectPrivateTemplateLibraryRequest(json,::current);current();libraryView=preview}
         else{val result=controller.importPrivateMembershipReviewFile(uri);current();NativeMembershipUiState.showOwner(account.ownerId,language,result.getString("fingerprint"))}
@@ -285,20 +291,37 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
         OutlinedButton({picker.launch(arrayOf("application/octet-stream","application/json"))},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("importReview"))};if(busy)UntranslatedText(c.getString("busy"));if(error.isNotEmpty())UntranslatedText(error,color=MaterialTheme.colorScheme.error)
         libraryView?.let{preview->
             UntranslatedText(translateGenesisText(context,"Шаблоны",language),style=MaterialTheme.typography.titleSmall)
-            for(label in listOf("templateId","scopeId","fingerprint"))UntranslatedText(preview.getString(label),
+            for(label in listOf("scopeId","fingerprint"))UntranslatedText(preview.getString(label),
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
-            val count=java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag(language)).format(preview.getInt("auditCount"))
-            UntranslatedText(c.getString("history")+" · "+count)
-            UntranslatedText(c.getString("recipients"),style=MaterialTheme.typography.titleSmall)
-            for(item in memberRows(preview.getJSONArray("roles"))){
-                val role=if(item.isNull("role"))c.getString("noAccess")else roles.getString(item.getString("role"))
-                UntranslatedText(role+" · "+item.getString("userId")+" · "+item.getString("deviceId"),
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
+            val contributions=preview.optJSONArray("contributions")
+            val templates=preview.getJSONArray("templates")
+            val number=java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag(language))
+            if(templates.length()>1){
+                Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    OutlinedButton({libraryTemplateIndex=(libraryTemplateIndex-1).coerceAtLeast(0)},enabled=!busy&&libraryTemplateIndex>0,modifier=Modifier.heightIn(min=48.dp)){
+                        UntranslatedText(c.getString("previous"))
+                    }
+                    UntranslatedText("${number.format(libraryTemplateIndex+1)} / ${number.format(templates.length())}")
+                    OutlinedButton({libraryTemplateIndex=(libraryTemplateIndex+1).coerceAtMost(templates.length()-1)},enabled=!busy&&libraryTemplateIndex+1<templates.length(),modifier=Modifier.heightIn(min=48.dp)){
+                        UntranslatedText(c.getString("next"))
+                    }
+                }
             }
-            val contribution=preview.optJSONObject("contribution")
-            if(contribution!=null){
-                OutlinedButton({current();libraryExport=contribution;libraryPicker.launch("genesis-template.genesis-library-successors")},
-                    enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
+            templates.optJSONObject(libraryTemplateIndex)?.let{template->
+                UntranslatedText(template.getString("templateId"),
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
+                val count=number.format(template.getInt("auditCount"))
+                UntranslatedText(c.getString("history")+" · "+count)
+                UntranslatedText(c.getString("recipients"),style=MaterialTheme.typography.titleSmall)
+                for(item in memberRows(template.getJSONArray("roles"))){
+                    val role=if(item.isNull("role"))c.getString("noAccess")else roles.getString(item.getString("role"))
+                    UntranslatedText(role+" · "+item.getString("userId")+" · "+item.getString("deviceId"),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
+                }
+                contributions?.optJSONObject(libraryTemplateIndex)?.let{entry->
+                    OutlinedButton({current();libraryExport=entry;libraryPicker.launch("genesis-template-${libraryTemplateIndex+1}.genesis-library-successors")},
+                        enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
+                }
             }
             val ownerFingerprint=preview.opt("ownerFingerprint") as? String
             ownerFingerprint?.let{UntranslatedText(it,Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)}
@@ -306,7 +329,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
             if(scopeApproval!=null){
                 OutlinedButton({current();libraryExport=scopeApproval;libraryPicker.launch("genesis-template.genesis-template-approval")},
                     enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("exportApproval"))}
-            }else if(contribution==null||ownerFingerprint!=null){
+            }else if(contributions==null||ownerFingerprint!=null){
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(libraryAck,enabled=!busy,role=Role.Checkbox,onValueChange={libraryAck=it})){
                     Checkbox(libraryAck,onCheckedChange=null,enabled=!busy)
                     UntranslatedText(c.getString("ack"),Modifier.weight(1f).padding(8.dp))

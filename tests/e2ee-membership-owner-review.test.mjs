@@ -6,6 +6,7 @@ import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwn
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
 import {combineMembershipTemplateScopeApprovals,membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
 import {membershipAtomicDigest} from '../app/e2ee/membership-atomic-contract.ts';
+import {templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
@@ -30,6 +31,7 @@ test('a returned library file must cover exactly the predecessors in its retaine
 });
 test('a protected scope approval signs only the displayed complete review for its own scope',async()=>{
  const {review,originals,proofs,uploads,products}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+ review.rosterChangesHash=templateRosterChangesDigest(review.templatePlans);
  const verified=await prepareMembershipTemplateOwnerReview(review,originals,proofs,products,uploads,()=>assert.fail('The fixture has no head to read'));
  const target={scopeId:'project:library',reviewFingerprint:verified.fingerprint},seen=[];
  const open=anchor=>{
@@ -43,6 +45,10 @@ test('a protected scope approval signs only the displayed complete review for it
  await assert.rejects(approve(target,'owner-library',null),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  await assert.rejects(approve({...target,reviewFingerprint:review.planHash},'owner-library',verified),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  await assert.rejects(approve(target,'owner-source',verified),/E2EE_OWNER_REQUIRED/);
+ await assert.rejects(prepareMembershipTemplateScopeApproval({...review,rosterChangesHash:membershipAtomicDigest('unseen-template')},
+  verified,target,'owner-library',open,async()=>{},()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const unrelated={...review,planHash:membershipAtomicDigest('different-plan')};
+ await assert.rejects(prepareMembershipTemplateScopeApproval(unrelated,verified,target,'owner-library',open,async()=>{},()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  assert.deepEqual(seen,[]);
  const result=await approve(target,'owner-library',verified);
  assert.deepEqual(result.publications,[{publication:true}]);assert.deepEqual(result.consent,{consent:true});
@@ -55,6 +61,7 @@ test('a protected scope approval signs only the displayed complete review for it
 
 test('the initiator reopens exact protected template imports and verifies signed scope approval coverage',async t=>{
  const {review,originals,proofs,uploads,products}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+ review.rosterChangesHash=templateRosterChangesDigest(review.templatePlans);
  const verified=await prepareMembershipTemplateOwnerReview(review,originals,proofs,products,uploads,()=>assert.fail('The fixture has no head to read'));
  const directories=new Map(),files=[];
  for(const anchor of review.templatePlans[0].directories){
@@ -75,6 +82,8 @@ test('the initiator reopens exact protected template imports and verifies signed
  }
  const [library,source]=files;
  const combine=input=>combineMembershipTemplateScopeApprovals(review,verified,input,directories,()=>{});
+ const replacedPlan={...review,templatePlans:review.templatePlans.map(row=>({...row,revision:row.revision+1}))};
+ await assert.rejects(combineMembershipTemplateScopeApprovals(replacedPlan,verified,[],directories,()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  const partial=await combine([library,library]);
  assert.equal(partial.acceptedApprovals.length,1);
  assert.equal(partial.requiredScopeCount,2);

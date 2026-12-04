@@ -165,7 +165,15 @@ internal object E2eeMembershipAtomicReview {
         }
         return excluded
     }
-    data class TemplateOwnerReview(val fingerprint:String,val pages:JSONArray)
+    class TemplateOwnerReview(val fingerprint:String,val pages:JSONArray,private val reviewBinding:String) {
+        fun requireBinding(review:JSONObject,templates:JSONArray){
+            if(reviewBinding!=templateOwnerReviewBinding(review,templates))invalid()
+        }
+    }
+
+    private fun templateOwnerReviewBinding(review:JSONObject,templates:JSONArray)=digest(
+        JSONObject().put("intentId",review.get("intentId")).put("planHash",review.get("planHash"))
+            .put("rosterChangesHash",review.get("rosterChangesHash")).put("templates",JSONArray(rows(templates).map{digest(it)})))
 
     /** A recipient rotation may only replace the authenticated manifest reference. */
     fun templateBodyFingerprint(body:JSONObject):String {
@@ -273,7 +281,8 @@ internal object E2eeMembershipAtomicReview {
         if(replacements.isNotEmpty()||writes.isNotEmpty()||audits.isNotEmpty()||uploaded.isNotEmpty())invalid()
         val fingerprint=digest(JSONObject().put("format","genesis-membership-template-owner-review-v1").put("intentId",intent)
             .put("planHash",planHash).put("rosterChangesHash",rosterChangesHash).put("plans",plans))
-        return TemplateOwnerReview(fingerprint,E2eeMembershipAtomicContract.pages("template-replacements",staged))
+        return TemplateOwnerReview(fingerprint,E2eeMembershipAtomicContract.pages("template-replacements",staged),
+            templateOwnerReviewBinding(review,review.getJSONArray("templatePlans")))
     }
     fun templateOwnerReviewFingerprint(review:JSONObject,originals:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
         openProduct:(String)->E2eeSharedProduct):String =
@@ -290,6 +299,7 @@ internal object E2eeMembershipAtomicReview {
     /** A prefix of the owner's returned signatures cannot be staged. */
     fun combineTemplateScopeApprovals(review:JSONObject,verified:TemplateOwnerReview,input:JSONArray,
         directories:Map<String,E2eeDirectory.Verified>,current:()->Unit):JSONObject {
+        verified.requireBinding(review,review.getJSONArray("templatePlans"))
         val reviewFingerprint=verified.fingerprint
         val binding=E2eeMembershipAtomicContract.templateConsentPayload(JSONObject().put("intentId",review.get("intentId"))
             .put("planHash",review.get("planHash")).put("rosterChangesHash",review.get("rosterChangesHash"))

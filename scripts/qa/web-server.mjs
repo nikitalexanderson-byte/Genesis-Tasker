@@ -21,7 +21,12 @@ export async function startWebServer({ port = 4380, apiPort = 4381, directory = 
         response.writeHead(incoming.statusCode, incoming.headers);
         incoming.pipe(response);
       });
-      upstream.on('error', () => { response.writeHead(502); response.end('Isolated API unavailable'); });
+      upstream.on('error', () => {
+        if (response.destroyed || response.writableEnded) return;
+        if (response.headersSent) { response.destroy(); return; }
+        response.writeHead(502);
+        response.end('Isolated API unavailable');
+      });
       request.pipe(upstream);
       return;
     }

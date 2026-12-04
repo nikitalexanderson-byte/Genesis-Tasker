@@ -73,6 +73,12 @@ class E2eeScopeClientTest {
         }
         val (library,source)=files
         fun combine(vararg input:JSONObject)=E2eeMembershipAtomicReview.combineTemplateScopeApprovals(review,prepared,JSONArray(input.toList()),directories){}
+        val replacedPlan=JSONObject(review.toString())
+        val templatePlan=replacedPlan.getJSONArray("templatePlans").getJSONObject(0)
+        templatePlan.put("revision",templatePlan.getLong("revision")+1)
+        reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){
+            E2eeMembershipAtomicReview.combineTemplateScopeApprovals(replacedPlan,prepared,JSONArray(),directories){}
+        }
         val partial=combine(library,library)
         assertEquals(1,partial.getJSONArray("acceptedApprovals").length())
         assertEquals(2,partial.getInt("requiredScopeCount"))
