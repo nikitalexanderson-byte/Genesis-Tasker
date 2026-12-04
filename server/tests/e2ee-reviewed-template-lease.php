@@ -101,6 +101,7 @@ echo "PASS reviewed template source, signed staging lease, stale directory and d
 
 // Model an active protected library to exercise membership after a future cutover.
 require_once dirname(__DIR__).'/src/e2ee-membership.php';
+require_once dirname(__DIR__).'/src/e2ee-membership-atomic-apply.php';
 $recipient='reviewed-template-recipient';
 $recipientDevice='recipient-template-device';
 $db->prepare("INSERT INTO users(id,google_sub,email,display_name,subscription_plan,subscription_valid_until,shared_projects_enabled,created_at,updated_at)
@@ -126,6 +127,9 @@ foreach([$libraryScope,$foreignScope] as $sharedScope){
         $recipientKeys['receivingKey'],genesisE2eeJson(storeCapsule($recipientKeys)),$now]);
 }
 $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$libraryScope]);
+$db->prepare("INSERT INTO e2ee_product_entities(scope_id,generation,entity_id,kind,revision,domain,object_id,payload_hash,parent_id,author_id,metadata_json,updated_at)
+    VALUES(?,1,?,'template',1,'shared-project',?,?,?,?,?,?)")
+    ->execute([$libraryScope,'template:'.$template,$shadow['objectId'],$receipt['payloadHash'],'project:'.$library,$owner,'{"protocol":1}',$now]);
 genesisBeginWriteTransaction($db);
 try {
     genesisE2eeApplyAclRows($db,genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,['role'=>'commenter'])])['rows']);
@@ -144,6 +148,23 @@ try {
     storeCheck(genesisE2eeTemplateRostersForResources($db,[],[$space])===$rosters);
     storeCheck(genesisE2eeTemplateRostersForResources($db,[$foreign,$library],[$space])===$rosters);
     storeCheck(genesisE2eeTemplateRostersForResources($db,['unrelated-project'],['unrelated-space'])===[]);
+    $currentScopes=[$foreignScope=>genesisE2eeScope($owner,$foreignScope),$libraryScope=>genesisE2eeScope($owner,$libraryScope)];
+    $plan=genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,0);
+    $plans=$plan['templatePlans'];
+    storeCheck($plan['next']===null && count($plans)===1);
+    storeCheck($plans[0]['templateId']===$template && $plans[0]['libraryScopeId']===$libraryScope &&
+        $plans[0]['revision']===1 && $plans[0]['payloadHash']===$receipt['payloadHash']);
+    storeCheck($plans[0]['priorRosterHash']===$rosters[$template] &&
+        $plans[0]['nextRosterHash']===genesisE2eeTemplateRosterFingerprint($template,$libraryScope,[['deviceId'=>'device-a','userId'=>$owner]+$public($device)]));
+    storeCheck(array_column($plans[0]['directories'],'scopeId')===[$libraryScope,$foreignScope]);
+    foreach($plans[0]['directories'] as $directory){
+        $state=$currentScopes[$directory['scopeId']];
+        storeCheck($directory['ownerId']===$state['owner_id'] && $directory['checkpointHash']===$state['checkpoint_hash'] &&
+            $directory['directoryRevision']===(int)$state['directory_revision']);
+    }
+    storeCheck(genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1)===['templatePlans'=>[],'next'=>null]);
+    storeReject(fn()=>genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,2),'E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);
     storeReject(fn()=>genesisE2eeApplyAclRows($db,$remove),'E2EE_TEMPLATE_REKEY_REQUIRED');
     storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);
     storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',

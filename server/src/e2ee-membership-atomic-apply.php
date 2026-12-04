@@ -65,12 +65,22 @@ function genesisMembershipAtomicPreflight(PDO $db,string $actor,array $plan):arr
  * review pages, and always roll back. This never grants access or rotates keys. */
 function genesisMembershipAtomicPreview(string $actor,array $input):array
 {
-    genesisE2eeExactFields($input,['intentId','planHash','after','authorization']);$intent=genesisE2eeIdentifier($input['intentId']);$hash=$input['planHash'];genesisE2eeDecode($hash,32);$after=genesisMembershipAtomicInteger($input['after']);
-    if($after>5001)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');$db=genesisDb();genesisBeginWriteTransaction($db);
+    $templateReview=array_key_exists('templateReview',$input);
+    genesisE2eeExactFields($input,['intentId','planHash','after','authorization',...($templateReview?['templateReview']:[])]);
+    $intent=genesisE2eeIdentifier($input['intentId']);$hash=$input['planHash'];genesisE2eeDecode($hash,32);$after=genesisMembershipAtomicInteger($input['after']);
+    if($after>($templateReview?10000:5001)||$templateReview&&$input['templateReview']!==true)
+        throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    $payload=['intentId'=>$intent,'planHash'=>$hash,'after'=>$after]+($templateReview?['templateReview'=>true]:[]);
+    $db=genesisDb();genesisBeginWriteTransaction($db);
     try{
-        $authorized=genesisMembershipAtomicAuthorization($db,$actor,$input['authorization'],'membership-atomic-preview',['intentId'=>$intent,'planHash'=>$hash,'after'=>$after]);
+        $authorized=genesisMembershipAtomicAuthorization($db,$actor,$input['authorization'],'membership-atomic-preview',$payload);
         genesisMembershipAtomicNotCancelled($db,$actor,$intent);$stored=genesisMembershipAtomicStoredPlan($db,$actor,$intent,$hash,$authorized['scope']['scope_id']);
         if($stored['state']!=='staged')throw new DomainException('E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED');$plan=genesisMembershipAtomicPlan(json_decode($stored['manifest_json'],true,64,JSON_THROW_ON_ERROR));
+        if($templateReview){
+            $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);
+            return ['intentId'=>$intent,'planHash'=>$hash,'changeHash'=>genesisMembershipAtomicChangeHash($plan)]
+                +genesisMembershipAtomicPreviewTemplates($db,$actor,$prepared['aclRows'],$after);
+        }
         if($after>count($plan['scopeIds']))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
         $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);genesisE2eeApplyAclRows($db,$prepared['aclRows']);$plans=[];$next=null;
         for($at=$after;$at<count($plan['scopeIds'])&&count($plans)<200;$at++){
@@ -88,6 +98,45 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
         return ['intentId'=>$intent,'planHash'=>$hash,'changeHash'=>genesisMembershipAtomicChangeHash($plan),'scopePlans'=>$plans,'next'=>$next];
     }finally{if($db->inTransaction())$db->rollBack();}
 }
+
+/** Template dependencies can require consent from owners outside the normal
+ * rotation set. Expose technical coordinates only for sources the caller can
+ * already read, after the simulated ACL has been rolled back. */
+function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $aclRows,int $after):array
+{
+    $changes=genesisE2eeApplyAclRows($db,$aclRows,previewTemplateChanges:true);
+    if($after>count($changes))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    $plans=[];
+    foreach(array_slice($changes,$after,50,true) as $templateId=>$rosters){
+        $id=(string)$templateId;
+        $template=genesisE2eeRow($db,'SELECT project_id FROM shared_templates WHERE id=?',[$id]);
+        if(!$template)throw new DomainException('E2EE_MEMBERSHIP_STALE');
+        $libraryId=$template['project_id'];
+        $lineage=genesisE2eeAuthorizedTemplateSources($db,$actor,$libraryId,[$id])[0];
+        $projects=array_values(array_unique([$libraryId,...$lineage['sourceProjectIds']]));
+        sort($projects,SORT_STRING);
+        $directories=[];$library=null;
+        foreach($projects as $projectId){
+            $scope=genesisE2eeRow($db,"SELECT * FROM e2ee_scopes WHERE kind='project' AND resource_id=? AND state IN ('active','retirement')",[$projectId]);
+            if(!$scope)throw new DomainException('E2EE_SHARED_TRANSITION_REQUIRED');
+            $directories[]=['projectId'=>$projectId,'scopeId'=>$scope['scope_id'],'ownerId'=>$scope['owner_id'],
+                'generation'=>(int)$scope['generation'],'directoryRevision'=>(int)$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash']];
+            if($projectId===$libraryId)$library=$scope;
+        }
+        $head=genesisE2eeProductRow($db,$library,'template:'.$id);
+        if(!$head||$head['kind']!=='template')throw new DomainException('E2EE_PRODUCT_ENTITY_MISSING');
+        $plans[]=['templateId'=>$id,'libraryScopeId'=>$library['scope_id'],'revision'=>(int)$head['revision'],
+            'payloadHash'=>$head['payload_hash'],'priorRosterHash'=>$rosters['before'],'nextRosterHash'=>$rosters['after'],'directories'=>$directories];
+        if(strlen(genesisE2eeCanonical($plans))>512*1024){
+            array_pop($plans);
+            if(!$plans)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');
+            break;
+        }
+    }
+    $next=$after+count($plans);
+    return ['templatePlans'=>$plans,'next'=>$next<count($changes)?$next:null];
+}
+
 function genesisMembershipAtomicPacket(PDO $db,array $scope,array $packet,string $action,string $changeHash):array
 {
     genesisE2eeExactFields($packet,['command','signature']);$command=genesisE2eeCommand($packet['command']);

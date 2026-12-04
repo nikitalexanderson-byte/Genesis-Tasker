@@ -118,6 +118,13 @@ storeCheck(atomicSnapshot()===$baseline);
 // Preview changes ACL only within a writer which always rolls back.
 $invalid=atomicPlan('atomic-late-rotation-invalid');$preview=atomicStage($invalid);
 storeCheck(count($preview['scopePlans'])===3&&$preview['next']===null);storeCheck(atomicSnapshot()===$baseline);
+$payload=['intentId'=>$invalid['plan']['intentId'],'planHash'=>$invalid['planHash'],'after'=>0,'templateReview'=>true];
+$templatePreview=genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]);
+storeCheck($templatePreview===['intentId'=>$payload['intentId'],'planHash'=>$payload['planHash'],
+    'changeHash'=>$invalid['changeHash'],'templatePlans'=>[],'next'=>null]);
+$unsignedMode=array_diff_key($payload,['templateReview'=>true]);
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$unsignedMode)]),'E2EE_CONTEXT_MISMATCH');
+storeCheck(atomicSnapshot()===$baseline);
 $invalidCommit=atomicSeal($invalid,atomicPackets($invalid,$preview,true));
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$invalidCommit,$session),'E2EE_INVALID_ENVELOPE');
 storeCheck(atomicSnapshot()===$baseline);
