@@ -15,6 +15,9 @@ internal object E2eeProtectedTemplateRecord {
     private const val REFERENCE = "genesis-protected-shared-template-ref-v1"
     private const val REKEYED_REFERENCE = "genesis-protected-shared-template-ref-v2"
 
+    fun isReference(value:Any?):Boolean =
+        value is JSONObject && value.opt("format") in setOf(REFERENCE, REKEYED_REFERENCE)
+
     class Sealed(val reference: JSONObject, val bytes: ByteArray) {
         override fun toString() = "E2eeProtectedTemplateRecord.Sealed([redacted])"
     }

@@ -36,7 +36,7 @@ export function sharedRecordKey(kind:ProductKind,row:SharedContentRecord){
  if(kind==='trash')return sharedEntityId(kind,`${row.kind}:${row.object_id}`);
  const raw=row.id??row.project_id??row.task_id;if(typeof raw!=='string'&&typeof raw!=='number')invalid();return sharedEntityId(kind,raw);
 }
-function record(table:string,input:unknown,binding:SharedDomainBinding):SharedContentRecord{
+function record(table:string,input:unknown,binding:SharedDomainBinding,productRevision?:number):SharedContentRecord{
  object(input);const spec=catalogue.tables.find(row=>row.table===table);if(!spec)invalid();
  const file=['shared_task_attachments','shared_task_images'].includes(table),fields=file?[...spec.columns.filter(name=>!['ciphertext','filename_ciphertext'].includes(name)),'file']:spec.columns;
  exactKeys(input,fields);
@@ -87,7 +87,8 @@ function record(table:string,input:unknown,binding:SharedDomainBinding):SharedCo
  if(table==='shared_templates'){
   const stored=json(input.manifest_json);
   if(isProtectedTemplateRecord(stored)){
-   protectedTemplateReference(stored);
+   const reference=protectedTemplateReference(stored);
+   if(productRevision!==undefined&&(reference.revision??1)!==productRevision)throw new Error('E2EE_SHARED_HEADER_MISMATCH');
    if(input.title!==''||input.source_notices_json!=='[]'||!['task','project'].includes(String(input.kind)))invalid();
   }else{
    const manifest=validateSharedTemplateManifest(stored);
@@ -137,7 +138,7 @@ export function validateSharedRecordBody(binding:SharedDomainBinding,kind:Produc
  if(input.format!=='genesis-shared-record-v1'||input.kind!==kind||input.scopeId!==binding.scopeId||input.scopeKind!==binding.kind||input.resourceId!==binding.resourceId||!['live','history-only'].includes(String(input.execution)))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
  const roots=contract.roots[kind],related=contract.related[kind];if(contract.protocol!==1||!roots||!related||!roots.includes(input.table as never)||contract.historyOnlyKinds.includes(kind)&&input.execution!=='history-only')invalid();
  const source=catalogue.paths.filter(path=>path.scope===binding.kind).flatMap(path=>path.server);if(!source.includes(input.table as string))invalid();
- const row=record(input.table as string,input.record,binding);object(input.related);if(Object.keys(input.related).some(name=>!related.includes(name as never)))invalid();
+ const row=record(input.table as string,input.record,binding,header?.revision);object(input.related);if(Object.keys(input.related).some(name=>!related.includes(name as never)))invalid();
  const children:Record<string,SharedContentRecord[]>={};for(const [table,values]of Object.entries(input.related)){if(!Array.isArray(values)||values.length>10000)invalid();children[table]=values.map(value=>{
   const child=record(table,value,binding),key=kind==='comment'?'comment_id':kind==='project'?'project_id':'task_id';if(child[key]!==row.id)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');return child;});}
  const body={...input,record:row,related:children} as SharedRecordBody;

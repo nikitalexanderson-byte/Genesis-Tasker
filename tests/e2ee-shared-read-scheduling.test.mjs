@@ -333,6 +333,20 @@ test('an encrypted workspace template library keeps its response contract and re
   return[{title:'Batch title',manifest,notices:[]}];
  };
  assert.equal((await fixture.model.request('GET','templates/restricted')).template.title,'Batch title');
+ fixture.ports.versions=async()=>[...await originalVersions(),{...restricted,revision:2}];
+ await assert.rejects(fixture.model.request('GET','templates/restricted'),/E2EE_SHARED_HEADER_MISMATCH/);
+ const updatedReference={...encoded,format:'genesis-protected-shared-template-ref-v2',revision:2};
+ const updated=structuredClone({...restricted,revision:2});
+ updated.body.record.manifest_json=JSON.stringify(updatedReference);
+ fixture.ports.versions=async()=>[...await originalVersions(),updated];
+ const originalBatch=fixture.ports.openProtectedTemplates;
+ fixture.ports.openProtectedTemplates=async(entries)=>{
+  assert.deepEqual(entries,[{templateId:'restricted',revision:2,record:updatedReference}]);
+  return[{title:'Updated template',manifest,notices:[]}];
+ };
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.title,'Updated template');
+ fixture.ports.openProtectedTemplates=originalBatch;
+ fixture.ports.versions=async()=>[...await originalVersions(),restricted];
  await assert.rejects(fixture.model.request('PATCH','templates/restricted',{expectedRevision:1,title:'New title'}),
   /E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
  fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:['restricted']});
