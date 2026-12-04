@@ -175,6 +175,8 @@ try {
 $receipt=genesisMembershipAtomicCommit($owner,$commit,$session);
 storeCheck($receipt['changeHash']===$value['changeHash']);
 $afterPublication=atomicSnapshot();
+storeReject(fn()=>genesisMembershipAtomicPreview($libraryOwner,$libraryOwnerRequest),'E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED');
+storeCheck(atomicSnapshot()===$afterPublication);
 $receiptPayload=array_diff_key($commit,['authorization'=>true]);
 $receiptRead=$receiptPayload+['authorization'=>atomicAuth('membership-atomic-receipt',$receiptPayload)];
 storeCheck(genesisMembershipAtomicReceipt($owner,$receiptRead)===$receipt);
