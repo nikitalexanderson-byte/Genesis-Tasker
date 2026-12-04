@@ -5,7 +5,7 @@ import {PrivateReviewModal} from './PrivateReviewModal';
 import copy from '../contracts/e2ee/membership-review-copy-v2.json';
 import rolesCopy from '../contracts/e2ee/device-access-copy-v1.json';
 import projectCopy from '../contracts/e2ee/project-creation-copy-v1.json';
-import {isLanguage} from './i18n';
+import {isLanguage,translateText} from './i18n';
 import {PermissionChecks} from './SharedSpaceForm';
 import {useDialogAccessibility} from './use-dialog-accessibility';
 import {holdPrivateEditorFence} from './private-ui-fence';
@@ -15,7 +15,8 @@ import {privateMembershipUi,subscribePrivateMembershipUi,closePrivateMembershipU
 import {loadCurrentPrivateMembershipOperation,previewCurrentPrivateMembershipOperation,confirmCurrentPrivateMembershipOperation,composeCurrentPrivateMembershipOperation,pendingCurrentPrivateAtomicOwnerReviews,
  reviewCurrentPrivateAtomicOwners,approveCurrentPrivateAtomicOwner,acceptCurrentPrivateAtomicOwnerApproval,exportCurrentPrivateAtomicOwnerApproval,prepareCurrentPrivateMembershipPackets,
  describeCurrentPrivateAtomicMembership,confirmCurrentPrivateAtomicMembership,submitCurrentPrivateAtomicMembership,reconcileCurrentPrivateAtomicMembership,cancelCurrentPrivateMembershipOperation,resolveCurrentPrivateMembershipOperation,
-  describeCurrentPrivateMembershipScope,exportCurrentPrivateMembershipReviewFile,importCurrentPrivateMembershipReviewFile,completedCurrentPrivateMembershipOperation} from './cloud-sync';
+  describeCurrentPrivateMembershipScope,exportCurrentPrivateMembershipReviewFile,importCurrentPrivateMembershipReviewFile,completedCurrentPrivateMembershipOperation,
+  prepareCurrentPrivateTemplateMembershipReview} from './cloud-sync';
 import {readCurrentPrivateAtomicOwnerPart} from './cloud-sync';
 import type {MembershipAtomicOwnerApproval} from './e2ee/membership-atomic-review';
 import type {MembershipAtomicOperationHeader} from './e2ee/membership-atomic-contract';
@@ -26,6 +27,7 @@ type Draft=Awaited<ReturnType<typeof loadCurrentPrivateMembershipOperation>>;
 type Review=Awaited<ReturnType<typeof reviewCurrentPrivateAtomicOwners>>;
 type ScopeDetail=Awaited<ReturnType<typeof describeCurrentPrivateMembershipScope>>;
 type Final=Awaited<ReturnType<typeof describeCurrentPrivateAtomicMembership>>;
+type ProtectedReview=Awaited<ReturnType<typeof prepareCurrentPrivateTemplateMembershipReview>>;
 function download(name:string,parts:BlobPart[],type='application/octet-stream'){
  const url=URL.createObjectURL(new Blob(parts,{type})),link=document.createElement('a');link.href=url;link.download=name;link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -37,6 +39,8 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  const [desiredPermissions,setDesiredPermissions]=useState<MembershipPermissions|null>(null);
   const [ownerGrants,setOwnerGrants]=useState<Extract<MembershipOperation,{kind:'project-grants'}>['grants']>([]),[grantPage,setGrantPage]=useState(0);
  const [scopeIndex,setScopeIndex]=useState(0),[detail,setDetail]=useState<ScopeDetail|null>(null),[final,setFinal]=useState<Final|null>(null),[ack,setAck]=useState(false),[finalAck,setFinalAck]=useState(false),[cancelAck,setCancelAck]=useState(false);
+ const [protectedReview,setProtectedReview]=useState<ProtectedReview|null>(null);
+ const [templateIndex,setTemplateIndex]=useState(0);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),alive=useRef(true),lock=useRef(false),version=useRef(0);
  const current=()=>{requirePrivateAccount(state.ownerId).requireOpen();if(!alive.current||privateMembershipUi()?.id!==state.id||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};
  const close=()=>{if(!lock.current)closePrivateMembershipUi(state.id);},dialogRef=useDialogAccessibility<HTMLDivElement>(close);
@@ -71,7 +75,16 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  const name=(id:string)=>detail?.members.find(row=>row.userId===id)?.displayName||id;
   const finish=async()=>{const result=await completedCurrentPrivateMembershipOperation(state.intentId!);current();if(!result)throw new Error('E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED');completePrivateMembershipUi(state.id,result);};
  const build=async()=>{if(!draft)return;if(!draft.review){const saved=await confirmCurrentPrivateMembershipOperation(draft.intentId,draft.proposal!.fingerprint);current();setDraft(saved);}
-   const result=await composeCurrentPrivateMembershipOperation(draft.intentId);current();if(result.state==='unchanged'){setMessage(c.unchanged);await finish();return;}await loadOwners(result.fingerprint);
+   const result=await composeCurrentPrivateMembershipOperation(draft.intentId,current);current();
+   if(result.state==='unchanged'){setMessage(c.unchanged);await finish();return;}
+   if(result.state==='protected-templates'){setProtectedReview(result.view);setAck(false);return;}
+   await loadOwners(result.fingerprint);
+ };
+ const prepareTemplates=async()=>{
+  if(!protectedReview?.preparationFingerprint)return;
+  setAck(false);
+  const prepared=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint,current);current();
+  setProtectedReview(prepared);
  };
  const saveReview=async()=>{
   type Writer={write:(bytes:Uint8Array)=>Promise<void>;close:()=>Promise<void>;abort:()=>Promise<void>};
@@ -82,6 +95,8 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  };
  const importApproval=async(file:File)=>{if(file.size<1||file.size>2*1024*1024)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');const approval=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',2*1024*1024) as MembershipAtomicOwnerApproval;current();await acceptCurrentPrivateAtomicOwnerApproval(fingerprint,approval);current();setMessage(c.approvalSaved);};
  const displayFingerprint=(value:string)=><code className="private-membership-code" dir="ltr">{value}</code>;
+ const selectedTemplate=protectedReview?.templatePlans[templateIndex],protectedScope=protectedReview?.scopePlans[scopeIndex];
+ const formatCount=new Intl.NumberFormat(language);
  return <PrivateReviewModal titleId={titleId} className="private-membership-gate" onRequestClose={close}><div ref={dialogRef} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog private-membership-dialog" tabIndex={-1}>
   <header className="workspace-recovery-heading"><h2 id={titleId}>{c.title}</h2><p>{c.notice}</p></header>
   {operation?<section aria-label={c.review}><h3>{c.actions[operation.kind]}</h3>{detail?.title?<p>{detail.title}</p>:null}
@@ -95,12 +110,40 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
    {draft?.proposal?<dl><div><dt>{c.scopes}</dt><dd>{new Intl.NumberFormat(language).format(draft.proposal.plan.scopeIds.length)}</dd></div><div><dt>{c.changes}</dt><dd>{new Intl.NumberFormat(language).format(draft.proposal.plan.changes.length)}</dd></div></dl>:null}
    {effects?<dl><div><dt>{c.taskAssignments}</dt><dd>{new Intl.NumberFormat(language).format(effects.tasks)}</dd></div><div><dt>{c.categories}</dt><dd>{new Intl.NumberFormat(language).format(effects.categories)}</dd></div><div><dt>{c.events}</dt><dd>{new Intl.NumberFormat(language).format(effects.events)}</dd></div></dl>:null}
   </section>:null}
-  {!review&&!final&&draft&&!draft.cancelled?<>
+  {!review&&!final&&!protectedReview&&draft&&!draft.cancelled?<>
    {choices.length>1?<ul className="private-membership-choices">{choices.map(row=><li key={row.fingerprint}><button type="button" disabled={busy} onClick={()=>void run(()=>loadOwners(row.fingerprint))}>{displayFingerprint(row.fingerprint)}</button></li>)}</ul>:null}
    <label className="backup-check"><input type="checkbox" checked={ack} disabled={busy||!draft.proposal} onChange={event=>setAck(event.target.checked)}/>{c.planAck}</label>
    <button type="button" className="primary-button" disabled={busy||!ack||!draft.proposal} onClick={()=>void run(build)}>{draft.started?c.prepare:c.confirm}</button>
    {error&&!draft.proposal&&!draft.started?<button type="button" disabled={busy} onClick={()=>void run(load)}>{c.review}</button>:null}
   </>:null}
+  {protectedReview&&!final?<section aria-label={translateText('Шаблоны',language)}>
+   <h3>{translateText('Шаблоны',language)} · {formatCount.format(protectedReview.templatePlans.length)}</h3>
+   {protectedReview.preparationFingerprint?displayFingerprint(protectedReview.preparationFingerprint):null}
+   {selectedTemplate?<>
+    {displayFingerprint(selectedTemplate.templateId)}
+    {displayFingerprint(selectedTemplate.libraryScopeId)}
+    {protectedReview.templatePlans.length>1?<nav className="workspace-recovery-actions" aria-label={translateText('Шаблоны',language)}>
+     <button type="button" disabled={busy||templateIndex===0} onClick={()=>setTemplateIndex(templateIndex-1)}>{c.previous}</button>
+     <span>{formatCount.format(templateIndex+1)} / {formatCount.format(protectedReview.templatePlans.length)}</span>
+     <button type="button" disabled={busy||templateIndex+1>=protectedReview.templatePlans.length} onClick={()=>setTemplateIndex(templateIndex+1)}>{c.next}</button>
+    </nav>:null}
+   </>:null}
+   {protectedScope?<details><summary>{c.recipients}</summary>{displayFingerprint(protectedScope.scopeId)}
+    <ul className="private-membership-roster">{protectedScope.roles.map(row=><li key={row.deviceId}><strong>{roleName(row.role)}</strong><small>{displayFingerprint(row.userId)}{displayFingerprint(row.deviceId)}</small></li>)}</ul>
+    {protectedReview.scopePlans.length>1?<nav className="workspace-recovery-actions" aria-label={c.scopes}>
+     <button type="button" disabled={busy||scopeIndex===0} onClick={()=>setScopeIndex(scopeIndex-1)}>{c.previous}</button>
+     <span>{formatCount.format(scopeIndex+1)} / {formatCount.format(protectedReview.scopePlans.length)}</span>
+     <button type="button" disabled={busy||scopeIndex+1>=protectedReview.scopePlans.length} onClick={()=>setScopeIndex(scopeIndex+1)}>{c.next}</button>
+    </nav>:null}
+   </details>:null}
+   {'prepared'in protectedReview&&protectedReview.prepared?<>
+    {protectedReview.prepared.ownerReview?displayFingerprint(protectedReview.prepared.ownerReview.fingerprint):null}
+    <p role="status">{c.awaiting}</p>
+   </>:<>
+    <label className="backup-check"><input type="checkbox" checked={ack} disabled={busy} onChange={event=>setAck(event.target.checked)}/>{c.ack}</label>
+    <button type="button" className="primary-button" disabled={busy||!ack||!protectedReview.preparationFingerprint} onClick={()=>void run(prepareTemplates)}>{c.prepare}</button>
+   </>}
+  </section>:null}
   {review&&scope&&!final?<section aria-label={c.owners}><h3>{c.owners}</h3>{detail?.title?<h4>{detail.title}</h4>:<h4>{c.scopes}</h4>}{displayFingerprint(scope.scopeId)}
    <p>{name(scope.ownerId)}{name(scope.ownerId)!==scope.ownerId?<small>{displayFingerprint(scope.ownerId)}</small>:null}</p>
    <details><summary>{c.review}</summary>{displayFingerprint(fingerprint)}</details>

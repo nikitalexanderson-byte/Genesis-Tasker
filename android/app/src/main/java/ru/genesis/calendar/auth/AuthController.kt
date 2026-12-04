@@ -498,8 +498,8 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         current();ru.genesis.calendar.security.E2eeRetiredDeviceContent.open(app,ownerId,slot,::current).use{reader->val payload=reader.capture(ru.genesis.calendar.security.E2eePrivatePaths.load(app));current();ru.genesis.calendar.security.PrivateBackupHandoff.prepareRetiredExport(app,ownerId,reader.deviceId,payload,recovery,::current);current()}
     }
     private class AtomicMembershipSession(val product:ru.genesis.calendar.security.E2eeMembershipProduct,val review:ru.genesis.calendar.security.E2eeMembershipOwnerReview,val atomic:ru.genesis.calendar.security.E2eeMembershipAtomicApply,val atomicOwnerReview:ru.genesis.calendar.security.E2eeMembershipAtomicOwnerReviews,val stager:ru.genesis.calendar.security.E2eeMembershipAtomicStager,val operations:ru.genesis.calendar.security.E2eeNativeMembershipOperations,val composer:ru.genesis.calendar.security.E2eeNativeMembershipOperationComposer,val current:()->Unit)
-    private suspend fun <T> privateMembershipSession(operation:suspend(AtomicMembershipSession)->T):T=withContext(Dispatchers.IO){
-        val uid=mutableState.value.user?.uid?:error("E2EE_ACCOUNT_BINDING_REQUIRED");val job=currentCoroutineContext().job;val(account,ports,current)=privateDeviceAccessPorts(uid){job.ensureActive()};val generation=client.currentGeneration()
+    private suspend fun <T> privateMembershipSession(guard:()->Unit={},operation:suspend(AtomicMembershipSession)->T):T=withContext(Dispatchers.IO){
+        val uid=mutableState.value.user?.uid?:error("E2EE_ACCOUNT_BINDING_REQUIRED");val job=currentCoroutineContext().job;val(account,ports,current)=privateDeviceAccessPorts(uid){job.ensureActive();guard()};val generation=client.currentGeneration()
         val channel=object:ru.genesis.calendar.security.E2eeMembershipTransport{
             private fun call(path:String,body:JSONObject):JSONObject{current();return client.e2ee(generation,path,body).also{current()}}
             private fun read(path:String,body:JSONObject)=e2eePrivateRequestWithRateRetry(path,body,current){submitted->call(path,requireNotNull(submitted))}
@@ -550,8 +550,8 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         val held=JSONArray(productPackets.toString())
         ru.genesis.calendar.security.E2eeNativeMembershipAtomicReview.prepare(value.stager,value.atomicOwnerReview,intentId,{held},value.current,createdAt).also{value.current()}
     }
-    internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPlanHash:String?=null):JSONObject=privateMembershipSession { value ->
-        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPlanHash).also{value.current()}
+    internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPreparationFingerprint:String,guard:()->Unit):JSONObject=privateMembershipSession(guard) { value ->
+        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPreparationFingerprint).also{value.current()}
     }
     internal suspend fun pendingPrivateInvitationAdmissions():JSONArray=privateMembershipSession{value->val account=ru.genesis.calendar.security.NativePrivateProducts.currentAccount(app.workspaceScope);value.current();ru.genesis.calendar.security.E2eeInvitationAdmission(app,account,value.current).list().also{value.current()}}
     internal suspend fun createPrivateMembershipOperation(input:JSONObject):JSONObject=privateMembershipSession{value->val created=value.operations.execute("create",JSONObject().put("operation",JSONObject(input.toString())));value.current();value.operations.execute("preview",JSONObject().put("id",created.getString("id"))).also{value.current()}}
@@ -566,7 +566,15 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     }
     internal suspend fun previewPrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->value.operations.execute("preview",JSONObject().put("id",id)).also{value.current()}}
     internal suspend fun confirmPrivateMembershipOperation(id:String,fingerprint:String):JSONObject=privateMembershipSession{value->value.operations.execute("confirm",JSONObject().put("id",id).put("fingerprint",fingerprint)).also{value.current()}}
-    internal suspend fun composePrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->value.composer.compose(id).also{value.current()}}
+    internal suspend fun composePrivateMembershipOperation(id:String,guard:()->Unit):JSONObject=privateMembershipSession(guard){value->
+        try{value.composer.compose(id).also{value.current()}}
+        catch(error:Exception){
+            if(error.message!="E2EE_TEMPLATE_REKEY_REQUIRED")throw error
+            val view=value.atomicOwnerReview.prepareTemplateReview(app,value.stager,id);value.current()
+            if(view.getJSONArray("templatePlans").length()==0)throw error
+            JSONObject().put("state","protected-templates").put("intentId",id).put("view",view)
+        }
+    }
     internal suspend fun preparePrivateMembershipPackets(id:String,fingerprint:String):JSONObject=privateMembershipSession{value->value.composer.packets(id,fingerprint).also{value.current()}}
     internal suspend fun cancelPrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->ru.genesis.calendar.security.E2eeNativeMembershipOperationResolution.cancel(id,value.operations,value.stager,value.current).also{value.current()}}
     internal suspend fun resolvePrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->ru.genesis.calendar.security.E2eeNativeMembershipOperationResolution.resolve(id,value.operations,value.stager,value.current).also{value.current()}}

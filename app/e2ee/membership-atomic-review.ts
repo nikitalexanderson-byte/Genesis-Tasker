@@ -197,6 +197,21 @@ export async function verifyMembershipTemplatePredecessors(
 type TemplateRekeyProof=Awaited<ReturnType<typeof verifyProtectedTemplateRekeyFiles>>;
 type TemplateReviewOriginals=Awaited<ReturnType<typeof verifyMembershipTemplatePredecessors>>;
 type TemplateRekeyUpload={scopeId:string;objectId:string;revision:number;payloadHash:string};
+/** Bind preparation consent to verified predecessors and the exact records and
+ * recipients shown. The upload manifest advances as replacements are staged. */
+export function membershipTemplatePreparationFingerprint(input:{planHash:string;rosterChangesHash:string;
+ templatePlans:readonly TemplateRekeyPreview[];scopePlans:readonly MembershipAtomicScopePreview[]}&TemplateReviewOriginals){
+ const {planHash,rosterChangesHash,templatePlans,templateRecords,auditRecords,scopePlans}=input;
+ const scopes=[...scopePlans].sort((a,b)=>a.scopeId<b.scopeId?-1:a.scopeId>b.scopeId?1:0).map(row=>{
+  const scope:Partial<MembershipAtomicScopePreview>={...row};
+  delete scope.manifest;
+  return membershipAtomicDigest(scope);
+ });
+ return membershipAtomicDigest({format:'genesis-membership-template-preparation-v1',planHash,rosterChangesHash,
+  templates:templatePlans.map(row=>membershipAtomicDigest(row)),
+  originals:templateRecords.map(row=>membershipAtomicDigest(row)),
+  audit:auditRecords.map(row=>membershipAtomicDigest(row)),scopes});
+}
 /** Bind the complete set of independently verified ciphertext proofs and
  * product writes to the original membership plan, before any owner signs. */
 export async function prepareMembershipTemplateOwnerReview(

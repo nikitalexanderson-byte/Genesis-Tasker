@@ -55,6 +55,9 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
     var ownerOperation by remember{mutableStateOf<JSONObject?>(null)};var counts by remember{mutableStateOf<JSONObject?>(null)};var desiredPermissions by remember{mutableStateOf<JSONObject?>(null)}
     var ownerGrants by remember{mutableStateOf<List<JSONObject>>(emptyList())};var grantPage by remember{mutableIntStateOf(0)}
     var final by remember{mutableStateOf<JSONObject?>(null)};var ack by remember{mutableStateOf(false)};var finalAck by remember{mutableStateOf(false)};var cancelAck by remember{mutableStateOf(false)}
+    var protectedReview by remember{mutableStateOf<JSONObject?>(null)}
+    var templateIndex by remember{mutableIntStateOf(0)}
+    var showProtectedRecipients by remember{mutableStateOf(false)}
     var choices by remember{mutableStateOf<List<JSONObject>>(emptyList())};var export by remember{mutableStateOf<Triple<String,String,String>?>(null)}
     fun current(){account.requireOpen();check(alive.get()&&NativeMembershipUiState.state.value?.id==view.id&&app.workspaceScope==storage&&NativePrivateProducts.currentAccount(storage)===account&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){"E2EE_ACCOUNT_CHANGED"}}
     fun failure(reason:Throwable):String{val code=reason.message?:"";return c.getString(when{code=="E2EE_MEMBERSHIP_CANCELLED"->"cancelled";Regex("STALE|CONFLICT|DIVERGED|REVIEW_MISMATCH").containsMatchIn(code)->"stale";Regex("OUTCOME|RECEIPT|FINAL_REVIEW").containsMatchIn(code)->"unknown";else->"error"})}
@@ -109,11 +112,61 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
                 if(grants.size>20)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){OutlinedButton({grantPage--},enabled=!busy&&grantPage>0,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("previous"))};UntranslatedText("${grantPage+1} / ${(grants.size+19)/20}");OutlinedButton({grantPage++},enabled=!busy&&(grantPage+1)*20<grants.size,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("next"))}}
             }
             counts?.let{value->for(key in listOf("taskAssignments","categories","events"))UntranslatedText(c.getString(key)+": "+java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag(view.language)).format(value.getInt(key)))}
-            if(reviewed==null&&final==null&&draft!=null&&!draft!!.optBoolean("cancelled",false)){
+            if(reviewed==null&&final==null&&protectedReview==null&&draft!=null&&!draft!!.optBoolean("cancelled",false)){
                 choices.takeIf{it.size>1}?.forEach{choice->OutlinedButton({run{owners(choice.getString("fingerprint"))}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(choice.getString("fingerprint"),maxLines=1)}}
                 Check("planAck",ack){ack=it};Action(if(draft!!.getBoolean("started"))"prepare"else"confirm",ack&&!draft!!.isNull("proposal")){
                     val value=draft!!;if(value.isNull("review")){draft=controller.confirmPrivateMembershipOperation(value.getString("intentId"),value.getJSONObject("proposal").getString("fingerprint")).getJSONObject("state");current()}
-                    val result=controller.composePrivateMembershipOperation(value.getString("intentId"));current();if(result.get("state")=="unchanged")finish()else owners(result.getString("fingerprint"))
+                    val result=controller.composePrivateMembershipOperation(value.getString("intentId"),::current);current()
+                    when(result.get("state")){
+                        "unchanged"->finish()
+                        "protected-templates"->{protectedReview=result.getJSONObject("view");ack=false}
+                        else->owners(result.getString("fingerprint"))
+                    }
+                }
+            }
+            protectedReview?.takeIf{final==null}?.let{review->
+                val count=java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag(view.language))
+                val templates=review.getJSONArray("templatePlans")
+                val template=templates.getJSONObject(templateIndex)
+                UntranslatedText(translateGenesisText(context,"Шаблоны",view.language)+" · "+count.format(templates.length()),style=MaterialTheme.typography.titleMedium)
+                val preparationFingerprint=review.getString("preparationFingerprint")
+                Code(preparationFingerprint)
+                Code(template.getString("templateId"))
+                Code(template.getString("libraryScopeId"))
+                if(templates.length()>1)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    OutlinedButton({templateIndex--},enabled=!busy&&templateIndex>0,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("previous"))}
+                    UntranslatedText("${count.format(templateIndex+1)} / ${count.format(templates.length())}")
+                    OutlinedButton({templateIndex++},enabled=!busy&&templateIndex+1<templates.length(),modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("next"))}
+                }
+                val scopePlans=review.getJSONArray("scopePlans")
+                if(scopePlans.length()>0){
+                    OutlinedButton({showProtectedRecipients=!showProtectedRecipients},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("recipients"))}
+                    if(showProtectedRecipients){
+                        val scope=scopePlans.getJSONObject(index)
+                        Code(scope.getString("scopeId"))
+                        for(recipient in memberRows(scope.getJSONArray("roles"))){
+                            UntranslatedText(role(if(recipient.isNull("role"))null else recipient.getString("role")))
+                            Code(recipient.getString("userId"))
+                            Code(recipient.getString("deviceId"))
+                        }
+                        if(scopePlans.length()>1)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            OutlinedButton({index--},enabled=!busy&&index>0,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("previous"))}
+                            UntranslatedText("${count.format(index+1)} / ${count.format(scopePlans.length())}")
+                            OutlinedButton({index++},enabled=!busy&&index+1<scopePlans.length(),modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("next"))}
+                        }
+                    }
+                }
+                val prepared=review.optJSONObject("prepared")
+                if(prepared==null){
+                    Check("ack",ack){ack=it}
+                    Action("prepare",ack){
+                        ack=false
+                        val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),preparationFingerprint,::current)
+                        current();protectedReview=result
+                    }
+                }else{
+                    prepared.optJSONObject("ownerReview")?.getString("fingerprint")?.let{Code(it)}
+                    UntranslatedText(c.getString("awaiting"))
                 }
             }
             if(selected!=null&&final==null){UntranslatedText(c.getString("owners"),style=MaterialTheme.typography.titleMedium);detail?.optString("title")?.takeIf{it.isNotBlank()}?.let{UntranslatedText(it)};Code(selected.getString("scopeId"));Code(fingerprint);UntranslatedText(name(selected.getString("ownerId")));Code(selected.getString("ownerId"))

@@ -31,6 +31,16 @@ internal object E2eeMembershipAtomicReview {
         if(rows(products).any{it.get("kind")!="product-packets"})invalid();return JSONObject(input.toString())
     }
     fun fingerprint(input:JSONObject)=digest(request(input))
+    fun templatePreparationFingerprint(input:JSONObject):String {
+        fun hashes(key:String)=JSONArray(rows(input.getJSONArray(key)).map(::digest))
+        val scopes=rows(input.getJSONArray("scopePlans")).sortedBy{it.getString("scopeId")}.map { row ->
+            val scope=JSONObject(row.toString());scope.remove("manifest");digest(scope)
+        }
+        return digest(JSONObject().put("format","genesis-membership-template-preparation-v1")
+            .put("planHash",input.getString("planHash")).put("rosterChangesHash",input.getString("rosterChangesHash"))
+            .put("templates",hashes("templatePlans")).put("originals",hashes("templateRecords"))
+            .put("audit",hashes("auditRecords")).put("scopes",JSONArray(scopes)))
+    }
     fun part(input:JSONObject,rawRequest:JSONObject):JSONObject {
         val header=request(rawRequest);E2eeKeys.exact(input,setOf("format","fingerprint","kind","index","page"))
         if(input.get("format")!="genesis-membership-atomic-review-part-v2"||input.get("fingerprint")!=fingerprint(header)||input.get("kind") !in setOf("plan","preview","products"))invalid()

@@ -3,10 +3,30 @@ package ru.genesis.calendar.security
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class E2eeMembershipAtomicPreviewTest {
+    @Test
+    fun preparationConsentBindsPredecessorsAndProjectedRolesAcrossClients() {
+        val hash = "A".repeat(43)
+        val input = JSONObject("""{
+            "planHash":"$hash", "rosterChangesHash":"$hash",
+            "templatePlans":[{"templateId":"template-1","revision":2}],
+            "templateRecords":[{"templateId":"template-1","reference":{"objectId":"head-1"}}],
+            "auditRecords":[{"templateId":"template-1","eventId":"audit-1","reference":{"objectId":"audit-file-1"}}],
+            "scopePlans":[{"scopeId":"project:p1","roles":[{"deviceId":"device-1","role":"reader"}],"manifest":{"objectCount":4}}]
+        }""")
+        val fingerprint = E2eeMembershipAtomicReview.templatePreparationFingerprint(input)
+        assertEquals("YFGsQFbevZt-PUNg-qsKoLyCXD9gTiPEfOQer9WcZf4", fingerprint)
+        val scope = input.getJSONArray("scopePlans").getJSONObject(0)
+        scope.getJSONObject("manifest").put("objectCount", 5)
+        assertEquals(fingerprint, E2eeMembershipAtomicReview.templatePreparationFingerprint(input))
+        scope.getJSONArray("roles").getJSONObject(0).put("role", JSONObject.NULL)
+        assertNotEquals(fingerprint, E2eeMembershipAtomicReview.templatePreparationFingerprint(input))
+    }
+
     @Test
     fun signedTemplatePreviewHasAnIndependentCursorAndChecksKnownProjects() {
         val hash = E2eeEnvelope.encode(ByteArray(32))

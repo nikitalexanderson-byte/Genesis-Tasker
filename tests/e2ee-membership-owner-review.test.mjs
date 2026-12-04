@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
-import {verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {membershipTemplatePreparationFingerprint,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
@@ -51,6 +51,26 @@ test('ordinary preparation leaves product signatures available for protected own
  await assert.rejects(prepareMembershipAtomicReview(stager,{},'protected-review',sign,()=>{},'2026-12-04T00:00:00.000Z'),
   /E2EE_TEMPLATE_REKEY_REQUIRED/);
  assert.deepEqual(handled,[0,1]);
+});
+test('template preparation consent binds predecessors and projected roles across clients',()=>{
+ const input={planHash:'A'.repeat(43),rosterChangesHash:'A'.repeat(43),
+  templatePlans:[{templateId:'template-1',revision:2}],
+  templateRecords:[{templateId:'template-1',reference:{objectId:'head-1'}}],
+  auditRecords:[{templateId:'template-1',eventId:'audit-1',reference:{objectId:'audit-file-1'}}],
+  scopePlans:[{scopeId:'project:p1',roles:[{deviceId:'device-1',role:'reader'}],manifest:{objectCount:4}}]};
+ const fingerprint=membershipTemplatePreparationFingerprint(input);
+ assert.equal(fingerprint,'YFGsQFbevZt-PUNg-qsKoLyCXD9gTiPEfOQer9WcZf4');
+ for(const change of [
+  value=>{value.templatePlans[0].revision++;},
+  value=>{value.templateRecords[0].reference.objectId='head-2';},
+  value=>{value.auditRecords[0].reference.objectId='audit-file-2';},
+  value=>{value.scopePlans[0].roles[0].role=null;},
+ ]){
+  const updated=structuredClone(input);change(updated);
+  assert.notEqual(membershipTemplatePreparationFingerprint(updated),fingerprint);
+ }
+ input.scopePlans[0].manifest.objectCount++;
+ assert.equal(membershipTemplatePreparationFingerprint(input),fingerprint);
 });
 test('template review verifies fresh pinned directories for independently owned source projects',async()=>{
  const library=await membershipRuntime('library'),source=await membershipRuntime('source');

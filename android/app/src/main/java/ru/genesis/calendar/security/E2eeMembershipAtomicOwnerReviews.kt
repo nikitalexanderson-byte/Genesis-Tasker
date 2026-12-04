@@ -25,13 +25,16 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
     private fun same(a:Any,b:Any)=E2eeProductJson.same(a,b)
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
-    suspend fun prepareTemplateReview(context:Context,stager:E2eeMembershipAtomicStager,intentId:String,displayedPlanHash:String?=null):JSONObject {
+    suspend fun prepareTemplateReview(context:Context,stager:E2eeMembershipAtomicStager,intentId:String,displayedPreparationFingerprint:String?=null):JSONObject {
         current()
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val review=stager.templatePreview(intentId);current()
-        if(displayedPlanHash!=null)check(displayedPlanHash==review.get("planHash")){"E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED"}
         val templates=review.getJSONArray("templatePlans")
-        if(templates.length()==0)return review.put("templateRecords",JSONArray()).put("auditRecords",JSONArray()).put("scopePlans",JSONArray())
+        if(templates.length()==0){
+            check(displayedPreparationFingerprint==null){"E2EE_MEMBERSHIP_STALE"}
+            return review.put("templateRecords",JSONArray()).put("auditRecords",JSONArray()).put("scopePlans",JSONArray())
+                .put("preparationFingerprint",JSONObject.NULL)
+        }
         val directories=E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
         val scopes=JSONArray()
         var after=0
@@ -105,11 +108,22 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         val result=review.put("scopePlans",scopes).put("templateRecords",JSONArray(originals.sortedBy{it.getString("templateId")}))
             .put("auditRecords",JSONArray(audits.sortedWith(compareBy({it.getString("libraryScopeId")},
             {it.getString("templateId")},{it.getString("eventId")}))))
-        if(displayedPlanHash==null)return result
+        val preparationFingerprint=E2eeMembershipAtomicReview.templatePreparationFingerprint(result)
+        result.put("preparationFingerprint",preparationFingerprint)
+        if(displayedPreparationFingerprint==null)return result
+        check(preparationFingerprint==displayedPreparationFingerprint){"E2EE_MEMBERSHIP_STALE"}
+        val planHash=review.getString("planHash")
+        suspend fun active(){
+            val state=stager.inspect(intentId);current()
+            check(!state.getBoolean("cancelRequested")){"E2EE_MEMBERSHIP_CANCELLED"}
+            check(state.getBoolean("ready")&&state.get("planHash")==planHash){"E2EE_MEMBERSHIP_STALE"}
+        }
+        active()
         val heads=originals.associateBy{it.getString("templateId")}
         val events=audits.associateBy{it.getString("templateId") to it.getString("eventId")}
         val files=JSONArray()
         val products=JSONArray()
+        val repositories=mutableMapOf<String,E2eeSharedProduct>()
         val otherLibraries=mutableSetOf<String>()
         for(template in rows(templates)){
             val scope=template.getString("libraryScopeId")
@@ -117,10 +131,12 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             val library=directories[scope]?:invalid()
             if(library.ownerId!=account.ownerId){otherLibraries.add(scope);continue}
             val records=E2eeSharedRecords(context,account,scope,"project",library.resourceId)
+            repositories[scope]=records.product
             val client=account.sharedScope(scope,"project",library.resourceId).client
             val spaceId=E2eeKeys.technical(client.readProductContext().getJSONObject("context").getString("spaceId"));current()
             val original=heads[templateId]?:invalid()
             if(!original.isNull("reference")){
+                active()
                 val version=records.get("template",templateId);current()
                 val body=version.getJSONObject("body")
                 val manifest=body.getJSONObject("record").getString("manifest_json").toByteArray(Charsets.UTF_8)
@@ -128,11 +144,12 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                 val before=original.getJSONObject("reference")
                 check(stored is JSONObject&&same(stored,before)&&version.getLong("revision")==original.getLong("revision")&&
                     E2eeMembershipAtomicReview.templateBodyFingerprint(body)==original.get("bodyFingerprint")){"E2EE_MEMBERSHIP_STALE"}
-                val file=client.prepareMembershipTemplateReplacement(intentId,displayedPlanHash,template,spaceId,before,directories,excluded,guard=::current)
+                val file=client.prepareMembershipTemplateReplacement(intentId,planHash,template,spaceId,before,directories,excluded,guard=::current)
                 current()
+                active()
                 val next=file.getJSONObject("reference")
                 val productIntentId=E2eeMembershipAtomicContract.digest(JSONObject().put("format","genesis-membership-template-product-v1")
-                    .put("intentId",intentId).put("planHash",displayedPlanHash).put("libraryScopeId",scope).put("templateId",templateId).put("reference",next))
+                    .put("intentId",intentId).put("planHash",planHash).put("libraryScopeId",scope).put("templateId",templateId).put("reference",next))
                 val successor=JSONObject(body.toString()).also{it.getJSONObject("record").put("manifest_json",next.toString())}
                 val edit=JSONObject().put("action","update").put("kind","template").put("entityId",version.get("entityId"))
                     .put("expectedRevision",version.get("revision")).put("parentId",version.get("parentId"))
@@ -144,13 +161,24 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             }
             val eventIds=template.getJSONArray("auditEventIds")
             for(index in 0 until eventIds.length()){
+                active()
                 val event=eventIds.getString(index)
                 val before=events[templateId to event]?.getJSONObject("reference")?:invalid()
-                files.put(client.prepareMembershipTemplateReplacement(intentId,displayedPlanHash,template,spaceId,before,directories,excluded,
+                files.put(client.prepareMembershipTemplateReplacement(intentId,planHash,template,spaceId,before,directories,excluded,
                     event,auditUploads[Triple(scope,templateId,event)],::current));current()
             }
         }
-        return result.put("prepared",JSONObject().put("files",files).put("products",products).put("otherLibraries",JSONArray(otherLibraries.sorted())))
+        val ownerReview=if(otherLibraries.isNotEmpty())JSONObject.NULL else {
+            val prepared=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,result,
+                JSONArray(rows(files).map{it.getJSONObject("proof")}),products,JSONArray(rows(files).map{it.getJSONObject("upload")})){
+                current()
+                repositories[it]?:invalid()
+            }
+            JSONObject().put("fingerprint",prepared.fingerprint).put("pages",prepared.pages)
+        }
+        active()
+        return result.put("prepared",JSONObject().put("files",files).put("products",products)
+            .put("otherLibraries",JSONArray(otherLibraries.sorted())).put("ownerReview",ownerReview))
     }
     private fun read(id:String):Stored? {
         current();val row=account.device.vault.read("outbox",id);if(row==null){current();return null}
