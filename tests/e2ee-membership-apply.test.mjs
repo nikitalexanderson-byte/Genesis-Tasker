@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicStager} from '../app/e2ee/membership-atomic-stager.ts';
@@ -29,6 +30,8 @@ async function harness({templateConsent=false}={}){
   const hash='A'.repeat(43),payload={intentId:f.plan.intentId,planHash:membershipAtomicPlanHash(f.plan),rosterChangesHash:hash,reviewFingerprint:hash};
   const approval=await signE2eeCommand({...f.rotation.command,action:'membership-template-owner-consent',operationId:'template-approval',payload},f.owner.signing.privateKey);
   pages.push({kind:'template-consents',items:[approval]});
+  const {proofs,uploads}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+  pages.push({kind:'template-replacements',items:[{proof:proofs[0],upload:uploads[0],operation:null}]});
  }
  await stager.createPackets(f.plan.intentId,pages);
  const ports={...stagePorts,stager,peers:f.peers,list:()=>local.list('membership-atomic-apply:'),scope:async packet=>{
@@ -36,16 +39,20 @@ async function harness({templateConsent=false}={}){
   await openRoot(packet.command.payload.capsules[0].capsule,f.owner.receiving.privateKey,f.rootContext(2,'review-root-two','review-owner-device'));},
   product:async()=>{throw new Error('Unexpected product');},acl:async()=>{acks++;}};
  const model=()=>new MembershipAtomicApply(ports);
- return{f,local,calls,stager,model,counts:()=>({reads,acks}),drop:()=>{dropCommit=true;},refuse:value=>{refuseReadback=value;},confirmed:async()=>{
+ return{f,local,calls,stager,model,reopenStager:()=>new MembershipAtomicStager(stagePorts),counts:()=>({reads,acks}),drop:()=>{dropCommit=true;},refuse:value=>{refuseReadback=value;},confirmed:async()=>{
   const manifest=await stager.readPacketManifest(f.plan.intentId);return model().confirm(f.plan.intentId,membershipAtomicFinalReviewFingerprint(membershipAtomicPlanHash(f.plan),manifest.batchHash));}};
 }
 
-test('a relayed template consent survives sealed staging and cannot start apply without the rekey writer',async()=>{
+test('a relayed template consent and ciphertext reference survive restart and sealed staging',async()=>{
  const h=await harness({templateConsent:true}),id=h.f.plan.intentId;
  const original=await h.stager.readPacketPage(id,1);
+ const replacements=await h.stager.readPacketPage(id,2);
  assert.equal(original.kind,'template-consents');
- await h.stager.stagePackets(id);
- assert.deepEqual(await h.stager.readPacketPage(id,1),original);
+ assert.equal(replacements.kind,'template-replacements');
+ const restarted=h.reopenStager();
+ await restarted.stagePackets(id);
+ assert.deepEqual(await restarted.readPacketPage(id,1),original);
+ assert.deepEqual(await restarted.readPacketPage(id,2),replacements);
  await assert.rejects(h.model().describe(id),/E2EE_TEMPLATE_REKEY_REQUIRED/);
  assert.equal(h.calls.filter(row=>row.action==='commit').length,0);
 });

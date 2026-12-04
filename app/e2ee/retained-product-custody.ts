@@ -169,6 +169,18 @@ export async function inspectRetainedProductCustody(options:Options){
   }return state;
  };
  const atomicSigned=async(state:MembershipAtomicLocalState,page:MembershipAtomicPage)=>{
+  // The sealed local manifest already checks these technical references.
+  if(page.kind==='template-replacements')return;
+  if(page.kind==='template-consents'){
+   for(const signed of page.items){
+    const c=signed.command;
+    const frame=await options.directory(c.scopeId,dir=>dir.checkpoint.revision===c.expectedRevision&&dir.checkpoint.hash===c.checkpointHash&&dir.securityEpoch===c.securityEpoch);current();
+    const signer=frame.devices.get(c.deviceId);
+    if(frame.kind!=='project'||frame.ownerId!==c.ownerId||!signer||signer.revoked||signer.role!=='owner'||signer.userId!==frame.ownerId)invalid();
+    await verifyE2eeCommand(signed,await signingPublicKey(signer.signingKey));current();
+   }
+   return;
+  }
   if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
   for(const signed of page.items){const c=signed.command,p=c.payload;
    const frame=await options.directory(c.scopeId,dir=>dir.checkpoint.revision===c.expectedRevision&&dir.checkpoint.hash===c.checkpointHash&&dir.securityEpoch===c.securityEpoch);current();

@@ -183,11 +183,21 @@ internal object E2eeRetainedProductCustody {
             };return state
         }
         private fun atomicSigned(state:JSONObject,page:JSONObject){
-            val kind=page.getString("kind");if(kind !in setOf("rotation-packets","product-packets"))invalid();val plan=state.getJSONObject("plan");val change=E2eeMembershipAtomicContract.changeHash(plan)
+            val kind=page.getString("kind")
+            // The sealed local manifest already checks these technical references.
+            if(kind=="template-replacements")return
+            if(kind !in setOf("rotation-packets","product-packets","template-consents"))invalid()
+            val plan=state.getJSONObject("plan");val change=E2eeMembershipAtomicContract.changeHash(plan)
             for(signed in rows(page.getJSONArray("items"))){val command=signed.getJSONObject("command");val payload=command.getJSONObject("payload");val scope=command.getString("scopeId")
                 val frame=options.directory(scope){it.checkpoint.revision==number(command,"expectedRevision")&&it.checkpoint.hash==command.get("checkpointHash")&&it.securityEpoch==number(command,"securityEpoch",1)};current()
-                val signer=frame.devices[command.getString("deviceId")]?:invalid();if(frame.ownerId!=command.get("ownerId")||scope !in strings(plan.getJSONArray("scopeIds"))||signer.revoked||payload.get("membershipHash")!=change)invalid()
+                val signer=frame.devices[command.getString("deviceId")]?:invalid()
+                if(frame.ownerId!=command.get("ownerId")||signer.revoked)invalid()
                 E2eeCommands.verify(signed,E2eeDirectory.signingKey(signer.signingKey));current()
+                if(kind=="template-consents"){
+                    if(frame.kind!="project"||signer.role!="owner"||signer.userId!=frame.ownerId)invalid()
+                    continue
+                }
+                if(scope !in strings(plan.getJSONArray("scopeIds"))||payload.get("membershipHash")!=change)invalid()
                 if(kind=="product-packets"){
                     E2eeKeys.exact(payload,setOf("intentId","membershipHash","operations"));E2eeKeys.technical(payload.getString("intentId"));val operations=rows(payload.getJSONArray("operations"))
                     if(signer.role !in setOf("owner","writer")||operations.size !in 1..100)invalid();for(operation in operations)if(E2eeProductContract.operation(operation).get("action")=="propose-complete")invalid();continue

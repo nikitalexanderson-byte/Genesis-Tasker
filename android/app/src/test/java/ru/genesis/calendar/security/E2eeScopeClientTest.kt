@@ -17,11 +17,19 @@ class E2eeScopeClientTest {
         val vector=generateSequence(File(requireNotNull(System.getProperty("user.dir")))){it.parentFile}
             .map{File(it,"tests/fixtures/e2ee/template-owner-review-v1.json")}.first{it.isFile}
         val data=JSONObject(vector.readText())
-        val digest=E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(data.getJSONObject("review"),
+        val prepared=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(data.getJSONObject("review"),
             data.getJSONObject("originals"),data.getJSONArray("proofs"),data.getJSONArray("products"),data.getJSONArray("uploads")){
             error("Unexpected prepared product update")
         }
-        assertEquals(data.getString("expected"),digest)
+        assertEquals(data.getString("expected"),prepared.fingerprint)
+        val page=prepared.pages.getJSONObject(0)
+        assertEquals("template-replacements",page.get("kind"))
+        val item=page.getJSONArray("items").getJSONObject(0)
+        assertTrue(E2eeProductJson.same(data.getJSONArray("proofs").getJSONObject(0),item.getJSONObject("proof")))
+        assertTrue(E2eeProductJson.same(data.getJSONArray("uploads").getJSONObject(0),item.getJSONObject("upload")))
+        assertTrue(item.isNull("operation"))
+        item.getJSONObject("upload").put("objectId","protected-template:another-upload")
+        reject("E2EE_MEMBERSHIP_ATOMIC_INVALID"){E2eeMembershipAtomicContract.page(page)}
     }
 
     private class Memory : E2eeRecordStorage {

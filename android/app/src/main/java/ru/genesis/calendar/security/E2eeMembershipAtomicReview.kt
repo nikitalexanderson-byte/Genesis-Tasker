@@ -108,9 +108,11 @@ internal object E2eeMembershipAtomicReview {
             current()
         }
     }
+    data class TemplateOwnerReview(val fingerprint:String,val pages:JSONArray)
+
     /** Commit to all verified rekey bytes and the complete proposed product operations. */
-    fun templateOwnerReviewFingerprint(reviewInput:JSONObject,originalsInput:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
-        openProduct:(String)->E2eeSharedProduct):String {
+    fun prepareTemplateOwnerReview(reviewInput:JSONObject,originalsInput:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
+        openProduct:(String)->E2eeSharedProduct):TemplateOwnerReview {
         val review=JSONObject(reviewInput.toString())
         val originals=JSONObject(originalsInput.toString())
         val intent=E2eeKeys.technical(review.getString("intentId"))
@@ -138,6 +140,7 @@ internal object E2eeMembershipAtomicReview {
             replacements.size!=proofs.length()||writes.size!=products.length()||uploaded.size!=uploads.length())invalid()
         var previous=""
         val plans=JSONArray()
+        val staged=JSONArray()
         for(plan in templatePlans){
             val id=E2eeKeys.technical(plan.getString("templateId"))
             val library=plan.getString("libraryScopeId")
@@ -149,7 +152,7 @@ internal object E2eeMembershipAtomicReview {
             if(id<=previous||original.get("libraryScopeId")!=library||E2eeCommands.integer(original.get("revision"),1)!=revision||
                 original.get("payloadHash")!=payloadHash)invalid()
             previous=id
-            fun consume(eventId:String?,reference:JSONObject):Pair<String,JSONObject> {
+            fun consume(eventId:String?,reference:JSONObject,operation:JSONObject?=null):Pair<String,JSONObject> {
                 val key=id+"\u0000"+(eventId?:"")
                 val proof=replacements.remove(key)?:invalid()
                 E2eeKeys.exact(proof,setOf("format","templateId","eventId","previous","successor","rosterHash","fingerprint"))
@@ -168,6 +171,7 @@ internal object E2eeMembershipAtomicReview {
                     E2eeCommands.integer(before.get("size"),1)!=E2eeCommands.integer(reference.get("size"),1)||
                     after.get("objectId")==reference.get("objectId")||next!=prior+1)invalid()
                 val upload=uploaded.remove(library+"\u0000"+after.getString("objectId"))?:invalid()
+                staged.put(JSONObject().put("proof",proof).put("upload",upload).put("operation",operation?:JSONObject.NULL))
                 return digest(JSONObject().put("fileProof",fingerprint).put("upload",upload)) to successor
             }
             val entity="template:$id"
@@ -179,7 +183,7 @@ internal object E2eeMembershipAtomicReview {
                 val operation=E2eeProductContract.operation(write.getJSONObject("operation"))
                 if(operation.get("kind")!="template"||operation.get("action")!="update"||
                     E2eeCommands.integer(operation.get("expectedRevision"))!=revision||operation.get("payloadHash")==payloadHash)invalid()
-                val (proof,successor)=consume(null,original.getJSONObject("reference"))
+                val (proof,successor)=consume(null,original.getJSONObject("reference"),operation)
                 val verified=openProduct(library).readPreparedUpdate(operation)
                 if(verified.get("scopeId")!=library)invalid()
                 val manifest=verified.getJSONObject("body").getJSONObject("record").getString("manifest_json").toByteArray(Charsets.UTF_8)
@@ -200,9 +204,13 @@ internal object E2eeMembershipAtomicReview {
                 .put("directoriesHash",digest(plan.getJSONArray("directories"))).put("auditProofsHash",digest(auditProofs)))
         }
         if(replacements.isNotEmpty()||writes.isNotEmpty()||audits.isNotEmpty()||uploaded.isNotEmpty())invalid()
-        return digest(JSONObject().put("format","genesis-membership-template-owner-review-v1").put("intentId",intent)
+        val fingerprint=digest(JSONObject().put("format","genesis-membership-template-owner-review-v1").put("intentId",intent)
             .put("planHash",planHash).put("rosterChangesHash",rosterChangesHash).put("plans",plans))
+        return TemplateOwnerReview(fingerprint,E2eeMembershipAtomicContract.pages("template-replacements",staged))
     }
+    fun templateOwnerReviewFingerprint(review:JSONObject,originals:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
+        openProduct:(String)->E2eeSharedProduct):String =
+        prepareTemplateOwnerReview(review,originals,proofs,products,uploads,openProduct).fingerprint
     /** Consent must cover all independently verified source directories. */
     fun verifyTemplateOwnerConsents(templates:JSONArray,input:JSONObject,approvals:JSONArray,peers:E2eeMembershipPeerPorts) {
         val payload=E2eeMembershipAtomicContract.templateConsentPayload(input)

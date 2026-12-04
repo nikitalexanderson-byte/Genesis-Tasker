@@ -9,8 +9,8 @@ import {membershipRotationShapeForHash,type MembershipPeerPorts} from './members
 import {verifyMembershipAtomicPacket} from './membership-atomic-proofs.ts';
 import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
  type TemplateRekeyPreview} from './membership-atomic-preview.ts';
-import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
- type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts} from './membership-atomic-contract.ts';
+import {membershipAtomicDigest,membershipAtomicPages,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
+ type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts,type MembershipTemplateReplacement} from './membership-atomic-contract.ts';
 import {commandBytes,verifyE2eeCommand,type SignedE2eeCommand} from './commands.ts';
 import {protectedSharedTemplateReference,sharedEntityId,type SharedRecordBody} from './shared-domain.ts';
 import {productMutation,type ProductEntity,type ProductMutation} from './product-contract.ts';
@@ -186,7 +186,7 @@ type TemplateReviewOriginals=Awaited<ReturnType<typeof verifyMembershipTemplateP
 type TemplateRekeyUpload={scopeId:string;objectId:string;revision:number;payloadHash:string};
 /** Bind the complete set of independently verified ciphertext proofs and
  * product writes to the original membership plan, before any owner signs. */
-export async function membershipTemplateOwnerReviewFingerprint(
+export async function prepareMembershipTemplateOwnerReview(
  review:{intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]},
  originals:TemplateReviewOriginals,
  proofs:TemplateRekeyProof[],
@@ -212,12 +212,13 @@ export async function membershipTemplateOwnerReviewFingerprint(
  if(uploaded.size!==uploads.length)invalid();
  let previous='';
  const plans=[];
+ const staged:MembershipTemplateReplacement[]=[];
  for(const plan of review.templatePlans){
   const {templateId,libraryScopeId,revision,payloadHash,priorRosterHash,nextRosterHash}=plan;
   const original=templates.get(templateId);
   if(templateId<=previous||!original||original.libraryScopeId!==libraryScopeId||original.revision!==revision||original.payloadHash!==payloadHash)invalid();
   previous=templateId;
-  const consume=(eventId:string|null,reference:ReturnType<typeof protectedTemplateReference>)=>{
+  const consume=(eventId:string|null,reference:ReturnType<typeof protectedTemplateReference>,operation:ProductMutation|null=null)=>{
    const key=templateId+'\0'+(eventId??'');
    const proof=replacements.get(key);
    if(!proof||proof.format!=='genesis-protected-template-rekey-proof-v1'||proof.templateId!==templateId||
@@ -233,6 +234,7 @@ export async function membershipTemplateOwnerReviewFingerprint(
    if(!upload)invalid();
    uploaded.delete(uploadKey);
    replacements.delete(key);
+   staged.push({proof,upload,operation});
    return {digest:membershipAtomicDigest({fileProof:fingerprint,upload}),successor};
   };
   const entity=sharedEntityId('template',templateId);
@@ -242,7 +244,7 @@ export async function membershipTemplateOwnerReviewFingerprint(
    if(!write||write.scopeId!==libraryScopeId)invalid();
    const operation=productMutation(write.operation);
    if(operation.kind!=='template'||operation.action!=='update'||operation.expectedRevision!==revision||operation.payloadHash===payloadHash)invalid();
-   const replacement=consume(null,original.reference);
+   const replacement=consume(null,original.reference,operation);
    const verified=await openProduct(libraryScopeId).readPreparedUpdate(operation);
    if(verified.scopeId!==libraryScopeId||!same(protectedSharedTemplateReference(verified.body as SharedRecordBody),replacement.successor))invalid();
    successorProductHash=membershipAtomicDigest(operation);
@@ -259,8 +261,12 @@ export async function membershipTemplateOwnerReviewFingerprint(
    directoriesHash:membershipAtomicDigest(plan.directories),auditProofsHash:membershipAtomicDigest(auditProofs)});
  }
  if(replacements.size||writes.size||audits.size||uploaded.size)invalid();
- return membershipAtomicDigest({format:'genesis-membership-template-owner-review-v1',intentId:review.intentId,planHash:review.planHash,
+ const fingerprint=membershipAtomicDigest({format:'genesis-membership-template-owner-review-v1',intentId:review.intentId,planHash:review.planHash,
   rosterChangesHash:review.rosterChangesHash,plans});
+ return {fingerprint,pages:membershipAtomicPages('template-replacements',staged)};
+}
+export async function membershipTemplateOwnerReviewFingerprint(...input:Parameters<typeof prepareMembershipTemplateOwnerReview>){
+ return (await prepareMembershipTemplateOwnerReview(...input)).fingerprint;
 }
 /** All required project owners must consent to the same exact review. */
 export async function verifyMembershipTemplateOwnerConsents(

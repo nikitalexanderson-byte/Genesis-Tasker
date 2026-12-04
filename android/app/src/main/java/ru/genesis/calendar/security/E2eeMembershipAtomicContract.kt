@@ -9,7 +9,7 @@ import java.security.MessageDigest
 internal object E2eeMembershipAtomicContract {
     val actions=setOf("membership-atomic-begin","membership-atomic-page","membership-atomic-status","membership-atomic-cancel","membership-atomic-seal","membership-atomic-preview")
     private val planKinds=setOf("operation","operation-grants","acl","anchors","clear-assignments","revoke-invitations","role-events","product-operations")
-    private val packetKinds=setOf("rotation-packets","product-packets","template-consents")
+    private val packetKinds=setOf("rotation-packets","product-packets","template-consents","template-replacements")
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_ATOMIC_INVALID")
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
     private fun number(value:Any,min:Long=0,max:Long=9007199254740990L)=E2eeCommands.integer(value,min).also{if(it>max)invalid()}
@@ -19,6 +19,41 @@ internal object E2eeMembershipAtomicContract {
         E2eeKeys.technical(input.getString("intentId"))
         for(key in listOf("planHash","rosterChangesHash","reviewFingerprint"))E2eeEnvelope.decode(input.getString(key),32)
         return JSONObject(input.toString())
+    }
+    private fun templateReplacement(input:JSONObject):String {
+        E2eeKeys.exact(input,setOf("proof","upload","operation"))
+        val proof=input.getJSONObject("proof")
+        val upload=input.getJSONObject("upload")
+        E2eeKeys.exact(proof,setOf("format","templateId","eventId","previous","successor","rosterHash","fingerprint"))
+        val template=E2eeKeys.technical(proof.getString("templateId"))
+        val event=if(proof.isNull("eventId"))null else E2eeKeys.technical(proof.getString("eventId"))
+        E2eeEnvelope.decode(proof.getString("rosterHash"),32)
+        E2eeEnvelope.decode(proof.getString("fingerprint"),32)
+        fun reference(key:String):JSONObject {
+            val value=proof.getJSONObject(key)
+            E2eeKeys.exact(value,setOf("objectId","revision","size","sha256"))
+            val revision=number(value.get("revision"),1)
+            val checked=JSONObject(value.toString())
+            if(revision==1L)checked.remove("revision")
+            checked.put("format","genesis-protected-shared-template-ref-v"+(if(revision==1L)1 else 2))
+            E2eeProtectedTemplateRecord.referenceRevision(checked)
+            return value
+        }
+        val before=reference("previous")
+        val after=reference("successor")
+        val binding=JSONObject(proof.toString()).apply{remove("fingerprint")}
+        if(proof.get("format")!="genesis-protected-template-rekey-proof-v1"||before.get("objectId")==after.get("objectId")||
+            number(after.get("revision"))!=number(before.get("revision"))+1||digest(binding)!=proof.get("fingerprint"))invalid()
+        E2eeKeys.exact(upload,setOf("scopeId","objectId","revision","payloadHash"))
+        E2eeKeys.technical(upload.getString("scopeId"))
+        E2eeEnvelope.decode(upload.getString("payloadHash"),32)
+        if(upload.get("objectId")!=after.get("objectId")||number(upload.get("revision"))!=1L)invalid()
+        if(event==null){
+            val operation=E2eeProductContract.operation(input.getJSONObject("operation"))
+            if(operation.get("action")!="update"||operation.get("kind")!="template"||operation.get("entityId")!="template:$template"||
+                number(operation.get("expectedRevision"))<1)invalid()
+        }else if(!input.isNull("operation"))invalid()
+        return template+"\u0000"+(event?:"")
     }
     fun stagingPayload(action:String,input:JSONObject):JSONObject {
         if(action !in actions)invalid()
@@ -90,6 +125,7 @@ internal object E2eeMembershipAtomicContract {
             "revoke-invitations"->{E2eeKeys.exact(row,setOf("kind","resourceId","userId"));if(row.get("kind") !in setOf("space","project"))invalid();for(key in listOf("resourceId","userId"))E2eeKeys.technical(row.getString(key));unique(row.getString("kind")+"\u0000"+row.getString("resourceId")+"\u0000"+row.getString("userId"))}
             "role-events"->{E2eeKeys.exact(row,setOf("projectId","userId","from","to"));for(key in listOf("projectId","userId"))E2eeKeys.technical(row.getString(key));for(key in listOf("from","to"))if(!row.isNull(key)&&row.get(key) !in setOf("manager","member","commenter","viewer"))invalid();unique(row.getString("projectId")+"\u0000"+row.getString("userId"))}
             "product-operations"->{E2eeKeys.exact(row,setOf("scopeId","intentId","operations"));for(key in listOf("scopeId","intentId"))E2eeKeys.technical(row.getString(key));unique(row.getString("scopeId")+"\u0000"+row.getString("intentId"));val operations=rows(row.getJSONArray("operations"));val ids=mutableSetOf<String>();if(operations.size !in 1..100)invalid();for(raw in operations){val operation=E2eeProductContract.operation(raw);if(!ids.add(operation.getString("entityId"))||operation.get("action")=="propose-complete")invalid()}}
+            "template-replacements"->unique(templateReplacement(row))
             "rotation-packets","product-packets","template-consents"->{
                 E2eeKeys.exact(row,setOf("command","signature"));val command=row.getJSONObject("command")
                 E2eeCommands.commandBytes(command).fill(0);E2eeEnvelope.decode(row.getString("signature"),64)
@@ -171,11 +207,20 @@ internal object E2eeMembershipAtomicContract {
         private val plan=E2eeMembershipAtomicContract.plan(input);private val change=changeHash(plan);private val scopes=(0 until plan.getJSONArray("scopeIds").length()).map{plan.getJSONArray("scopeIds").getString(it)}
         private val anchors=mutableMapOf<String,JSONObject>();private val products=mutableMapOf<String,String>();private val rotations=mutableSetOf<String>();private val seenProducts=mutableSetOf<String>()
         private val templateConsents=mutableSetOf<String>();private var templateBindingHash:String?=null
+        private val templateReplacements=mutableSetOf<String>();private val templateReplacementUploads=mutableSetOf<String>()
         fun planPage(input:JSONObject){val page=page(input)
             if(page.get("kind")=="anchors")for(row in rows(page.getJSONArray("items"))){val id=row.getString("scopeId");if(id !in scopes||anchors.put(id,row)!=null)invalid()}
             if(page.get("kind")=="product-operations")for(row in rows(page.getJSONArray("items"))){val id=row.getString("scopeId");val key=id+"\u0000"+row.getString("intentId");if(id !in scopes||products.put(key,digest(row.getJSONArray("operations")))!=null)invalid()}
         }
         fun packetPage(input:JSONObject){val page=page(input);val kind=page.getString("kind");if(kind !in packetKinds)invalid()
+            if(kind=="template-replacements"){
+                for(item in rows(page.getJSONArray("items"))){
+                    val upload=item.getJSONObject("upload")
+                    val uploadKey=upload.getString("scopeId")+"\u0000"+upload.getString("objectId")
+                    if(!templateReplacements.add(templateReplacement(item))||!templateReplacementUploads.add(uploadKey))invalid()
+                }
+                return
+            }
             for(packet in rows(page.getJSONArray("items"))){val command=packet.getJSONObject("command");val scope=command.getString("scopeId");val payload=command.getJSONObject("payload")
                 if(kind=="template-consents"){
                     val consent=templateConsentPayload(payload)
@@ -193,6 +238,7 @@ internal object E2eeMembershipAtomicContract {
                 }
             }
         }
-        fun complete(){if(anchors.keys.sorted()!=scopes||rotations.sorted()!=scopes||seenProducts.size!=products.size)invalid()}
+        fun complete(){if(anchors.keys.sorted()!=scopes||rotations.sorted()!=scopes||seenProducts.size!=products.size||
+            templateReplacements.isNotEmpty()&&templateConsents.isEmpty())invalid()}
     }
 }

@@ -58,7 +58,7 @@ internal class E2eeMembershipAtomicApply(private val account:E2eeProductAccount,
         }
         for(index in 0 until manifest.getJSONArray("pages").length()){
             val page=stager.readPacketPage(intent,index)
-            check(page.get("kind")!="template-consents"){"E2EE_TEMPLATE_REKEY_REQUIRED"}
+            check(page.get("kind") !in setOf("template-consents","template-replacements")){"E2EE_TEMPLATE_REKEY_REQUIRED"}
             if(page.get("kind") !in setOf("rotation-packets","product-packets"))invalid();val packets=page.getJSONArray("items")
             for(at in 0 until packets.length()){val packet=packets.getJSONObject(at);val anchor=anchors[packet.getJSONObject("command").getString("scopeId")]?:invalid();E2eeMembershipAtomicProofs.verify(plan,anchor,packet,ports.peers);current()};binding.packetPage(page)
         };binding.complete()

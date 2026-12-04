@@ -132,6 +132,15 @@ $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute(
 $db->prepare("INSERT INTO e2ee_product_entities(scope_id,generation,entity_id,kind,revision,domain,object_id,payload_hash,parent_id,author_id,metadata_json,updated_at)
     VALUES(?,1,?,'template',1,'shared-project',?,?,?,?,?,?)")
     ->execute([$libraryScope,'template:'.$template,$shadow['objectId'],$receipt['payloadHash'],'project:'.$library,$owner,'{"protocol":1}',$now]);
+$scopeId=$libraryScope;
+$stagedFiles=[];
+foreach(['head','audit'] as $suffix){
+    $objectId='protected-template:staged-'.$suffix;
+    $file=genesisE2eeExecute($owner,storePut($objectId,0,[],'shared-project'),$session);
+    $stagedFiles[$suffix]=['scopeId'=>$libraryScope,'objectId'=>$objectId,'revision'=>1,'payloadHash'=>$file['payloadHash']];
+}
+$versionId='product-version:'.genesisUuid();
+$stagedVersion=genesisE2eeExecute($owner,storePut($versionId,0,[],'shared-project'),$session);
 genesisBeginWriteTransaction($db);
 try {
     $currentLibrary=genesisE2eeScope($owner,$libraryScope);
@@ -200,6 +209,48 @@ try {
         'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
     storeReject(fn()=>genesisMembershipAtomicCheckStagedTemplateConsents($db,$owner,
         array_replace($intent,['intentId'=>'another-template-review']),$remove,$consents),'E2EE_MEMBERSHIP_STALE');
+    $vector=json_decode(file_get_contents(dirname(__DIR__,2).'/tests/fixtures/e2ee/template-owner-review-v1.json'),true,64,JSON_THROW_ON_ERROR);
+    $vectorItems=[['proof'=>$vector['proofs'][0],'upload'=>$vector['uploads'][0],'operation'=>null]];
+    storeCheck(genesisMembershipAtomicTemplateReviewFingerprint($vector['review'],[[$vector['review']['templatePlans'][0],null,true]],$vectorItems)===$vector['expected']);
+    $scopeId=$libraryScope;
+    $makeReplacement=static function(?string $event)use($template,$plans,$stagedFiles,$stagedVersion,$versionId):array{
+        $suffix=$event===null?'head':'audit';
+        $upload=$stagedFiles[$suffix];
+        $proof=['format'=>'genesis-protected-template-rekey-proof-v1','templateId'=>$template,'eventId'=>$event,
+            'previous'=>['objectId'=>'protected-template:previous-'.$suffix,'revision'=>1,'size'=>128,'sha256'=>storeB64(random_bytes(32))],
+            'successor'=>['objectId'=>$upload['objectId'],'revision'=>2,'size'=>128,'sha256'=>storeB64(random_bytes(32))],
+            'rosterHash'=>$plans[0]['nextRosterHash']];
+        $proof['fingerprint']=genesisMembershipAtomicDigest($proof);
+        $operation=null;
+        if($event===null){
+            $operation=['action'=>'update','entityId'=>'template:'.$template,'kind'=>'template','expectedRevision'=>1,
+                'domain'=>'shared-project','objectId'=>$versionId,'payloadHash'=>$stagedVersion['payloadHash'],'parentId'=>null,
+                'metadata'=>['protocol'=>1],'proposalId'=>null];
+        }
+        return ['proof'=>$proof,'upload'=>$upload,'operation'=>$operation];
+    };
+    $files=[$makeReplacement(null),$makeReplacement('reviewed-template-audit')];
+    $page=genesisMembershipAtomicPage(['kind'=>'template-replacements','items'=>$files]);
+    $signReview=static function(array $items)use($binding,$plans,$currentLibrary):array{
+        global $scopeId;
+        $binding['reviewFingerprint']=genesisMembershipAtomicTemplateReviewFingerprint($binding,[[$plans[0],$currentLibrary,false]],$items);
+        $signed=[];
+        foreach($plans[0]['directories'] as $directory){
+            $scopeId=$directory['scopeId'];$signed[]=storeCommand('membership-template-owner-consent',$binding);
+        }
+        return $signed;
+    };
+    $signedReview=$signReview($files);
+    genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$page['items']);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,[$files[0]]),
+        'E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    $wrongHash=$files;$wrongHash[1]['upload']['payloadHash']=storeB64(random_bytes(32));
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$wrongHash),
+        'E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    $signedWrongHash=$signReview($wrongHash);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedWrongHash,$wrongHash),
+        'E2EE_OBJECT_REFERENCE_MISMATCH');
+    storeCheck(genesisE2eeProductRow($db,$currentLibrary,'template:'.$template)===$templateHead);
     storeCheck(genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1,$changesHash)
         ===['rosterChangesHash'=>$changesHash,'templatePlans'=>[],'next'=>null]);
     storeReject(fn()=>genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1,storeB64(random_bytes(32))),'E2EE_MEMBERSHIP_STALE');

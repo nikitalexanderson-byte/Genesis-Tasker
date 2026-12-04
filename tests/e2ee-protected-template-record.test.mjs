@@ -10,14 +10,20 @@ import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openPro
   openProtectedTemplateRecord, prepareProtectedTemplateRekeyFile, rekeyProtectedTemplateRecord, sealProtectedTemplateAudit,
   sealProtectedTemplateRecord, verifyProtectedTemplateRekey, verifyProtectedTemplateRekeyFiles } from '../app/e2ee/protected-template-record.ts';
 import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
-import { membershipTemplateOwnerReviewFingerprint } from '../app/e2ee/membership-atomic-review.ts';
+import { membershipTemplateOwnerReviewFingerprint, prepareMembershipTemplateOwnerReview } from '../app/e2ee/membership-atomic-review.ts';
+import { validateMembershipAtomicPage } from '../app/e2ee/membership-atomic-contract.ts';
 
 const noPreparedUpdates=()=>{throw new Error('Unexpected prepared product update');};
 
 test('template owner approval binds the same uploaded file as Android', async () => {
   const {review,originals,proofs,products,uploads,expected}=JSON.parse(readFileSync(
     new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
-  assert.equal(await membershipTemplateOwnerReviewFingerprint(review,originals,proofs,products,uploads,noPreparedUpdates),expected);
+  const prepared=await prepareMembershipTemplateOwnerReview(review,originals,proofs,products,uploads,noPreparedUpdates);
+  assert.equal(prepared.fingerprint,expected);
+  assert.deepEqual(prepared.pages,[{kind:'template-replacements',items:[{proof:proofs[0],upload:uploads[0],operation:null}]}]);
+  const changed=structuredClone(prepared.pages[0]);
+  changed.items[0].upload.objectId='protected-template:another-upload';
+  assert.throws(()=>validateMembershipAtomicPage(changed),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
 });
 
 const lineage = { templateId: 'old-template', projectId: 'library', spaceId: 'space',

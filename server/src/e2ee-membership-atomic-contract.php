@@ -5,7 +5,7 @@ require_once __DIR__.'/e2ee-product.php';
 require_once __DIR__.'/e2ee-membership-operation.php';
 
 const GENESIS_MEMBERSHIP_PLAN_KINDS=['operation','operation-grants','acl','anchors','clear-assignments','revoke-invitations','role-events','product-operations'];
-const GENESIS_MEMBERSHIP_PACKET_KINDS=['rotation-packets','product-packets','template-consents'];
+const GENESIS_MEMBERSHIP_PACKET_KINDS=['rotation-packets','product-packets','template-consents','template-replacements'];
 
 function genesisMembershipAtomicDigest(mixed $value):string
 {
@@ -31,6 +31,43 @@ function genesisMembershipTemplateConsentBinding(mixed $input):array
     genesisE2eeIdentifier($binding['intentId']);
     foreach(['planHash','rosterChangesHash','reviewFingerprint'] as $key)genesisE2eeDecode($binding[$key],32);
     return $binding;
+}
+
+function genesisMembershipTemplateReplacement(mixed $input):array
+{
+    $item=genesisE2eeExactFields($input,['proof','upload','operation']);
+    $proof=genesisE2eeExactFields($item['proof'],['format','templateId','eventId','previous','successor','rosterHash','fingerprint']);
+    if($proof['format']!=='genesis-protected-template-rekey-proof-v1')throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    $template=genesisE2eeIdentifier($proof['templateId']);
+    if($proof['eventId']!==null)genesisE2eeIdentifier($proof['eventId']);
+    genesisE2eeDecode($proof['rosterHash'],32);genesisE2eeDecode($proof['fingerprint'],32);
+    foreach(['previous','successor'] as $side){
+        $reference=genesisE2eeExactFields($proof[$side],['objectId','revision','size','sha256']);
+        if(!str_starts_with(genesisE2eeIdentifier($reference['objectId']),'protected-template:')||
+            genesisMembershipAtomicInteger($reference['size'],1)>64*1024*1024)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+        genesisMembershipAtomicInteger($reference['revision'],1);genesisE2eeDecode($reference['sha256'],32);
+    }
+    if($proof['previous']['objectId']===$proof['successor']['objectId']||$proof['successor']['revision']!==$proof['previous']['revision']+1||
+        !hash_equals($proof['fingerprint'],genesisMembershipAtomicDigest(array_diff_key($proof,['fingerprint'=>true]))))
+        throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    $upload=genesisE2eeExactFields($item['upload'],['scopeId','objectId','revision','payloadHash']);
+    genesisE2eeIdentifier($upload['scopeId']);genesisE2eeDecode($upload['payloadHash'],32);
+    if($upload['revision']!==1||$upload['objectId']!==$proof['successor']['objectId'])
+        throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    if($proof['eventId']!==null){
+        if($item['operation']!==null)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+        return $item;
+    }
+    $operation=genesisE2eeExactFields($item['operation'],['action','entityId','kind','expectedRevision','domain','objectId','payloadHash','parentId','metadata','proposalId']);
+    if($operation['action']!=='update'||$operation['kind']!=='template'||$operation['entityId']!=='template:'.$template||
+        $operation['domain']!=='shared-project'||$operation['proposalId']!==null||
+        preg_match('/\Aproduct-version:[a-f0-9-]{36}\z/D',genesisE2eeIdentifier($operation['objectId']))!==1)
+        throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    genesisMembershipAtomicInteger($operation['expectedRevision'],1);
+    genesisE2eeDecode($operation['payloadHash'],32);
+    if($operation['parentId']!==null)genesisE2eeIdentifier($operation['parentId']);
+    genesisE2eeProductMetadata('template',$operation['metadata']);
+    return $item;
 }
 /** Structural validation only. Applying a page still requires complete graph,
  * fresh ACL/root anchors and owner-authorized bound commands in the final lock. */
@@ -90,6 +127,10 @@ function genesisMembershipAtomicPage(mixed $input):array
                         ||$operation['domain']!==genesisE2eeProductDomain($operation['kind'])||!preg_match('/\Aproduct-version:[a-f0-9-]{36}\z/D',$operation['objectId']))throw new InvalidArgumentException('E2EE_PRODUCT_BATCH_INVALID');
                     $entities[$operation['entityId']]=true;if($operation['parentId']!==null)genesisE2eeIdentifier($operation['parentId']);genesisE2eeProductMetadata($operation['kind'],$operation['metadata']);
                 }break;
+            case 'template-replacements':
+                $row=genesisMembershipTemplateReplacement($row);
+                $key=$row['proof']['templateId']."\0".$row['proof']['eventId'];
+                break;
             case 'rotation-packets':case 'product-packets':case 'template-consents':
                 genesisE2eeExactFields($row,['command','signature']);$command=genesisE2eeCommand($row['command']);genesisE2eeCommandBytes($command);genesisE2eeDecode($row['signature'],64);
                 $action=match($page['kind']){'rotation-packets'=>'rotate-membership','product-packets'=>'product-commit-bound','template-consents'=>'membership-template-owner-consent'};

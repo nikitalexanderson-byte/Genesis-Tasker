@@ -184,6 +184,15 @@ $extraCommit=atomicSeal($extra,atomicPackets($extra,$extraPreview),[['kind'=>'te
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$extraCommit,$session),'E2EE_CONTEXT_MISMATCH');
 storeCheck(atomicSnapshot()===$baseline);
 
+$reviewVector=json_decode(file_get_contents(dirname(__DIR__,2).'/tests/fixtures/e2ee/template-owner-review-v1.json'),true,64,JSON_THROW_ON_ERROR);
+$replacementPage=['kind'=>'template-replacements','items'=>[
+    ['proof'=>$reviewVector['proofs'][0],'upload'=>$reviewVector['uploads'][0],'operation'=>null],
+]];
+$withoutConsent=atomicPlan('atomic-template-replacement-without-consent');$withoutConsentPreview=atomicStage($withoutConsent);
+storeReject(fn()=>atomicSeal($withoutConsent,atomicPackets($withoutConsent,$withoutConsentPreview),[$replacementPage]),
+    'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+storeCheck(atomicSnapshot()===$baseline);
+
 // A sealed, well-formed batch missing one owner signature cannot partly apply.
 $missing=atomicPlan('atomic-missing-owner');$preview=atomicStage($missing);$packets=atomicPackets($missing,$preview);array_pop($packets['items']);
 $missingCommit=atomicSeal($missing,$packets);
