@@ -142,7 +142,7 @@ internal object E2eeMembershipAtomicPreview {
         }
     }
 
-    fun requireCompleteTemplateRosterChanges(rows:JSONArray,expected:String) {
+    fun templateRosterChangesDigest(rows:JSONArray):String {
         val changes=JSONArray()
         val byScope=mutableMapOf<String,JSONObject>()
         val byProject=mutableMapOf<String,String>()
@@ -164,8 +164,11 @@ internal object E2eeMembershipAtomicPreview {
             changes.put(JSONObject().put("templateId",id)
                 .put("priorRosterHash",row.getString("priorRosterHash")).put("nextRosterHash",row.getString("nextRosterHash")))
         }
-        val digest=E2eeMembershipAtomicContract.digest(JSONObject()
+        return E2eeMembershipAtomicContract.digest(JSONObject()
             .put("format","genesis-membership-template-roster-changes-v1").put("changes",changes))
-        if(digest!=expected)invalid()
+    }
+
+    fun requireCompleteTemplateRosterChanges(rows:JSONArray,expected:String) {
+        if(templateRosterChangesDigest(rows)!=expected)invalid()
     }
 }

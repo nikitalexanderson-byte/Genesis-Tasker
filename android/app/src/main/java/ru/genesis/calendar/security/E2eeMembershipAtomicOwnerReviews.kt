@@ -138,26 +138,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         active()
         val ownerReview=verified?.takeIf{otherLibraries.isEmpty()}
         val scopeApproval=approvalTarget?.let{(scopeId,reviewFingerprint)->
-            check(ownerReview!=null&&ownerReview.fingerprint==reviewFingerprint){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
-            val anchor=rows(templates).asSequence().flatMap{rows(it.getJSONArray("directories")).asSequence()}
-                .firstOrNull{it.get("scopeId")==scopeId}?:invalid()
-            check(anchor.get("ownerId")==account.ownerId){"E2EE_OWNER_REQUIRED"}
-            val client=account.sharedScope(scopeId,"project",anchor.getString("projectId")).client
-            val payload=JSONObject().put("intentId",intentId).put("planHash",planHash)
-                .put("rosterChangesHash",review.get("rosterChangesHash")).put("reviewFingerprint",reviewFingerprint)
-            val publications=JSONArray()
-            for(page in rows(ownerReview.pages))if(page.get("kind")=="template-replacements"){
-                for(replacement in rows(page.getJSONArray("items")))if(replacement.getJSONObject("upload").get("scopeId")==scopeId){
-                    active()
-                    publications.put(client.prepareMembershipTemplatePublication(payload,replacement,anchor,reviewFingerprint));current()
-                }
-            }
-            active()
-            val consent=client.prepareMembershipTemplateConsent(payload,anchor,reviewFingerprint);current()
-            active()
-            JSONObject().put("format","genesis-membership-template-owner-approval-v1").put("intentId",intentId)
-                .put("planHash",planHash).put("reviewFingerprint",reviewFingerprint).put("scopeId",scopeId)
-                .put("consent",consent).put("publications",publications)
+            signTemplateScopeApproval(review,templates,ownerReview,scopeId,reviewFingerprint,::active)
         }
         if(approvals.length()>0&&ownerReview==null)invalid()
         val approvalSet=ownerReview?.let{
@@ -171,6 +152,31 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             .put("acceptedContributions",JSONArray(accepted.values.map{it.first}))
             .put("ownerReview",ownerReview?.let{JSONObject().put("fingerprint",it.fingerprint).put("pages",it.pages)}?:JSONObject.NULL)
             .put("approvalSet",approvalSet?:JSONObject.NULL))
+    }
+
+    private suspend fun signTemplateScopeApproval(review:JSONObject,templates:JSONArray,
+        ownerReview:E2eeMembershipAtomicReview.TemplateOwnerReview?,scopeId:String,reviewFingerprint:String,
+        active:suspend ()->Unit):JSONObject {
+        check(ownerReview!=null&&ownerReview.fingerprint==reviewFingerprint){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+        val anchor=rows(templates).asSequence().flatMap{rows(it.getJSONArray("directories")).asSequence()}
+            .firstOrNull{it.get("scopeId")==scopeId}?:invalid()
+        check(anchor.get("ownerId")==account.ownerId){"E2EE_OWNER_REQUIRED"}
+        val client=account.sharedScope(scopeId,"project",anchor.getString("projectId")).client
+        val payload=JSONObject().put("intentId",review.get("intentId")).put("planHash",review.get("planHash"))
+            .put("rosterChangesHash",review.get("rosterChangesHash")).put("reviewFingerprint",reviewFingerprint)
+        val publications=JSONArray()
+        for(page in rows(ownerReview.pages))if(page.get("kind")=="template-replacements"){
+            for(replacement in rows(page.getJSONArray("items")))if(replacement.getJSONObject("upload").get("scopeId")==scopeId){
+                active()
+                publications.put(client.prepareMembershipTemplatePublication(payload,replacement,anchor,reviewFingerprint));current()
+            }
+        }
+        active()
+        val consent=client.prepareMembershipTemplateConsent(payload,anchor,reviewFingerprint);current()
+        active()
+        return JSONObject().put("format","genesis-membership-template-owner-approval-v1").put("intentId",review.get("intentId"))
+            .put("planHash",review.get("planHash")).put("reviewFingerprint",reviewFingerprint).put("scopeId",scopeId)
+            .put("consent",consent).put("publications",publications)
     }
     private data class TemplateSuccessors(val files:JSONArray,val products:JSONArray,val repositories:Map<String,E2eeSharedProduct>)
     private suspend fun prepareTemplateSuccessors(context:Context,intentId:String,planHash:String,templates:JSONArray,
@@ -227,7 +233,8 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         }
         return TemplateSuccessors(files,products,repositories)
     }
-    suspend fun inspectTemplateLibraryRequest(context:Context,stager:E2eeMembershipAtomicStager,input:JSONObject,displayedFingerprint:String?=null):JSONObject{
+    suspend fun inspectTemplateLibraryRequest(context:Context,stager:E2eeMembershipAtomicStager,input:JSONObject,
+        displayedFingerprint:String?=null,displayedOwnerFingerprint:String?=null):JSONObject{
         current()
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val view=stager.readTemplateLibraryRequest(input);current()
@@ -271,10 +278,29 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             .put("scopeId",scopeId).put("roles",projected).put("auditCount",originals.audits.size).put("fingerprint",fingerprint)
         if(displayedFingerprint==null)return result
         check(displayedFingerprint==fingerprint){"E2EE_MEMBERSHIP_STALE"}
-        val (files,products)=prepareTemplateSuccessors(context,request.getString("intentId"),request.getString("planHash"),templates,originals,
+        val (files,products,repositories)=prepareTemplateSuccessors(context,request.getString("intentId"),request.getString("planHash"),templates,originals,
             directories,mapOf(scopeId to (directory.devices.keys-selected))){current()}
         current()
-        return result.put("contribution",JSONObject().put("format","genesis-membership-library-successors-v1")
+        val complete=E2eeMembershipAtomicPreview.templateRosterChangesDigest(templates)==request.get("rosterChangesHash")
+        val ownerReview=if(!complete)null else {
+            val review=JSONObject(request.toString()).put("templatePlans",templates)
+            E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,fingerprintInput,
+                JSONArray(rows(files).map{it.getJSONObject("proof")}),products,JSONArray(rows(files).map{it.getJSONObject("upload")})){
+                current()
+                repositories[it]?:invalid()
+            }
+        }
+        val scopeApproval=displayedOwnerFingerprint?.let{
+            signTemplateScopeApproval(request,templates,ownerReview,scopeId,it){
+                val live=stager.readTemplateLibraryRequest(request);current()
+                val refreshed=JSONObject(fingerprintInput.toString()).put("templatePlans",JSONArray().put(live.getJSONObject("template")))
+                    .put("scopePlans",JSONArray().put(live.getJSONObject("scopePlan")))
+                check(E2eeMembershipAtomicReview.templatePreparationFingerprint(refreshed)==fingerprint&&
+                    same(live.getJSONArray("recipientDeviceIds"),recipients)){"E2EE_MEMBERSHIP_STALE"}
+            }
+        }
+        return result.put("ownerFingerprint",ownerReview?.fingerprint?:JSONObject.NULL).put("scopeApproval",scopeApproval?:JSONObject.NULL)
+            .put("contribution",JSONObject().put("format","genesis-membership-library-successors-v1")
             .put("request",request).put("files",files).put("products",products))
     }
     private data class TemplateOriginals(val records:List<JSONObject>,val audits:List<JSONObject>,

@@ -5,6 +5,7 @@ import {MembershipAtomicStager} from '../app/e2ee/membership-atomic-stager.ts';
 import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId} from '../app/e2ee/membership-atomic-local.ts';
 import {commandBytes} from '../app/e2ee/commands.ts';
+import {templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
 
 const ownerId='stage-owner',deviceId='stage-device',intentId='stage-intent';
 function fixture(){
@@ -55,6 +56,8 @@ test('template preview signs its mode and cursor, retries the original and valid
  assert.equal(membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes:changes.slice(0,1)}),
   'kb_oLqfmqPaa-J6yw3Mr5kDb-CldOEebwBy0Yekog5E');
  const rosterChangesHash=membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes});
+ assert.equal(templateRosterChangesDigest([row,second]),rosterChangesHash);
+ assert.notEqual(templateRosterChangesDigest([row]),rosterChangesHash);
  const response=(templatePlans,next)=>({intentId,planHash,changeHash,rosterChangesHash,templatePlans,next});
  const respond=({after})=>after===0?response([row],1):response([second],null);
  h.preview(respond);

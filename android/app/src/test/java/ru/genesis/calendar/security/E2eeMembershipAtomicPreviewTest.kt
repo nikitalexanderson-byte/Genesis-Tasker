@@ -141,8 +141,10 @@ class E2eeMembershipAtomicPreviewTest {
         staleRow.getJSONArray("directories").getJSONObject(1).put("directoryRevision", 2)
         val twoChanges=JSONArray(changes.toString()).put(JSONObject(changes.getJSONObject(0).toString())
             .put("templateId", "stage-template-b"))
+        assertEquals(rosterChangesHash,E2eeMembershipAtomicPreview.templateRosterChangesDigest(JSONArray().put(row)))
         val twoChangesHash=E2eeMembershipAtomicContract.digest(JSONObject()
             .put("format", "genesis-membership-template-roster-changes-v1").put("changes", twoChanges))
+        assertNotEquals(twoChangesHash,E2eeMembershipAtomicPreview.templateRosterChangesDigest(JSONArray().put(row)))
         assertThrows(IllegalStateException::class.java) {
             E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(JSONArray().put(row).put(staleRow), twoChangesHash)
         }

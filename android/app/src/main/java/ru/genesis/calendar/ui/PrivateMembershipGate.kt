@@ -302,16 +302,26 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
             if(contribution!=null){
                 OutlinedButton({current();libraryExport=contribution;libraryPicker.launch("genesis-template.genesis-library-successors")},
                     enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
-            }else{
+            }
+            val ownerFingerprint=preview.opt("ownerFingerprint") as? String
+            ownerFingerprint?.let{UntranslatedText(it,Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)}
+            val scopeApproval=preview.optJSONObject("scopeApproval")
+            if(scopeApproval!=null){
+                OutlinedButton({current();libraryExport=scopeApproval;libraryPicker.launch("genesis-template.genesis-template-approval")},
+                    enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("exportApproval"))}
+            }else if(contribution==null||ownerFingerprint!=null){
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(libraryAck,enabled=!busy,role=Role.Checkbox,onValueChange={libraryAck=it})){
                     Checkbox(libraryAck,onCheckedChange=null,enabled=!busy)
                     UntranslatedText(c.getString("ack"),Modifier.weight(1f).padding(8.dp))
                 }
                 OutlinedButton({run{
                     libraryAck=false
-                    val prepared=controller.inspectPrivateTemplateLibraryRequest(preview.getJSONObject("request"),::current,preview.getString("fingerprint"))
+                    val prepared=controller.inspectPrivateTemplateLibraryRequest(preview.getJSONObject("request"),::current,
+                        preview.getString("fingerprint"),ownerFingerprint)
                     current();libraryView=prepared
-                }},enabled=!busy&&libraryAck,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("prepare"))}
+                }},enabled=!busy&&libraryAck,modifier=Modifier.heightIn(min=48.dp)){
+                    UntranslatedText(c.getString(if(ownerFingerprint==null)"prepare"else"approve"))
+                }
             }
             OutlinedButton({libraryView=null;libraryAck=false},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("close"))}
         }

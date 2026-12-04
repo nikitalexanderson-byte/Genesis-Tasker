@@ -120,7 +120,7 @@ function validateTemplateRekeyRows(rows:unknown[],anchors:ReadonlyMap<string,Mem
  return rows as TemplateRekeyPreview[];
 }
 
-export function requireCompleteTemplateRosterChanges(rows:readonly TemplateRekeyPreview[],expected:string){
+export function templateRosterChangesDigest(rows:readonly TemplateRekeyPreview[]){
  const byScope=new Map<string,TemplateRekeyPreview['directories'][number]>();
  const byProject=new Map<string,string>();
  const changes=rows.map(({templateId,priorRosterHash,nextRosterHash,directories},index)=>{
@@ -133,5 +133,9 @@ export function requireCompleteTemplateRosterChanges(rows:readonly TemplateRekey
   }
   return {templateId,priorRosterHash,nextRosterHash};
  });
- if(membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes})!==expected)invalid();
+ return membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes});
+}
+
+export function requireCompleteTemplateRosterChanges(rows:readonly TemplateRekeyPreview[],expected:string){
+ if(templateRosterChangesDigest(rows)!==expected)invalid();
 }

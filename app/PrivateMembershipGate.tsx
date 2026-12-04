@@ -227,6 +227,8 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
   const [libraryView,setLibrary]=useState<{ownerId:string;review:Awaited<ReturnType<typeof inspectCurrentPrivateTemplateLibraryRequest>>}|null>(null);
   const [libraryAck,setLibraryAck]=useState(false);
   const library=libraryView?.ownerId===ownerId?libraryView.review:null;
+  const libraryOwnerFingerprint=library&&'ownerFingerprint'in library&&typeof library.ownerFingerprint==='string'?library.ownerFingerprint:undefined;
+  const libraryApproval=library&&'scopeApproval'in library?library.scopeApproval:undefined;
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Owner changes retire private review state and its previous account capability.
   useEffect(()=>{alive.current=true;locked.current=false;setBusy(false);setError('');setItems([]);setOwnerItems([]);setLoaded(false);setLibrary(null);setLibraryAck(false);return()=>{alive.current=false;turn.current++;};},[ownerId]);
   const run=async(work:(current:()=>void)=>Promise<void>)=>{if(locked.current)return;locked.current=true;const token=turn.current;setBusy(true);setError('');
@@ -265,6 +267,20 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
      const review=await inspectCurrentPrivateTemplateLibraryRequest(library.request,current,library.fingerprint);current();setLibrary({ownerId,review});
     })}>{c.prepare}</button>
    </>}
+   {libraryOwnerFingerprint?<>
+    <code className="private-membership-code" dir="ltr">{libraryOwnerFingerprint}</code>
+    {libraryApproval?<button type="button" disabled={busy} onClick={()=>void run(async current=>{
+     current();download('genesis-template.genesis-template-approval',[JSON.stringify(libraryApproval)],'application/octet-stream');
+    })}>{c.exportApproval}</button>:<>
+     <label className="backup-check"><input type="checkbox" checked={libraryAck} disabled={busy}
+      onChange={event=>setLibraryAck(event.target.checked)}/>{c.ack}</label>
+     <button type="button" disabled={busy||!libraryAck} onClick={()=>void run(async current=>{
+      setLibraryAck(false);
+      const review=await inspectCurrentPrivateTemplateLibraryRequest(library.request,current,library.fingerprint,libraryOwnerFingerprint);
+      current();setLibrary({ownerId,review});
+     })}>{c.approve}</button>
+    </>}
+   </>:null}
    <button type="button" disabled={busy} onClick={()=>{setLibrary(null);setLibraryAck(false);}}>{c.close}</button>
   </section>:null}
   {error?<p role="alert">{error}</p>:null}
