@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {openBackup} from '../../app/backup-format.ts';
 import {checkPrivateDeviceAccess} from './web-private-device-access.mjs';
+import {enrollProtectedTemplatePeer} from './web-protected-template-peer.mjs';
 import {seedSharedRecords,readSharedRecords,seedProjectImportHistory,readProjectImportHistory,readProjectActivity} from './web-private-shared-records.mjs';
 
 const baseURL=process.env.GENESIS_QA_WEB_ORIGIN;
@@ -24,7 +25,8 @@ let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
-const protectedTemplatesJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
+const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
+const protectedTemplatesJourney=protectedMembershipJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
 const sharedJourney=membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
@@ -236,7 +238,7 @@ try{
   const space=(await post('shared/spaces',{title:'PRIVATE SHARED SPACE '+canary})).space;
   const project=(await post(`shared/spaces/${space.id}/projects`,{title:'PRIVATE SHARED PROJECT '+canary,layout:'board'})).project;
   let member,inbox;
-  if(membershipJourney||sharedLocalWorkJourney){
+  if(membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney){
    const guest=await browser.newContext({baseURL});
    try{
     await guest.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
@@ -622,7 +624,7 @@ try{
    };
    // Return from the deliberately offline capability to an online unlocked one.
    await withRateRetry('shared account entry',restoreOnlineAccount);
-   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney)?[['project',sharedFixture.inbox]]:[]),['space',sharedFixture.space]].entries()){
+   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney)?[['project',sharedFixture.inbox]]:[]),['space',sharedFixture.space]].entries()){
     let dialog=await openTransfer(kind,resource);
     if(index===0){
      await withRateRetry('expired project identity check',async()=>{
@@ -679,6 +681,98 @@ try{
    });
    report.protectedTemplate={id:template.id,legacyStatus:legacy.status(),coldLibraryRead:true};
    save();
+  });
+  if(protectedMembershipJourney)await check('protected template publication waits for final confirmation and survives account revocation',async()=>{
+   const {template,task,project,member}=sharedFixture;
+   const projectUrl=page.url(),scopeId='project:'+project.id;
+   const library=page.getByRole('dialog',{name:'Шаблоны',exact:true});
+   await library.getByRole('button',{name:'Закрыть',exact:true}).click();
+   await library.waitFor({state:'hidden'});
+
+   // Each browser keeps its own foreground page and normal vault lifecycle.
+   const peerBrowser=await chromium.launch({headless:true});
+   try{
+    const peer=await peerBrowser.newContext({baseURL,locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true});
+    await peer.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+    const login=await peer.request.get('/api/qa/login?tier=premium4life');assert(login.ok());
+    const session=await (await peer.request.get('/api/session')).json();
+    assert.equal(session.user.uid,member.uid);
+    const peerPage=await peer.newPage();
+    const guestDeviceId=await enrollProtectedTemplatePeer({ownerPage:page,peerPage,projectId:project.id,peerId:member.uid});
+    const peerDirectory=()=>peer.request.post('/api/e2ee/v1/directory',{
+     headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{scopeId},
+    });
+    assert((await peerDirectory()).ok(),'Enrolled participant must have current directory access');
+    report.protectedMembership={verifiedPeerDevice:true};save();
+
+    const reopenProject=async()=>{
+     await page.goto(projectUrl);await page.reload();
+     const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);
+     await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
+     await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:60000});
+    };
+    await withRateRetry('reopen protected template project',reopenProject);
+    await page.getByRole('button',{name:'Команда и приглашения',exact:true}).click();
+    const access=page.locator('.shared-team-permissions').locator(`[data-project-access-user-id="${member.uid}"]`);
+    await access.locator(':scope > summary').click();
+    await access.getByRole('checkbox',{name:membershipCopy.allProjects,exact:true}).uncheck();
+    const rule=access.locator(`[data-access-project-id="${project.id}"]`).getByRole('combobox',{name:'Правило доступа',exact:true});
+    await rule.selectOption('none');
+    await access.getByRole('button',{name:'Предпросмотр изменений',exact:true}).click();
+    await access.getByRole('button',{name:'Применить доступ',exact:true}).click();
+    const dialog=page.locator('.private-membership-dialog');
+    const waitForStep=async control=>{
+     const alert=dialog.getByRole('alert');
+     await Promise.race([
+      control.waitFor({timeout:1200000}),
+      alert.waitFor({timeout:1200000}).then(async()=>{throw new Error('Protected membership review refused: '+await alert.innerText());}),
+     ]);
+    };
+    const action=(root,name)=>root.getByRole('button',{name,exact:true});
+    const ack=(root,name=membershipCopy.ack)=>root.getByRole('checkbox',{name,exact:true});
+    await waitForStep(ack(dialog,membershipCopy.planAck));
+    await ack(dialog,membershipCopy.planAck).check();
+    await action(dialog,membershipCopy.confirm).click();
+
+    const templates=dialog.getByRole('region',{name:'Шаблоны',exact:true});
+    await waitForStep(templates.getByText(template.id,{exact:true}));
+    await ack(templates).check();
+    await action(templates,membershipCopy.prepare).click();
+    const approval=templates.getByRole('region',{name:membershipCopy.owners,exact:true});
+    await waitForStep(ack(approval));
+    assert(await action(approval,membershipCopy.approve).isDisabled());
+    await ack(approval).check();
+    await action(approval,membershipCopy.approve).click();
+
+    const rotations=templates.getByRole('region',{name:membershipCopy.finalReview,exact:true});
+    await waitForStep(ack(rotations));
+    for(let index=0;index<4&&!await rotations.getByText(guestDeviceId,{exact:true}).isVisible();index++)
+     await action(rotations,membershipCopy.next).click();
+    await rotations.getByRole('listitem').filter({hasText:guestDeviceId}).getByText(membershipCopy.noAccess,{exact:true}).waitFor();
+    assert(await action(rotations,membershipCopy.prepare).isDisabled());
+    await ack(rotations).check();
+    await action(rotations,membershipCopy.prepare).click();
+
+    const final=dialog.getByRole('region',{name:membershipCopy.apply,exact:true});
+    await waitForStep(ack(final,membershipCopy.finalAck));
+    assert(await action(final,membershipCopy.apply).isDisabled());
+    assert((await peerDirectory()).ok(),'Preparing packages must preserve the participant’s access');
+    report.protectedMembership.accessRetainedUntilFinal=true;save();
+    await ack(final,membershipCopy.finalAck).check();
+    await action(final,membershipCopy.apply).click();
+    await dialog.waitFor({state:'hidden',timeout:1200000});
+    const refused=await peerDirectory();
+    assert([403,404].includes(refused.status()),`Revoked directory access returned ${refused.status()}`);
+    report.protectedMembership.revokedStatus=refused.status();save();
+
+    await withRateRetry('verify the published template after cold entry',async()=>{
+     await reopenProject();
+     await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+     await library.getByRole('button').filter({has:page.getByText(template.title,{exact:true})}).click();
+     await library.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
+    });
+    report.protectedMembership.coldTemplateRead=true;save();
+   }finally{await peerBrowser.close();}
   });
   if(membershipJourney)await check('normal team role change requires explicit full owner review and survives cold readback',async()=>{
    // Phase logpoints and visible refusal surfaces observe this journey without

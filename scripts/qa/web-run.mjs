@@ -48,7 +48,9 @@ function assertRetainedOwnership(owner,client,clientState){
   if(owner.synthetic!==true||owner.directory!==runtime.replaceAll('\\','/')||owner.origin!==origin||owner.configSha256!==hash(readFileSync(path.join(runtime,'config.php')))
     ||client.synthetic!==true||client.directory!==clientState.replaceAll('\\','/')||client.origin!==origin)throw new Error('Synthetic retention ownership check failed');
 }
-const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...(suite === 'private-product' ? ['--e2ee'] : [])], { cwd: root, encoding: 'utf8', windowsHide: true });
+const privateFixture = suite === 'private-product' ? ['--e2ee'] : [];
+if (suite === 'private-product' && args.focus === 'protected-membership') privateFixture.push('--e2ee-peer');
+const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...privateFixture], { cwd: root, encoding: 'utf8', windowsHide: true });
 if (prepared.status !== 0) throw new Error('Synthetic fixture preparation failed: ' + (prepared.stderr || prepared.error?.message));
 const apiLog = createWriteStream(path.join(output, 'local-api.log'));
 const api = spawn(php, ['-d', 'disable_functions=curl_exec,mail', '-S', `127.0.0.1:${apiPort}`, 'scripts/qa/backend-router.php'], { cwd: root, windowsHide: true, env: { ...process.env, GENESIS_FULL_QA: 'isolated', GENESIS_FULL_QA_DIR: runtime.replaceAll('\\', '/') }, stdio: ['ignore', 'pipe', 'pipe'] });
