@@ -16,6 +16,8 @@ import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
 import {encodeProtectedTemplatePayload,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
+import {membershipAtomicDigest} from '../app/e2ee/membership-atomic-contract.ts';
+import {membershipTemplateOwnerReviewFingerprint} from '../app/e2ee/membership-atomic-review.ts';
 
 class Records {
   rows=new Map();fail=false;
@@ -382,6 +384,38 @@ test('a project owner signs template consent and resumes the exact staged cipher
   }
   await assert.rejects(client.prepareMembershipTemplateConsent(payload,anchor,hash),/E2EE_MEMBERSHIP_STALE/);
   assert.equal(f.server.writes,uploadedWrites);
+ }finally{f.device.lock();f.raw.fill(0);}
+});
+test('template consent reads the exact prepared product version and requires the verified replacement file',async()=>{
+ const f=await fixture({kind:'project'}),client=f.make(),directory=await client.refresh();
+ try{
+  const {scopeId,resourceId:projectId,ownerId,checkpoint}=directory;
+  const hash='A'.repeat(43),templateId='staged-template',entityId='template:'+templateId;
+  const prior={objectId:'protected-template:original',revision:1,size:128,sha256:hash};
+  const next={objectId:'protected-template:replacement',revision:2,size:192,sha256:hash};
+  const originalReference={format:'genesis-protected-shared-template-ref-v1',objectId:prior.objectId,size:prior.size,sha256:prior.sha256};
+  const successorReference={format:'genesis-protected-shared-template-ref-v2',...next};
+  const plan={templateId,libraryScopeId:scopeId,revision:1,payloadHash:hash,priorRosterHash:hash,nextRosterHash:hash,
+   directories:[{scopeId,projectId,ownerId,generation:1,directoryRevision:checkpoint.revision,checkpointHash:checkpoint.hash}],auditEventIds:[]};
+  const review={intentId:'replace-template',planHash:hash,rosterChangesHash:hash,templatePlans:[plan]};
+  const originals={templateRecords:[{templateId,libraryScopeId:scopeId,revision:1,payloadHash:hash,reference:originalReference}],auditRecords:[]};
+  const proof={format:'genesis-protected-template-rekey-proof-v1',templateId,eventId:null,previous:prior,successor:next,rosterHash:hash};
+  const files=[{...proof,fingerprint:membershipAtomicDigest(proof)}];
+  const uploads=[{scopeId,objectId:next.objectId,revision:1,payloadHash:hash}];
+  const model=new E2eeSharedProduct({scopeId,kind:'project',device:f.device,client,assertCurrent:()=>f.device.requireOpen(),
+   validateBody:(_kind,body)=>body});
+  const stage=async(intentId,reference)=>{
+   const body={kind:'template',record:{manifest_json:JSON.stringify(reference)}};
+   await model.stageForMembership([{action:'update',kind:'template',entityId,expectedRevision:1,parentId:null,metadata:{protocol:1},body}],
+    review.intentId,intentId);
+   return (await model.prepare(intentId))[0];
+  };
+  const correct=await stage('correct-update',successorReference),stale=await stage('stale-update',originalReference);
+  const open=id=>{assert.equal(id,scopeId);return model;};
+  const approve=operation=>membershipTemplateOwnerReviewFingerprint(review,originals,files,[{scopeId,operation}],uploads,open);
+  assert.match(await approve(correct),/^[A-Za-z0-9_-]{43}$/);
+  await assert.rejects(approve(stale),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+  await assert.rejects(approve({...correct,payloadHash:stale.payloadHash}),/E2EE_MANIFEST_MISMATCH/);
  }finally{f.device.lock();f.raw.fill(0);}
 });
 test('custody retains the real shared-trust key-check upload without authorizing or rewriting it',async()=>{

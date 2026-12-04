@@ -104,6 +104,22 @@ export class E2eeSharedProduct{
   this.#current();return structuredClone(value);
  }
  read(entity:ProductEntity,offline=false){const held=productEntity(structuredClone(entity));return this.#operation(()=>this.#read(held,offline));}
+ /** Read the authenticated ciphertext of a prepared update before it becomes a head. */
+ readPreparedUpdate(input:ProductMutation){
+  const operation=productMutation(structuredClone(input));
+  if(operation.action!=='update')throw new Error('E2EE_PRODUCT_VERSION_INVALID');
+  return this.#operation(async()=>{
+   const view=await this.#document(operation.objectId,operation.kind).load('online',{
+    revision:1,payloadHash:operation.payloadHash,currentGeneration:true,
+   });
+   this.#current();
+   const value=view.value;
+   if(view.pending||view.conflict||view.remoteRevision!==1||value.entityId!==operation.entityId||
+     value.kind!==operation.kind||value.revision!==operation.expectedRevision+1||value.parentId!==operation.parentId||
+     value.deleted||!same(value.metadata,operation.metadata))throw new Error('E2EE_PRODUCT_VERSION_INVALID');
+   return value;
+  });
+ }
  versionSnapshot(offline=false):Promise<ProductVersionSnapshot>{return this.#operation(async()=>{
   const entities=await this.#readIndex(offline),versions:ProductVersion[]=[];this.#current();
   for(const entity of entities){versions.push(await this.#read(entity,offline,true));this.#current();}

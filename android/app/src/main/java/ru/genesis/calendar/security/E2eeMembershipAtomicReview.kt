@@ -109,7 +109,10 @@ internal object E2eeMembershipAtomicReview {
         }
     }
     /** Commit to all verified rekey bytes and the complete proposed product operations. */
-    fun templateOwnerReviewFingerprint(review:JSONObject,originals:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray):String {
+    fun templateOwnerReviewFingerprint(reviewInput:JSONObject,originalsInput:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
+        openProduct:(String)->E2eeSharedProduct):String {
+        val review=JSONObject(reviewInput.toString())
+        val originals=JSONObject(originalsInput.toString())
         val intent=E2eeKeys.technical(review.getString("intentId"))
         val planHash=review.getString("planHash")
         val rosterChangesHash=review.getString("rosterChangesHash")
@@ -119,11 +122,11 @@ internal object E2eeMembershipAtomicReview {
         val auditRows=rows(originals.getJSONArray("auditRecords"))
         val templates=originalRows.associateBy{it.getString("templateId")}
         val audits=auditRows.associateBy{it.getString("templateId")+"\u0000"+it.getString("eventId")}.toMutableMap()
-        val replacements=rows(proofs).associateBy{
+        val replacements=rows(JSONArray(proofs.toString())).associateBy{
             it.getString("templateId")+"\u0000"+if(it.isNull("eventId"))"" else it.getString("eventId")
         }.toMutableMap()
-        val writes=rows(products).associateBy{it.getJSONObject("operation").getString("entityId")}.toMutableMap()
-        val uploaded=rows(uploads).associateBy{file->
+        val writes=rows(JSONArray(products.toString())).associateBy{it.getJSONObject("operation").getString("entityId")}.toMutableMap()
+        val uploaded=rows(JSONArray(uploads.toString())).associateBy{file->
             E2eeKeys.exact(file,setOf("scopeId","objectId","revision","payloadHash"))
             val scope=E2eeKeys.technical(file.getString("scopeId"))
             val objectId=E2eeKeys.technical(file.getString("objectId"))
@@ -146,7 +149,7 @@ internal object E2eeMembershipAtomicReview {
             if(id<=previous||original.get("libraryScopeId")!=library||E2eeCommands.integer(original.get("revision"),1)!=revision||
                 original.get("payloadHash")!=payloadHash)invalid()
             previous=id
-            fun consume(eventId:String?,reference:JSONObject):String {
+            fun consume(eventId:String?,reference:JSONObject):Pair<String,JSONObject> {
                 val key=id+"\u0000"+(eventId?:"")
                 val proof=replacements.remove(key)?:invalid()
                 E2eeKeys.exact(proof,setOf("format","templateId","eventId","previous","successor","rosterHash","fingerprint"))
@@ -158,13 +161,14 @@ internal object E2eeMembershipAtomicReview {
                 val after=proof.getJSONObject("successor")
                 E2eeKeys.exact(before,setOf("objectId","revision","size","sha256"))
                 val prior=E2eeProtectedTemplateRecord.referenceRevision(reference)
-                val next=E2eeProtectedTemplateRecord.referenceRevision(JSONObject(after.toString()).put("format","genesis-protected-shared-template-ref-v2"))
+                val successor=JSONObject(after.toString()).put("format","genesis-protected-shared-template-ref-v2")
+                val next=E2eeProtectedTemplateRecord.referenceRevision(successor)
                 if(fingerprint!=digest(binding)||E2eeCommands.integer(before.get("revision"),1)!=prior||
                     before.get("objectId")!=reference.get("objectId")||before.get("sha256")!=reference.get("sha256")||
                     E2eeCommands.integer(before.get("size"),1)!=E2eeCommands.integer(reference.get("size"),1)||
                     after.get("objectId")==reference.get("objectId")||next!=prior+1)invalid()
                 val upload=uploaded.remove(library+"\u0000"+after.getString("objectId"))?:invalid()
-                return digest(JSONObject().put("fileProof",fingerprint).put("upload",upload))
+                return digest(JSONObject().put("fileProof",fingerprint).put("upload",upload)) to successor
             }
             val entity="template:$id"
             var successorProductHash:Any=JSONObject.NULL
@@ -175,14 +179,20 @@ internal object E2eeMembershipAtomicReview {
                 val operation=E2eeProductContract.operation(write.getJSONObject("operation"))
                 if(operation.get("kind")!="template"||operation.get("action")!="update"||
                     E2eeCommands.integer(operation.get("expectedRevision"))!=revision||operation.get("payloadHash")==payloadHash)invalid()
+                val (proof,successor)=consume(null,original.getJSONObject("reference"))
+                val verified=openProduct(library).readPreparedUpdate(operation)
+                if(verified.get("scopeId")!=library)invalid()
+                val manifest=verified.getJSONObject("body").getJSONObject("record").getString("manifest_json").toByteArray(Charsets.UTF_8)
+                val actual=try{E2eeFileManifestJson.readPrivateValue(manifest)}finally{manifest.fill(0)}
+                if(!E2eeProtectedTemplateRecord.isReference(actual)||!same(actual,successor))invalid()
                 successorProductHash=digest(operation)
-                templateProof=consume(null,original.getJSONObject("reference"))
+                templateProof=proof
             }
             val auditProofs=JSONArray()
             for(eventId in strings(plan.getJSONArray("auditEventIds"))){
                 val audit=audits.remove(id+"\u0000"+eventId)?:invalid()
                 if(audit.get("libraryScopeId")!=library)invalid()
-                auditProofs.put(consume(eventId,audit.getJSONObject("reference")))
+                auditProofs.put(consume(eventId,audit.getJSONObject("reference")).first)
             }
             plans.put(JSONObject().put("templateId",id).put("libraryScopeId",library).put("revision",revision)
                 .put("payloadHash",payloadHash).put("successorProductHash",successorProductHash).put("priorRosterHash",priorRosterHash)

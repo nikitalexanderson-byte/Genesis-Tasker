@@ -53,6 +53,21 @@ internal class E2eeSharedProduct(private val device:E2eeScopeDevice,private val 
     @Synchronized fun read(input:JSONObject,offline:Boolean=false):JSONObject{
         return readVersion(E2eeProductContract.entity(input),offline,false)
     }
+    /** Read the authenticated ciphertext of a prepared update before it becomes a head. */
+    @Synchronized fun readPreparedUpdate(input:JSONObject):JSONObject {
+        check()
+        val operation=E2eeProductContract.operation(input)
+        check(operation.get("action")=="update"){"E2EE_PRODUCT_VERSION_INVALID"}
+        val expected=JSONObject().put("revision",1).put("payloadHash",operation.getString("payloadHash")).put("currentGeneration",true)
+        val view=document(operation.getString("objectId"),operation.getString("kind")).load(false,expected)
+        check()
+        val value=view.value
+        check(!view.pending&&view.conflict==null&&view.remoteRevision==1L&&
+            value.get("entityId")==operation.get("entityId")&&value.get("kind")==operation.get("kind")&&
+            value.getLong("revision")==operation.getLong("expectedRevision")+1&&value.get("parentId")==operation.get("parentId")&&
+            !value.getBoolean("deleted")&&E2eeProductJson.same(value.get("metadata"),operation.get("metadata"))){"E2EE_PRODUCT_VERSION_INVALID"}
+        return value
+    }
     private fun versionCache(entity:JSONObject):E2eeDeviceDocument{
         // Earlier cache entries were populated before the envelope and reference were checked together.
         val id="product-read-v2:"+E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(JSONObject().put("scopeId",scopeId).put("entity",entity))))

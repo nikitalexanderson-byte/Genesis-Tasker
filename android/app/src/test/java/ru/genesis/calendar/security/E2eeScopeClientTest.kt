@@ -18,7 +18,9 @@ class E2eeScopeClientTest {
             .map{File(it,"tests/fixtures/e2ee/template-owner-review-v1.json")}.first{it.isFile}
         val data=JSONObject(vector.readText())
         val digest=E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(data.getJSONObject("review"),
-            data.getJSONObject("originals"),data.getJSONArray("proofs"),data.getJSONArray("products"),data.getJSONArray("uploads"))
+            data.getJSONObject("originals"),data.getJSONArray("proofs"),data.getJSONArray("products"),data.getJSONArray("uploads")){
+            error("Unexpected prepared product update")
+        }
         assertEquals(data.getString("expected"),digest)
     }
 
@@ -317,6 +319,60 @@ class E2eeScopeClientTest {
             f.rotate().fill(0);client.refresh()
             reject("E2EE_MEMBERSHIP_STALE"){client.prepareMembershipTemplateConsent(payload,anchor,hash)}
             assertEquals(uploadedWrites,f.writes)
+        } finally {
+            f.device.vault.lock()
+            f.recovery.secret.fill(0)
+            f.root.fill(0)
+        }
+    }
+
+    @Test
+    fun templateConsentRequiresTheFileNamedByTheAuthenticatedPreparedProduct() {
+        val f=Fixture(kind="project")
+        val client=f.client()
+        try {
+            client.refresh()
+            val directory=f.verified
+            val scope=directory.scopeId
+            val templateId="staged-template"
+            val hash="A".repeat(43)
+            val original=JSONObject().put("objectId","protected-template:original").put("revision",1).put("size",128).put("sha256",hash)
+            val replacement=JSONObject().put("objectId","protected-template:replacement").put("revision",2).put("size",192).put("sha256",hash)
+            val originalReference=JSONObject(original.toString()).apply{remove("revision")}.put("format","genesis-protected-shared-template-ref-v1")
+            val replacementReference=JSONObject(replacement.toString()).put("format","genesis-protected-shared-template-ref-v2")
+            val anchor=JSONObject().put("scopeId",scope).put("projectId",directory.resourceId).put("ownerId",directory.ownerId)
+                .put("generation",1).put("directoryRevision",directory.checkpoint.revision).put("checkpointHash",directory.checkpoint.hash)
+            val plan=JSONObject().put("templateId",templateId).put("libraryScopeId",scope).put("revision",1).put("payloadHash",hash)
+                .put("priorRosterHash",hash).put("nextRosterHash",hash).put("directories",JSONArray().put(anchor)).put("auditEventIds",JSONArray())
+            val review=JSONObject().put("intentId","replace-template").put("planHash",hash).put("rosterChangesHash",hash)
+                .put("templatePlans",JSONArray().put(plan))
+            val old=JSONObject().put("templateId",templateId).put("libraryScopeId",scope).put("revision",1).put("payloadHash",hash)
+                .put("reference",originalReference)
+            val originals=JSONObject().put("templateRecords",JSONArray().put(old)).put("auditRecords",JSONArray())
+            val proof=JSONObject().put("format","genesis-protected-template-rekey-proof-v1").put("templateId",templateId)
+                .put("eventId",JSONObject.NULL).put("previous",original).put("successor",replacement).put("rosterHash",hash)
+            proof.put("fingerprint",E2eeMembershipAtomicContract.digest(proof))
+            val uploads=JSONArray().put(JSONObject().put("scopeId",scope).put("objectId",replacement.get("objectId"))
+                .put("revision",1).put("payloadHash",hash))
+            val model=E2eeSharedProduct(f.device,client,scope,f.device::requireOpen){_,body,_->body}
+            fun stage(intent:String,reference:JSONObject):JSONObject {
+                val body=JSONObject().put("kind","template").put("record",JSONObject().put("manifest_json",reference.toString()))
+                val edit=JSONObject().put("action","update").put("kind","template").put("entityId","template:$templateId")
+                    .put("expectedRevision",1).put("parentId",JSONObject.NULL).put("metadata",JSONObject().put("protocol",1)).put("body",body)
+                model.stage(JSONArray().put(edit),intent,review.getString("intentId"))
+                return model.prepare(intent).getJSONObject(0)
+            }
+            val correct=stage("correct-update",replacementReference)
+            val stale=stage("stale-update",originalReference)
+            fun approve(operation:JSONObject):String {
+                val products=JSONArray().put(JSONObject().put("scopeId",scope).put("operation",operation))
+                return E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(review,originals,JSONArray().put(proof),products,uploads){
+                    actualScope->assertEquals(scope,actualScope);model
+                }
+            }
+            assertEquals(32,E2eeEnvelope.decode(approve(correct),32).size)
+            reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){approve(stale)}
+            reject("E2EE_MANIFEST_MISMATCH"){approve(JSONObject(correct.toString()).put("payloadHash",stale.get("payloadHash")))}
         } finally {
             f.device.vault.lock()
             f.recovery.secret.fill(0)
@@ -730,16 +786,20 @@ class E2eeScopeClientTest {
                 .put("revision",1).put("payloadHash",planHash)
             val uploads=JSONArray().put(upload)
             val proofs=JSONArray().put(proof)
-            val ownerReviewHash=E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(membership,originals,proofs,JSONArray(),uploads)
+            fun ownerReview(input:JSONObject,files:JSONArray,uploaded:JSONArray)=
+                E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(input,originals,files,JSONArray(),uploaded){
+                    error("Unexpected prepared product update")
+                }
+            val ownerReviewHash=ownerReview(membership,proofs,uploads)
             val otherIntent=JSONObject(membership.toString()).put("intentId","other-intent")
-            assertNotEquals(ownerReviewHash,E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(otherIntent,originals,proofs,JSONArray(),uploads))
+            assertNotEquals(ownerReviewHash,ownerReview(otherIntent,proofs,uploads))
             val otherUpload=JSONObject(upload.toString()).put("payloadHash",sealedReplacement.reference.getString("sha256"))
-            assertNotEquals(ownerReviewHash,E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(membership,originals,proofs,JSONArray(),JSONArray().put(otherUpload)))
+            assertNotEquals(ownerReviewHash,ownerReview(membership,proofs,JSONArray().put(otherUpload)))
             reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH") {
-                E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(membership,originals,JSONArray(),JSONArray(),uploads)
+                ownerReview(membership,JSONArray(),uploads)
             }
             reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH") {
-                E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(membership,originals,proofs,JSONArray(),JSONArray())
+                ownerReview(membership,proofs,JSONArray())
             }
             reject("E2EE_PROTECTED_TEMPLATE_INVALID"){
                 val replaced=E2eeProtectedTemplateRecord.ReviewFile(sealedReplacement.reference,file(sealedOriginal))
