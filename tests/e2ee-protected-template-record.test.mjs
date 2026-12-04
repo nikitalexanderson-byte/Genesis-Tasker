@@ -3,7 +3,9 @@ import test from 'node:test';
 import { E2EE_SUITE, importE2eeRoot, openE2eeEnvelope } from '../app/e2ee/envelope.ts';
 import { sealE2eeFile } from '../app/e2ee/files.ts';
 import { freshSecret, generateDeviceKeys, openRoot, publicDeviceKeys, sealRoot } from '../app/e2ee/keys.ts';
-import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateRecord, rekeyProtectedTemplateRecord, sealProtectedTemplateRecord, verifyProtectedTemplateRekey } from '../app/e2ee/protected-template-record.ts';
+import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateAudit,
+  openProtectedTemplateRecord, rekeyProtectedTemplateRecord, sealProtectedTemplateAudit,
+  sealProtectedTemplateRecord, verifyProtectedTemplateRekey } from '../app/e2ee/protected-template-record.ts';
 import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
 
 const lineage = { templateId: 'old-template', projectId: 'library', spaceId: 'space',
@@ -75,6 +77,7 @@ test('template data is encrypted for approved devices and keyed to the exact sou
   const source = f.sourceDirectories[1].devices;
   source.set('removed-device', { ...source.get('removed-device'), revoked: true });
   await assert.rejects(f.rotate(sealed, context(3)), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
+  await assert.rejects(f.rotate(sealed, { ...context(2), schemaVersion: 2 }), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
   await assert.rejects(f.rotate(sealed, { ...context(2), keyId: context(1).keyId }), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
   const replacement = await f.rotate(sealed);
   await f.review(sealed,replacement);
@@ -86,6 +89,37 @@ test('template data is encrypted for approved devices and keyed to the exact sou
   await assert.rejects(f.review(sealed,changed),/E2EE_TEMPLATE_REKEY_CONTENT_CHANGED/);
   await assert.rejects(f.review(sealed,{...replacement,capsules:[...replacement.capsules,{deviceId:'removed-device',capsule}]}),
     /E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED/);
+});
+
+test('template audit rekey preserves the event and notes for the remaining recipient devices', async () => {
+  const { signer, libraryDirectory, sourceDirectories, removed, approved } = await fixture();
+  const eventId = 'event-1';
+  const details = { objectTitle: 'Synthetic audit title', changes: [{ name: 'status', value: 'ready' }] };
+  const eventContext = revision => ({ ...context(revision), objectId: 'template-audit:' + eventId });
+  const signing = { lineage, libraryDirectory, sourceDirectories, signingKey: signer.signing.privateKey,
+    requireCurrent: () => {} };
+  const reader = { lineage, deviceId: 'owner-device', receivingKey: signer.receiving.privateKey,
+    signer: signer.signing.publicKey, requireCurrent: signing.requireCurrent };
+  const original = await sealProtectedTemplateAudit({ ...signing, context: eventContext(1), eventId, details });
+  const previous = { ...reader, context: eventContext(1), record: original };
+  const directory = sourceDirectories[1].devices;
+  directory.set('removed-device', { ...directory.get('removed-device'), revoked: true });
+
+  const successor = { ...signing, context: eventContext(2) };
+  const replacement = await rekeyProtectedTemplateRecord(previous, successor, eventId);
+  const review = { ...successor, ...reader, record: replacement };
+  await verifyProtectedTemplateRekey(previous, review, eventId);
+  assert.deepEqual(await openProtectedTemplateAudit({ ...review, eventId,
+    deviceId: 'approved-device', receivingKey: approved.receiving.privateKey }), details);
+  await assert.rejects(openProtectedTemplateAudit({ ...review, eventId,
+    deviceId: 'removed-device', receivingKey: removed.receiving.privateKey }), /E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+  await assert.rejects(verifyProtectedTemplateRekey(previous, review, 'event-2'), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
+  await assert.rejects(rekeyProtectedTemplateRecord(previous, successor), /E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH/);
+  const changed = await sealProtectedTemplateAudit({
+    ...successor, eventId, details: { ...details, objectTitle: 'Changed audit title' },
+  });
+  await assert.rejects(verifyProtectedTemplateRekey(previous, { ...review, record: changed }, eventId),
+    /E2EE_TEMPLATE_REKEY_CONTENT_CHANGED/);
 });
 
 test('legacy-sized template content survives chunking and refuses incomplete and extra parts', async () => {
@@ -148,4 +182,19 @@ test('owner review refuses a successor that only changes the key identifier', as
     secret.fill(0);
     bytes.fill(0);
   }
+});
+
+test('a predecessor becoming unavailable during asynchronous rekey discards the replacement', async () => {
+  const { seal, signer, libraryDirectory, sourceDirectories } = await fixture();
+  const record = await seal(1);
+  let current = true;
+  let successorChecks = 0;
+  await assert.rejects(rekeyProtectedTemplateRecord({
+    lineage, context: context(1), record, deviceId: 'owner-device',
+    receivingKey: signer.receiving.privateKey, signer: signer.signing.publicKey,
+    requireCurrent: () => { if (!current) throw new Error('E2EE_SESSION_CHANGED'); },
+  }, {
+    lineage, context: context(2), libraryDirectory, sourceDirectories, signingKey: signer.signing.privateKey,
+    requireCurrent: () => { if (++successorChecks === 4) current = false; },
+  }), /E2EE_SESSION_CHANGED/);
 });

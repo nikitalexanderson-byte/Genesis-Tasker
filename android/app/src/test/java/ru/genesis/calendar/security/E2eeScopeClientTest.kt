@@ -455,6 +455,63 @@ class E2eeScopeClientTest {
         }finally{f.device.vault.lock()}
     }
 
+    @Test fun protectedAuditRekeyKeepsTheExactEventAndCurrentRecipientIntersection() {
+        val f = Fixture(kind = "project")
+        val owner = f.device
+        val removed = Device("synthetic-member", Memory(), deviceId = "removed-device")
+        val keys = E2eeKeys.publicKeys(removed.keys())
+        val eventId = "event-one"
+        val lineage = JSONObject().put("templateId", "template-one").put("projectId", f.owner)
+            .put("spaceId", "space").put("sourceProjectIds", JSONArray(listOf("source")))
+        val details = JSONObject().put("objectTitle", "Synthetic history")
+        val library = f.verified
+        val source = E2eeDirectory.Verified(library.ownerId, "project:source", "source", "project",
+            library.cryptoEpoch, library.securityEpoch, library.keyId, library.generation, library.state,
+            library.checkpoint, library.recoveryKit, library.recoveryCapsule, library.devices.toMutableMap())
+        for (directory in listOf(library, source)) {
+            directory.devices[removed.deviceId] = E2eeDirectory.Device(removed.deviceId, removed.ownerId, "reader",
+                keys.getString("signingKey"), keys.getString("receivingKey"), false, JSONObject())
+        }
+        fun context(revision: Long, objectId: String = "template-audit:$eventId") =
+            E2eeEnvelope.Context.fromJson(JSONObject().put("cryptoProtocol", 1).put("suite", E2eeEnvelope.SUITE)
+                .put("ownerId", f.owner).put("scopeId", "template:template-one").put("domain", "shared-project")
+                .put("objectId", objectId).put("schemaVersion", 1).put("dataGeneration", 1).put("writerProtocol", 9)
+                .put("cryptoEpoch", revision).put("securityEpoch", 1).put("revision", revision)
+                .put("keyId", "template-key-$revision").put("deviceId", owner.deviceId).put("operationId", "rekey-$revision"))
+        fun decode(sealed: E2eeProtectedTemplateRecord.Sealed): JSONObject =
+            try { JSONObject(sealed.bytes.toString(Charsets.UTF_8)) } finally { sealed.bytes.fill(0) }
+
+        try {
+            val original = decode(E2eeProtectedTemplateRecord.seal(details, lineage, context(1), library, listOf(source),
+                owner, eventId, owner::requireOpen))
+            assertTrue(E2eeProductJson.same(details, E2eeProtectedTemplateRecord.open(original, lineage, 1, library,
+                removed, eventId, removed::requireOpen)))
+            source.devices.getValue(removed.deviceId).revoked = true
+            reject("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH") {
+                E2eeProtectedTemplateRecord.rekey(original, lineage, 1, library, context(2, "template-audit:event-two"),
+                    library, listOf(source), owner, eventId, owner::requireOpen)
+            }
+            val replacement = decode(E2eeProtectedTemplateRecord.rekey(original, lineage, 1, library, context(2),
+                library, listOf(source), owner, eventId, owner::requireOpen))
+            E2eeProtectedTemplateRecord.verifyRekey(original, replacement, lineage, 1, library, library, listOf(source),
+                owner, eventId, owner::requireOpen)
+            assertTrue(E2eeProductJson.same(details, E2eeProtectedTemplateRecord.open(replacement, lineage, 2, library,
+                owner, eventId, owner::requireOpen)))
+            reject("E2EE_TEMPLATE_KEY_UNAVAILABLE") {
+                E2eeProtectedTemplateRecord.open(replacement, lineage, 2, library, removed, eventId, removed::requireOpen)
+            }
+            val changed = decode(E2eeProtectedTemplateRecord.seal(JSONObject().put("objectTitle", "Changed history"),
+                lineage, context(2), library, listOf(source), owner, eventId, owner::requireOpen))
+            reject("E2EE_TEMPLATE_REKEY_CONTENT_CHANGED") {
+                E2eeProtectedTemplateRecord.verifyRekey(original, changed, lineage, 1, library, library, listOf(source),
+                    owner, eventId, owner::requireOpen)
+            }
+        } finally {
+            owner.vault.lock()
+            removed.vault.lock()
+        }
+    }
+
     @Test fun restartRetriesExactCiphertextAfterLostAcknowledgement() {
         val f = Fixture(crashAtWrite = 1); var client = f.client(); client.refresh()
         client.prepare("workspace", "one", "PRIVATE OFFLINE EDIT".toByteArray(), 0)

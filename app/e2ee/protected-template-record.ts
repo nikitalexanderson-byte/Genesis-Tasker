@@ -219,36 +219,52 @@ export async function openProtectedTemplateRecord(input: OpenInput): Promise<Pro
   return validateProtectedTemplateContent((await openPayload(input)).content);
 }
 
-function rekeyContext(previous: OpenInput, successor: Pick<SealInput,'lineage'|'context'|'requireCurrent'>) {
+function rekeyContext(
+  previous: OpenInput,
+  successor: Pick<SealInput, 'lineage' | 'context' | 'requireCurrent'>,
+  eventId?: string,
+) {
   previous.requireCurrent();
   successor.requireCurrent();
   const lineage=protectedTemplateLineage(previous.lineage);
   sameLineage(successor.lineage,lineage);
-  const before=contextFor(lineage,previous.context),after=contextFor(lineage,successor.context);
-  if(after.ownerId!==before.ownerId||after.dataGeneration!==before.dataGeneration||
-     after.revision!==before.revision+1||after.securityEpoch<before.securityEpoch||after.keyId===before.keyId)
+  const before = contextFor(lineage, previous.context, eventId);
+  const after = contextFor(lineage, successor.context, eventId);
+  if (after.ownerId !== before.ownerId || after.dataGeneration !== before.dataGeneration ||
+      after.schemaVersion !== before.schemaVersion || after.revision !== before.revision + 1 ||
+      after.securityEpoch < before.securityEpoch || after.keyId === before.keyId) {
     throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
-  return {lineage,after};
+  }
+  return { lineage, after };
 }
 
 /** Builds the successor from the authenticated previous bytes and the reviewed
  * successor directories. The membership coordinator owns atomic publication. */
-export async function rekeyProtectedTemplateRecord(previous: OpenInput, successor: SealInput) {
-  rekeyContext(previous,successor);
-  const content=await openProtectedTemplateRecord(previous);
-  previous.requireCurrent();
-  successor.requireCurrent();
-  return sealProtectedTemplateRecord({...successor,content});
+export async function rekeyProtectedTemplateRecord(previous: OpenInput, successor: SealInput, eventId?: string) {
+  rekeyContext(previous, successor, eventId);
+  const requireCurrent = () => {
+    previous.requireCurrent();
+    successor.requireCurrent();
+  };
+  const { content } = await openPayload({ ...previous, requireCurrent }, eventId);
+  return eventId === undefined
+    ? sealProtectedTemplateRecord({ ...successor, requireCurrent, content: validateProtectedTemplateContent(content) })
+    : sealProtectedTemplateAudit({ ...successor, requireCurrent, eventId, details: auditDetails(content) });
 }
 
 /** Independent owner review of a staged successor before the membership commit. */
-export async function verifyProtectedTemplateRekey(previous: OpenInput, successor: OpenInput &
-    Pick<SealInput,'libraryDirectory'|'sourceDirectories'>) {
-  const {lineage,after}=rekeyContext(previous,successor);
-  const before=await openPayload(previous),next=await openPayload(successor);
-  const content=validateProtectedTemplateContent(next.content);
-  if(!samePrivateJson(validateProtectedTemplateContent(before.content),content))
+export async function verifyProtectedTemplateRekey(
+  previous: OpenInput,
+  successor: OpenInput & Pick<SealInput, 'libraryDirectory' | 'sourceDirectories'>,
+  eventId?: string,
+) {
+  const { lineage, after } = rekeyContext(previous, successor, eventId);
+  const before = await openPayload(previous, eventId);
+  const next = await openPayload(successor, eventId);
+  const validateContent = eventId === undefined ? validateProtectedTemplateContent : auditDetails;
+  if (!samePrivateJson(validateContent(before.content), validateContent(next.content))) {
     throw new Error('E2EE_TEMPLATE_REKEY_CONTENT_CHANGED');
+  }
   const expected=templateRecipients(lineage,successor.libraryDirectory,successor.sourceDirectories);
   if(after.ownerId!==successor.libraryDirectory.ownerId||!samePrivateJson(next.recipients,expected.map(row=>row.deviceId)))
     throw new Error('E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED');

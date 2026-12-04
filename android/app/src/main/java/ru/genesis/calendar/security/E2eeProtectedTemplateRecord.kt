@@ -4,8 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
+import java.security.PublicKey
 import java.util.UUID
+import javax.crypto.SecretKey
 
 internal object E2eeProtectedTemplateRecord {
     private const val FORMAT = "genesis-protected-shared-template-v1"
@@ -14,6 +17,14 @@ internal object E2eeProtectedTemplateRecord {
     class Sealed(val reference: JSONObject, val bytes: ByteArray) {
         override fun toString() = "E2eeProtectedTemplateRecord.Sealed([redacted])"
     }
+
+    private class Opened(
+        val content: JSONObject,
+        val manifest: E2eeEnvelope.Envelope,
+        val root: SecretKey,
+        val signer: PublicKey,
+        val recipients: List<String>,
+    )
 
     fun sourceIds(lineage: JSONObject): List<String> {
         E2eeKeys.exact(lineage, setOf("templateId", "projectId", "spaceId", "sourceProjectIds"))
@@ -42,14 +53,8 @@ internal object E2eeProtectedTemplateRecord {
         requireCurrent: () -> Unit,
     ): Sealed {
         requireCurrent()
-        val ids = sourceIds(lineage)
+        val recipients = recipients(lineage, library, sources)
         val templateId = E2eeKeys.technical(lineage.getString("templateId"))
-        val projectId = E2eeKeys.technical(lineage.getString("projectId"))
-        val indexed = sources.associateBy { it.resourceId }
-        check(library.kind == "project" && library.resourceId == projectId && indexed.size == sources.size &&
-            indexed.keys == ids.filter { it != projectId }.toSet() && sources.all { it.kind == "project" }) {
-            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
-        }
         val scope = "template:$templateId"
         val objectId = eventId?.let { "template-audit:" + E2eeKeys.technical(it) } ?: scope
         val context = envelopeContext.toJson()
@@ -60,13 +65,6 @@ internal object E2eeProtectedTemplateRecord {
             E2eeCommands.integer(context.get("securityEpoch"), 1) == library.securityEpoch &&
             E2eeCommands.integer(context.get("revision"), 1) == epoch && context.get("deviceId") == device.deviceId) {
             "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
-        }
-        val recipients = library.devices.toSortedMap().filter { (id, member) ->
-            !member.revoked && member.deviceId == id && sources.all { source ->
-                val peer = source.devices[id]
-                peer != null && !peer.revoked && peer.deviceId == id && peer.userId == member.userId &&
-                    peer.signingKey == member.signingKey && peer.receivingKey == member.receivingKey
-            }
         }
         check(recipients.containsKey(device.deviceId) && recipients.size <= 2048) { "E2EE_TEMPLATE_KEY_UNAVAILABLE" }
         if (eventId == null) validateTemplateContent(content)
@@ -97,6 +95,27 @@ internal object E2eeProtectedTemplateRecord {
         } finally {
             secret.fill(0)
             plaintext.fill(0)
+        }
+    }
+
+    private fun recipients(
+        lineage: JSONObject,
+        library: E2eeDirectory.Verified,
+        sources: List<E2eeDirectory.Verified>,
+    ): Map<String, E2eeDirectory.Device> {
+        val projectId = lineage.getString("projectId")
+        val sourceIds = sourceIds(lineage).filter { it != projectId }.toSet()
+        val indexed = sources.associateBy { it.resourceId }
+        check(library.kind == "project" && library.resourceId == projectId && indexed.size == sources.size &&
+            indexed.keys == sourceIds && sources.all { it.kind == "project" }) {
+            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+        }
+        return library.devices.toSortedMap().filter { (id, member) ->
+            !member.revoked && member.deviceId == id && sources.all { source ->
+                val peer = source.devices[id]
+                peer != null && !peer.revoked && peer.deviceId == id && peer.userId == member.userId &&
+                    peer.signingKey == member.signingKey && peer.receivingKey == member.receivingKey
+            }
         }
     }
 
@@ -139,7 +158,74 @@ internal object E2eeProtectedTemplateRecord {
         device: E2eeScopeDevice,
         eventId: String? = null,
         requireCurrent: () -> Unit,
-    ): JSONObject {
+    ): JSONObject = openRecord(record, lineage, revision, directory, device, eventId, requireCurrent).content
+
+    fun rekey(
+        previous: JSONObject,
+        lineage: JSONObject,
+        revision: Long,
+        previousDirectory: E2eeDirectory.Verified,
+        successorContext: E2eeEnvelope.Context,
+        library: E2eeDirectory.Verified,
+        sources: List<E2eeDirectory.Verified>,
+        device: E2eeScopeDevice,
+        eventId: String? = null,
+        requireCurrent: () -> Unit,
+    ): Sealed {
+        val before = openRecord(previous, lineage, revision, previousDirectory, device, eventId, requireCurrent)
+        checkSuccessor(before.manifest.context, successorContext)
+        return seal(before.content, lineage, successorContext, library, sources, device, eventId, requireCurrent)
+    }
+
+    fun verifyRekey(
+        previous: JSONObject,
+        successor: JSONObject,
+        lineage: JSONObject,
+        revision: Long,
+        previousDirectory: E2eeDirectory.Verified,
+        library: E2eeDirectory.Verified,
+        sources: List<E2eeDirectory.Verified>,
+        device: E2eeScopeDevice,
+        eventId: String? = null,
+        requireCurrent: () -> Unit,
+    ) {
+        val before = openRecord(previous, lineage, revision, previousDirectory, device, eventId, requireCurrent)
+        val after = openRecord(successor, lineage, revision + 1, library, device, eventId, requireCurrent)
+        checkSuccessor(before.manifest.context, after.manifest.context)
+        check(E2eeProductJson.same(before.content, after.content)) { "E2EE_TEMPLATE_REKEY_CONTENT_CHANGED" }
+        check(after.recipients == recipients(lineage, library, sources).keys.toList()) {
+            "E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED"
+        }
+        try {
+            E2eeEnvelope.open(before.root, after.signer, after.manifest.context, after.manifest).fill(0)
+        } catch (error: GeneralSecurityException) {
+            if (error.message != "E2EE_CORRUPT_ENVELOPE") throw error
+            requireCurrent()
+            return
+        }
+        error("E2EE_TEMPLATE_REKEY_KEY_REUSED")
+    }
+
+    private fun checkSuccessor(previous: E2eeEnvelope.Context, successor: E2eeEnvelope.Context) {
+        val before = previous.toJson()
+        val after = successor.toJson()
+        check(after.get("scopeId") == before.get("scopeId") && after.get("objectId") == before.get("objectId") &&
+            after.get("ownerId") == before.get("ownerId") && after.get("dataGeneration") == before.get("dataGeneration") &&
+            after.get("schemaVersion") == before.get("schemaVersion") && after.getLong("revision") == before.getLong("revision") + 1 &&
+            after.getLong("securityEpoch") >= before.getLong("securityEpoch") && after.get("keyId") != before.get("keyId")) {
+            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+        }
+    }
+
+    private fun openRecord(
+        record: JSONObject,
+        lineage: JSONObject,
+        revision: Long,
+        directory: E2eeDirectory.Verified,
+        device: E2eeScopeDevice,
+        eventId: String?,
+        requireCurrent: () -> Unit,
+    ): Opened {
         requireCurrent()
         sourceIds(lineage)
         check(directory.kind == "project" && directory.resourceId == lineage.get("projectId")) {
@@ -166,6 +252,7 @@ internal object E2eeProtectedTemplateRecord {
         val signer = E2eeDirectory.signingKey(writer.signingKey)
         val capsules = record.getJSONArray("capsules")
         check(capsules.length() in 1..2048) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
+        val recipients = ArrayList<String>(capsules.length())
         var recipientCapsule: JSONObject? = null
         var previous = ""
         for (index in 0 until capsules.length()) {
@@ -173,6 +260,7 @@ internal object E2eeProtectedTemplateRecord {
             E2eeKeys.exact(row, setOf("deviceId", "capsule"))
             val id = E2eeKeys.technical(row.get("deviceId") as? String ?: error("E2EE_PROTECTED_TEMPLATE_INVALID"))
             check(previous < id) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
+            recipients.add(id)
             if (id == device.deviceId) recipientCapsule = row.getJSONObject("capsule")
             previous = id
         }
@@ -206,7 +294,7 @@ internal object E2eeProtectedTemplateRecord {
             }
             val content = value.getJSONObject("content")
             if (eventId == null) validateTemplateContent(content)
-            return content
+            return Opened(content, manifest, root, signer, recipients)
         } finally {
             opened.bytes.fill(0)
         }
