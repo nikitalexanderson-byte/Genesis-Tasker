@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
+import {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors} from '../app/e2ee/membership-atomic-review.ts';
 import {openRoot} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope.ts';
 
@@ -35,6 +36,41 @@ test('substituted recipient identities or a different pinned authority never rea
   const h=ownerModel(f,{peers}),model=h.model();await upload(model,f);
   await assert.rejects(model.approve(f.fingerprint,f.scopeId,f.fingerprint,f.scope.roles),/E2EE_/);assert.equal(h.counts().rotations,0);
  }
+});
+test('template review verifies fresh pinned directories for independently owned source projects',async()=>{
+ const library=await membershipRuntime('library'),source=await membershipRuntime('source');
+ const runtimes=new Map([library,source].map(value=>[value.scopeId,value.peers]));
+ let reads=0;
+ const peers={current:()=>{},target:id=>runtimes.get(id).target(id),
+  directory:id=>{reads++;return runtimes.get(id).directory(id);},
+  checkpoint:id=>runtimes.get(id).checkpoint(id),remember:(target,events)=>runtimes.get(target.scopeId).remember(target,events)};
+ const directories=[library,source].map(({anchor})=>({
+  projectId:anchor.resourceId,scopeId:anchor.scopeId,ownerId:anchor.ownerId,generation:anchor.generation,
+  directoryRevision:anchor.directoryRevision,checkpointHash:anchor.checkpointHash,
+ }));
+ const first={templateId:'first',directories},second={templateId:'second',directories};
+ await verifyMembershipTemplateDirectories([first,second],peers);
+ assert.equal(reads,2);
+ await assert.rejects(verifyMembershipTemplateDirectories([{...first,directories:[
+  directories[0],{...directories[1],ownerId:library.ownerId},
+ ]}],peers),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await source.commit();
+ await assert.rejects(verifyMembershipTemplateDirectories([first],peers),/E2EE_MEMBERSHIP_STALE/);
+});
+test('template review authenticates exact predecessor revisions through the shared product repository',async()=>{
+ const libraryScopeId='project:library',payloadHash='A'.repeat(43),libraries=[{projectId:'library',scopeId:libraryScopeId}];
+ const first={templateId:'first',libraryScopeId,revision:1,payloadHash,directories:libraries},second={...first,templateId:'second'};
+ const entities=[{entityId:'template:first',kind:'template',revision:1,payloadHash},{entityId:'template:second',kind:'template',revision:1,payloadHash}];
+ const opened=[],read=[];
+ const open=async(scopeId,projectId)=>{
+  opened.push([scopeId,projectId]);
+  return{index:async()=>entities,read:async entity=>{read.push(entity.entityId);}};
+ };
+ await verifyMembershipTemplatePredecessors([first,second],open,()=>{});
+ assert.deepEqual(opened,[[libraryScopeId,'library']]);
+ assert.deepEqual(read,['template:first','template:second']);
+ await assert.rejects(verifyMembershipTemplatePredecessors([{...first,revision:2}],open,()=>{}),/E2EE_MEMBERSHIP_STALE/);
+ assert.deepEqual(read,['template:first','template:second']);
 });
 test('private-effect refusal and foreign ownership cannot release a new root',async()=>{
  const f=await membershipRuntime(),h=ownerModel(f,{reviewEffects:async()=>{throw new Error('E2EE_MEMBERSHIP_EFFECTS_INCOMPLETE');}}),model=h.model();await upload(model,f);

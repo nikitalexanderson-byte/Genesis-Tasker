@@ -76,12 +76,23 @@ internal object E2eeMembershipAtomicPreview {
 
     fun requireCompleteTemplateRosterChanges(rows:JSONArray,expected:String) {
         val changes=JSONArray()
+        val byScope=mutableMapOf<String,JSONObject>()
+        val byProject=mutableMapOf<String,String>()
         var previous=""
         for(index in 0 until rows.length()){
             val row=rows.getJSONObject(index)
             val id=row.getString("templateId")
             if(id<=previous)invalid()
             previous=id
+            val directories=row.getJSONArray("directories")
+            for(at in 0 until directories.length()){
+                val directory=directories.getJSONObject(at)
+                val project=directory.getString("projectId")
+                val scope=directory.getString("scopeId")
+                val priorScope=byProject.put(project,scope)
+                val priorDirectory=byScope.put(scope,directory)
+                if(priorScope!=null&&priorScope!=scope||priorDirectory!=null&&!E2eeProductJson.same(priorDirectory,directory))invalid()
+            }
             changes.put(JSONObject().put("templateId",id)
                 .put("priorRosterHash",row.getString("priorRosterHash")).put("nextRosterHash",row.getString("nextRosterHash")))
         }

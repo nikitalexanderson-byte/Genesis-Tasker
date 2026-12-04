@@ -52,6 +52,28 @@ internal object E2eeMembershipAtomicReview {
         if(input.get("format")!="genesis-membership-atomic-owner-approval-v2"||input.get("requestFingerprint")!=fingerprint(header)||input.get("scopeId")!=scope.get("scopeId"))invalid()
         rotationShape(input.getJSONObject("packet"),header,scope);return JSONObject(input.toString())
     }
+    /** Template dependencies can include projects outside the rotation plan. */
+    fun verifyTemplateDirectories(templates:JSONArray,ports:E2eeMembershipPeerPorts) {
+        val expected=linkedMapOf<String,JSONObject>()
+        for(template in rows(templates))for(directory in rows(template.getJSONArray("directories"))){
+            val prior=expected.put(directory.getString("scopeId"),directory)
+            if(prior!=null&&!same(prior,directory))invalid()
+        }
+        for((id,directory) in expected){
+            ports.current()
+            val target=E2eeDeviceAccessContract.target(ports.target(id));ports.current()
+            val owner=directory.getString("ownerId")
+            val project=directory.getString("projectId")
+            if(target.get("scopeId")!=id||target.get("ownerId")!=owner||target.get("kind")!="project"||target.get("resourceId")!=project)invalid()
+            val prior=ports.checkpoint(id);ports.current()
+            val events=ports.directory(id).getJSONArray("events");ports.current()
+            val observed=E2eeDirectory.verify(owner,id,target.getJSONObject("authority"),events,prior);ports.current()
+            check(observed.checkpoint.revision==E2eeCommands.integer(directory.get("directoryRevision"),1)&&
+                observed.checkpoint.hash==directory.get("checkpointHash")&&observed.generation==E2eeCommands.integer(directory.get("generation"),1)&&
+                observed.kind=="project"&&observed.resourceId==project&&observed.state in setOf("active","retirement")){"E2EE_MEMBERSHIP_STALE"}
+            ports.remember(target,events);ports.current()
+        }
+    }
     fun recipients(anchor:JSONObject,scope:JSONObject,ports:E2eeMembershipPeerPorts,request:JSONObject,retained:Boolean=false):Boolean {
         ports.current();val id=anchor.getString("scopeId");val target=E2eeDeviceAccessContract.target(ports.target(id));ports.current()
         if(listOf("scopeId","ownerId","kind","resourceId").any{target.get(it)!=anchor.get(it)})invalid()

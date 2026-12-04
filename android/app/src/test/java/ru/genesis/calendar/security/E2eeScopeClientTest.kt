@@ -57,8 +57,9 @@ class E2eeScopeClientTest {
         }
         fun reopen(): Device { vault.lock(); return Device(ownerId, storage, privateKeys, deviceId, localRoot) }
     }
-    private class Fixture(val crashAtWrite: Int = 0, val crashBeforePut: Boolean = false, val crashAfterCancel: Boolean = false, val kind:String="personal") : E2eeScopeTransport {
-        val owner = "native-owner"; val scope = "$kind:native-owner"; val storage = Memory()
+    private class Fixture(val crashAtWrite: Int = 0, val crashBeforePut: Boolean = false, val crashAfterCancel: Boolean = false,
+        val kind:String="personal",val owner:String="native-owner") : E2eeScopeTransport {
+        val scope = "$kind:$owner"; val storage = Memory()
         var device = Device(owner, storage)
         val recovery = E2eeKeys.createRecoveryKit(owner); val root = E2eeKeys.freshSecret(); val events = JSONArray()
         val objects = mutableMapOf<String, E2eeEnvelope.Envelope>(); val receipts = mutableMapOf<String, JSONObject>()
@@ -141,6 +142,55 @@ class E2eeScopeClientTest {
     }
     // Actual native vault/envelope/directory/business-proof crypto; only the
     // server projection and HTTP delivery are modeled by this component port.
+    @Test
+    fun templateMembershipReviewRequiresEachOwnersPinnedLiveDirectory() {
+        val library=Fixture(kind="project",owner="review-library")
+        val source=Fixture(kind="project",owner="review-source")
+        val fixtures=listOf(library,source).associateBy{it.scope}
+        val checkpoints=mutableMapOf<String,E2eeDirectory.Checkpoint>()
+        var reads=0
+        val ports=object:E2eeMembershipPeerPorts{
+            override fun current()=Unit
+            override fun target(scopeId:String):JSONObject {
+                val fixture=fixtures.getValue(scopeId)
+                return JSONObject().put("scopeId",scopeId).put("ownerId",fixture.owner).put("kind","project")
+                    .put("resourceId",fixture.owner).put("authority",fixture.recovery.kit.getJSONObject("authority"))
+            }
+            override fun checkpoint(scopeId:String)=checkpoints[scopeId]
+            override fun directory(scopeId:String):JSONObject { reads++; return fixtures.getValue(scopeId).directory(scopeId) }
+            override fun remember(target:JSONObject,events:JSONArray){
+                val id=target.getString("scopeId")
+                checkpoints[id]=E2eeDirectory.verify(target.getString("ownerId"),id,target.getJSONObject("authority"),events,checkpoints[id]).checkpoint
+            }
+        }
+        fun directory(fixture:Fixture)=JSONObject().put("projectId",fixture.owner).put("scopeId",fixture.scope)
+            .put("ownerId",fixture.owner).put("generation",fixture.verified.generation)
+            .put("directoryRevision",fixture.verified.checkpoint.revision).put("checkpointHash",fixture.verified.checkpoint.hash)
+        val libraryAnchor=directory(library)
+        val sourceAnchor=directory(source)
+        val directories=JSONArray().put(libraryAnchor).put(sourceAnchor)
+        val templates=JSONArray().put(JSONObject().put("directories",directories)).put(JSONObject().put("directories",directories))
+        try {
+            E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,ports)
+            assertEquals(2,reads)
+            val wrongOwner=JSONObject(sourceAnchor.toString()).put("ownerId",library.owner)
+            val invalid=JSONArray().put(JSONObject().put("directories",JSONArray().put(libraryAnchor).put(wrongOwner)))
+            assertEquals("E2EE_MEMBERSHIP_REVIEW_MISMATCH",assertThrows(IllegalStateException::class.java){
+                E2eeMembershipAtomicReview.verifyTemplateDirectories(invalid,ports)
+            }.message)
+            source.rotate().fill(0)
+            assertEquals("E2EE_MEMBERSHIP_STALE",assertThrows(IllegalStateException::class.java){
+                E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,ports)
+            }.message)
+        } finally {
+            for(fixture in fixtures.values){
+                fixture.device.vault.lock()
+                fixture.recovery.secret.fill(0)
+                fixture.root.fill(0)
+            }
+        }
+    }
+
     private class ImmutableProductFixture {
         val f=Fixture(kind="project");lateinit var page:JSONObject;var bodyGets=0;var indexReads=0
         private val transport=object:E2eeScopeTransport by f {

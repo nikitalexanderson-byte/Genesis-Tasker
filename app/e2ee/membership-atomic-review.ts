@@ -7,10 +7,14 @@ import {validateMembershipChanges,membershipFields} from './membership-contract.
 import {validateMembershipOperation} from './membership-operation-plan.ts';
 import {membershipRotationShapeForHash,type MembershipPeerPorts} from './membership-exchange.ts';
 import {verifyMembershipAtomicPacket} from './membership-atomic-proofs.ts';
-import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview} from './membership-atomic-preview.ts';
+import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
+ type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
  type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts} from './membership-atomic-contract.ts';
 import {commandBytes,verifyE2eeCommand,type SignedE2eeCommand} from './commands.ts';
+import {sharedEntityId} from './shared-domain.ts';
+import type {ProductEntity} from './product-contract.ts';
+import type {E2eeSharedRecords} from './shared-records.ts';
 
 export type MembershipAtomicPreviewRef={index:number;after:number;count:number;pageHash:string};
 export type MembershipAtomicReview={format:'genesis-membership-atomic-review-v2';plan:MembershipAtomicPlan;previewPages:MembershipAtomicPreviewRef[];productPages:MembershipAtomicPageRef[];authorization:SignedE2eeCommand;createdAt?:string};
@@ -56,6 +60,52 @@ export function membershipAtomicRotationShape(input:unknown,request:MembershipAt
 export function validateMembershipAtomicOwnerApproval(input:unknown,request:MembershipAtomicReview,scope:MembershipAtomicScopePreview):MembershipAtomicOwnerApproval{
  exactKeys(input,['format','requestFingerprint','scopeId','packet']);if(input.format!=='genesis-membership-atomic-owner-approval-v2'||input.requestFingerprint!==membershipAtomicReviewFingerprint(request)||input.scopeId!==scope.scopeId)invalid();
  membershipAtomicRotationShape(input.packet,request,scope);return structuredClone(input) as MembershipAtomicOwnerApproval;
+}
+/** Resolve the catalogue coordinates through existing pins. Projects outside
+ * the rotation plan still require fresh, independently verified directories. */
+export async function verifyMembershipTemplateDirectories(templates:readonly TemplateRekeyPreview[],ports:MembershipPeerPorts){
+ const expected=new Map<string,TemplateRekeyPreview['directories'][number]>();
+ for(const {directories} of templates)for(const directory of directories){
+  const prior=expected.get(directory.scopeId);
+  if(prior&&!same(prior,directory))invalid();
+  expected.set(directory.scopeId,directory);
+ }
+ for(const {scopeId,projectId,ownerId,generation,directoryRevision,checkpointHash} of expected.values()){
+  ports.current();
+  const target=validateDeviceAccessTarget(await ports.target(scopeId));ports.current();
+  if(target.scopeId!==scopeId||target.ownerId!==ownerId||target.kind!=='project'||target.resourceId!==projectId)invalid();
+  const prior=await ports.checkpoint(scopeId);ports.current();
+  const {events}=await ports.directory(scopeId);ports.current();
+  const current=await verifyDeviceDirectory(ownerId,scopeId,target.authority,events,prior);ports.current();
+  if(current.checkpoint.revision!==directoryRevision||current.checkpoint.hash!==checkpointHash||current.generation!==generation||
+    current.kind!=='project'||current.resourceId!==projectId||!['active','retirement'].includes(current.state))
+   throw new Error('E2EE_MEMBERSHIP_STALE');
+  await ports.remember(target,events);ports.current();
+ }
+}
+/** Read the claimed predecessor through the ordinary signed product repository. */
+export async function verifyMembershipTemplatePredecessors(
+ templates:readonly TemplateRekeyPreview[],
+ open:(scopeId:string,projectId:string)=>Promise<Pick<E2eeSharedRecords,'index'|'read'>>,
+ current:()=>void,
+){
+ const libraries=new Map<string,{records:Pick<E2eeSharedRecords,'index'|'read'>;entities:Map<string,ProductEntity>}>();
+ for(const {templateId,libraryScopeId,revision,payloadHash,directories} of templates){
+  current();
+  let library=libraries.get(libraryScopeId);
+  if(!library){
+   const binding=directories.find(directory=>directory.scopeId===libraryScopeId);
+   if(!binding)invalid();
+   const records=await open(libraryScopeId,binding.projectId);current();
+   const entities=await records.index();current();
+   library={records,entities:new Map(entities.map(entity=>[entity.entityId,entity]))};
+   libraries.set(libraryScopeId,library);
+  }
+  const entity=library.entities.get(sharedEntityId('template',templateId));
+  if(!entity||entity.kind!=='template'||entity.revision!==revision||entity.payloadHash!==payloadHash)
+   throw new Error('E2EE_MEMBERSHIP_STALE');
+  await library.records.read(entity);current();
+ }
 }
 /** The HTTP preview cannot assign user identities to public keys. Each claimed
  * user/device comes from an independently pinned signed directory frame. */

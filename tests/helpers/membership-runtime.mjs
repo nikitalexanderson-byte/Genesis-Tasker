@@ -8,8 +8,8 @@ import {membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicChangeH
 import {createMembershipAtomicReview,membershipAtomicReviewFingerprint} from '../../app/e2ee/membership-atomic-review.ts';
 import {membershipAtomicReceiptPageRef} from '../../app/e2ee/membership-atomic-receipts.ts';
 
-export async function membershipRuntime(){
- const ownerId='review-owner',memberId='review-member',resourceId='review-project',scopeId='project:'+resourceId;
+export async function membershipRuntime(prefix='review'){
+ const ownerId=prefix+'-owner',memberId=prefix+'-member',resourceId=prefix+'-project',scopeId='project:'+resourceId;
  const authority=await createRecoveryKit(ownerId),owner=await generateDeviceKeys(),member=await generateDeviceKeys();
  const ownerPublic=await publicDeviceKeys(owner),memberPublic=await publicDeviceKeys(member),root=freshSecret(),nextRoot=freshSecret();
  const rootContext=(epoch,keyId,recipientId)=>({ownerId,scopeId,cryptoEpoch:epoch,keyId,recipientId});

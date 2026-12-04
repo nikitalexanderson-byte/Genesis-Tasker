@@ -1,5 +1,6 @@
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
+import {samePrivateJson as same} from './product-json.ts';
 import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPlanHash,type MembershipAtomicPlan,type MembershipAtomicAnchor} from './membership-atomic-contract.ts';
 export type MembershipAtomicScopePreview={scopeId:string;ownerId:string;kind:'space'|'project';resourceId:string;generation:number;directoryRevision:number;checkpointHash:string;cryptoEpoch:number;securityEpoch:number;
  roles:{deviceId:string;userId:string;role:'owner'|'writer'|'commenter'|'reader'|null}[];manifest:{manifestHash:string;objectCount:number}};
@@ -64,8 +65,16 @@ export function validateMembershipTemplatePreviewPage(
 }
 
 export function requireCompleteTemplateRosterChanges(rows:readonly TemplateRekeyPreview[],expected:string){
- const changes=rows.map(({templateId,priorRosterHash,nextRosterHash},index)=>{
+ const byScope=new Map<string,TemplateRekeyPreview['directories'][number]>();
+ const byProject=new Map<string,string>();
+ const changes=rows.map(({templateId,priorRosterHash,nextRosterHash,directories},index)=>{
   if(index&&rows[index-1].templateId>=templateId)invalid();
+  for(const directory of directories){
+   const priorScope=byProject.get(directory.projectId),priorDirectory=byScope.get(directory.scopeId);
+   if(priorScope!==undefined&&priorScope!==directory.scopeId||priorDirectory&&!same(priorDirectory,directory))invalid();
+   byProject.set(directory.projectId,directory.scopeId);
+   byScope.set(directory.scopeId,directory);
+  }
   return {templateId,priorRosterHash,nextRosterHash};
  });
  if(membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes})!==expected)invalid();

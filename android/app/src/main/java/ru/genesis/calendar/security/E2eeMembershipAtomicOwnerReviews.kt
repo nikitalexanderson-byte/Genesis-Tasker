@@ -1,5 +1,6 @@
 package ru.genesis.calendar.security
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlinx.coroutines.sync.Mutex
@@ -24,6 +25,25 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
     private fun same(a:Any,b:Any)=E2eeProductJson.same(a,b)
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
+    suspend fun prepareTemplateReview(context:Context,stager:E2eeMembershipAtomicStager,intentId:String):JSONObject {
+        current()
+        check(!account.offline){"E2EE_ONLINE_REQUIRED"}
+        val review=stager.templatePreview(intentId);current()
+        val templates=review.getJSONArray("templatePlans")
+        E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
+        for((scope,plans) in rows(templates).groupBy{it.getString("libraryScopeId")}){
+            val directory=rows(plans.first().getJSONArray("directories")).singleOrNull{it.get("scopeId")==scope}?:invalid()
+            val records=E2eeSharedRecords(context,account,scope,"project",directory.getString("projectId"))
+            val entities=rows(records.index()).filter{it.get("kind")=="template"}.associateBy{it.getString("entityId")};current()
+            for(plan in plans){
+                val entity=entities[records.domain.entityId("template",plan.get("templateId"))]
+                check(entity!=null&&E2eeCommands.integer(entity.get("revision"),1)==E2eeCommands.integer(plan.get("revision"),1)&&
+                    entity.get("payloadHash")==plan.get("payloadHash")){"E2EE_MEMBERSHIP_STALE"}
+                records.read(entity);current()
+            }
+        }
+        return review
+    }
     private fun read(id:String):Stored? {
         current();val row=account.device.vault.read("outbox",id);if(row==null){current();return null}
         return try{current();check(row.bytes.size in 1..6*1024*1024){"E2EE_MEMBERSHIP_PAGE_TOO_LARGE"};Stored(E2eeFileManifestJson.readPrivateDocument(row.bytes),row.serial)}finally{row.bytes.fill(0)}

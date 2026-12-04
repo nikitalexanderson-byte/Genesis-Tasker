@@ -76,6 +76,15 @@ class E2eeMembershipAtomicPreviewTest {
         val checked = E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 2, anchors, rosterChangesHash)
         assertEquals(3, checked.getInt("next"))
         E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(checked.getJSONArray("templatePlans"), rosterChangesHash)
+        val staleRow=JSONObject(row.toString()).put("templateId", "stage-template-b")
+        staleRow.getJSONArray("directories").getJSONObject(1).put("directoryRevision", 2)
+        val twoChanges=JSONArray(changes.toString()).put(JSONObject(changes.getJSONObject(0).toString())
+            .put("templateId", "stage-template-b"))
+        val twoChangesHash=E2eeMembershipAtomicContract.digest(JSONObject()
+            .put("format", "genesis-membership-template-roster-changes-v1").put("changes", twoChanges))
+        assertThrows(IllegalStateException::class.java) {
+            E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(JSONArray().put(row).put(staleRow), twoChangesHash)
+        }
         assertThrows(IllegalStateException::class.java) {
             E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(JSONArray(), rosterChangesHash)
         }

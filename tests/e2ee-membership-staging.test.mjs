@@ -72,6 +72,9 @@ test('template preview signs its mode and cursor, retries the original and valid
  await assert.rejects(h.model().templatePreview(intentId),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(({after})=>after===0?response([row],1):{...response([second],null),rosterChangesHash:hash});
  await assert.rejects(h.model().templatePreview(intentId),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const staleSource={...second,directories:[directory,{...second.directories[1],directoryRevision:2}]};
+ h.preview(({after})=>after===0?response([row],1):response([staleSource],null));
+ await assert.rejects(h.model().templatePreview(intentId),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(()=>response([],null));
  assert.deepEqual(await h.model().templatePreviewPage(intentId,2,rosterChangesHash),response([],null));
  assert.throws(()=>membershipAtomicStagingPayload('membership-atomic-preview',{intentId,planHash,after:5002}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);

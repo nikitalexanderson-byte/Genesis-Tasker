@@ -4040,7 +4040,7 @@ async function privateMembershipSession(){
  const product=new E2eeMembershipProduct(account.device,account.personal().client,transport,async scopeId=>{const target=await ports.target(scopeId);current();if(target.ownerId!==account.ownerId)throw new Error('E2EE_OWNER_REQUIRED');return ports.client(target);},current,peers);
  const {webMembershipAtomicApply}=await import('./e2ee/membership-atomic-web-apply');current();const atomic=webMembershipAtomicApply(account,transport,peers,current);
  const {webMembershipAtomicOwnerReviews}=await import('./e2ee/membership-atomic-web-owner');current();const atomicOwnerReview=webMembershipAtomicOwnerReviews(account,peers,openOwned,current);
- return{account,product,atomic,atomicOwnerReview,ownerReview:new E2eeMembershipOwnerReview(account,openOwned,current),current,needsReview:(state:{hashFormat?:string;changes:unknown})=>!state.hashFormat||membershipGrantReviewRequired(state.changes)};
+ return{account,product,atomic,atomicOwnerReview,ownerReview:new E2eeMembershipOwnerReview(account,openOwned,current),current,peers,needsReview:(state:{hashFormat?:string;changes:unknown})=>!state.hashFormat||membershipGrantReviewRequired(state.changes)};
 }
 export async function pendingCurrentPrivateAtomicOwnerReviews(){const {atomicOwnerReview,current}=await privateMembershipSession();const value=await atomicOwnerReview.pending();current();return value;}
 export async function importCurrentPrivateAtomicOwnerReview(input:import('./e2ee/membership-atomic-review').MembershipAtomicReview){const {atomicOwnerReview,current}=await privateMembershipSession();const value=await atomicOwnerReview.create(input);current();return value;}
@@ -4051,6 +4051,15 @@ export async function approveCurrentPrivateAtomicOwner(fingerprint:string,scopeI
 export async function acceptCurrentPrivateAtomicOwnerApproval(fingerprint:string,input:import('./e2ee/membership-atomic-review').MembershipAtomicOwnerApproval){const {atomicOwnerReview,current}=await privateMembershipSession();const value=await atomicOwnerReview.acceptApproval(fingerprint,input);current();return value;}
 export async function exportCurrentPrivateAtomicOwnerApproval(fingerprint:string,scopeId:string){const {atomicOwnerReview,current}=await privateMembershipSession();const value=await atomicOwnerReview.exportApproval(fingerprint,scopeId);current();return value;}
 export async function prepareCurrentPrivateAtomicReview(intentId:string,productPackets:import('./e2ee/commands').SignedE2eeCommand[],createdAt:string){const {account,atomicOwnerReview,current}=await privateMembershipSession(),{prepareMembershipAtomicReview}=await import('./e2ee/membership-atomic-review-prepare');current();const value=await prepareMembershipAtomicReview(account.membershipAtomic(),atomicOwnerReview,intentId,productPackets,current,createdAt);current();return value;}
+export async function prepareCurrentPrivateTemplateMembershipReview(intentId:string){
+ const {account,peers,current}=await privateMembershipSession();
+ const {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors}=await import('./e2ee/membership-atomic-review');current();
+ const review=await account.membershipAtomic().templatePreview(intentId);current();
+ await verifyMembershipTemplateDirectories(review.templatePlans,peers);current();
+ await verifyMembershipTemplatePredecessors(review.templatePlans,async(scopeId,projectId)=>
+  (await account.sharedRecords(scopeId,'project',projectId)).records,current);
+ return review;
+}
 export async function currentPrivatePersonalRestore(action:'pending'|'inspect'|'preview'|'confirm'|'apply',id?:string,fingerprint?:string,guard:()=>void=()=>{}){
  const {account,current:baseCurrent}=await privateMembershipSession(),current=()=>{baseCurrent();guard();},{webPersonalContentRestore}=await import('./e2ee/personal-content-restore-web');current();const restore=webPersonalContentRestore(account,current);
  if(action==='pending')return restore.pending();if(!id)throw new Error('E2EE_RESTORE_REQUIRED');if(action==='inspect')return restore.inspect(id);if(action==='preview')return restore.preview(id);if(action==='confirm'){if(!fingerprint)throw new Error('E2EE_RESTORE_REVIEW_REQUIRED');return restore.confirm(id,fingerprint);}return restore.apply(id);
