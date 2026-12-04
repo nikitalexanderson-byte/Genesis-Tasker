@@ -191,6 +191,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
     $db = genesisDb();$owns=!$db->inTransaction();if(($membershipHash!==null)===$owns)throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
     if($c['action']==='rotate-membership'&&$membershipHash===null)throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
     if($c['action']==='product-commit-bound'&&($membershipHash===null||($c['payload']['membershipHash']??null)!==$membershipHash))throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
+    if($c['action']==='membership-template-publication')throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
     if($owns)genesisBeginWriteTransaction($db);
     try {
         $scope = genesisE2eeScope($actor, $c['scopeId']);

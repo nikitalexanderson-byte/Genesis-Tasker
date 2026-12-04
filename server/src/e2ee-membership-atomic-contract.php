@@ -35,7 +35,8 @@ function genesisMembershipTemplateConsentBinding(mixed $input):array
 
 function genesisMembershipTemplateReplacement(mixed $input):array
 {
-    $item=genesisE2eeExactFields($input,['proof','upload','operation']);
+    $hasPublication=is_array($input)&&array_key_exists('publication',$input);
+    $item=genesisE2eeExactFields($input,['proof','upload','operation',...($hasPublication?['publication']:[])]);
     $proof=genesisE2eeExactFields($item['proof'],['format','templateId','eventId','previous','successor','rosterHash','fingerprint']);
     if($proof['format']!=='genesis-protected-template-rekey-proof-v1')throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
     $template=genesisE2eeIdentifier($proof['templateId']);
@@ -55,7 +56,7 @@ function genesisMembershipTemplateReplacement(mixed $input):array
     if($upload['revision']!==1||$upload['objectId']!==$proof['successor']['objectId'])
         throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
     if($proof['eventId']!==null){
-        if($item['operation']!==null)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+        if($item['operation']!==null||$hasPublication)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
         return $item;
     }
     $operation=genesisE2eeExactFields($item['operation'],['action','entityId','kind','expectedRevision','domain','objectId','payloadHash','parentId','metadata','proposalId']);
@@ -67,6 +68,18 @@ function genesisMembershipTemplateReplacement(mixed $input):array
     genesisE2eeDecode($operation['payloadHash'],32);
     if($operation['parentId']!==null)genesisE2eeIdentifier($operation['parentId']);
     genesisE2eeProductMetadata('template',$operation['metadata']);
+    if($hasPublication){
+        $publication=genesisE2eeExactFields($item['publication'],['command','signature']);
+        $command=genesisE2eeCommand($publication['command']);
+        $payload=genesisE2eeExactFields($command['payload'],['intentId','planHash','reviewFingerprint','replacementHash','operation']);
+        genesisE2eeDecode($publication['signature'],64);
+        genesisE2eeIdentifier($payload['intentId']);
+        foreach(['planHash','reviewFingerprint','replacementHash'] as $field)genesisE2eeDecode($payload[$field],32);
+        if($command['action']!=='membership-template-publication'||$command['scopeId']!==$upload['scopeId']||
+            !hash_equals($payload['replacementHash'],genesisMembershipAtomicDigest(['proof'=>$proof,'upload'=>$upload]))||
+            !hash_equals(genesisMembershipAtomicDigest($payload['operation']),genesisMembershipAtomicDigest($operation)))
+            throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    }
     return $item;
 }
 /** Structural validation only. Applying a page still requires complete graph,

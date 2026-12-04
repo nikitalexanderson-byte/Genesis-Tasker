@@ -20,8 +20,9 @@ internal object E2eeMembershipAtomicContract {
         for(key in listOf("planHash","rosterChangesHash","reviewFingerprint"))E2eeEnvelope.decode(input.getString(key),32)
         return JSONObject(input.toString())
     }
-    private fun templateReplacement(input:JSONObject):String {
-        E2eeKeys.exact(input,setOf("proof","upload","operation"))
+    fun templateReplacement(input:JSONObject):String {
+        val hasPublication=input.has("publication")
+        E2eeKeys.exact(input,setOf("proof","upload","operation")+(if(hasPublication)setOf("publication")else emptySet()))
         val proof=input.getJSONObject("proof")
         val upload=input.getJSONObject("upload")
         E2eeKeys.exact(proof,setOf("format","templateId","eventId","previous","successor","rosterHash","fingerprint"))
@@ -52,7 +53,21 @@ internal object E2eeMembershipAtomicContract {
             val operation=E2eeProductContract.operation(input.getJSONObject("operation"))
             if(operation.get("action")!="update"||operation.get("kind")!="template"||operation.get("entityId")!="template:$template"||
                 number(operation.get("expectedRevision"))<1)invalid()
-        }else if(!input.isNull("operation"))invalid()
+            if(hasPublication){
+                val publication=input.getJSONObject("publication")
+                E2eeKeys.exact(publication,setOf("command","signature"))
+                val command=publication.getJSONObject("command")
+                E2eeCommands.commandBytes(command).fill(0)
+                E2eeEnvelope.decode(publication.getString("signature"),64)
+                val payload=command.getJSONObject("payload")
+                E2eeKeys.exact(payload,setOf("intentId","planHash","reviewFingerprint","replacementHash","operation"))
+                E2eeKeys.technical(payload.getString("intentId"))
+                for(key in listOf("planHash","reviewFingerprint"))E2eeEnvelope.decode(payload.getString(key),32)
+                if(command.get("action")!="membership-template-publication"||command.get("scopeId")!=upload.get("scopeId")||
+                    payload.get("replacementHash")!=digest(JSONObject().put("proof",proof).put("upload",upload))||
+                    digest(payload.getJSONObject("operation"))!=digest(operation))invalid()
+            }
+        }else if(!input.isNull("operation")||hasPublication)invalid()
         return template+"\u0000"+(event?:"")
     }
     fun stagingPayload(action:String,input:JSONObject):JSONObject {

@@ -14,6 +14,7 @@ export type MembershipTemplateReplacement={
  proof:Awaited<ReturnType<typeof verifyProtectedTemplateRekeyFiles>>;
  upload:{scopeId:string;objectId:string;revision:number;payloadHash:string};
  operation:ProductMutation|null;
+ publication?:SignedE2eeCommand;
 };
 type GrantOperation=Extract<MembershipOperation,{kind:'project-grants'}>;
 export type MembershipAtomicOperationHeader=Exclude<MembershipOperation,GrantOperation>|Omit<GrantOperation,'grants'>;
@@ -81,8 +82,9 @@ export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAct
  return structuredClone(input) as Record<string,WireValue>;
 }
 export function membershipAtomicDigest(value:unknown){const bytes=canonicalE2eeValue(value as WireValue);try{return encodeE2eeBytes(sha256(bytes));}finally{bytes.fill(0);}}
-function validateMembershipTemplateReplacement(input:unknown):MembershipTemplateReplacement {
- exactKeys(input,['proof','upload','operation']);
+export function validateMembershipTemplateReplacement(input:unknown):MembershipTemplateReplacement {
+ const hasPublication=!!input&&typeof input==='object'&&Object.hasOwn(input,'publication');
+ exactKeys(input,['proof','upload','operation',...(hasPublication?['publication']:[])]);
  const {proof,upload,operation}=input;
  exactKeys(proof,['format','templateId','eventId','previous','successor','rosterHash','fingerprint']);
  assertTechnical(proof.templateId);
@@ -102,7 +104,17 @@ function validateMembershipTemplateReplacement(input:unknown):MembershipTemplate
  if(proof.eventId===null){
   const product=productMutation(operation);
   if(product.action!=='update'||product.kind!=='template'||product.entityId!=='template:'+proof.templateId||product.expectedRevision<1)invalid();
- }else if(operation!==null)invalid();
+  if(hasPublication){
+   exactKeys(input.publication,['command','signature']);
+   const command=input.publication.command as SignedE2eeCommand['command'];
+   commandBytes(command).fill(0);decodeE2eeBytes(input.publication.signature,64);
+   const payload=command.payload;
+   exactKeys(payload,['intentId','planHash','reviewFingerprint','replacementHash','operation']);
+   assertTechnical(payload.intentId);decodeE2eeBytes(payload.planHash,32);decodeE2eeBytes(payload.reviewFingerprint,32);
+   if(command.action!=='membership-template-publication'||command.scopeId!==upload.scopeId||
+     payload.replacementHash!==membershipAtomicDigest({proof,upload})||!same(payload.operation,product))invalid();
+  }
+ }else if(operation!==null||hasPublication)invalid();
  return input as MembershipTemplateReplacement;
 }
 export function membershipAtomicOperationHeader(input:unknown):MembershipAtomicOperationHeader{

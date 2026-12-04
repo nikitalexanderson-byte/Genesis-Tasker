@@ -378,7 +378,20 @@ class E2eeScopeClientTest {
                     actualScope->assertEquals(scope,actualScope);model
                 }
             }
-            assertEquals(32,E2eeEnvelope.decode(approve(correct),32).size)
+            val reviewFingerprint=approve(correct)
+            val binding=JSONObject().put("intentId",review.get("intentId")).put("planHash",hash)
+                .put("rosterChangesHash",hash).put("reviewFingerprint",reviewFingerprint)
+            val row=JSONObject().put("proof",proof).put("upload",uploads.getJSONObject(0)).put("operation",correct)
+            val publication=client.prepareMembershipTemplatePublication(binding,row,anchor,reviewFingerprint)
+            val command=publication.getJSONObject("command")
+            assertEquals("membership-template-publication",command.get("action"))
+            assertEquals(reviewFingerprint,command.getJSONObject("payload").get("reviewFingerprint"))
+            assertEquals(E2eeMembershipAtomicContract.digest(correct),E2eeMembershipAtomicContract.digest(command.getJSONObject("payload").get("operation")))
+            val page=JSONObject().put("kind","template-replacements").put("items",JSONArray().put(JSONObject(row.toString()).put("publication",publication)))
+            E2eeMembershipAtomicContract.page(page)
+            page.getJSONArray("items").getJSONObject(0).getJSONObject("upload").put("payloadHash","B".repeat(42)+"A")
+            reject("E2EE_MEMBERSHIP_ATOMIC_INVALID"){E2eeMembershipAtomicContract.page(page)}
+            reject("E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED"){client.prepareMembershipTemplatePublication(binding,row,anchor,hash)}
             reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){approve(stale)}
             reject("E2EE_MANIFEST_MISMATCH"){approve(JSONObject(correct.toString()).put("payloadHash",stale.get("payloadHash")))}
         } finally {

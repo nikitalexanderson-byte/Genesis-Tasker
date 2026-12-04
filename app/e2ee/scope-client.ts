@@ -8,7 +8,7 @@ import { UnlockedWebDevice } from './device-vault.ts';
 import type { LocalWrite } from './storage.ts';
 import {validatePrivateProjectSelection,validatePrivateProjectTopology,type PrivateProjectSelection} from './project-create-contract.ts';
 import {productMutation,type ProductMutation} from './product-contract.ts';
-import {membershipAtomicStagingPayload,membershipTemplateConsentPayload,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
+import {membershipAtomicDigest,membershipAtomicStagingPayload,membershipTemplateConsentPayload,validateMembershipTemplateReplacement,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
 import type {TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicApplyPayload,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import {requirePrivateProductMutation} from './product-mutation-fence.ts';
@@ -633,6 +633,21 @@ export class E2eeScopeClient {
     await this.#waitForRefresh();
     const directory=this.#membershipTemplateDirectory(anchor);
     const packet=await this.#packet('membership-template-owner-consent',payload);
+    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    return packet;
+  }
+  /** Sign a live template head for this exact review under the library owner's directory. */
+  async prepareMembershipTemplatePublication(input:unknown,replacement:unknown,expected:TemplateRekeyPreview['directories'][number],displayedFingerprint:string){
+    const {intentId,planHash,reviewFingerprint}=membershipTemplateConsentPayload(input);
+    if(reviewFingerprint!==displayedFingerprint)throw new Error('E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED');
+    const {proof,upload,operation,publication}=validateMembershipTemplateReplacement(snapshotE2eeValue(replacement));
+    const anchor=snapshotE2eeValue(expected);
+    if(!operation||publication||upload.scopeId!==anchor.scopeId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    await this.#waitForRefresh();
+    const directory=this.#membershipTemplateDirectory(anchor);
+    const packet=await this.#packet('membership-template-publication',{
+      intentId,planHash,reviewFingerprint,replacementHash:membershipAtomicDigest({proof,upload}),operation,
+    });
     if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
     return packet;
   }

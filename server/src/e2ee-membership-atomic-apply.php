@@ -150,7 +150,7 @@ function genesisMembershipAtomicTemplatePlanRow(PDO $db,string $actor,string $id
     $plan=['templateId'=>$id,'libraryScopeId'=>$library['scope_id'],'revision'=>(int)$head['revision'],
         'payloadHash'=>$head['payload_hash'],'priorRosterHash'=>$rosters['before'],'nextRosterHash'=>$rosters['after'],
         'directories'=>$directories,'auditEventIds'=>array_map('genesisE2eeIdentifier',$events)];
-    return [$plan,$library,(bool)$head['deleted']];
+    return [$plan,$library,(bool)$head['deleted'],$head];
 }
 
 function genesisMembershipAtomicTemplateRosterSnapshot(PDO $db,array $aclRows):array
@@ -302,11 +302,12 @@ function genesisMembershipAtomicTemplateReviewFingerprint(array $binding,array $
 function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor,array $plan,array $aclRows,array $consents,array $replacements):void
 {
     [$changes,$binding,$scopesByProject]=genesisMembershipAtomicCheckStagedTemplateConsents($db,$actor,$plan,$aclRows,$consents);
-    $plans=[];$libraries=[];
+    $plans=[];$libraries=[];$heads=[];
     $auditIds=$db->prepare("SELECT id FROM shared_audit_events WHERE project_id=? AND object_id=? AND action GLOB 'template.*' ORDER BY id LIMIT 10001");
     foreach($changes as $id=>$rosters){
         $row=genesisMembershipAtomicTemplatePlanRow($db,$actor,(string)$id,$rosters,$scopesByProject,$auditIds);
         $libraries[$row[1]['scope_id']]=$row[1];
+        $heads[$id]=$row[3];
         $plans[]=$row;
     }
     $fingerprint=genesisMembershipAtomicTemplateReviewFingerprint($binding,$plans,$replacements);
@@ -316,6 +317,28 @@ function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor
         FROM e2ee_objects WHERE scope_id=? AND generation=? AND domain='shared-project' AND object_id=?");
     foreach($replacements as $item){
         $scope=$libraries[$item['upload']['scopeId']];
+        if($item['operation']!==null){
+            $operation=$item['operation'];
+            $head=$heads[$item['proof']['templateId']];
+            if($operation['parentId']!==$head['parent_id']||$operation['domain']!==$head['domain']||
+                !hash_equals(genesisMembershipAtomicDigest($operation['metadata']),
+                    genesisMembershipAtomicDigest(json_decode($head['metadata_json'],true,16,JSON_THROW_ON_ERROR))))
+                throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+            if(isset($item['publication'])){
+                $packet=$item['publication'];$command=$packet['command'];$payload=$command['payload'];
+                if($command['ownerId']!==$scope['owner_id']||$payload['intentId']!==$binding['intentId']||
+                    $payload['planHash']!==$binding['planHash']||$payload['reviewFingerprint']!==$fingerprint)
+                    throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+                if($command['expectedRevision']!==(int)$scope['directory_revision']||
+                    $command['checkpointHash']!==$scope['checkpoint_hash']||$command['securityEpoch']!==(int)$scope['security_epoch'])
+                    throw new DomainException('E2EE_MEMBERSHIP_STALE');
+                $device=genesisE2eeRow($db,'SELECT * FROM e2ee_devices WHERE scope_id=? AND device_id=?',
+                    [$scope['scope_id'],$command['deviceId']]);
+                if(!$device||$device['revoked']||$device['role']!=='owner'||$device['user_id']!==$scope['owner_id'])
+                    throw new DomainException('E2EE_OWNER_REQUIRED');
+                genesisE2eeVerifyCommand($packet,$device['signing_key']);
+            }
+        }
         foreach([$item['upload'],...($item['operation']===null?[]:[$item['operation']])] as $reference){
             $read->execute([$scope['scope_id'],$scope['generation'],$reference['objectId']]);
             $object=$read->fetch();$read->closeCursor();

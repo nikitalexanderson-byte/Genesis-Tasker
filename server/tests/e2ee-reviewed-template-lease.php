@@ -213,7 +213,7 @@ try {
     $vectorItems=[['proof'=>$vector['proofs'][0],'upload'=>$vector['uploads'][0],'operation'=>null]];
     storeCheck(genesisMembershipAtomicTemplateReviewFingerprint($vector['review'],[[$vector['review']['templatePlans'][0],null,true]],$vectorItems)===$vector['expected']);
     $scopeId=$libraryScope;
-    $makeReplacement=static function(?string $event)use($template,$plans,$stagedFiles,$stagedVersion,$versionId):array{
+    $makeReplacement=static function(?string $event)use($template,$plans,$stagedFiles,$stagedVersion,$versionId,$library):array{
         $suffix=$event===null?'head':'audit';
         $upload=$stagedFiles[$suffix];
         $proof=['format'=>'genesis-protected-template-rekey-proof-v1','templateId'=>$template,'eventId'=>$event,
@@ -224,7 +224,7 @@ try {
         $operation=null;
         if($event===null){
             $operation=['action'=>'update','entityId'=>'template:'.$template,'kind'=>'template','expectedRevision'=>1,
-                'domain'=>'shared-project','objectId'=>$versionId,'payloadHash'=>$stagedVersion['payloadHash'],'parentId'=>null,
+                'domain'=>'shared-project','objectId'=>$versionId,'payloadHash'=>$stagedVersion['payloadHash'],'parentId'=>'project:'.$library,
                 'metadata'=>['protocol'=>1],'proposalId'=>null];
         }
         return ['proof'=>$proof,'upload'=>$upload,'operation'=>$operation];
@@ -242,6 +242,30 @@ try {
     };
     $signedReview=$signReview($files);
     genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$page['items']);
+    $scopeId=$libraryScope;
+    $bindingForPublication=$signedReview[0]['command']['payload'];
+    $publicationPayload=['intentId'=>$bindingForPublication['intentId'],'planHash'=>$bindingForPublication['planHash'],
+        'reviewFingerprint'=>$bindingForPublication['reviewFingerprint'],'operation'=>$files[0]['operation'],
+        'replacementHash'=>genesisMembershipAtomicDigest(['proof'=>$files[0]['proof'],'upload'=>$files[0]['upload']])];
+    $published=$files;
+    $published[0]['publication']=storeCommand('membership-template-publication',$publicationPayload);
+    genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$published);
+    storeReject(fn()=>genesisE2eeExecuteLocked($owner,$published[0]['publication'],$session,genesisMembershipAtomicChangeHash($intent)),
+        'E2EE_MEMBERSHIP_BATCH_REQUIRED');
+    $badPublication=$published;
+    $badPublication[0]['publication']=storeCommand('membership-template-publication',array_replace($publicationPayload,['intentId'=>'another-intent']));
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$badPublication),
+        'E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    $badPublication[0]['publication']=storeCommand('membership-template-publication',$publicationPayload,'device-a',['expectedRevision'=>99]);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$badPublication),
+        'E2EE_MEMBERSHIP_STALE');
+    $badPublication[0]['publication']=storeCommand('membership-template-publication',$publicationPayload,$recipientDevice);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$badPublication),
+        'E2EE_OWNER_REQUIRED');
+    $otherParent=$files;$otherParent[0]['operation']['parentId']=null;
+    $signedOtherParent=$signReview($otherParent);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedOtherParent,$otherParent),
+        'E2EE_MEMBERSHIP_REVIEW_MISMATCH');
     storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,[$files[0]]),
         'E2EE_MEMBERSHIP_REVIEW_MISMATCH');
     $wrongHash=$files;$wrongHash[1]['upload']['payloadHash']=storeB64(random_bytes(32));

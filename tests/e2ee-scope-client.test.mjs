@@ -16,7 +16,7 @@ import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
 import {encodeProtectedTemplatePayload,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
-import {membershipAtomicDigest} from '../app/e2ee/membership-atomic-contract.ts';
+import {membershipAtomicDigest,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipTemplateOwnerReviewFingerprint} from '../app/e2ee/membership-atomic-review.ts';
 
 class Records {
@@ -413,7 +413,21 @@ test('template consent reads the exact prepared product version and requires the
   const correct=await stage('correct-update',successorReference),stale=await stage('stale-update',originalReference);
   const open=id=>{assert.equal(id,scopeId);return model;};
   const approve=operation=>membershipTemplateOwnerReviewFingerprint(review,originals,files,[{scopeId,operation}],uploads,open);
-  assert.match(await approve(correct),/^[A-Za-z0-9_-]{43}$/);
+  const reviewFingerprint=await approve(correct);
+  const binding={intentId:review.intentId,planHash:hash,rosterChangesHash:hash,reviewFingerprint};
+  const replacement={proof:files[0],upload:uploads[0],operation:correct};
+  const publication=await client.prepareMembershipTemplatePublication(binding,replacement,plan.directories[0],reviewFingerprint);
+  const command=await verifyE2eeCommand(publication,f.keys.signing.publicKey);
+  assert.equal(command.action,'membership-template-publication');
+  assert.equal(command.payload.reviewFingerprint,reviewFingerprint);
+  assert.equal(membershipAtomicDigest(command.payload.operation),membershipAtomicDigest(correct));
+  const page={kind:'template-replacements',items:[{...replacement,publication}]};
+  assert.equal(membershipAtomicDigest(validateMembershipAtomicPage(page)),membershipAtomicDigest(page));
+  const modified=structuredClone(page);
+  modified.items[0].upload.payloadHash='B'.repeat(42)+'A';
+  assert.throws(()=>validateMembershipAtomicPage(modified),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
+  await assert.rejects(client.prepareMembershipTemplatePublication(binding,replacement,plan.directories[0],hash),
+   /E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED/);
   await assert.rejects(approve(stale),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
   await assert.rejects(approve({...correct,payloadHash:stale.payloadHash}),/E2EE_MANIFEST_MISMATCH/);
  }finally{f.device.lock();f.raw.fill(0);}
