@@ -24,6 +24,8 @@ foreach([$library,$foreign] as $project){
 $db->prepare("INSERT INTO shared_templates(id,space_id,project_id,owner_id,title,kind,manifest_json,source_notices_json,project_count,task_count,created_at,updated_at)
     VALUES(?,?,?,?,?,'task','{}','[]',1,0,?,?)")->execute([$template,$space,$library,$owner,'Synthetic title',$now,$now]);
 $db->prepare('INSERT INTO shared_template_sources(template_id,project_id) VALUES(?,?)')->execute([$template,$foreign]);
+$db->prepare("INSERT INTO shared_audit_events(id,project_id,actor_id,action,object_id,created_at,details_json)
+    VALUES(?,?,?,'template.updated',?,?,'{}')")->execute(['reviewed-template-audit',$library,$owner,$template,$now]);
 $kit['ownerId']=$owner;
 $kit['protectedKeys']['ownerId']=$owner;
 foreach([$library,$foreign] as $project){
@@ -154,6 +156,7 @@ try {
     storeCheck($plan['next']===null && count($plans)===1);
     storeCheck($plans[0]['templateId']===$template && $plans[0]['libraryScopeId']===$libraryScope &&
         $plans[0]['revision']===1 && $plans[0]['payloadHash']===$receipt['payloadHash']);
+    storeCheck($plans[0]['auditEventIds']===['reviewed-template-audit']);
     storeCheck($plans[0]['priorRosterHash']===$rosters[$template] &&
         $plans[0]['nextRosterHash']===genesisE2eeTemplateRosterFingerprint($template,$libraryScope,[['deviceId'=>'device-a','userId'=>$owner]+$public($device)]));
     storeCheck(array_column($plans[0]['directories'],'scopeId')===[$libraryScope,$foreignScope]);

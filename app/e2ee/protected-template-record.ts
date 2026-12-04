@@ -323,6 +323,45 @@ export async function verifyProtectedTemplateRekey(
   throw new Error('E2EE_TEMPLATE_REKEY_KEY_REUSED');
 }
 
+type RekeyFile = Omit<OpenInput, 'record'> & {
+  reference: unknown;
+  file: Parameters<typeof decodeProtectedTemplatePayload>[1];
+};
+
+/** Verify the exact encrypted originals before producing the technical
+ * fingerprint that an owner can include in a later membership approval. */
+export async function verifyProtectedTemplateRekeyFiles(
+  previous: RekeyFile,
+  successor: RekeyFile & Pick<SealInput, 'libraryDirectory' | 'sourceDirectories'>,
+  expectedRosterHash: string,
+  eventId?: string,
+) {
+  decodeE2eeBytes(expectedRosterHash,32);
+  const lineage=protectedTemplateLineage(previous.lineage);
+  const nextLineage=protectedTemplateLineage(successor.lineage);
+  const before=protectedTemplateReference(previous.reference);
+  const after=protectedTemplateReference(successor.reference);
+  if(before.objectId===after.objectId||(before.revision??1)+1!==after.revision)
+    throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+  const current=()=>{previous.requireCurrent();successor.requireCurrent();};
+  current();
+  const previousRecord=await decodeProtectedTemplatePayload(before,previous.file);
+  current();
+  const successorRecord=await decodeProtectedTemplatePayload(after,successor.file);
+  current();
+  const rosterHash=await verifyProtectedTemplateRekey({...previous,lineage,record:previousRecord,requireCurrent:current},
+    {...successor,lineage:nextLineage,record:successorRecord,requireCurrent:current},eventId);
+  if(rosterHash!==expectedRosterHash)throw new Error('E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED');
+  const binding={format:'genesis-protected-template-rekey-proof-v1',templateId:lineage.templateId,eventId:eventId??null,
+    previous:{objectId:before.objectId,revision:before.revision??1,size:before.size,sha256:before.sha256},
+    successor:{objectId:after.objectId,revision:after.revision,size:after.size,sha256:after.sha256},rosterHash};
+  const bytes=canonicalE2eeValue(binding);
+  try{
+    const fingerprint=await payloadHash(bytes);current();
+    return {...binding,fingerprint};
+  }finally{bytes.fill(0);}
+}
+
 export async function openProtectedTemplateAudit(input: OpenInput & {eventId: string}) {
   return auditDetails((await openPayload(input, input.eventId)).content);
 }

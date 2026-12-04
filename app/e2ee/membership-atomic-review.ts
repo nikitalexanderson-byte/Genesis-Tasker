@@ -1,4 +1,4 @@
-import {exactKeys} from './keys.ts';
+import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
 import {verifyDeviceDirectory,signingPublicKey,type VerifiedDirectory} from './directory.ts';
@@ -12,10 +12,11 @@ import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,typ
 import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
  type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts} from './membership-atomic-contract.ts';
 import {commandBytes,verifyE2eeCommand,type SignedE2eeCommand} from './commands.ts';
-import {sharedEntityId} from './shared-domain.ts';
-import type {ProductEntity} from './product-contract.ts';
+import {protectedSharedTemplateReference,sharedEntityId,type SharedRecordBody} from './shared-domain.ts';
+import {productMutation,type ProductEntity,type ProductMutation} from './product-contract.ts';
 import type {E2eeSharedRecords} from './shared-records.ts';
-import {protectedTemplateRosterFingerprint} from './protected-template-record.ts';
+import {isProtectedTemplateRecord,protectedTemplateReference,protectedTemplateRosterFingerprint,type verifyProtectedTemplateRekeyFiles} from './protected-template-record.ts';
+import {parseLegacyMigrationJson} from './legacy-json.ts';
 
 export type MembershipAtomicPreviewRef={index:number;after:number;count:number;pageHash:string};
 export type MembershipAtomicReview={format:'genesis-membership-atomic-review-v2';plan:MembershipAtomicPlan;previewPages:MembershipAtomicPreviewRef[];productPages:MembershipAtomicPageRef[];authorization:SignedE2eeCommand;createdAt?:string};
@@ -125,11 +126,14 @@ export async function verifyMembershipTemplateRosters(templates:readonly Templat
 /** Read the claimed predecessor through the ordinary signed product repository. */
 export async function verifyMembershipTemplatePredecessors(
  templates:readonly TemplateRekeyPreview[],
- open:(scopeId:string,projectId:string)=>Promise<Pick<E2eeSharedRecords,'index'|'read'>>,
+ open:(scopeId:string,projectId:string)=>Promise<Pick<E2eeSharedRecords,'index'|'read'|'sourceTable'>>,
  current:()=>void,
 ){
- const libraries=new Map<string,{records:Pick<E2eeSharedRecords,'index'|'read'>;entities:Map<string,ProductEntity>}>();
- for(const {templateId,libraryScopeId,revision,payloadHash,directories} of templates){
+ const libraries=new Map<string,{
+  projectId:string;records:Pick<E2eeSharedRecords,'index'|'read'|'sourceTable'>;entities:Map<string,ProductEntity>;auditByTemplate:Map<string,string[]>;
+ }>();
+ const templateRecords:{templateId:string;libraryScopeId:string;revision:number;payloadHash:string;reference:ReturnType<typeof protectedSharedTemplateReference>}[]=[];
+ for(const {templateId,libraryScopeId,revision,payloadHash,directories,auditEventIds} of templates){
   current();
   let library=libraries.get(libraryScopeId);
   if(!library){
@@ -137,14 +141,108 @@ export async function verifyMembershipTemplatePredecessors(
    if(!binding)invalid();
    const records=await open(libraryScopeId,binding.projectId);current();
    const entities=await records.index();current();
-   library={records,entities:new Map(entities.map(entity=>[entity.entityId,entity]))};
+   library={projectId:binding.projectId,records,entities:new Map(entities.map(entity=>[entity.entityId,entity])),auditByTemplate:new Map()};
    libraries.set(libraryScopeId,library);
   }
   const entity=library.entities.get(sharedEntityId('template',templateId));
   if(!entity||entity.kind!=='template'||entity.revision!==revision||entity.payloadHash!==payloadHash)
    throw new Error('E2EE_MEMBERSHIP_STALE');
-  await library.records.read(entity);current();
+  const version=await library.records.read(entity);current();
+  const reference=version.deleted?null:protectedSharedTemplateReference(version.body as SharedRecordBody);
+  if(!version.deleted&&(!reference||(reference.revision??1)!==revision))throw new Error('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
+  templateRecords.push({templateId,libraryScopeId,revision,payloadHash,reference});
+  library.auditByTemplate.set(templateId,auditEventIds);
  }
+ const auditRecords:{libraryScopeId:string;templateId:string;eventId:string;reference:ReturnType<typeof protectedTemplateReference>}[]=[];
+ for(const [libraryScopeId,{projectId,records,auditByTemplate}] of libraries){
+  const rows=await records.sourceTable('shared_audit_events');current();
+  if(rows.length>10000)throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
+  const found=new Set<string>();
+  const foundByTemplate=new Map<string,string[]>();
+  for(const row of rows){
+   if(typeof row.action!=='string'||!row.action.startsWith('template.')||typeof row.object_id!=='string'||!auditByTemplate.has(row.object_id))continue;
+   if(row.project_id!==projectId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+   assertTechnical(row.id);
+   if(found.has(row.id)||typeof row.details_json!=='string')invalid();
+   found.add(row.id);
+   const detail=parseLegacyMigrationJson(row.details_json,'E2EE_SHARED_DOMAIN_INVALID',4096);
+   if(!isProtectedTemplateRecord(detail))throw new Error('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
+   auditRecords.push({libraryScopeId,templateId:row.object_id,eventId:row.id,reference:protectedTemplateReference(detail)});
+   const ids=foundByTemplate.get(row.object_id)??[];
+   ids.push(row.id);foundByTemplate.set(row.object_id,ids);
+  }
+  for(const [templateId,expected] of auditByTemplate)if(!same((foundByTemplate.get(templateId)??[]).sort(),expected))
+   throw new Error('E2EE_MEMBERSHIP_STALE');
+ }
+ const order=(left:string,right:string)=>left<right?-1:left>right?1:0;
+ auditRecords.sort((left,right)=>order(left.libraryScopeId,right.libraryScopeId)||
+  order(left.templateId,right.templateId)||order(left.eventId,right.eventId));
+ return {templateRecords,auditRecords};
+}
+
+type TemplateRekeyProof=Awaited<ReturnType<typeof verifyProtectedTemplateRekeyFiles>>;
+type TemplateReviewOriginals=Awaited<ReturnType<typeof verifyMembershipTemplatePredecessors>>;
+/** Bind the complete set of independently verified ciphertext proofs and
+ * product writes to the original membership plan, before any owner signs. */
+export function membershipTemplateOwnerReviewFingerprint(
+ review:{intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]},
+ originals:TemplateReviewOriginals,
+ proofs:TemplateRekeyProof[],
+ products:{scopeId:string;operation:ProductMutation}[],
+){
+ assertTechnical(review.intentId);decodeE2eeBytes(review.planHash,32);decodeE2eeBytes(review.rosterChangesHash,32);
+ const templates=new Map(originals.templateRecords.map(row=>[row.templateId,row]));
+ if(templates.size!==originals.templateRecords.length||templates.size!==review.templatePlans.length)invalid();
+ const audits=new Map(originals.auditRecords.map(row=>[row.templateId+'\0'+row.eventId,row]));
+ if(audits.size!==originals.auditRecords.length)invalid();
+ const replacements=new Map(proofs.map(row=>[row.templateId+'\0'+(row.eventId??''),row]));
+ if(replacements.size!==proofs.length)invalid();
+ const writes=new Map(products.map(row=>[row.operation.entityId,row]));
+ if(writes.size!==products.length)invalid();
+ let previous='';
+ const plans=review.templatePlans.map(plan=>{
+  const {templateId,libraryScopeId,revision,payloadHash,priorRosterHash,nextRosterHash}=plan;
+  const original=templates.get(templateId);
+  if(templateId<=previous||!original||original.libraryScopeId!==libraryScopeId||original.revision!==revision||original.payloadHash!==payloadHash)invalid();
+  previous=templateId;
+  const consume=(eventId:string|null,reference:ReturnType<typeof protectedTemplateReference>)=>{
+   const key=templateId+'\0'+(eventId??'');
+   const proof=replacements.get(key);
+   if(!proof||proof.format!=='genesis-protected-template-rekey-proof-v1'||proof.templateId!==templateId||
+     proof.eventId!==eventId||proof.rosterHash!==nextRosterHash)invalid();
+   exactKeys(proof,['format','templateId','eventId','previous','successor','rosterHash','fingerprint']);
+   exactKeys(proof.previous,['objectId','revision','size','sha256']);
+   const {fingerprint,...binding}=proof;
+   if(fingerprint!==membershipAtomicDigest(binding)||proof.previous.revision!==(reference.revision??1)||
+     proof.previous.objectId!==reference.objectId||proof.previous.sha256!==reference.sha256||proof.previous.size!==reference.size||
+     proof.successor.objectId===reference.objectId||proof.successor.revision!==proof.previous.revision+1)invalid();
+   protectedTemplateReference({format:'genesis-protected-shared-template-ref-v2',...proof.successor});
+   replacements.delete(key);
+   return fingerprint;
+  };
+  const entity=sharedEntityId('template',templateId);
+  const write=writes.get(entity);
+  let successorProductHash:string|null=null,templateProof:string|null=null;
+  if(original.reference){
+   if(!write||write.scopeId!==libraryScopeId)invalid();
+   const operation=productMutation(write.operation);
+   if(operation.kind!=='template'||operation.action!=='update'||operation.expectedRevision!==revision||operation.payloadHash===payloadHash)invalid();
+   successorProductHash=membershipAtomicDigest(operation);
+   templateProof=consume(null,original.reference);
+   writes.delete(entity);
+  }
+  const auditProofs=plan.auditEventIds.map(eventId=>{
+   const key=templateId+'\0'+eventId,originalAudit=audits.get(key);
+   if(!originalAudit||originalAudit.libraryScopeId!==libraryScopeId)invalid();
+   audits.delete(key);
+   return consume(eventId,originalAudit.reference);
+  });
+  return {templateId,libraryScopeId,revision,payloadHash,successorProductHash,priorRosterHash,nextRosterHash,templateProof,
+   directoriesHash:membershipAtomicDigest(plan.directories),auditProofsHash:membershipAtomicDigest(auditProofs)};
+ });
+ if(replacements.size||writes.size||audits.size)invalid();
+ return membershipAtomicDigest({format:'genesis-membership-template-owner-review-v1',intentId:review.intentId,planHash:review.planHash,
+  rosterChangesHash:review.rosterChangesHash,plans});
 }
 /** The HTTP preview cannot assign user identities to public keys. Each claimed
  * user/device comes from an independently pinned signed directory frame. */

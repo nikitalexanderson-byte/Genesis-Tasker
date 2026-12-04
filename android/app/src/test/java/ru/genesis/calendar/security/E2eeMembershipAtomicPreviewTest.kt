@@ -68,6 +68,7 @@ class E2eeMembershipAtomicPreviewTest {
         val row = JSONObject().put("templateId", "stage-template").put("libraryScopeId", "project:stage-project")
             .put("revision", 2).put("payloadHash", hash).put("priorRosterHash", hash)
             .put("nextRosterHash", alternateHash).put("directories", JSONArray().put(directory).put(source))
+            .put("auditEventIds",JSONArray().put("existing-audit"))
         val page = JSONObject().put("intentId", "stage-intent").put("planHash", planHash)
             .put("changeHash", E2eeMembershipAtomicContract.changeHash(plan))
             .put("rosterChangesHash", rosterChangesHash)

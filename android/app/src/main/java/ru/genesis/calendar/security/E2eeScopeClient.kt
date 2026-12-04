@@ -617,6 +617,20 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         check(refreshed&&value.kind=="personal"&&value.ownerId==device.ownerId&&value.state=="active"&&own?.role=="owner"&&!own.revoked){"E2EE_OWNER_REQUIRED"}
         return packet(action,payload)
     }
+    /** Detached owner consent, consumed only by the atomic membership writer. */
+    @Synchronized fun prepareMembershipTemplateConsent(input:JSONObject,expected:JSONObject,displayedFingerprint:String):JSONObject {
+        val payload=E2eeMembershipAtomicContract.templateConsentPayload(input)
+        check(payload.get("reviewFingerprint")==displayedFingerprint){"E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED"}
+        val anchor=JSONObject(expected.toString())
+        val directory=current()
+        val own=directory.devices[device.deviceId]
+        check(refreshed&&directory.kind=="project"&&directory.state=="active"&&directory.ownerId==device.ownerId&&
+            own!=null&&!own.revoked&&own.role=="owner"&&own.userId==directory.ownerId){"E2EE_OWNER_REQUIRED"}
+        check(directory.scopeId==anchor.get("scopeId")&&directory.ownerId==anchor.get("ownerId")&&directory.resourceId==anchor.get("projectId")&&
+            directory.generation==E2eeCommands.integer(anchor.get("generation"),1)&&directory.checkpoint.revision==E2eeCommands.integer(anchor.get("directoryRevision"),1)&&
+            directory.checkpoint.hash==anchor.get("checkpointHash")){"E2EE_MEMBERSHIP_STALE"}
+        return packet("membership-template-owner-consent",payload)
+    }
     @Synchronized fun authorizeMembershipAtomicApply(action:String,input:JSONObject):JSONObject{
         val payload=E2eeMembershipAtomicReceipts.payload(action,input);val value=current();val own=value.devices[device.deviceId]
         check(refreshed&&value.kind=="personal"&&value.ownerId==device.ownerId&&value.state=="active"&&own?.role=="owner"&&!own.revoked){"E2EE_OWNER_REQUIRED"}

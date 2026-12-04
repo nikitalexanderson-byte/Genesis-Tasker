@@ -8,7 +8,8 @@ import { UnlockedWebDevice } from './device-vault.ts';
 import type { LocalWrite } from './storage.ts';
 import {validatePrivateProjectSelection,validatePrivateProjectTopology,type PrivateProjectSelection} from './project-create-contract.ts';
 import {productMutation,type ProductMutation} from './product-contract.ts';
-import {membershipAtomicStagingPayload,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
+import {membershipAtomicStagingPayload,membershipTemplateConsentPayload,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
+import type {TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicApplyPayload,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import {requirePrivateProductMutation} from './product-mutation-fence.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
@@ -605,6 +606,22 @@ export class E2eeScopeClient {
     const directory=this.#open(),own=directory.devices.get(this.#device.deviceId);
     if(!this.#refreshed||directory.kind!=='personal'||directory.ownerId!==this.#device.ownerId||directory.state!=='active'||own?.role!=='owner'||own.revoked)throw new Error('E2EE_OWNER_REQUIRED');
     return this.#packet(action,payload);
+  }
+  /** Detached owner consent. Only the membership transaction can apply it. */
+  async prepareMembershipTemplateConsent(input:unknown,expected:TemplateRekeyPreview['directories'][number],displayedFingerprint:string){
+    const payload=membershipTemplateConsentPayload(input);
+    if(payload.reviewFingerprint!==displayedFingerprint)throw new Error('E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED');
+    const anchor=snapshotE2eeValue(expected);
+    await this.#waitForRefresh();
+    const directory=this.#open(),own=directory.devices.get(this.#device.deviceId);
+    if(!this.#refreshed||directory.kind!=='project'||directory.state!=='active'||directory.ownerId!==this.#device.ownerId||
+      !own||own.revoked||own.role!=='owner'||own.userId!==directory.ownerId)throw new Error('E2EE_OWNER_REQUIRED');
+    if(directory.scopeId!==anchor.scopeId||directory.ownerId!==anchor.ownerId||directory.resourceId!==anchor.projectId||
+      directory.generation!==anchor.generation||directory.checkpoint.revision!==anchor.directoryRevision||
+      directory.checkpoint.hash!==anchor.checkpointHash)throw new Error('E2EE_MEMBERSHIP_STALE');
+    const packet=await this.#packet('membership-template-owner-consent',payload);
+    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    return packet;
   }
   async authorizeMembershipAtomicApply(action:MembershipAtomicApplyAction,input:Record<string,WireValue>){
     const payload=membershipAtomicApplyPayload(action,input);

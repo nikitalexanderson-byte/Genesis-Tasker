@@ -60,18 +60,32 @@ test('template review verifies fresh pinned directories for independently owned 
 });
 test('template review authenticates exact predecessor revisions through the shared product repository',async()=>{
  const libraryScopeId='project:library',payloadHash='A'.repeat(43),libraries=[{projectId:'library',scopeId:libraryScopeId}];
- const first={templateId:'first',libraryScopeId,revision:1,payloadHash,directories:libraries},second={...first,templateId:'second'};
+ const first={templateId:'first',libraryScopeId,revision:1,payloadHash,directories:libraries,auditEventIds:['old-event']};
+ const second={...first,templateId:'second',auditEventIds:[]};
  const entities=[{entityId:'template:first',kind:'template',revision:1,payloadHash},{entityId:'template:second',kind:'template',revision:1,payloadHash}];
+ const reference={format:'genesis-protected-shared-template-ref-v1',objectId:'protected-template:old-event',sha256:payloadHash,size:64};
+ const templateReference={...reference,objectId:'protected-template:old-body'};
+ const audit={id:'old-event',project_id:'library',object_id:'first',action:'template.updated',details_json:JSON.stringify(reference)};
+ let source=[audit,{...audit,id:'unrelated',object_id:'unrelated-template',details_json:'{}'}];
  const opened=[],read=[];
  const open=async(scopeId,projectId)=>{
   opened.push([scopeId,projectId]);
-  return{index:async()=>entities,read:async entity=>{read.push(entity.entityId);}};
+  return{index:async()=>entities,read:async entity=>{
+   read.push(entity.entityId);
+   return{deleted:entity.entityId==='template:second',body:{kind:'template',record:{manifest_json:JSON.stringify(templateReference)}}};
+  },
+   sourceTable:async table=>{assert.equal(table,'shared_audit_events');return source;}};
  };
- await verifyMembershipTemplatePredecessors([first,second],open,()=>{});
+ const originals=await verifyMembershipTemplatePredecessors([first,second],open,()=>{});
  assert.deepEqual(opened,[[libraryScopeId,'library']]);
  assert.deepEqual(read,['template:first','template:second']);
+ assert.deepEqual(originals.auditRecords,[{libraryScopeId,templateId:'first',eventId:'old-event',reference}]);
+ assert.deepEqual(originals.templateRecords.map(row=>row.reference),[templateReference,null]);
  await assert.rejects(verifyMembershipTemplatePredecessors([{...first,revision:2}],open,()=>{}),/E2EE_MEMBERSHIP_STALE/);
  assert.deepEqual(read,['template:first','template:second']);
+ await assert.rejects(verifyMembershipTemplatePredecessors([{...first,auditEventIds:[]}],open,()=>{}),/E2EE_MEMBERSHIP_STALE/);
+ source=[{...audit,details_json:'{}'}];
+ await assert.rejects(verifyMembershipTemplatePredecessors([first],open,()=>{}),/E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
 });
 test('template rekey review can only derive recipients from the pinned device keys and signed scope plans',async()=>{
  const library=await membershipRuntime('library'),source=await membershipRuntime('source');

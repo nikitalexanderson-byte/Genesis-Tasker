@@ -293,6 +293,26 @@ async function fixture(options={}){
   };
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
+test('a project owner can sign exact template review consent against the current directory without publishing it',async()=>{
+ const f=await fixture({kind:'project'}),client=f.make();await client.refresh();
+ try{
+  const directory=await f.device.savedDirectory(f.rootContext.scopeId);
+  const anchor={scopeId:directory.scopeId,projectId:directory.resourceId,ownerId:directory.ownerId,generation:directory.generation,
+   directoryRevision:directory.checkpoint.revision,checkpointHash:directory.checkpoint.hash};
+  const hash='A'.repeat(43),payload={intentId:'template-consent',planHash:hash,rosterChangesHash:hash,reviewFingerprint:hash};
+  await assert.rejects(client.prepareMembershipTemplateConsent(payload,anchor,'different'),/E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED/);
+  const signed=await client.prepareMembershipTemplateConsent(payload,anchor,hash);
+  const command=await verifyE2eeCommand(signed,f.keys.signing.publicKey);
+  assert.equal(command.action,'membership-template-owner-consent');
+  assert.equal(command.scopeId,anchor.scopeId);
+  assert.equal(command.checkpointHash,anchor.checkpointHash);
+  assert.deepEqual(structuredClone(command.payload),payload);
+  assert.equal(f.server.writes,0);
+  (await f.rotate()).fill(0);await client.refresh();
+  await assert.rejects(client.prepareMembershipTemplateConsent(payload,anchor,hash),/E2EE_MEMBERSHIP_STALE/);
+  assert.equal(f.server.writes,0);
+ }finally{f.device.lock();f.raw.fill(0);}
+});
 test('custody retains the real shared-trust key-check upload without authorizing or rewriting it',async()=>{
   const f=await fixture(),client=f.make();await client.refresh();
   await client.prepare('key-check','personal-shared-trust-live-v1',bytes(JSON.stringify({protocol:1,ownerId:f.device.ownerId,document:{scopes:[]},base:{scopes:[]}})),0);

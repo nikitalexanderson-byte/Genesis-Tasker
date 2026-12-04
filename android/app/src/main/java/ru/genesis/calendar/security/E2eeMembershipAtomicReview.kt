@@ -108,6 +108,82 @@ internal object E2eeMembershipAtomicReview {
             current()
         }
     }
+    /** Commit to all verified rekey bytes and the complete proposed product operations. */
+    fun templateOwnerReviewFingerprint(review:JSONObject,originals:JSONObject,proofs:JSONArray,products:JSONArray):String {
+        val intent=E2eeKeys.technical(review.getString("intentId"))
+        val planHash=review.getString("planHash")
+        val rosterChangesHash=review.getString("rosterChangesHash")
+        E2eeEnvelope.decode(planHash,32);E2eeEnvelope.decode(rosterChangesHash,32)
+        val templatePlans=rows(review.getJSONArray("templatePlans"))
+        val originalRows=rows(originals.getJSONArray("templateRecords"))
+        val auditRows=rows(originals.getJSONArray("auditRecords"))
+        val templates=originalRows.associateBy{it.getString("templateId")}
+        val audits=auditRows.associateBy{it.getString("templateId")+"\u0000"+it.getString("eventId")}.toMutableMap()
+        val replacements=rows(proofs).associateBy{
+            it.getString("templateId")+"\u0000"+if(it.isNull("eventId"))"" else it.getString("eventId")
+        }.toMutableMap()
+        val writes=rows(products).associateBy{it.getJSONObject("operation").getString("entityId")}.toMutableMap()
+        if(templates.size!=originalRows.size||templates.size!=templatePlans.size||audits.size!=auditRows.size||
+            replacements.size!=proofs.length()||writes.size!=products.length())invalid()
+        var previous=""
+        val plans=JSONArray()
+        for(plan in templatePlans){
+            val id=E2eeKeys.technical(plan.getString("templateId"))
+            val library=plan.getString("libraryScopeId")
+            val revision=E2eeCommands.integer(plan.get("revision"),1)
+            val payloadHash=plan.getString("payloadHash")
+            val priorRosterHash=plan.getString("priorRosterHash")
+            val nextRosterHash=plan.getString("nextRosterHash")
+            val original=templates[id]?:invalid()
+            if(id<=previous||original.get("libraryScopeId")!=library||E2eeCommands.integer(original.get("revision"),1)!=revision||
+                original.get("payloadHash")!=payloadHash)invalid()
+            previous=id
+            fun consume(eventId:String?,reference:JSONObject):String {
+                val key=id+"\u0000"+(eventId?:"")
+                val proof=replacements.remove(key)?:invalid()
+                E2eeKeys.exact(proof,setOf("format","templateId","eventId","previous","successor","rosterHash","fingerprint"))
+                if(proof.get("format")!="genesis-protected-template-rekey-proof-v1"||proof.get("templateId")!=id||
+                    proof.get("eventId")!=(eventId?:JSONObject.NULL)||proof.get("rosterHash")!=nextRosterHash)invalid()
+                val fingerprint=proof.getString("fingerprint")
+                val binding=JSONObject(proof.toString()).apply{remove("fingerprint")}
+                val before=proof.getJSONObject("previous")
+                val after=proof.getJSONObject("successor")
+                E2eeKeys.exact(before,setOf("objectId","revision","size","sha256"))
+                val prior=E2eeProtectedTemplateRecord.referenceRevision(reference)
+                val next=E2eeProtectedTemplateRecord.referenceRevision(JSONObject(after.toString()).put("format","genesis-protected-shared-template-ref-v2"))
+                if(fingerprint!=digest(binding)||E2eeCommands.integer(before.get("revision"),1)!=prior||
+                    before.get("objectId")!=reference.get("objectId")||before.get("sha256")!=reference.get("sha256")||
+                    E2eeCommands.integer(before.get("size"),1)!=E2eeCommands.integer(reference.get("size"),1)||
+                    after.get("objectId")==reference.get("objectId")||next!=prior+1)invalid()
+                return fingerprint
+            }
+            val entity="template:$id"
+            var successorProductHash:Any=JSONObject.NULL
+            var templateProof:Any=JSONObject.NULL
+            if(!original.isNull("reference")){
+                val write=writes.remove(entity)?:invalid()
+                if(write.get("scopeId")!=library)invalid()
+                val operation=E2eeProductContract.operation(write.getJSONObject("operation"))
+                if(operation.get("kind")!="template"||operation.get("action")!="update"||
+                    E2eeCommands.integer(operation.get("expectedRevision"))!=revision||operation.get("payloadHash")==payloadHash)invalid()
+                successorProductHash=digest(operation)
+                templateProof=consume(null,original.getJSONObject("reference"))
+            }
+            val auditProofs=JSONArray()
+            for(eventId in strings(plan.getJSONArray("auditEventIds"))){
+                val audit=audits.remove(id+"\u0000"+eventId)?:invalid()
+                if(audit.get("libraryScopeId")!=library)invalid()
+                auditProofs.put(consume(eventId,audit.getJSONObject("reference")))
+            }
+            plans.put(JSONObject().put("templateId",id).put("libraryScopeId",library).put("revision",revision)
+                .put("payloadHash",payloadHash).put("successorProductHash",successorProductHash).put("priorRosterHash",priorRosterHash)
+                .put("nextRosterHash",nextRosterHash).put("templateProof",templateProof)
+                .put("directoriesHash",digest(plan.getJSONArray("directories"))).put("auditProofsHash",digest(auditProofs)))
+        }
+        if(replacements.isNotEmpty()||writes.isNotEmpty()||audits.isNotEmpty())invalid()
+        return digest(JSONObject().put("format","genesis-membership-template-owner-review-v1").put("intentId",intent)
+            .put("planHash",planHash).put("rosterChangesHash",rosterChangesHash).put("plans",plans))
+    }
     fun recipients(anchor:JSONObject,scope:JSONObject,ports:E2eeMembershipPeerPorts,request:JSONObject,retained:Boolean=false):Boolean {
         ports.current();val id=anchor.getString("scopeId");val target=E2eeDeviceAccessContract.target(ports.target(id));ports.current()
         if(listOf("scopeId","ownerId","kind","resourceId").any{target.get(it)!=anchor.get(it)})invalid()

@@ -139,6 +139,27 @@ $invalidCommit=atomicSeal($invalid,atomicPackets($invalid,$preview,true));
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$invalidCommit,$session),'E2EE_INVALID_ENVELOPE');
 storeCheck(atomicSnapshot()===$baseline);
 
+$previousScope=$scopeId;$scopeId='project:'.$project;
+$directory=genesisE2eeScope($owner,$scopeId);
+$anchor=['scopeId'=>$scopeId,'projectId'=>$project,'ownerId'=>$owner,'generation'=>(int)$directory['generation'],
+    'directoryRevision'=>(int)$directory['directory_revision'],'checkpointHash'=>$directory['checkpoint_hash']];
+$consent=['intentId'=>'atomic-template-consent','planHash'=>storeB64(random_bytes(32)),
+    'rosterChangesHash'=>storeB64(random_bytes(32)),'reviewFingerprint'=>storeB64(random_bytes(32))];
+$ownerPacket=storeCommand('membership-template-owner-consent',$consent);
+genesisBeginWriteTransaction($db);
+try {
+    genesisMembershipTemplateOwnerConsent($db,$anchor,$consent,$ownerPacket);storeCheck(true);
+    $otherReview=array_replace($consent,['reviewFingerprint'=>storeB64(random_bytes(32))]);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$anchor,$otherReview,$ownerPacket),'E2EE_CONTEXT_MISMATCH');
+    $oldAnchor=array_replace($anchor,['directoryRevision'=>$anchor['directoryRevision']-1]);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$oldAnchor,$consent,$ownerPacket),'E2EE_MEMBERSHIP_STALE');
+    $substitute=array_replace($ownerPacket,['signature'=>storeB64(random_bytes(64))]);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$anchor,$consent,$substitute),'E2EE_UNTRUSTED_COMMAND');
+} finally {$db->rollBack();}
+storeReject(fn()=>genesisE2eeExecute($owner,$ownerPacket,$session),'E2EE_UNKNOWN_ACTION');
+$scopeId=$previousScope;
+storeCheck(atomicSnapshot()===$baseline);
+
 // A sealed, well-formed batch missing one owner signature cannot partly apply.
 $missing=atomicPlan('atomic-missing-owner');$preview=atomicStage($missing);$packets=atomicPackets($missing,$preview);array_pop($packets['items']);
 $missingCommit=atomicSeal($missing,$packets);

@@ -5,7 +5,7 @@ import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPlanHa
 export type MembershipAtomicScopePreview={scopeId:string;ownerId:string;kind:'space'|'project';resourceId:string;generation:number;directoryRevision:number;checkpointHash:string;cryptoEpoch:number;securityEpoch:number;
  roles:{deviceId:string;userId:string;role:'owner'|'writer'|'commenter'|'reader'|null}[];manifest:{manifestHash:string;objectCount:number}};
 export type MembershipAtomicPreviewPage={intentId:string;planHash:string;changeHash:string;scopePlans:MembershipAtomicScopePreview[];next:number|null};
-export type TemplateRekeyPreview={templateId:string;libraryScopeId:string;revision:number;payloadHash:string;priorRosterHash:string;nextRosterHash:string;
+export type TemplateRekeyPreview={templateId:string;libraryScopeId:string;revision:number;payloadHash:string;priorRosterHash:string;nextRosterHash:string;auditEventIds:string[];
  directories:{projectId:string;scopeId:string;ownerId:string;generation:number;directoryRevision:number;checkpointHash:string}[]};
 export type MembershipTemplatePreviewPage={intentId:string;planHash:string;changeHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[];next:number|null};
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');}
@@ -41,12 +41,15 @@ export function validateMembershipTemplatePreviewPage(
  const projectAnchors=new Map([...anchors.values()].filter(anchor=>anchor.kind==='project').map(anchor=>[anchor.resourceId,anchor]));
  let previous='';
  for(const row of input.templatePlans){
-  exactKeys(row,['templateId','libraryScopeId','revision','payloadHash','priorRosterHash','nextRosterHash','directories']);
+  exactKeys(row,['templateId','libraryScopeId','revision','payloadHash','priorRosterHash','nextRosterHash','directories','auditEventIds']);
   assertTechnical(row.templateId);assertTechnical(row.libraryScopeId);integer(row.revision,1);
   for(const hash of [row.payloadHash,row.priorRosterHash,row.nextRosterHash])decodeE2eeBytes(hash,32);
   if(row.templateId<=previous||row.priorRosterHash===row.nextRosterHash||!Array.isArray(row.directories)||
     row.directories.length<2||row.directories.length>51)invalid();
   previous=row.templateId;
+  if(!Array.isArray(row.auditEventIds)||row.auditEventIds.length>10000)invalid();
+  let previousEvent='';
+  for(const id of row.auditEventIds){assertTechnical(id);if(id<=previousEvent)invalid();previousEvent=id;}
   const scopes=new Set<string>();let previousProject='';
   for(const directory of row.directories){
    exactKeys(directory,['projectId','scopeId','ownerId','generation','directoryRevision','checkpointHash']);

@@ -129,6 +129,7 @@ function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $ac
     if($expectedRosterChangesHash!==null&&!hash_equals($expectedRosterChangesHash,$rosterChangesHash))throw new DomainException('E2EE_MEMBERSHIP_STALE');
     if($after>count($changes))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
     $plans=[];$bytes=strlen(genesisE2eeCanonical([]));$scopesByProject=[];
+    $auditIds=$db->prepare("SELECT id FROM shared_audit_events WHERE project_id=? AND object_id=? AND action GLOB 'template.*' ORDER BY id LIMIT 10001");
     foreach(array_slice($changes,$after,50,true) as $templateId=>$rosters){
         $id=(string)$templateId;
         $template=genesisE2eeRow($db,'SELECT project_id FROM shared_templates WHERE id=?',[$id]);
@@ -148,8 +149,11 @@ function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $ac
         }
         $head=genesisE2eeProductRow($db,$library,'template:'.$id);
         if(!$head||$head['kind']!=='template')throw new DomainException('E2EE_PRODUCT_ENTITY_MISSING');
+        $auditIds->execute([$libraryId,$id]);$events=$auditIds->fetchAll(PDO::FETCH_COLUMN);$auditIds->closeCursor();
+        if(count($events)>10000)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');
         $plan=['templateId'=>$id,'libraryScopeId'=>$library['scope_id'],'revision'=>(int)$head['revision'],
-            'payloadHash'=>$head['payload_hash'],'priorRosterHash'=>$rosters['before'],'nextRosterHash'=>$rosters['after'],'directories'=>$directories];
+            'payloadHash'=>$head['payload_hash'],'priorRosterHash'=>$rosters['before'],'nextRosterHash'=>$rosters['after'],
+            'directories'=>$directories,'auditEventIds'=>array_map('genesisE2eeIdentifier',$events)];
         $bytes+=strlen(genesisE2eeCanonical($plan));
         if($bytes>512*1024){
             if(!$plans)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');
@@ -170,6 +174,33 @@ function genesisMembershipAtomicPacket(PDO $db,array $scope,array $packet,string
     genesisE2eeVerifyCommand($packet,$device['signing_key']);
     if($command['expectedRevision']!==(int)$scope['directory_revision']||$command['checkpointHash']!==$scope['checkpoint_hash']||$command['securityEpoch']!==(int)$scope['security_epoch'])throw new DomainException('E2EE_MEMBERSHIP_STALE');
     return ['command'=>$command,'actorId'=>$device['user_id']];
+}
+
+/** Verify a relayed owner's detached consent inside the same writer lock that
+ * will protect the corresponding template review. The command alone does not write. */
+function genesisMembershipTemplateOwnerConsent(PDO $db,array $anchor,array $binding,mixed $packet):void
+{
+    if(!$db->inTransaction())throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
+    genesisE2eeExactFields($anchor,['scopeId','projectId','ownerId','generation','directoryRevision','checkpointHash']);
+    genesisE2eeExactFields($binding,['intentId','planHash','rosterChangesHash','reviewFingerprint']);
+    genesisE2eeIdentifier($binding['intentId']);
+    foreach(['planHash','rosterChangesHash','reviewFingerprint'] as $key)genesisE2eeDecode($binding[$key],32);
+    $scopeId=genesisE2eeIdentifier($anchor['scopeId']);
+    $scope=genesisE2eeRow($db,"SELECT * FROM e2ee_scopes WHERE scope_id=? AND kind='project' AND state='active'",[$scopeId]);
+    if(!$scope||$scope['owner_id']!==$anchor['ownerId']||$scope['resource_id']!==$anchor['projectId']
+        ||(int)$scope['generation']!==$anchor['generation']||(int)$scope['directory_revision']!==$anchor['directoryRevision']
+        ||$scope['checkpoint_hash']!==$anchor['checkpointHash'])throw new DomainException('E2EE_MEMBERSHIP_STALE');
+    genesisE2eeExactFields($packet,['command','signature']);
+    $command=genesisE2eeCommand($packet['command']);
+    if($command['action']!=='membership-template-owner-consent'||$command['scopeId']!==$scopeId||
+        $command['ownerId']!==$scope['owner_id']||!hash_equals(genesisMembershipAtomicDigest($binding),genesisMembershipAtomicDigest($command['payload'])))
+        throw new DomainException('E2EE_CONTEXT_MISMATCH');
+    if($command['expectedRevision']!==(int)$scope['directory_revision']||$command['checkpointHash']!==$scope['checkpoint_hash']||
+        $command['securityEpoch']!==(int)$scope['security_epoch'])throw new DomainException('E2EE_MEMBERSHIP_STALE');
+    $device=genesisE2eeRow($db,'SELECT * FROM e2ee_devices WHERE scope_id=? AND device_id=?',[$scopeId,$command['deviceId']]);
+    if(!$device||$device['revoked']||$device['role']!=='owner'||$device['user_id']!==$scope['owner_id'])
+        throw new DomainException('E2EE_OWNER_REQUIRED');
+    genesisE2eeVerifyCommand($packet,$device['signing_key']);
 }
 function genesisMembershipAtomicReceiptPage(string $kind,array $items):array
 {

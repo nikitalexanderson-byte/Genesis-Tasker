@@ -21,6 +21,9 @@ internal object E2eeProtectedTemplateRecord {
     class Sealed(val reference: JSONObject, val bytes: ByteArray) {
         override fun toString() = "E2eeProtectedTemplateRecord.Sealed([redacted])"
     }
+    class ReviewFile(val reference:JSONObject,val file:E2eeScopeClient.Opened) {
+        override fun toString() = "E2eeProtectedTemplateRecord.ReviewFile([redacted])"
+    }
 
     private class Opened(
         val content: JSONObject,
@@ -243,6 +246,31 @@ internal object E2eeProtectedTemplateRecord {
             return rosterFingerprint(lineage.getString("templateId"),library.scopeId,devices)
         }
         error("E2EE_TEMPLATE_REKEY_KEY_REUSED")
+    }
+
+    /** Digest of a verified pair of encrypted originals, suitable for an owner approval. */
+    fun verifyRekeyFiles(previous:ReviewFile,successor:ReviewFile,lineage:JSONObject,previousDirectory:E2eeDirectory.Verified,
+        library:E2eeDirectory.Verified,sources:List<E2eeDirectory.Verified>,device:E2eeScopeDevice,expectedRosterHash:String,
+        eventId:String?=null,requireCurrent:()->Unit):JSONObject {
+        E2eeEnvelope.decode(expectedRosterHash,32)
+        val bound=JSONObject(lineage.toString())
+        val before=JSONObject(previous.reference.toString())
+        val after=JSONObject(successor.reference.toString())
+        val revision=referenceRevision(before)
+        val next=referenceRevision(after)
+        check(before.get("objectId")!=after.get("objectId")&&revision+1==next){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+        requireCurrent()
+        val previousRecord=decode(before,previous.file);requireCurrent()
+        val successorRecord=decode(after,successor.file);requireCurrent()
+        val roster=verifyRekey(previousRecord,successorRecord,bound,revision,previousDirectory,library,sources,device,eventId,requireCurrent)
+        check(roster==expectedRosterHash){"E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED"}
+        fun original(reference:JSONObject,version:Long)=JSONObject().put("objectId",reference.getString("objectId"))
+            .put("revision",version).put("size",reference.get("size")).put("sha256",reference.getString("sha256"))
+        val binding=JSONObject().put("format","genesis-protected-template-rekey-proof-v1")
+            .put("templateId",bound.getString("templateId")).put("eventId",eventId?:JSONObject.NULL)
+            .put("previous",original(before,revision)).put("successor",original(after,next)).put("rosterHash",roster)
+        val fingerprint=E2eeMembershipAtomicContract.digest(binding);requireCurrent()
+        return binding.put("fingerprint",fingerprint)
     }
 
     private fun rosterDevices(recipients: Map<String, E2eeDirectory.Device>) = JSONArray(recipients.values.map { device ->

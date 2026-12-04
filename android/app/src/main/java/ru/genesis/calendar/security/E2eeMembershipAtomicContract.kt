@@ -14,6 +14,12 @@ internal object E2eeMembershipAtomicContract {
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
     private fun number(value:Any,min:Long=0,max:Long=9007199254740990L)=E2eeCommands.integer(value,min).also{if(it>max)invalid()}
     fun digest(value:Any):String {val bytes=E2eeCommands.canonical(value);return try{E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes))}finally{bytes.fill(0)}}
+    fun templateConsentPayload(input:JSONObject):JSONObject {
+        E2eeKeys.exact(input,setOf("intentId","planHash","rosterChangesHash","reviewFingerprint"))
+        E2eeKeys.technical(input.getString("intentId"))
+        for(key in listOf("planHash","rosterChangesHash","reviewFingerprint"))E2eeEnvelope.decode(input.getString(key),32)
+        return JSONObject(input.toString())
+    }
     fun stagingPayload(action:String,input:JSONObject):JSONObject {
         if(action !in actions)invalid()
         val templateReview=action=="membership-atomic-preview"&&input.has("templateReview")

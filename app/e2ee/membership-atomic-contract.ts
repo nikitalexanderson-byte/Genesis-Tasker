@@ -31,6 +31,7 @@ export type MembershipAtomicStatusInput={intentId:string;planHash:string;phase:M
 export type MembershipAtomicCancelInput={intentId:string;planHash:string;authorization:SignedE2eeCommand};
 export type MembershipAtomicSealInput={intentId:string;planHash:string;packetPages:MembershipAtomicPageRef[];authorization:SignedE2eeCommand};
 export type MembershipAtomicPreviewInput={intentId:string;planHash:string;after:number;authorization:SignedE2eeCommand;templateReview?:true|'scope-plans';rosterChangesHash?:string};
+export type MembershipTemplateConsentPayload={intentId:string;planHash:string;rosterChangesHash:string;reviewFingerprint:string};
 export type MembershipAtomicStagingAction='membership-atomic-begin'|'membership-atomic-page'|'membership-atomic-status'|'membership-atomic-cancel'|'membership-atomic-seal'|'membership-atomic-preview';
 export interface MembershipAtomicTransport{
  membershipAtomicBegin(input:MembershipAtomicBeginInput):Promise<unknown>;
@@ -44,6 +45,12 @@ const planKinds=['operation','operation-grants','acl','anchors','clear-assignmen
 const packetKinds=['rotation-packets','product-packets'] as const;
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');}
 const integer=(value:unknown,min=0)=>{if(!Number.isSafeInteger(value)||Number(value)<min||Number(value)>=Number.MAX_SAFE_INTEGER)invalid();};
+export function membershipTemplateConsentPayload(input:unknown):MembershipTemplateConsentPayload{
+ exactKeys(input,['intentId','planHash','rosterChangesHash','reviewFingerprint']);
+ assertTechnical(input.intentId);
+ for(const hash of [input.planHash,input.rosterChangesHash,input.reviewFingerprint])decodeE2eeBytes(hash,32);
+ return structuredClone(input) as MembershipTemplateConsentPayload;
+}
 export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAction,input:unknown):Record<string,WireValue>{
  const preview=action==='membership-atomic-preview'&&input!==null&&typeof input==='object'?input as Record<string,unknown>:null;
  const templateReview=preview!==null&&Object.hasOwn(preview,'templateReview');

@@ -44,7 +44,7 @@ internal object E2eeMembershipAtomicPreview {
         var previous=""
         for(index in 0 until rows.length()){
             val row=rows.getJSONObject(index)
-            E2eeKeys.exact(row,setOf("templateId","libraryScopeId","revision","payloadHash","priorRosterHash","nextRosterHash","directories"))
+            E2eeKeys.exact(row,setOf("templateId","libraryScopeId","revision","payloadHash","priorRosterHash","nextRosterHash","directories","auditEventIds"))
             val id=E2eeKeys.technical(row.getString("templateId"))
             val library=E2eeKeys.technical(row.getString("libraryScopeId"))
             number(row.get("revision"),1)
@@ -52,6 +52,14 @@ internal object E2eeMembershipAtomicPreview {
             val directories=row.getJSONArray("directories")
             if(id<=previous||row.get("priorRosterHash")==row.get("nextRosterHash")||directories.length() !in 2..51)invalid()
             previous=id
+            val events=row.getJSONArray("auditEventIds")
+            if(events.length()>10000)invalid()
+            var previousEvent=""
+            for(at in 0 until events.length()){
+                val event=E2eeKeys.technical(events.getString(at))
+                if(event<=previousEvent)invalid()
+                previousEvent=event
+            }
             val scopes=mutableSetOf<String>()
             var previousProject=""
             for(at in 0 until directories.length()){

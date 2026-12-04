@@ -49,7 +49,7 @@ test('template preview signs its mode and cursor, retries the original and valid
  const hash='A'.repeat(43),alternateHash=Buffer.alloc(32,1).toString('base64url');
  const directory={projectId:'stage-project',scopeId:'project:stage-project',ownerId,generation:1,directoryRevision:1,checkpointHash:hash};
  const row={templateId:'stage-template',libraryScopeId:directory.scopeId,revision:2,payloadHash:hash,priorRosterHash:hash,
-  nextRosterHash:alternateHash,directories:[directory,{...directory,projectId:'stage-source',scopeId:'project:stage-source',ownerId:'another-owner'}]};
+  nextRosterHash:alternateHash,auditEventIds:[],directories:[directory,{...directory,projectId:'stage-source',scopeId:'project:stage-source',ownerId:'another-owner'}]};
  const second={...row,templateId:'stage-template-2'};
  const changes=[row,second].map(({templateId,priorRosterHash,nextRosterHash})=>({templateId,priorRosterHash,nextRosterHash}));
  assert.equal(membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes:changes.slice(0,1)}),

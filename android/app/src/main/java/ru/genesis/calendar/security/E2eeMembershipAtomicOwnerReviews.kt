@@ -30,7 +30,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val review=stager.templatePreview(intentId);current()
         val templates=review.getJSONArray("templatePlans")
-        if(templates.length()==0)return review
+        if(templates.length()==0)return review.put("templateRecords",JSONArray()).put("auditRecords",JSONArray())
         val directories=E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
         val scopes=JSONArray()
         var after=0
@@ -42,18 +42,59 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             after=page.getInt("next")
         }
         E2eeMembershipAtomicReview.verifyTemplateRosters(templates,directories,scopes,::current)
+        val originals=mutableListOf<JSONObject>()
+        val audits=mutableListOf<JSONObject>()
         for((scope,plans) in rows(templates).groupBy{it.getString("libraryScopeId")}){
             val directory=rows(plans.first().getJSONArray("directories")).singleOrNull{it.get("scopeId")==scope}?:invalid()
-            val records=E2eeSharedRecords(context,account,scope,"project",directory.getString("projectId"))
+            val project=directory.getString("projectId")
+            val records=E2eeSharedRecords(context,account,scope,"project",project)
             val entities=rows(records.index()).filter{it.get("kind")=="template"}.associateBy{it.getString("entityId")};current()
             for(plan in plans){
                 val entity=entities[records.domain.entityId("template",plan.get("templateId"))]
                 check(entity!=null&&E2eeCommands.integer(entity.get("revision"),1)==E2eeCommands.integer(plan.get("revision"),1)&&
                     entity.get("payloadHash")==plan.get("payloadHash")){"E2EE_MEMBERSHIP_STALE"}
-                records.read(entity);current()
+                val version=records.read(entity);current()
+                val reference=if(version.getBoolean("deleted"))JSONObject.NULL else {
+                    val bytes=version.getJSONObject("body").getJSONObject("record").getString("manifest_json").toByteArray(Charsets.UTF_8)
+                    val value=try{E2eeFileManifestJson.readPrivateValue(bytes)}finally{bytes.fill(0)}
+                    check(E2eeProtectedTemplateRecord.isReference(value)&&E2eeProtectedTemplateRecord.referenceRevision(value as JSONObject)==
+                        E2eeCommands.integer(plan.get("revision"),1)){"E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED"}
+                    value
+                }
+                originals.add(JSONObject().put("templateId",plan.get("templateId")).put("libraryScopeId",scope)
+                    .put("revision",plan.get("revision")).put("payloadHash",plan.get("payloadHash")).put("reference",reference))
+            }
+            val ids=plans.map{it.getString("templateId")}.toSet()
+            val found=mutableSetOf<String>()
+            val eventsByTemplate=mutableMapOf<String,MutableList<String>>()
+            val history=records.sourceTable("shared_audit_events");current()
+            check(history.length()<=10000){"E2EE_SHARED_QUERY_TOO_LARGE"}
+            for(row in rows(history)){
+                val templateId=row.opt("object_id")
+                if(templateId !is String||templateId !in ids||!row.optString("action").startsWith("template."))continue
+                check(row.get("project_id")==project){"E2EE_SCOPE_BINDING_MISMATCH"}
+                val event=E2eeKeys.technical(row.getString("id"))
+                if(!found.add(event))invalid()
+                val bytes=(row.opt("details_json") as? String?:invalid()).toByteArray(Charsets.UTF_8)
+                val reference=try{
+                    check(bytes.size<=4096){"E2EE_SHARED_DOMAIN_INVALID"}
+                    E2eeFileManifestJson.readPrivateValue(bytes)
+                }finally{bytes.fill(0)}
+                check(E2eeProtectedTemplateRecord.isReference(reference)){"E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED"}
+                E2eeProtectedTemplateRecord.referenceRevision(reference as JSONObject)
+                eventsByTemplate.getOrPut(templateId){mutableListOf()}.add(event)
+                audits.add(JSONObject().put("libraryScopeId",scope).put("templateId",templateId)
+                    .put("eventId",event).put("reference",reference))
+            }
+            for(plan in plans){
+                val expected=plan.getJSONArray("auditEventIds")
+                val actual=JSONArray(eventsByTemplate[plan.getString("templateId")].orEmpty().sorted())
+                check(E2eeProductJson.same(actual,expected)){"E2EE_MEMBERSHIP_STALE"}
             }
         }
-        return review
+        return review.put("templateRecords",JSONArray(originals.sortedBy{it.getString("templateId")}))
+            .put("auditRecords",JSONArray(audits.sortedWith(compareBy({it.getString("libraryScopeId")},
+            {it.getString("templateId")},{it.getString("eventId")}))))
     }
     private fun read(id:String):Stored? {
         current();val row=account.device.vault.read("outbox",id);if(row==null){current();return null}

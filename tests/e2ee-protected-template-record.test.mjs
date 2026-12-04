@@ -7,8 +7,9 @@ import { sealE2eeFile } from '../app/e2ee/files.ts';
 import { freshSecret, generateDeviceKeys, openRoot, publicDeviceKeys, sealRoot } from '../app/e2ee/keys.ts';
 import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateAudit,
   openProtectedTemplateRecord, rekeyProtectedTemplateRecord, sealProtectedTemplateAudit,
-  sealProtectedTemplateRecord, verifyProtectedTemplateRekey } from '../app/e2ee/protected-template-record.ts';
+  sealProtectedTemplateRecord, verifyProtectedTemplateRekey, verifyProtectedTemplateRekeyFiles } from '../app/e2ee/protected-template-record.ts';
 import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
+import { membershipTemplateOwnerReviewFingerprint } from '../app/e2ee/membership-atomic-review.ts';
 
 const lineage = { templateId: 'old-template', projectId: 'library', spaceId: 'space',
   sourceProjectIds: ['source-a', 'source-b'] };
@@ -144,6 +145,39 @@ test('template audit rekey preserves the event and notes for the remaining recip
     timeout: 10_000,
   });
   assert.equal(fingerprint, serverHash);
+  const prior=await encodeProtectedTemplatePayload(original,'protected-template:audit-original');
+  const priorInput={...previous,reference:prior.reference,file:{...file,bytes:prior.bytes}};
+  const nextInput={...review,reference,file};
+  try{
+    const proof=await verifyProtectedTemplateRekeyFiles(priorInput,nextInput,serverHash,eventId);
+    assert.deepEqual(proof.previous,{objectId:prior.reference.objectId,revision:1,size:prior.reference.size,sha256:prior.reference.sha256});
+    assert.deepEqual(proof.successor,{objectId:reference.objectId,revision:2,size:reference.size,sha256:reference.sha256});
+    assert.equal(proof.eventId,eventId);
+    assert.equal(proof.rosterHash,serverHash);
+    const {fingerprint:proofFingerprint,...binding}=proof;
+    const phpFingerprint=execFileSync(php,['-r',`
+      require $argv[1].'/e2ee-commands.php';
+      $body=json_decode(stream_get_contents(STDIN),true,64,JSON_THROW_ON_ERROR);
+      echo rtrim(strtr(base64_encode(hash('sha256',genesisE2eeCanonical($body),true)),'+/','-_'),'=');
+    `,serverRoot],{input:JSON.stringify(binding),encoding:'utf8',timeout:10_000});
+    assert.equal(proofFingerprint,phpFingerprint);
+    const planHash='A'.repeat(43),libraryScopeId=libraryDirectory.scopeId;
+    const plan={templateId:lineage.templateId,libraryScopeId,revision:1,payloadHash:planHash,priorRosterHash:planHash,
+      nextRosterHash:serverHash,directories:[libraryDirectory,...sourceDirectories].map(directory=>({
+        projectId:directory.resourceId,scopeId:directory.scopeId,ownerId:directory.ownerId,generation:1,directoryRevision:1,checkpointHash:planHash,
+      })),auditEventIds:[eventId]};
+    const membership={intentId:'template-membership',planHash,rosterChangesHash:planHash,templatePlans:[plan]};
+    const originals={templateRecords:[{templateId:plan.templateId,libraryScopeId,revision:1,payloadHash:planHash,reference:null}],
+      auditRecords:[{templateId:plan.templateId,libraryScopeId,eventId,reference:prior.reference}]};
+    const ownerReviewHash=membershipTemplateOwnerReviewFingerprint(membership,originals,[proof],[]);
+    assert.notEqual(ownerReviewHash,membershipTemplateOwnerReviewFingerprint({...membership,intentId:'another-intent'},originals,[proof],[]));
+    assert.throws(()=>membershipTemplateOwnerReviewFingerprint(membership,originals,[],[]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+    assert.deepEqual(await verifyProtectedTemplateRekeyFiles(priorInput,nextInput,serverHash,eventId),proof);
+    await assert.rejects(verifyProtectedTemplateRekeyFiles(priorInput,{...nextInput,file:{...file,bytes:prior.bytes}},serverHash,eventId),
+      /E2EE_PROTECTED_TEMPLATE_INVALID/);
+    await assert.rejects(verifyProtectedTemplateRekeyFiles(priorInput,nextInput,'A'.repeat(43),eventId),
+      /E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED/);
+  }finally{prior.bytes.fill(0);}
   assert.deepEqual(await openProtectedTemplateAudit({ ...review, eventId,
     deviceId: 'approved-device', receivingKey: approved.receiving.privateKey }), details);
   await assert.rejects(openProtectedTemplateAudit({ ...review, eventId,
