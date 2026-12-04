@@ -37,6 +37,12 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
     val output=ByteArrayOutputStream();val buffer=ByteArray(8192);try{while(true){current();val size=input.read(buffer);if(size<0)break;if(size==0)continue;check(output.size()+size<=2*1024*1024){"E2EE_MEMBERSHIP_PAGE_TOO_LARGE"};output.write(buffer,0,size)}
         val bytes=output.toByteArray();try{E2eeFileManifestJson.readPrivateDocument(bytes)}finally{bytes.fill(0)}}finally{buffer.fill(0);output.close()}
 }?:error("E2EE_MEMBERSHIP_FILE_TRUNCATED")
+private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:()->Unit){
+    val bytes=value.toString().toByteArray(Charsets.UTF_8)
+    try{
+        current();context.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()
+    }finally{bytes.fill(0)}
+}
 
 @Composable internal fun PrivateMembershipHost(controller:AuthController,auth:AuthPanelState){
     val view by NativeMembershipUiState.state.collectAsStateWithLifecycle()
@@ -88,11 +94,7 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
     }}
     val libraryPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val request=libraryExport;libraryExport=null
-        if(uri!=null&&request!=null)run{withContext(Dispatchers.IO){
-            val bytes=request.toString().toByteArray(Charsets.UTF_8)
-            try{current();context.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()}
-            finally{bytes.fill(0)}
-        }}
+        if(uri!=null&&request!=null)run{withContext(Dispatchers.IO){writeLibraryReview(context,uri,request,::current)}}
     }
     val scopes=reviewed?.getJSONArray("scopes")?.let(::memberRows)?:emptyList();val selected=scopes.getOrNull(index);val operation=draft?.getJSONObject("operation")?:ownerOperation
     fun name(id:String)=detail?.optJSONArray("members")?.let(::memberRows)?.firstOrNull{it.get("userId")==id}?.optString("displayName")?.takeIf{it.isNotBlank()}?:id
@@ -206,11 +208,13 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val roles=remember(language){memberCopy(context,language,"device-access-copy-v1.json").getJSONObject("roles")}
     var libraryView by remember(storage,account){mutableStateOf<JSONObject?>(null)}
+    var libraryAck by remember(storage,account){mutableStateOf(false)}
+    var libraryExport by remember(storage,account){mutableStateOf<JSONObject?>(null)}
     DisposableEffect(storage,lifecycle){alive.set(true);val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)jobs.coroutineContext.cancelChildren()};lifecycle.addObserver(observer);onDispose{alive.set(false);lifecycle.removeObserver(observer)}}
     fun current(){account.requireOpen();check(alive.get()&&app.workspaceScope==storage&&NativePrivateProducts.currentAccount(storage)===account&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){"E2EE_ACCOUNT_CHANGED"}}
     fun run(action:suspend()->Unit){if(busy)return;busy=true;error="";jobs.launch{try{current();action();current()}catch(cancel:CancellationException){throw cancel}catch(_:Exception){if(alive.get())error=c.getString("error")}finally{if(alive.get())busy=false}}}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
-        libraryView=null
+        libraryView=null;libraryAck=false
         val json=withContext(Dispatchers.IO){
             current();val head=context.contentResolver.openInputStream(uri)?.use{it.read()}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()
             if(head=='{'.code)memberApproval(context,uri,::current)else null
@@ -218,6 +222,10 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
         if(json!=null){val preview=controller.inspectPrivateTemplateLibraryRequest(json,::current);current();libraryView=preview}
         else{val result=controller.importPrivateMembershipReviewFile(uri);current();NativeMembershipUiState.showOwner(account.ownerId,language,result.getString("fingerprint"))}
     }}
+    val libraryPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
+        val contribution=libraryExport;libraryExport=null
+        if(uri!=null&&contribution!=null)run{withContext(Dispatchers.IO){writeLibraryReview(context,uri,contribution,::current)}}
+    }
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
         UntranslatedText(c.getString("pending"),style=MaterialTheme.typography.titleMedium)
         OutlinedButton({run{items=memberRows(controller.pendingPrivateMembershipOperations().getJSONArray("items"));current();owners=memberRows(controller.pendingPrivateAtomicOwnerReviews()).filter{it.getJSONObject("request").getJSONObject("plan").get("actorId")!=account.ownerId};current();loaded=true}},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("review"))}
@@ -227,7 +235,7 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
         OutlinedButton({picker.launch(arrayOf("application/octet-stream","application/json"))},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("importReview"))};if(busy)UntranslatedText(c.getString("busy"));if(error.isNotEmpty())UntranslatedText(error,color=MaterialTheme.colorScheme.error)
         libraryView?.let{preview->
             UntranslatedText(translateGenesisText(context,"Шаблоны",language),style=MaterialTheme.typography.titleSmall)
-            for(label in listOf("templateId","scopeId","templateHash"))UntranslatedText(preview.getString(label),
+            for(label in listOf("templateId","scopeId","fingerprint"))UntranslatedText(preview.getString(label),
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
             val count=java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag(language)).format(preview.getInt("auditCount"))
             UntranslatedText(translateGenesisText(context,"История",language)+" · "+count)
@@ -237,7 +245,22 @@ private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=
                 UntranslatedText(role+" · "+item.getString("userId")+" · "+item.getString("deviceId"),
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
             }
-            OutlinedButton({libraryView=null},modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(translateGenesisText(context,"Закрыть",language))}
+            val contribution=preview.optJSONObject("contribution")
+            if(contribution!=null){
+                OutlinedButton({current();libraryExport=contribution;libraryPicker.launch("genesis-template.genesis-library-successors")},
+                    enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
+            }else{
+                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(libraryAck,enabled=!busy,role=Role.Checkbox,onValueChange={libraryAck=it})){
+                    Checkbox(libraryAck,onCheckedChange=null,enabled=!busy)
+                    UntranslatedText(c.getString("ack"),Modifier.weight(1f).padding(8.dp))
+                }
+                OutlinedButton({run{
+                    libraryAck=false
+                    val prepared=controller.inspectPrivateTemplateLibraryRequest(preview.getJSONObject("request"),::current,preview.getString("fingerprint"))
+                    current();libraryView=prepared
+                }},enabled=!busy&&libraryAck,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("prepare"))}
+            }
+            OutlinedButton({libraryView=null;libraryAck=false},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(translateGenesisText(context,"Закрыть",language))}
         }
     }
 }

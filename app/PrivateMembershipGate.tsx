@@ -179,15 +179,16 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
  const lang=isLanguage(language)?language:'en',c=copy[lang],[items,setItems]=useState<Draft[]>([]),[ownerItems,setOwnerItems]=useState<{fingerprint:string;count:number}[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const alive=useRef(true),turn=useRef(0),locked=useRef(false);
   const [libraryView,setLibrary]=useState<{ownerId:string;review:Awaited<ReturnType<typeof inspectCurrentPrivateTemplateLibraryRequest>>}|null>(null);
+  const [libraryAck,setLibraryAck]=useState(false);
   const library=libraryView?.ownerId===ownerId?libraryView.review:null;
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Owner changes retire private review state and its previous account capability.
-  useEffect(()=>{alive.current=true;locked.current=false;setBusy(false);setError('');setItems([]);setOwnerItems([]);setLoaded(false);setLibrary(null);return()=>{alive.current=false;turn.current++;};},[ownerId]);
+  useEffect(()=>{alive.current=true;locked.current=false;setBusy(false);setError('');setItems([]);setOwnerItems([]);setLoaded(false);setLibrary(null);setLibraryAck(false);return()=>{alive.current=false;turn.current++;};},[ownerId]);
   const run=async(work:(current:()=>void)=>Promise<void>)=>{if(locked.current)return;locked.current=true;const token=turn.current;setBusy(true);setError('');
    try{const account=requirePrivateAccount(ownerId),current=()=>{account.requireOpen();if(!alive.current||turn.current!==token||requirePrivateAccount(ownerId)!==account||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};current();await work(current);current();}
    catch{if(alive.current&&turn.current===token)setError(c.error);}finally{if(turn.current===token){locked.current=false;if(alive.current)setBusy(false);}}};
   const load=()=>run(async current=>{const {pendingCurrentPrivateMembershipOperations}=await import('./cloud-sync');current();const rows=await pendingCurrentPrivateMembershipOperations();current();const owners=await pendingCurrentPrivateAtomicOwnerReviews();current();setItems(rows);setOwnerItems(owners.filter(row=>row.request.plan.actorId!==ownerId).map(row=>({fingerprint:row.fingerprint,count:row.request.plan.scopeIds.length})));setLoaded(true);});
   const importReview=(file:File)=>run(async current=>{
-   setLibrary(null);
+   setLibrary(null);setLibraryAck(false);
    if(file.name.endsWith('.genesis-library-review')){
     if(file.size<1||file.size>2*1024*1024)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
     const request=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',2*1024*1024);current();
@@ -204,12 +205,21 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
    <h5>{translateText('Шаблоны',lang)}</h5>
    <code className="private-membership-code" dir="ltr">{library.templateId}</code>
    <code className="private-membership-code" dir="ltr">{library.scopeId}</code>
-   <code className="private-membership-code" dir="ltr">{library.templateHash}</code>
+   <code className="private-membership-code" dir="ltr">{library.fingerprint}</code>
    <p>{translateText('История',lang)} · {new Intl.NumberFormat(lang).format(library.auditCount)}</p>
    <details><summary>{c.recipients}</summary><ul className="private-membership-roster">{library.roles.map(row=><li key={row.deviceId}>
     <strong>{row.role?rolesCopy[lang].roles[row.role]:c.noAccess}</strong><small>{row.userId} · {row.deviceId}</small>
    </li>)}</ul></details>
-   <button type="button" onClick={()=>setLibrary(null)}>{translateText('Закрыть',lang)}</button>
+   {'contribution'in library&&library.contribution?<button type="button" disabled={busy} onClick={()=>void run(async current=>{
+    current();download('genesis-template.genesis-library-successors',[JSON.stringify(library.contribution)],'application/octet-stream');
+   })}>{c.exportReview}</button>:<>
+    <label className="backup-check"><input type="checkbox" checked={libraryAck} disabled={busy} onChange={event=>setLibraryAck(event.target.checked)}/>{c.ack}</label>
+    <button type="button" disabled={busy||!libraryAck} onClick={()=>void run(async current=>{
+     setLibraryAck(false);
+     const review=await inspectCurrentPrivateTemplateLibraryRequest(library.request,current,library.fingerprint);current();setLibrary({ownerId,review});
+    })}>{c.prepare}</button>
+   </>}
+   <button type="button" disabled={busy} onClick={()=>{setLibrary(null);setLibraryAck(false);}}>{translateText('Закрыть',lang)}</button>
   </section>:null}
   {error?<p role="alert">{error}</p>:null}
  </section>;

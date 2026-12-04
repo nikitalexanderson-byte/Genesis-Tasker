@@ -553,8 +553,8 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPreparationFingerprint:String,guard:()->Unit):JSONObject=privateMembershipSession(guard) { value ->
         value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPreparationFingerprint).also{value.current()}
     }
-    internal suspend fun inspectPrivateTemplateLibraryRequest(input:JSONObject,guard:()->Unit):JSONObject=privateMembershipSession(guard){ value ->
-        value.atomicOwnerReview.inspectTemplateLibraryRequest(app,value.stager,input).also{value.current()}
+    internal suspend fun inspectPrivateTemplateLibraryRequest(input:JSONObject,guard:()->Unit,displayedFingerprint:String?=null):JSONObject=privateMembershipSession(guard){ value ->
+        value.atomicOwnerReview.inspectTemplateLibraryRequest(app,value.stager,input,displayedFingerprint).also{value.current()}
     }
     internal suspend fun pendingPrivateInvitationAdmissions():JSONArray=privateMembershipSession{value->val account=ru.genesis.calendar.security.NativePrivateProducts.currentAccount(app.workspaceScope);value.current();ru.genesis.calendar.security.E2eeInvitationAdmission(app,account,value.current).list().also{value.current()}}
     internal suspend fun createPrivateMembershipOperation(input:JSONObject):JSONObject=privateMembershipSession{value->val created=value.operations.execute("create",JSONObject().put("operation",JSONObject(input.toString())));value.current();value.operations.execute("preview",JSONObject().put("id",created.getString("id"))).also{value.current()}}

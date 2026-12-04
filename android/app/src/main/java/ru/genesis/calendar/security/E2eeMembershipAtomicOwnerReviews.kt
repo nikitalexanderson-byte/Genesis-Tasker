@@ -50,7 +50,8 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             scopes.put(stager.templateLibraryPreview(intentId,template,review.getString("rosterChangesHash")));current()
         }
         val excluded=E2eeMembershipAtomicReview.verifyTemplateRosters(templates,directories,scopes,::current)
-        val (originals,audits,auditUploads)=readTemplateOriginals(context,templates)
+        val templateOriginals=readTemplateOriginals(context,templates)
+        val (originals,audits)=templateOriginals
         val result=review.put("scopePlans",scopes).put("templateRecords",JSONArray(originals.sortedBy{it.getString("templateId")}))
             .put("auditRecords",JSONArray(audits.sortedWith(compareBy({it.getString("libraryScopeId")},
             {it.getString("templateId")},{it.getString("eventId")}))))
@@ -65,22 +66,45 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             check(state.getBoolean("ready")&&state.get("planHash")==planHash){"E2EE_MEMBERSHIP_STALE"}
         }
         active()
+        val otherLibraries=mutableSetOf<String>()
+        val libraryRequests=JSONArray()
+        val owned=JSONArray()
+        for(template in rows(templates)){
+            val scope=template.getString("libraryScopeId")
+            val library=directories[scope]?:invalid()
+            if(library.ownerId==account.ownerId){owned.put(template);continue}
+            active()
+            libraryRequests.put(stager.exportTemplateLibraryRequest(intentId,template,review.getString("rosterChangesHash")));current()
+            otherLibraries.add(scope)
+        }
+        val (files,products,repositories)=prepareTemplateSuccessors(context,intentId,planHash,owned,templateOriginals,directories,excluded,::active)
+        val ownerReview=if(otherLibraries.isNotEmpty())JSONObject.NULL else {
+            val prepared=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,result,
+                JSONArray(rows(files).map{it.getJSONObject("proof")}),products,JSONArray(rows(files).map{it.getJSONObject("upload")})){
+                current()
+                repositories[it]?:invalid()
+            }
+            JSONObject().put("fingerprint",prepared.fingerprint).put("pages",prepared.pages)
+        }
+        active()
+        return result.put("prepared",JSONObject().put("files",files).put("products",products)
+            .put("otherLibraries",JSONArray(otherLibraries.sorted())).put("libraryRequests",libraryRequests).put("ownerReview",ownerReview))
+    }
+    private data class TemplateSuccessors(val files:JSONArray,val products:JSONArray,val repositories:Map<String,E2eeSharedProduct>)
+    private suspend fun prepareTemplateSuccessors(context:Context,intentId:String,planHash:String,templates:JSONArray,
+        templateOriginals:TemplateOriginals,directories:Map<String,E2eeDirectory.Verified>,excluded:Map<String,Set<String>>,
+        active:suspend ()->Unit):TemplateSuccessors{
+        val (originals,audits,auditUploads)=templateOriginals
         val heads=originals.associateBy{it.getString("templateId")}
         val events=audits.associateBy{it.getString("templateId") to it.getString("eventId")}
         val files=JSONArray()
         val products=JSONArray()
         val repositories=mutableMapOf<String,E2eeSharedProduct>()
-        val otherLibraries=mutableSetOf<String>()
-        val libraryRequests=JSONArray()
         for(template in rows(templates)){
             val scope=template.getString("libraryScopeId")
             val templateId=template.getString("templateId")
             val library=directories[scope]?:invalid()
-            if(library.ownerId!=account.ownerId){
-                active()
-                libraryRequests.put(stager.exportTemplateLibraryRequest(intentId,template,review.getString("rosterChangesHash")));current()
-                otherLibraries.add(scope);continue
-            }
+            check(library.ownerId==account.ownerId){"E2EE_OWNER_REQUIRED"}
             val records=E2eeSharedRecords(context,account,scope,"project",library.resourceId)
             repositories[scope]=records.product
             val client=account.sharedScope(scope,"project",library.resourceId).client
@@ -119,19 +143,9 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                     event,auditUploads[Triple(scope,templateId,event)],::current));current()
             }
         }
-        val ownerReview=if(otherLibraries.isNotEmpty())JSONObject.NULL else {
-            val prepared=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,result,
-                JSONArray(rows(files).map{it.getJSONObject("proof")}),products,JSONArray(rows(files).map{it.getJSONObject("upload")})){
-                current()
-                repositories[it]?:invalid()
-            }
-            JSONObject().put("fingerprint",prepared.fingerprint).put("pages",prepared.pages)
-        }
-        active()
-        return result.put("prepared",JSONObject().put("files",files).put("products",products)
-            .put("otherLibraries",JSONArray(otherLibraries.sorted())).put("libraryRequests",libraryRequests).put("ownerReview",ownerReview))
+        return TemplateSuccessors(files,products,repositories)
     }
-    suspend fun inspectTemplateLibraryRequest(context:Context,stager:E2eeMembershipAtomicStager,input:JSONObject):JSONObject{
+    suspend fun inspectTemplateLibraryRequest(context:Context,stager:E2eeMembershipAtomicStager,input:JSONObject,displayedFingerprint:String?=null):JSONObject{
         current()
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val view=stager.readTemplateLibraryRequest(input);current()
@@ -167,8 +181,19 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         val projected=JSONArray(rows(roles).map{row->JSONObject(row.toString()).apply{
             if(getString("deviceId") !in selected)put("role",JSONObject.NULL)
         }})
-        return JSONObject().put("templateId",template.get("templateId")).put("templateHash",request.get("templateHash"))
-            .put("scopeId",scopeId).put("roles",projected).put("auditCount",originals.audits.size)
+        val fingerprintInput=JSONObject().put("planHash",request.get("planHash")).put("rosterChangesHash",request.get("rosterChangesHash"))
+            .put("templatePlans",templates).put("scopePlans",JSONArray().put(scope))
+            .put("templateRecords",JSONArray(originals.records)).put("auditRecords",JSONArray(originals.audits.sortedBy{it.getString("eventId")}))
+        val fingerprint=E2eeMembershipAtomicReview.templatePreparationFingerprint(fingerprintInput)
+        val result=JSONObject().put("request",request).put("templateId",template.get("templateId")).put("templateHash",request.get("templateHash"))
+            .put("scopeId",scopeId).put("roles",projected).put("auditCount",originals.audits.size).put("fingerprint",fingerprint)
+        if(displayedFingerprint==null)return result
+        check(displayedFingerprint==fingerprint){"E2EE_MEMBERSHIP_STALE"}
+        val (files,products)=prepareTemplateSuccessors(context,request.getString("intentId"),request.getString("planHash"),templates,originals,
+            directories,mapOf(scopeId to (directory.devices.keys-selected))){current()}
+        current()
+        return result.put("contribution",JSONObject().put("format","genesis-membership-library-successors-v1")
+            .put("request",request).put("files",files).put("products",products))
     }
     private data class TemplateOriginals(val records:List<JSONObject>,val audits:List<JSONObject>,
         val uploads:Map<Triple<String,String,String>,String>)
