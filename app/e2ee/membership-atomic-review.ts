@@ -7,7 +7,7 @@ import {validateMembershipChanges,membershipFields} from './membership-contract.
 import {validateMembershipOperation} from './membership-operation-plan.ts';
 import {membershipRotationShapeForHash,type MembershipPeerPorts} from './membership-exchange.ts';
 import {verifyMembershipAtomicPacket} from './membership-atomic-proofs.ts';
-import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
+import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
  type MembershipTemplateLibraryRequest,type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicDigest,membershipAtomicPages,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,membershipTemplatePublicationPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
  validateMembershipTemplateReplacement,type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts,type MembershipTemplateReplacement} from './membership-atomic-contract.ts';
@@ -348,6 +348,7 @@ export async function prepareMembershipTemplateScopeApproval(
 ){
  const {scopeId,reviewFingerprint}=target;
  if(!verified||reviewFingerprint!==verified.fingerprint)invalid();
+ requireCompleteTemplateRosterChanges(review.templatePlans,review.rosterChangesHash);
  const anchor=review.templatePlans.flatMap(row=>row.directories).find(row=>row.scopeId===scopeId);
  if(!anchor||anchor.ownerId!==ownerId)throw new Error('E2EE_OWNER_REQUIRED');
  const payload=membershipTemplateConsentPayload({intentId:review.intentId,planHash:review.planHash,

@@ -182,6 +182,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         ownerReview:E2eeMembershipAtomicReview.TemplateOwnerReview?,scopeId:String,reviewFingerprint:String,
         active:suspend ()->Unit):JSONObject {
         check(ownerReview!=null&&ownerReview.fingerprint==reviewFingerprint){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+        E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(templates,review.getString("rosterChangesHash"))
         val anchor=rows(templates).asSequence().flatMap{rows(it.getJSONArray("directories")).asSequence()}
             .firstOrNull{it.get("scopeId")==scopeId}?:invalid()
         check(anchor.get("ownerId")==account.ownerId){"E2EE_OWNER_REQUIRED"}
