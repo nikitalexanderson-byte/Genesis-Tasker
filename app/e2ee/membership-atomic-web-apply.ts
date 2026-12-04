@@ -5,6 +5,8 @@ import {membershipBeforeHash} from './membership-contract.ts';
 import {exactKeys} from './keys.ts';
 import {samePrivateJson as same} from './product-json.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
+import {decodeProtectedTemplatePayload,protectedTemplateReference} from './protected-template-record.ts';
+import {protectedSharedTemplateReference,type SharedRecordBody} from './shared-domain.ts';
 import type {WebPrivateAccount} from './product-session.ts';
 import type {MembershipTransport} from './membership-product.ts';
 import type {MembershipPeerPorts} from './membership-exchange.ts';
@@ -32,6 +34,30 @@ export function webMembershipAtomicApply(account:WebPrivateAccount,transport:Mem
   scope:async(packet,item)=>{const {target,opened,records}=await open(item.scopeId,packet.command.ownerId);await opened.client.confirmMembershipRotation(packet);current();
    await records.get(target.kind as 'space'|'project',target.resourceId);current();},
   product:async(packet,item)=>{const {records}=await open(item.scopeId,packet.command.ownerId);await records.product.confirmPrepared(item.intentId,item.result as unknown as Record<string,WireValue>,packet);current();},
+  template:async({proof,upload,operation,publication})=>{
+   if(!publication)throw new Error('E2EE_MEMBERSHIP_READBACK_MISMATCH');
+   const {opened,records}=await open(upload.scopeId,publication.command.ownerId);
+   const successor=protectedTemplateReference({format:'genesis-protected-shared-template-ref-v2',...proof.successor});
+   if(operation!==null){
+    const entities=await records.index();current();
+    const entity=entities.find(row=>row.entityId===operation.entityId);
+    if(!entity||entity.deleted||entity.revision!==operation.expectedRevision+1||entity.payloadHash!==operation.payloadHash)
+      throw new Error('E2EE_MEMBERSHIP_READBACK_MISMATCH');
+    const observed=await records.read(entity);current();
+    if(observed.deleted||observed.revision!==operation.expectedRevision+1||
+       !same(protectedSharedTemplateReference(observed.body as SharedRecordBody),successor))throw new Error('E2EE_MEMBERSHIP_READBACK_MISMATCH');
+   }else{
+    const {revision,...coordinates}=proof.previous;
+    const before=revision===1?{format:'genesis-protected-shared-template-ref-v1',...coordinates}:
+      {format:'genesis-protected-shared-template-ref-v2',revision,...coordinates};
+    const observed=await opened.client.readTemplateAuditPublicationPage(proof.templateId,proof.eventId!,before);current();
+    if(observed.next!==null||!same(observed.reference,successor)||!same(observed.upload,upload))throw new Error('E2EE_MEMBERSHIP_READBACK_MISMATCH');
+   }
+   const file=await opened.client.read('shared-project',upload.objectId,{revision:1,payloadHash:upload.payloadHash,currentGeneration:true});
+   if(!file)throw new Error('E2EE_PRIVATE_FILE_UNAVAILABLE');
+   try{current();await decodeProtectedTemplatePayload(successor,file);current();}
+   finally{file.bytes.fill(0);}
+  },
   acl:async intentId=>{const stager=account.membershipAtomic(),state=await stager.inspect(intentId);current();
    for(let index=0;index<state.plan.pages.length;index++){const page=await stager.readPlanPage(intentId,index);current();if(page.kind!=='acl')continue;
     const keys=page.items.map(({table,key})=>({table,key}));

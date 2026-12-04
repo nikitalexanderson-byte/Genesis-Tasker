@@ -165,10 +165,10 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
         val row=read(E2eeMembershipAtomicContract.packetPageId(device.ownerId,manifest.getString("intentId"),index))?:error("E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED")
         check(row.serial==1L){"E2EE_CORRUPT_OUTBOX"};val value=E2eeMembershipAtomicContract.localPacketPageMatches(manifest,row.value);check(value.getInt("index")==index){"E2EE_CORRUPT_OUTBOX"};return value.getJSONObject("page")
     }
-    private fun packetBindings(state:JSONObject,manifest:JSONObject,load:(Int)->JSONObject){
+    private fun packetBindings(state:JSONObject,manifest:JSONObject,load:(Int)->JSONObject):E2eeMembershipAtomicContract.PacketContext {
         val plan=state.getJSONObject("plan");val binding=E2eeMembershipAtomicContract.PacketBindings(plan)
         for(index in 0 until plan.getJSONArray("pages").length())binding.planPage(page(state,index))
-        for(index in 0 until manifest.getJSONArray("pages").length())binding.packetPage(load(index));binding.complete()
+        for(index in 0 until manifest.getJSONArray("pages").length())binding.packetPage(load(index));return binding.complete()
     }
     suspend fun createPackets(intent:String,inputPages:JSONArray):JSONObject {
         current();E2eeKeys.technical(intent);val pages=JSONArray(inputPages.toString());val refs=JSONArray()
@@ -216,6 +216,12 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
     suspend fun inspect(intent:String):JSONObject=withContext(Dispatchers.IO){mutex.withLock{JSONObject(load(intent).value.toString())}}
     suspend fun readPlanPage(intent:String,index:Int):JSONObject=withContext(Dispatchers.IO){mutex.withLock{page(load(intent).value,index)}}
     suspend fun readPacketManifest(intent:String):JSONObject=withContext(Dispatchers.IO){mutex.withLock{JSONObject(packetManifest(load(intent).value).value.toString())}}
+    suspend fun packetContext(intent:String):E2eeMembershipAtomicContract.PacketContext=withContext(Dispatchers.IO){mutex.withLock{
+        val state=load(intent).value
+        val manifest=packetManifest(state).value
+        check(manifest.getBoolean("ready")){"E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED"}
+        packetBindings(state,manifest){packetPage(manifest,it)}
+    }}
     suspend fun readPacketPage(intent:String,index:Int):JSONObject=withContext(Dispatchers.IO){mutex.withLock{packetPage(packetManifest(load(intent).value).value,index)}}
     override fun toString()="E2eeMembershipAtomicStager([redacted])"
 }

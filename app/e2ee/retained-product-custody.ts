@@ -13,7 +13,7 @@ import {validateMembershipReviewRequest,validateMembershipOwnerApproval,type Mem
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalPage,validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
-import {MembershipAtomicPacketBindings,type MembershipAtomicPage} from './membership-atomic-contract.ts';
+import {MembershipAtomicPacketBindings,type MembershipAtomicPage,type MembershipAtomicPacketContext} from './membership-atomic-contract.ts';
 import {membershipAtomicApplyId,membershipAtomicApplyRequestId,validateMembershipAtomicApplyState,type MembershipAtomicApplyState} from './membership-atomic-apply.ts';
 import {membershipAtomicApplyPayload,validateMembershipAtomicReceipt,validateMembershipAtomicReceiptPage,membershipAtomicReceiptPageRef,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import type {SourceStageReadVault} from './source-stage.ts';
@@ -201,6 +201,7 @@ export async function inspectRetainedProductCustody(options:Options){
   }
  };
  const atomicPacketManifests=new Map<string,MembershipAtomicLocalPackets>();
+ const atomicPacketContexts=new Map<string,MembershipAtomicPacketContext>();
  const atomicPackets=async(state:MembershipAtomicLocalState)=>{
   const intentId=state.plan.intentId,cached=atomicPacketManifests.get(intentId);if(cached)return cached;if(!state.ready||!options.personalScopeId)invalid();
   const id=membershipAtomicLocalPacketsId(options.actor.ownerId,intentId),manifest=validateMembershipAtomicLocalPackets(await metadata('outbox',id),state);
@@ -213,7 +214,7 @@ export async function inspectRetainedProductCustody(options:Options){
    for(let index=0;index<manifest.pages.length;index++){
     const pageId=membershipAtomicLocalPacketPageId(options.actor.ownerId,intentId,index),checked=membershipAtomicLocalPacketPageMatches(manifest,await metadata('outbox',pageId,true));
     binding.packetPage(checked.page);await atomicSigned(state,checked.page);claim('outbox',pageId,options.personalScopeId,'membership-atomic-packet-page');
-   }binding.complete();
+   }atomicPacketContexts.set(intentId,binding.complete());
   }return manifest;
  };
  const atomicApplies=new Map<string,MembershipAtomicApplyState>();
@@ -229,11 +230,13 @@ export async function inspectRetainedProductCustody(options:Options){
   const cached=atomicApplies.get(intentId);if(cached)return cached;if(!options.personalScopeId)invalid();
   const id=membershipAtomicApplyId(options.actor.ownerId,intentId),apply=validateMembershipAtomicApplyState(await metadata('outbox',id),options.actor.ownerId),state=await atomicState(intentId),manifest=await atomicPackets(state);
   if(apply.intentId!==intentId||apply.planHash!==state.planHash||apply.batchHash!==manifest.batchHash||!manifest.ready)invalid();
-  if(apply.receipt)validateMembershipAtomicReceipt(apply.receipt,state.plan,manifest.pages);atomicApplies.set(intentId,apply);claim('outbox',id,options.personalScopeId,'membership-atomic-apply');
+  const context=atomicPacketContexts.get(intentId);if(!context)invalid();
+  if(apply.receipt)validateMembershipAtomicReceipt(apply.receipt,state.plan,manifest.pages,context);atomicApplies.set(intentId,apply);claim('outbox',id,options.personalScopeId,'membership-atomic-apply');
   if(apply.complete){
    if(!apply.receipt||state.cancelled)invalid();const rotations=new Map<string,SignedE2eeCommand>(),products=new Map<string,SignedE2eeCommand>();
    for(let index=0;index<manifest.pages.length;index++){
     const page=membershipAtomicLocalPacketPageMatches(manifest,await metadata('outbox',membershipAtomicLocalPacketPageId(options.actor.ownerId,intentId,index),true)).page;
+    if(context.hasTemplatePublications&&(page.kind==='template-consents'||page.kind==='template-replacements'))continue;
     if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();for(const signed of page.items)if(page.kind==='rotation-packets')rotations.set(signed.command.scopeId,signed);else products.set(signed.command.scopeId+'\0'+signed.command.payload.intentId,signed);
    }
    const scopes=new Set<string>(),seenProducts=new Set<string>();
@@ -252,7 +255,7 @@ export async function inspectRetainedProductCustody(options:Options){
      const operations=(c.payload.operations as unknown[]).map(productMutation);if(operations.length!==productRow.result.results.length)invalid();for(const operation of operations){const result=productRow.result.results.find(value=>value.entityId===operation.entityId);if(!result||result.revision!==operation.expectedRevision+1||result.payloadHash!==operation.payloadHash)invalid();}
     }
    }
-   if(!equal([...scopes].sort(),state.plan.scopeIds)||seenProducts.size!==products.size)invalid();
+   if(!equal([...scopes].sort(),context.scopeIds)||seenProducts.size!==products.size)invalid();
   }return apply;
  };
  const atomic=async(value:unknown,id:string)=>{

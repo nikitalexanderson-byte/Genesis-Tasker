@@ -25,8 +25,8 @@ internal class E2eeMembershipAtomicApply(private val account:E2eeProductAccount,
         }
     }
     private class Stored(val value:JSONObject,val serial:Long)
-    private class Original(val stage:JSONObject,val manifest:JSONObject)
-    private class Loaded(val state:JSONObject,val serial:Long,val stage:JSONObject,val manifest:JSONObject)
+    private class Original(val stage:JSONObject,val manifest:JSONObject,val context:E2eeMembershipAtomicContract.PacketContext?)
+    private class Loaded(val state:JSONObject,val serial:Long,val stage:JSONObject,val manifest:JSONObject,val context:E2eeMembershipAtomicContract.PacketContext?)
     private val mutex=Mutex();private val stager=account.membershipAtomic()
     private fun same(a:Any,b:Any)=E2eeProductJson.same(a,b)
     private fun current(){ports.current();account.requireOpen();check(!account.offline){"E2EE_ONLINE_REQUIRED"}}
@@ -42,25 +42,38 @@ internal class E2eeMembershipAtomicApply(private val account:E2eeProductAccount,
     private suspend fun originals(intent:String):Original {
         val state=stager.inspect(intent);val manifest=stager.readPacketManifest(intent);current();val plan=state.getJSONObject("plan")
         if(!state.getBoolean("ready")||!manifest.getBoolean("ready")||plan.get("actorId")!=account.ownerId||plan.get("intentId")!=intent||state.get("planHash")!=E2eeMembershipAtomicContract.digest(E2eeMembershipAtomicContract.plan(plan)))invalid()
-        return Original(state,manifest)
+        val refs=manifest.getJSONArray("pages")
+        val context=if((0 until refs.length()).any{refs.getJSONObject(it).get("kind")=="template-replacements"})stager.packetContext(intent)else null
+        return Original(state,manifest,context)
     }
     private suspend fun load(intent:String):Loaded {
         val row=read(localId(account.ownerId,intent))?:error("E2EE_MEMBERSHIP_FINAL_REVIEW_REQUIRED");val state=validate(row.value,account.ownerId);val original=originals(intent)
         if(state.get("intentId")!=intent||state.get("planHash")!=original.stage.get("planHash")||state.get("batchHash")!=original.manifest.get("batchHash"))invalid()
-        if(!state.isNull("receipt"))E2eeMembershipAtomicReceipts.header(state.getJSONObject("receipt"),original.stage.getJSONObject("plan"),original.manifest.getJSONArray("pages"))
-        return Loaded(state,row.serial,original.stage,original.manifest)
+        if(!state.isNull("receipt"))E2eeMembershipAtomicReceipts.header(state.getJSONObject("receipt"),original.stage.getJSONObject("plan"),original.manifest.getJSONArray("pages"),original.context)
+        return Loaded(state,row.serial,original.stage,original.manifest,original.context)
     }
     private suspend fun describeLocked(intent:String):JSONObject {
         val original=originals(intent);val state=original.stage;val manifest=original.manifest;val plan=state.getJSONObject("plan");check(!state.getBoolean("cancelRequested")){"E2EE_MEMBERSHIP_CANCELLED"}
         val binding=E2eeMembershipAtomicContract.PacketBindings(plan);val anchors=mutableMapOf<String,JSONObject>()
+        val templates=E2eeMembershipAtomicProofs.TemplateAuthorizationVerifier(ports.peers)
         for(index in 0 until plan.getJSONArray("pages").length()){
             val page=stager.readPlanPage(intent,index);binding.planPage(page);if(page.get("kind")=="anchors"){val rows=page.getJSONArray("items");for(at in 0 until rows.length()){val row=rows.getJSONObject(at);anchors[row.getString("scopeId")]=row}}
         }
         for(index in 0 until manifest.getJSONArray("pages").length()){
             val page=stager.readPacketPage(intent,index)
-            check(page.get("kind") !in setOf("template-consents","template-replacements")){"E2EE_TEMPLATE_REKEY_REQUIRED"}
-            if(page.get("kind") !in setOf("rotation-packets","product-packets"))invalid();val packets=page.getJSONArray("items")
-            for(at in 0 until packets.length()){val packet=packets.getJSONObject(at);val anchor=anchors[packet.getJSONObject("command").getString("scopeId")]?:invalid();E2eeMembershipAtomicProofs.verify(plan,anchor,packet,ports.peers);current()};binding.packetPage(page)
+            val kind=page.getString("kind");val packets=page.getJSONArray("items")
+            if(kind=="template-consents"||kind=="template-replacements"){
+                check(original.context?.hasTemplatePublications==true&&ports.supportsTemplateReadback){"E2EE_TEMPLATE_REKEY_REQUIRED"}
+                for(at in 0 until packets.length()){
+                    val row=packets.getJSONObject(at);templates.verify(if(kind=="template-consents")row else row.getJSONObject("publication"));current()
+                }
+                binding.packetPage(page);continue
+            }
+            if(kind !in setOf("rotation-packets","product-packets"))invalid()
+            for(at in 0 until packets.length()){
+                val packet=packets.getJSONObject(at);val anchor=anchors[packet.getJSONObject("command").getString("scopeId")]
+                E2eeMembershipAtomicProofs.verify(plan,anchor,packet,ports.peers,false,original.context);current()
+            };binding.packetPage(page)
         };binding.complete()
         return JSONObject().put("plan",JSONObject(plan.toString())).put("manifest",JSONObject(manifest.toString())).put("fingerprint",reviewFingerprint(state.getString("planHash"),manifest.getString("batchHash")))
     }
@@ -108,18 +121,20 @@ internal class E2eeMembershipAtomicApply(private val account:E2eeProductAccount,
         check(!loaded.stage.getBoolean("cancelled")){"E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED"};val plan=loaded.stage.getJSONObject("plan");val receipt=state.getJSONObject("receipt")
         val guarded=object:E2eeMembershipAtomicProofs.ReadbackPorts{
             override val peers=ports.peers
+            override val supportsTemplateReadback=ports.supportsTemplateReadback
             override fun current()=this@E2eeMembershipAtomicApply.current()
             override fun scope(packet:JSONObject,receipt:JSONObject){current();ports.scope(packet,receipt);current()}
             override fun product(packet:JSONObject,receipt:JSONObject){current();ports.product(packet,receipt);current()}
+            override fun template(replacement:JSONObject){current();ports.template(replacement);current()}
         }
-        val verifier=E2eeMembershipAtomicProofs.ReceiptVerifier(plan,loaded.manifest.getJSONArray("pages"),receipt,guarded)
+        val verifier=E2eeMembershipAtomicProofs.ReceiptVerifier(plan,loaded.manifest.getJSONArray("pages"),receipt,guarded,loaded.context)
         for(index in 0 until plan.getJSONArray("pages").length())verifier.planPage(index,stager.readPlanPage(intent,index))
         for(index in 0 until loaded.manifest.getJSONArray("pages").length())verifier.packetPage(index,stager.readPacketPage(intent,index));verifier.seal()
         for(index in 0 until receipt.getJSONArray("pages").length())verifier.consume(index,receiptPage(state,index));val verified=verifier.finish();current();ports.acl(intent);current()
         val fresh=load(intent);if(!same(fresh.state.getJSONObject("receipt"),verified))invalid();save(localId(account.ownerId,intent),JSONObject(fresh.state.toString()).put("complete",true),fresh.serial);return verified
     }
     private suspend fun storeReceipt(intent:String,input:JSONObject):JSONObject {
-        val loaded=load(intent);val receipt=E2eeMembershipAtomicReceipts.header(input,loaded.stage.getJSONObject("plan"),loaded.manifest.getJSONArray("pages"))
+        val loaded=load(intent);val receipt=E2eeMembershipAtomicReceipts.header(input,loaded.stage.getJSONObject("plan"),loaded.manifest.getJSONArray("pages"),loaded.context)
         if(!loaded.state.isNull("receipt")&&!same(loaded.state.getJSONObject("receipt"),receipt))error("E2EE_INVALID_RECEIPT")
         if(loaded.state.isNull("receipt"))save(localId(account.ownerId,intent),JSONObject(loaded.state.toString()).put("started",true).put("receipt",receipt),loaded.serial)
         return verify(intent)

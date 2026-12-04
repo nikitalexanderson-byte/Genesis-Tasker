@@ -198,6 +198,7 @@ export function membershipAtomicBatchHash(input:MembershipAtomicPlan,pages:Membe
 /** Technical binding only. An imported owner packet still needs independent
  * pinned-directory verification/review; this collector grants no trust. */
 type MembershipRotationAnchor=Pick<SignedE2eeCommand['command'],'ownerId'|'expectedRevision'|'checkpointHash'|'securityEpoch'>;
+export type MembershipAtomicPacketContext={changeHash:string;scopeIds:string[];hasTemplatePublications:boolean};
 export class MembershipAtomicPacketBindings{
  #anchors=new Map<string,MembershipAtomicAnchor>();#products=new Map<string,string>();#rotations=new Map<string,MembershipRotationAnchor>();#seenProducts=new Set<string>();#packetChangeHash?:string;#plan:MembershipAtomicPlan;
  #templateConsents=new Set<string>();#templateBindingHash:string|undefined;
@@ -250,13 +251,15 @@ export class MembershipAtomicPacketBindings{
     if(this.#seenProducts.has(key)||!this.#products.has(key)||this.#products.get(key)!==membershipAtomicDigest(c.payload.operations))invalid();this.#seenProducts.add(key);}
   }
  }
- complete(){
+ complete():MembershipAtomicPacketContext{
   const required=new Set([...this.#plan.scopeIds,...this.#libraryAnchors.keys()]);
   if(!same([...this.#anchors.keys()].sort(),this.#plan.scopeIds)||this.#rotations.size!==required.size||[...required].some(id=>!this.#rotations.has(id))||this.#seenProducts.size!==this.#products.size||
     this.#templateReplacements.size&&!this.#templateConsents.size)invalid();
   if(this.#publications&&(this.#publications!==this.#templateReplacements.size||this.#publicationFingerprint!==this.#templateReviewFingerprint))invalid();
   for(const [id,anchor] of this.#libraryAnchors)if(!this.#templateConsents.has(id)||!same(this.#rotations.get(id),anchor))invalid();
-  if(this.#packetChangeHash!==membershipAtomicChangeHash(this.#plan,this.#publicationFingerprint))invalid();
+  const changeHash=membershipAtomicChangeHash(this.#plan,this.#publicationFingerprint);
+  if(this.#packetChangeHash!==changeHash)invalid();
+  return {changeHash,scopeIds:[...required].sort(),hasTemplatePublications:this.#publications>0};
  }
 }
 /** Adaptive paging keeps the complete ordered result and never drops a suffix. */

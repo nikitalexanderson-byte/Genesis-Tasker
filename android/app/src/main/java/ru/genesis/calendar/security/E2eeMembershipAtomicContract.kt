@@ -239,6 +239,7 @@ internal object E2eeMembershipAtomicContract {
     }
     /** Binding only; pinned-directory verification and owner review remain
      * separate. No imported packet becomes an authority pin here. */
+    data class PacketContext(val changeHash:String,val scopeIds:List<String>,val hasTemplatePublications:Boolean)
     class PacketBindings(input:JSONObject){
         private val plan=E2eeMembershipAtomicContract.plan(input);private val scopes=(0 until plan.getJSONArray("scopeIds").length()).map{plan.getJSONArray("scopeIds").getString(it)}
         private val planHash=digest(plan);private var packetChangeHash:String?=null
@@ -298,13 +299,15 @@ internal object E2eeMembershipAtomicContract {
                 }
             }
         }
-        fun complete(){
+        fun complete():PacketContext{
             val required=scopes.toSet()+libraryAnchors.keys
             if(anchors.keys.sorted()!=scopes||rotations.keys!=required||seenProducts.size!=products.size||
                 templateReplacements.isNotEmpty()&&templateConsents.isEmpty())invalid()
             if(publications>0&&(publications!=templateReplacements.size||publicationFingerprint!=templateReviewFingerprint))invalid()
             if(libraryAnchors.any{(id,anchor)->id !in templateConsents||rotations[id]!=anchor})invalid()
-            if(packetChangeHash!=changeHash(plan,publicationFingerprint))invalid()
+            val expectedHash=changeHash(plan,publicationFingerprint)
+            if(packetChangeHash!=expectedHash)invalid()
+            return PacketContext(expectedHash,required.sorted(),publications>0)
         }
     }
 }

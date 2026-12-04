@@ -27,6 +27,7 @@ internal object E2eeRetainedProductCustody {
         private val device=options.device;private val vault=options.vault;private val actor=vault.localIdentity();private val groups=mutableMapOf<String,MutableList<String>>();private val proofs=mutableMapOf<String,Group>()
         private val atomicStates=mutableMapOf<String,JSONObject>()
         private val atomicPacketManifests=mutableMapOf<String,JSONObject>()
+        private val atomicPacketContexts=mutableMapOf<String,E2eeMembershipAtomicContract.PacketContext>()
         private val atomicApplies=mutableMapOf<String,JSONObject>()
         private fun current(){options.current();device.requireOpen();if(vault.localIdentity()!=actor)invalid()}
         private fun claim(domain:String,id:String,scope:String,role:String)=options.claim(domain,id,scope,role)
@@ -222,7 +223,7 @@ internal object E2eeRetainedProductCustody {
                 for(index in 0 until manifest.getJSONArray("pages").length()){
                     val pageId=E2eeMembershipAtomicContract.packetPageId(actor.ownerId,intent,index);val page=E2eeMembershipAtomicContract.localPacketPageMatches(manifest,metadata("outbox",pageId,true)).getJSONObject("page")
                     binding.packetPage(page);atomicSigned(state,page);claim("outbox",pageId,scope,"membership-atomic-packet-page")
-                };binding.complete()
+                };atomicPacketContexts[intent]=binding.complete()
             };return manifest
         }
         private fun atomicReceiptId(intent:String,index:Int)="membership-atomic-receipt-page:"+E2eeMembershipAtomicContract.stem(actor.ownerId,intent)+":"+index
@@ -236,11 +237,13 @@ internal object E2eeRetainedProductCustody {
             atomicApplies[intent]?.let{return it};val scope=options.personalScopeId?:invalid();val id=E2eeMembershipAtomicApply.localId(actor.ownerId,intent)
             val apply=E2eeMembershipAtomicApply.validate(metadata("outbox",id),actor.ownerId);val state=atomicState(intent);val manifest=atomicPackets(state);val plan=state.getJSONObject("plan")
             if(apply.get("intentId")!=intent||apply.get("planHash")!=state.get("planHash")||apply.get("batchHash")!=manifest.get("batchHash")||!manifest.getBoolean("ready"))invalid()
-            if(!apply.isNull("receipt"))E2eeMembershipAtomicReceipts.header(apply.getJSONObject("receipt"),plan,manifest.getJSONArray("pages"));atomicApplies[intent]=apply;claim("outbox",id,scope,"membership-atomic-apply")
+            val context=atomicPacketContexts[intent]?:invalid()
+            if(!apply.isNull("receipt"))E2eeMembershipAtomicReceipts.header(apply.getJSONObject("receipt"),plan,manifest.getJSONArray("pages"),context);atomicApplies[intent]=apply;claim("outbox",id,scope,"membership-atomic-apply")
             if(apply.getBoolean("complete")){
                 if(apply.isNull("receipt")||state.getBoolean("cancelled"))invalid();val rotations=mutableMapOf<String,JSONObject>();val products=mutableMapOf<String,JSONObject>()
                 for(index in 0 until manifest.getJSONArray("pages").length()){
                     val page=E2eeMembershipAtomicContract.localPacketPageMatches(manifest,metadata("outbox",E2eeMembershipAtomicContract.packetPageId(actor.ownerId,intent,index),true)).getJSONObject("page")
+                    if(context.hasTemplatePublications&&page.get("kind") in setOf("template-consents","template-replacements"))continue
                     if(page.get("kind") !in setOf("rotation-packets","product-packets"))invalid();for(packet in rows(page.getJSONArray("items"))){val command=packet.getJSONObject("command");if(page.get("kind")=="rotation-packets")rotations[command.getString("scopeId")]=packet else products[command.getString("scopeId")+"\u0000"+command.getJSONObject("payload").getString("intentId")]=packet}
                 }
                 val scopes=mutableSetOf<String>();val seenProducts=mutableSetOf<String>();val receiptRefs=apply.getJSONObject("receipt").getJSONArray("pages")
@@ -259,7 +262,7 @@ internal object E2eeRetainedProductCustody {
                         for(operation in operations){val result=results.singleOrNull{it.get("entityId")==operation.get("entityId")}?:invalid();if(number(result,"revision",1)!=number(operation,"expectedRevision")+1||result.get("payloadHash")!=operation.get("payloadHash"))invalid()}
                     }
                 }
-                if(scopes.sorted()!=strings(plan.getJSONArray("scopeIds"))||seenProducts.size!=products.size)invalid()
+                if(scopes.sorted()!=context.scopeIds||seenProducts.size!=products.size)invalid()
             };return apply
         }
         private fun atomic(value:JSONObject,id:String){

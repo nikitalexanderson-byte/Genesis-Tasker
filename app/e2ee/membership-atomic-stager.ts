@@ -165,7 +165,7 @@ export class MembershipAtomicStager{
  }
  async #packetBindings(state:State,manifest:MembershipAtomicLocalPackets,load:(index:number)=>Promise<MembershipAtomicPage>){
   const binding=new MembershipAtomicPacketBindings(state.plan);for(let index=0;index<state.plan.pages.length;index++)binding.planPage(await this.#page(state,index));
-  for(let index=0;index<manifest.pages.length;index++)binding.packetPage(await load(index));binding.complete();
+  for(let index=0;index<manifest.pages.length;index++)binding.packetPage(await load(index));return binding.complete();
  }
  createPackets(intentId:string,inputPages:MembershipAtomicPage[]){
   assertTechnical(intentId);const pages=inputPages.map(validateMembershipAtomicPage);return this.#run(async()=>{
@@ -210,5 +210,10 @@ export class MembershipAtomicStager{
  async inspect(intentId:string){return structuredClone((await this.#load(intentId)).state);}
  readPlanPage(intentId:string,index:number){return this.#run(async()=>this.#page((await this.#load(intentId)).state,index));}
  readPacketManifest(intentId:string){return this.#run(async()=>structuredClone((await this.#packetManifest((await this.#load(intentId)).state)).manifest));}
+ packetContext(intentId:string){return this.#run(async()=>{
+  const {state}=await this.#load(intentId),{manifest}=await this.#packetManifest(state);
+  if(!manifest.ready)throw new Error('E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED');
+  return this.#packetBindings(state,manifest,index=>this.#packetPage(manifest,index));
+ });}
  readPacketPage(intentId:string,index:number){return this.#run(async()=>{const {manifest}=await this.#packetManifest((await this.#load(intentId)).state);return this.#packetPage(manifest,index);});}
 }
