@@ -296,7 +296,7 @@ async function fixture(options={}){
   };
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
-test('a project owner signs template consent and resumes the exact staged ciphertext after restart',async()=>{
+test('a project owner signs template consent and resumes the exact staged ciphertext after restart',{timeout:10000},async()=>{
  const f=await fixture({kind:'project',crashAfterPut:true});
  let client=f.make();await client.refresh();
  try{
@@ -305,7 +305,25 @@ test('a project owner signs template consent and resumes the exact staged cipher
    directoryRevision:directory.checkpoint.revision,checkpointHash:directory.checkpoint.hash};
   const hash='A'.repeat(43),payload={intentId:'template-consent',planHash:hash,rosterChangesHash:hash,reviewFingerprint:hash};
   await assert.rejects(client.prepareMembershipTemplateConsent(payload,anchor,'different'),/E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED/);
-  const signed=await client.prepareMembershipTemplateConsent(payload,anchor,hash);
+  const sibling=f.make();
+  await sibling.refresh();
+  const commit=f.storage.commit.bind(f.storage);
+  let writers=0,releaseWriters;
+  const simultaneous=new Promise(resolve=>releaseWriters=resolve);
+  f.storage.commit=async(changes,...guards)=>{
+   if(changes.some(change=>change.key.includes('membership-template-packet:'))){
+    if(++writers===2)releaseWriters();
+    await simultaneous;
+   }
+   return commit(changes,...guards);
+  };
+  let signed;
+  try{
+   const [first,second]=await Promise.all([client,sibling].map(active=>active.prepareMembershipTemplateConsent(payload,anchor,hash)));
+   assert.equal(writers,2);
+   assert.deepEqual(first,second);
+   signed=first;
+  }finally{releaseWriters();f.storage.commit=commit;sibling.close();}
   const command=await verifyE2eeCommand(signed,f.keys.signing.publicKey);
   assert.equal(command.action,'membership-template-owner-consent');
   assert.equal(command.scopeId,anchor.scopeId);
