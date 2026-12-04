@@ -20,6 +20,15 @@ internal object E2eeMembershipAtomicContract {
         for(key in listOf("planHash","rosterChangesHash","reviewFingerprint"))E2eeEnvelope.decode(input.getString(key),32)
         return JSONObject(input.toString())
     }
+    fun templatePublicationOperation(payload:JSONObject):JSONObject? {
+        E2eeKeys.exact(payload,setOf("intentId","planHash","reviewFingerprint","replacementHash","operation"))
+        E2eeKeys.technical(payload.getString("intentId"))
+        for(key in listOf("planHash","reviewFingerprint","replacementHash"))E2eeEnvelope.decode(payload.getString(key),32)
+        if(payload.isNull("operation"))return null
+        val operation=E2eeProductContract.operation(payload.getJSONObject("operation"))
+        if(operation.get("kind")!="template"||operation.get("action")!="update"||number(operation.get("expectedRevision"))<1)invalid()
+        return operation
+    }
     fun templateReplacement(input:JSONObject):String {
         val hasPublication=input.has("publication")
         E2eeKeys.exact(input,setOf("proof","upload","operation")+(if(hasPublication)setOf("publication")else emptySet()))
@@ -61,12 +70,9 @@ internal object E2eeMembershipAtomicContract {
             E2eeCommands.commandBytes(command).fill(0)
             E2eeEnvelope.decode(publication.getString("signature"),64)
             val payload=command.getJSONObject("payload")
-            E2eeKeys.exact(payload,setOf("intentId","planHash","reviewFingerprint","replacementHash","operation"))
-            E2eeKeys.technical(payload.getString("intentId"))
-            for(key in listOf("planHash","reviewFingerprint"))E2eeEnvelope.decode(payload.getString(key),32)
             if(command.get("action")!="membership-template-publication"||command.get("scopeId")!=upload.get("scopeId")||
                 payload.get("replacementHash")!=digest(JSONObject().put("proof",proof).put("upload",upload))||
-                digest(payload.get("operation"))!=digest(input.get("operation")))invalid()
+                digest(templatePublicationOperation(payload)?:JSONObject.NULL)!=digest(input.get("operation")))invalid()
         }
         return template+"\u0000"+(event?:"")
     }
@@ -202,14 +208,18 @@ internal object E2eeMembershipAtomicContract {
         if(command.get("ownerId")!=owner||command.get("action")!=action||!E2eeProductJson.same(command.getJSONObject("payload"),payload))invalid()
         return JSONObject(input.toString())
     }
-    fun changeHash(rawPlan:JSONObject,templateReviewFingerprint:String?=null):String {
+    fun changeHash(rawPlan:JSONObject):String=changeHash(rawPlan,null)
+    fun changeHash(rawPlan:JSONObject,templateReviewFingerprint:String?):String {
         val value=plan(rawPlan)
-        val changeHash=digest(JSONObject().put("protocol",2).put("actorId",value.get("actorId"))
-            .put("intentId",value.get("intentId")).put("planHash",digest(value)).put("scopeIds",value.get("scopeIds")))
-        if(templateReviewFingerprint==null)return changeHash
-        E2eeEnvelope.decode(templateReviewFingerprint,32)
-        return digest(JSONObject().put("format","genesis-membership-template-change-v1").put("changeHash",changeHash)
-            .put("reviewFingerprint",templateReviewFingerprint))
+        val planHash=digest(value)
+        if(templateReviewFingerprint!=null)return templateRotationHash(planHash,templateReviewFingerprint)
+        return digest(JSONObject().put("protocol",2).put("actorId",value.get("actorId"))
+            .put("intentId",value.get("intentId")).put("planHash",planHash).put("scopeIds",value.get("scopeIds")))
+    }
+    fun templateRotationHash(planHash:String,reviewFingerprint:String):String {
+        E2eeEnvelope.decode(planHash,32);E2eeEnvelope.decode(reviewFingerprint,32)
+        return digest(JSONObject().put("format","genesis-membership-template-change-v1").put("planHash",planHash)
+            .put("reviewFingerprint",reviewFingerprint))
     }
     fun batchHash(rawPlan:JSONObject,pages:JSONArray)=digest(JSONObject().put("protocol",2).put("planHash",digest(plan(rawPlan))).put("packetPages",refs(pages,true)))
     fun packetsId(owner:String,intent:String)="membership-atomic-packets:"+stem(owner,intent)

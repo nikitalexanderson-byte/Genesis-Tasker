@@ -300,8 +300,12 @@ function genesisE2eeProductHistory(PDO $db,array $scope,array $payload):array
             $proposal=genesisE2eeRow($db,'SELECT signed_command FROM e2ee_product_proposals WHERE scope_id=? AND generation=? AND proposal_id=?',[$scope['scope_id'],$scope['generation'],$command['payload']['proposalId']]);
             if(!$proposal)throw new DomainException('E2EE_PRODUCT_HISTORY_MISSING');$source=json_decode($proposal['signed_command'],true,512,JSON_THROW_ON_ERROR)['command'];
         }
-        $operations=$source['action']==='product-bootstrap-stage'?array_column($source['payload']['items'],'operation'):($source['payload']['operations']??[]);
-        foreach($operations as $candidate)if($candidate['entityId']===$id&&$candidate['expectedRevision']+1===(int)$history['revision']&&$candidate['objectId']===$history['object_id']&&$candidate['payloadHash']===$history['payload_hash']){
+        $operations=match($source['action']){
+            'product-bootstrap-stage'=>array_column($source['payload']['items'],'operation'),
+            'membership-template-publication'=>[$source['payload']['operation']],
+            default=>$source['payload']['operations']??[],
+        };
+        foreach($operations as $candidate)if(is_array($candidate)&&$candidate['entityId']===$id&&$candidate['expectedRevision']+1===(int)$history['revision']&&$candidate['objectId']===$history['object_id']&&$candidate['payloadHash']===$history['payload_hash']){
             if($operation!==null)throw new DomainException('E2EE_PRODUCT_HISTORY_MISSING');$operation=$candidate;
         }
         if($operation===null)throw new DomainException('E2EE_PRODUCT_HISTORY_MISSING');

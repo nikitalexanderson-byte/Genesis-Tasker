@@ -796,13 +796,38 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         val capsule=forward(value.cryptoEpoch,value.keyId,own.capsule);check(current()===value){"E2EE_DIRECTORY_CONFLICT"}
         return packet("enroll",JSONObject().put("challenge",challenge).put("selfProof",request.get("selfProof")).put("historyCapsules",history).put("capsule",capsule))
     }
-    @Synchronized fun verifyServiceProof(input:JSONObject):JSONObject{
+    @Synchronized fun verifyServiceProof(input:JSONObject):JSONObject=verifyServiceProof(input,false)
+    /** Authenticate the successor of a specific audit reference in the library's signed directory. */
+    @Synchronized fun verifyTemplateAuditPublication(input:JSONObject,templateId:String,eventId:String,previous:JSONObject):JSONObject {
+        val row=JSONObject(input.toString())
+        E2eeMembershipAtomicContract.templateReplacement(row)
+        val proof=row.getJSONObject("proof")
+        val upload=row.getJSONObject("upload")
+        val predecessor=proof.getJSONObject("previous")
+        val previousRevision=E2eeProtectedTemplateRecord.referenceRevision(previous)
+        check(row.has("publication")&&upload.get("scopeId")==scopeId&&proof.get("templateId")==templateId&&proof.get("eventId")==eventId&&
+            predecessor.getLong("revision")==previousRevision&&listOf("objectId","size","sha256").all{predecessor.get(it)==previous.get(it)}){
+            "E2EE_PRODUCT_PROOF_INVALID"
+        }
+        verifyServiceProof(row.getJSONObject("publication"),true)
+        val reference=JSONObject(proof.getJSONObject("successor").toString()).put("format","genesis-protected-shared-template-ref-v2")
+        return JSONObject().put("reference",reference).put("upload",upload)
+    }
+    private fun verifyServiceProof(input:JSONObject,audit:Boolean):JSONObject{
         current();val packet=JSONObject(input.toString());val command=packet.getJSONObject("command");val frame=directoryFrames[command.getLong("expectedRevision")]?:error("E2EE_PRODUCT_PROOF_INVALID")
         check(command.get("ownerId")==ownerId&&command.get("scopeId")==scopeId&&command.get("checkpointHash")==frame.checkpoint.hash&&command.getLong("securityEpoch")==frame.securityEpoch
-            &&command.getString("action") in setOf("product-commit","product-commit-bound","product-approve","product-bootstrap-stage","product-bootstrap-complete")){"E2EE_PRODUCT_PROOF_INVALID"}
+            &&command.getString("action") in setOf("product-commit","product-commit-bound","product-approve","product-bootstrap-stage","product-bootstrap-complete","membership-template-publication")){"E2EE_PRODUCT_PROOF_INVALID"}
         val signer=frame.devices[command.getString("deviceId")]?:error("E2EE_PRODUCT_PROOF_INVALID");check(!signer.revoked){"E2EE_PRODUCT_PROOF_INVALID"}
         if(command.getString("action").startsWith("product-bootstrap-"))check(signer.role=="owner"&&signer.userId==frame.ownerId){"E2EE_PRODUCT_PROOF_INVALID"}
         if(command.getString("action")=="product-commit-bound"){val accepted=directoryFrames[command.getLong("expectedRevision")+1];check(accepted!=null&&accepted.membershipHash==command.getJSONObject("payload").get("membershipHash")&&accepted.cryptoEpoch==frame.cryptoEpoch+1){"E2EE_PRODUCT_PROOF_INVALID"}}
+        if(command.getString("action")=="membership-template-publication"){
+            val payload=command.getJSONObject("payload")
+            val accepted=directoryFrames[command.getLong("expectedRevision")+1]
+            val rotationHash=E2eeMembershipAtomicContract.templateRotationHash(payload.getString("planHash"),payload.getString("reviewFingerprint"))
+            check(frame.kind=="project"&&signer.role=="owner"&&signer.userId==frame.ownerId&&
+                (E2eeMembershipAtomicContract.templatePublicationOperation(payload)==null)==audit&&accepted!=null&&
+                accepted.membershipHash==rotationHash&&accepted.cryptoEpoch==frame.cryptoEpoch+1&&accepted.generation==frame.generation){"E2EE_PRODUCT_PROOF_INVALID"}
+        }
         if(command.getString("action") in setOf("product-commit","product-commit-bound")){val rows=command.getJSONObject("payload").getJSONArray("operations");check(rows.length() in 1..100){"E2EE_PRODUCT_PROOF_INVALID"}
             for(at in 0 until rows.length()){val comment=rows.getJSONObject(at).getString("kind") in setOf("comment","project-comment");check(signer.role in if(comment)setOf("owner","writer","commenter")else setOf("owner","writer")){"E2EE_PRODUCT_PROOF_INVALID"}}}
         val key=KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(E2eeEnvelope.decode(signer.signingKey,91)));E2eeEnvelope.assertP256(key)

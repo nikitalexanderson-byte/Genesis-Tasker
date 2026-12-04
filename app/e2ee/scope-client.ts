@@ -8,7 +8,7 @@ import { UnlockedWebDevice } from './device-vault.ts';
 import type { LocalWrite } from './storage.ts';
 import {validatePrivateProjectSelection,validatePrivateProjectTopology,type PrivateProjectSelection} from './project-create-contract.ts';
 import {productMutation,type ProductMutation} from './product-contract.ts';
-import {membershipAtomicDigest,membershipAtomicStagingPayload,membershipTemplateConsentPayload,validateMembershipTemplateReplacement,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
+import {membershipAtomicDigest,membershipAtomicStagingPayload,membershipTemplateConsentPayload,membershipTemplatePublicationPayload,membershipTemplateRotationHash,validateMembershipTemplateReplacement,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
 import type {TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicApplyPayload,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import {requirePrivateProductMutation} from './product-mutation-fence.ts';
@@ -823,14 +823,32 @@ export class E2eeScopeClient {
     const bytes=await openE2eeEnvelope(root,await contentSigningKey(frame,context),context,envelope);bytes.fill(0);this.#device.requireOpen();
     return{scopeId:this.#scopeId,generation:context.dataGeneration,revision:context.revision,payloadHash:await envelopePayloadHash(envelope)};
   }
-  async verifyServiceProof(input:SignedE2eeCommand){
+  verifyServiceProof(input:SignedE2eeCommand){return this.#verifyServiceProof(input);}
+  /** Authenticate the successor of a specific audit reference in the library's signed directory. */
+  async verifyTemplateAuditPublication(input:unknown,templateId:string,eventId:string,previous:unknown){
+    const {proof,upload,publication}=validateMembershipTemplateReplacement(snapshotE2eeValue(input));
+    const reference=protectedTemplateReference(previous);
+    if(!publication||upload.scopeId!==this.#scopeId||proof.templateId!==templateId||proof.eventId!==eventId||
+      !eventId||proof.previous.objectId!==reference.objectId||proof.previous.revision!==(reference.revision??1)||
+      proof.previous.size!==reference.size||proof.previous.sha256!==reference.sha256)throw new Error('E2EE_PRODUCT_PROOF_INVALID');
+    await this.#verifyServiceProof(publication,true);
+    return {reference:protectedTemplateReference({format:'genesis-protected-shared-template-ref-v2',...proof.successor}),upload};
+  }
+  async #verifyServiceProof(input:SignedE2eeCommand,audit=false){
     this.#open();const packet=snapshotE2eeValue(input),command=packet.command,frame=this.#directoryFrames.get(command.expectedRevision);
     if(!frame||command.ownerId!==this.#owner||command.scopeId!==this.#scopeId||command.checkpointHash!==frame.checkpoint.hash||command.securityEpoch!==frame.securityEpoch
-      ||!['product-commit','product-commit-bound','product-approve','product-bootstrap-stage','product-bootstrap-complete'].includes(command.action))throw new Error('E2EE_PRODUCT_PROOF_INVALID');
+      ||!['product-commit','product-commit-bound','product-approve','product-bootstrap-stage','product-bootstrap-complete','membership-template-publication'].includes(command.action))throw new Error('E2EE_PRODUCT_PROOF_INVALID');
     const signer=frame.devices.get(command.deviceId);if(!signer||signer.revoked)throw new Error('E2EE_PRODUCT_PROOF_INVALID');
     if(command.action.startsWith('product-bootstrap-')&&(signer.role!=='owner'||signer.userId!==frame.ownerId))throw new Error('E2EE_PRODUCT_PROOF_INVALID');
     if(command.action==='product-commit-bound'){
       const accepted=this.#directoryFrames.get(command.expectedRevision+1);if(!accepted||accepted.membershipHash!==command.payload.membershipHash||accepted.cryptoEpoch!==frame.cryptoEpoch+1)throw new Error('E2EE_PRODUCT_PROOF_INVALID');
+    }
+    if(command.action==='membership-template-publication'){
+      const {planHash,reviewFingerprint,operation}=membershipTemplatePublicationPayload(command.payload);
+      const accepted=this.#directoryFrames.get(command.expectedRevision+1);
+      if(frame.kind!=='project'||signer.role!=='owner'||signer.userId!==frame.ownerId||(operation===null)!==audit||!accepted||
+        accepted.membershipHash!==membershipTemplateRotationHash(planHash,reviewFingerprint)||accepted.cryptoEpoch!==frame.cryptoEpoch+1||
+        accepted.generation!==frame.generation)throw new Error('E2EE_PRODUCT_PROOF_INVALID');
     }
     if(command.action==='product-commit'||command.action==='product-commit-bound'){
       const operations=command.payload.operations;if(!Array.isArray(operations)||operations.length<1||operations.length>100)throw new Error('E2EE_PRODUCT_PROOF_INVALID');

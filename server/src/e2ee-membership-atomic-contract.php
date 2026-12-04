@@ -181,11 +181,11 @@ function genesisMembershipAtomicPlan(mixed $input):array
 }
 function genesisMembershipAtomicChangeHash(array $input,?string $templateReviewFingerprint=null):string
 {
-    $plan=genesisMembershipAtomicPlan($input);$changeHash=genesisMembershipAtomicDigest(['protocol'=>2,'actorId'=>$plan['actorId'],'intentId'=>$plan['intentId'],
-        'planHash'=>genesisMembershipAtomicDigest($plan),'scopeIds'=>$plan['scopeIds']]);
-    if($templateReviewFingerprint===null)return $changeHash;
+    $plan=genesisMembershipAtomicPlan($input);$planHash=genesisMembershipAtomicDigest($plan);
+    if($templateReviewFingerprint===null)return genesisMembershipAtomicDigest(['protocol'=>2,'actorId'=>$plan['actorId'],
+        'intentId'=>$plan['intentId'],'planHash'=>$planHash,'scopeIds'=>$plan['scopeIds']]);
     genesisE2eeDecode($templateReviewFingerprint,32);
-    return genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-change-v1','changeHash'=>$changeHash,
+    return genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-change-v1','planHash'=>$planHash,
         'reviewFingerprint'=>$templateReviewFingerprint]);
 }
 function genesisMembershipAtomicBatchHash(array $plan,array $pages):string

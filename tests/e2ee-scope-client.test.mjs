@@ -16,7 +16,7 @@ import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
 import {encodeProtectedTemplatePayload,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
-import {membershipAtomicDigest,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
+import {membershipAtomicDigest,membershipTemplateRotationHash,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipTemplateOwnerReviewFingerprint} from '../app/e2ee/membership-atomic-review.ts';
 
 class Records {
@@ -286,10 +286,11 @@ async function fixture(options={}){
   };
   const make=current=>new E2eeScopeClient(device,ownerId,scopeId,recovery.kit.authority,transport,current);
   const reopen=async()=>{device.lock();device=await UnlockedWebDevice.unlock(ownerId,recovery.secret,storage,keyStorage);return make();};
-  const rotate=async()=>{
+  const rotate=async(membershipHash)=>{
     server.retired=await Promise.all([...server.objects.values()].map(async e=>({domain:e.context.domain,objectId:e.context.objectId,revision:e.context.revision,payloadHash:await envelopePayloadHash(e)})));
     const newRoot=freshSecret(),ctx={...rootContext,cryptoEpoch:2,keyId:'root-two'};
-    await append('rotate',{revokedDeviceIds:[],cryptoEpoch:2,securityEpoch:2,keyId:'root-two',retiredManifestHash:await objectManifestHash(server.retired),retiredObjectCount:server.retired.length,
+    const membership=membershipHash?{membershipHash,roleChanges:[{deviceId:device.deviceId,role:'owner'}]}:{};
+    await append(membershipHash?'rotate-membership':'rotate',{...membership,revokedDeviceIds:[],cryptoEpoch:2,securityEpoch:2,keyId:'root-two',retiredManifestHash:await objectManifestHash(server.retired),retiredObjectCount:server.retired.length,
       capsules:[{deviceId:device.deviceId,capsule:await sealRoot(newRoot,pub.receivingKey,ctx)}],recoveryCapsule:await sealRoot(newRoot,recovery.kit.authority.receivingKey,{...ctx,recipientId:'recovery'})});
     return newRoot;
   };
@@ -437,6 +438,34 @@ test('template consent reads the exact prepared product version and requires the
    /E2EE_MEMBERSHIP_ATOMIC_INVALID/);
   await assert.rejects(approve(stale),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
   await assert.rejects(approve({...correct,payloadHash:stale.payloadHash}),/E2EE_MANIFEST_MISMATCH/);
+
+  await assert.rejects(client.verifyServiceProof(publication),/E2EE_PRODUCT_PROOF_INVALID/);
+  const signedAudit={...audit,publication:auditPublication};
+  await assert.rejects(client.verifyTemplateAuditPublication(signedAudit,templateId,'audit-event',originalReference),/E2EE_PRODUCT_PROOF_INVALID/);
+  const baselineCommand={...command,action:'product-bootstrap-complete',operationId:'template-baseline',
+   payload:{intentId:'template-baseline',bootstrapId:'template-baseline',expectedCount:1,
+    parts:[{partIndex:0,proofHash:hash}]}};
+  const baseline=await signE2eeCommand(baselineCommand,f.keys.signing.privateKey);
+  const proofRows=await Promise.all([baseline,publication].map(async packet=>({proofHash:await e2eeCommandHash(packet.command),packet:JSON.stringify(packet)})));
+  const {action,expectedRevision,proposalId,...reference}=correct;
+  assert.equal(action,'update');assert.equal(proposalId,null);
+  const entity={...reference,revision:expectedRevision+1,authorId:ownerId,deleted:false,updatedAt:'2026-12-04T00:00:00Z'};
+  const read=f.transport.read;
+  f.transport.read=async packet=>packet.command.action==='product-index'?{
+   checkpointHash:packet.command.checkpointHash,directoryRevision:packet.command.expectedRevision,
+   entities:[entity],heads:[{entityId,revision:entity.revision,proofHash:proofRows[1].proofHash}],proofs:proofRows,
+   attestations:[],proposals:[],bootstrapProofHash:proofRows[0].proofHash,
+  }:read(packet);
+  await assert.rejects(model.versions(),/E2EE_PRODUCT_PROOF_INVALID/);
+  (await f.rotate(membershipTemplateRotationHash(hash,reviewFingerprint))).fill(0);
+  const cold=await f.reopen();
+  const reader=new E2eeSharedProduct({scopeId,kind:'project',device:f.device,client:cold,assertCurrent:()=>f.device.requireOpen(),
+   validateBody:(_kind,body)=>body});
+  assert.equal((await reader.versions())[0].body.record.manifest_json,JSON.stringify(successorReference));
+  assert.deepEqual((await cold.verifyTemplateAuditPublication(signedAudit,templateId,'audit-event',originalReference)).reference,successorReference);
+  await assert.rejects(cold.verifyTemplateAuditPublication(signedAudit,templateId,'another-event',originalReference),/E2EE_PRODUCT_PROOF_INVALID/);
+  entity.payloadHash=hash;
+  await assert.rejects(reader.versions(),/E2EE_PRODUCT_PROOF_INVALID/);
  }finally{f.device.lock();f.raw.fill(0);}
 });
 test('custody retains the real shared-trust key-check upload without authorizing or rewriting it',async()=>{

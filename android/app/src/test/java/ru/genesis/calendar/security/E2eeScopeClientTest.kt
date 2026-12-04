@@ -111,15 +111,18 @@ class E2eeScopeClientTest {
         }
         fun client() = E2eeScopeClient(device, owner, scope, recovery.kit.getJSONObject("authority"), this)
         fun reopen(): E2eeScopeClient { device = device.reopen(); return client() }
-        fun rotate(): ByteArray {
+        fun rotate(membershipHash:String?=null): ByteArray {
             retired = JSONArray(objects.values.map { e -> e.context.toJson().let { JSONObject().put("domain", it.get("domain")).put("objectId", it.get("objectId"))
                 .put("revision", it.get("revision")).put("payloadHash", E2eeEnvelope.payloadHash(e)) } })
             val next = E2eeKeys.freshSecret()
-            append("rotate", JSONObject().put("revokedDeviceIds", JSONArray()).put("cryptoEpoch", 2).put("securityEpoch", 2).put("keyId", "root-two")
+            val payload=JSONObject().put("revokedDeviceIds", JSONArray()).put("cryptoEpoch", 2).put("securityEpoch", 2).put("keyId", "root-two")
                 .put("capsules", JSONArray().put(JSONObject().put("deviceId", device.deviceId).put("capsule", E2eeKeys.sealRoot(next,
                     E2eeKeys.publicKeys(device.keys()).getString("receivingKey"), E2eeKeys.RootRecipient(owner, scope, 2, "root-two", device.deviceId)))))
                 .put("recoveryCapsule", E2eeKeys.sealRoot(next, recovery.kit.getJSONObject("authority").getString("receivingKey"), E2eeKeys.RootRecipient(owner, scope, 2, "root-two", "recovery")))
-                .put("retiredManifestHash", E2eeFiles.objectManifestHash(retired)).put("retiredObjectCount", retired.length()))
+                .put("retiredManifestHash", E2eeFiles.objectManifestHash(retired)).put("retiredObjectCount", retired.length())
+            if(membershipHash!=null)payload.put("membershipHash",membershipHash)
+                .put("roleChanges",JSONArray().put(JSONObject().put("deviceId",device.deviceId).put("role","owner")))
+            append(if(membershipHash==null)"rotate" else "rotate-membership",payload)
             return next
         }
         override fun directory(scopeId: String): JSONObject { network++; check(online) { "SYNTHETIC_OFFLINE" }; return JSONObject().put("events", JSONArray(events.toString())) }
@@ -404,6 +407,17 @@ class E2eeScopeClientTest {
             }
             reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){approve(stale)}
             reject("E2EE_MANIFEST_MISMATCH"){approve(JSONObject(correct.toString()).put("payloadHash",stale.get("payloadHash")))}
+            reject("E2EE_PRODUCT_PROOF_INVALID"){client.verifyServiceProof(publication)}
+            val signedAudit=JSONObject(audit.toString()).put("publication",auditPublication)
+            reject("E2EE_PRODUCT_PROOF_INVALID"){client.verifyTemplateAuditPublication(signedAudit,templateId,"audit-event",originalReference)}
+            f.rotate(E2eeMembershipAtomicContract.templateRotationHash(hash,reviewFingerprint)).fill(0)
+            val cold=f.reopen()
+            cold.refresh()
+            assertEquals(E2eeCommands.hash(command),cold.verifyServiceProof(publication).get("proofHash"))
+            reject("E2EE_PRODUCT_PROOF_INVALID"){cold.verifyServiceProof(auditPublication)}
+            val auditSuccessor=cold.verifyTemplateAuditPublication(signedAudit,templateId,"audit-event",originalReference)
+            assertEquals(E2eeMembershipAtomicContract.digest(replacementReference),E2eeMembershipAtomicContract.digest(auditSuccessor.getJSONObject("reference")))
+            reject("E2EE_PRODUCT_PROOF_INVALID"){cold.verifyTemplateAuditPublication(signedAudit,templateId,"another-event",originalReference)}
         } finally {
             f.device.vault.lock()
             f.recovery.secret.fill(0)

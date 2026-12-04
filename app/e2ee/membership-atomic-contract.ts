@@ -82,6 +82,14 @@ export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAct
  return structuredClone(input) as Record<string,WireValue>;
 }
 export function membershipAtomicDigest(value:unknown){const bytes=canonicalE2eeValue(value as WireValue);try{return encodeE2eeBytes(sha256(bytes));}finally{bytes.fill(0);}}
+export function membershipTemplatePublicationPayload(input:unknown){
+ exactKeys(input,['intentId','planHash','reviewFingerprint','replacementHash','operation']);
+ assertTechnical(input.intentId);decodeE2eeBytes(input.planHash,32);decodeE2eeBytes(input.reviewFingerprint,32);decodeE2eeBytes(input.replacementHash,32);
+ const operation=input.operation===null?null:productMutation(input.operation);
+ if(operation&&(operation.kind!=='template'||operation.action!=='update'||operation.expectedRevision<1))invalid();
+ return {intentId:input.intentId as string,planHash:input.planHash as string,reviewFingerprint:input.reviewFingerprint as string,
+  replacementHash:input.replacementHash as string,operation};
+}
 export function validateMembershipTemplateReplacement(input:unknown):MembershipTemplateReplacement {
  const hasPublication=!!input&&typeof input==='object'&&Object.hasOwn(input,'publication');
  exactKeys(input,['proof','upload','operation',...(hasPublication?['publication']:[])]);
@@ -109,9 +117,7 @@ export function validateMembershipTemplateReplacement(input:unknown):MembershipT
   exactKeys(input.publication,['command','signature']);
   const command=input.publication.command as SignedE2eeCommand['command'];
   commandBytes(command).fill(0);decodeE2eeBytes(input.publication.signature,64);
-  const payload=command.payload;
-  exactKeys(payload,['intentId','planHash','reviewFingerprint','replacementHash','operation']);
-  assertTechnical(payload.intentId);decodeE2eeBytes(payload.planHash,32);decodeE2eeBytes(payload.reviewFingerprint,32);
+  const payload=membershipTemplatePublicationPayload(command.payload);
   if(command.action!=='membership-template-publication'||command.scopeId!==upload.scopeId||
     payload.replacementHash!==membershipAtomicDigest({proof,upload})||!same(payload.operation,operation))invalid();
  }
@@ -176,10 +182,14 @@ export function validateMembershipAtomicPlan(input:unknown):MembershipAtomicPlan
 export function membershipAtomicPlanHash(input:MembershipAtomicPlan){return membershipAtomicDigest(validateMembershipAtomicPlan(input));}
 export function membershipAtomicChangeHash(input:MembershipAtomicPlan,templateReviewFingerprint?:string){
  const plan=validateMembershipAtomicPlan(input);
- const changeHash=membershipAtomicDigest({protocol:2,actorId:plan.actorId,intentId:plan.intentId,planHash:membershipAtomicPlanHash(plan),scopeIds:plan.scopeIds});
- if(templateReviewFingerprint===undefined)return changeHash;
- decodeE2eeBytes(templateReviewFingerprint,32);
- return membershipAtomicDigest({format:'genesis-membership-template-change-v1',changeHash,reviewFingerprint:templateReviewFingerprint});
+ const planHash=membershipAtomicPlanHash(plan);
+ if(templateReviewFingerprint!==undefined)return membershipTemplateRotationHash(planHash,templateReviewFingerprint);
+ return membershipAtomicDigest({protocol:2,actorId:plan.actorId,intentId:plan.intentId,planHash,scopeIds:plan.scopeIds});
+}
+/** The plan hash already binds the initiator, intent and complete scope list. */
+export function membershipTemplateRotationHash(planHash:string,reviewFingerprint:string){
+ decodeE2eeBytes(planHash,32);decodeE2eeBytes(reviewFingerprint,32);
+ return membershipAtomicDigest({format:'genesis-membership-template-change-v1',planHash,reviewFingerprint});
 }
 export function membershipAtomicBatchHash(input:MembershipAtomicPlan,pages:MembershipAtomicPageRef[]){return membershipAtomicDigest({protocol:2,planHash:membershipAtomicPlanHash(input),packetPages:validateMembershipAtomicRefs(pages,true)});}
 /** Technical binding only. An imported owner packet still needs independent
