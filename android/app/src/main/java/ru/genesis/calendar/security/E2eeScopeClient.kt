@@ -679,14 +679,83 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         }finally{bytes.fill(0)}
     }
     private fun membershipTemplateDirectory(anchor:JSONObject):E2eeDirectory.Verified {
+        val directory=membershipTemplateReadDirectory(anchor)
+        check(directory.ownerId==device.ownerId&&directory.devices[device.deviceId]?.role=="owner"){"E2EE_OWNER_REQUIRED"}
+        return directory
+    }
+    private fun membershipTemplateReadDirectory(anchor:JSONObject):E2eeDirectory.Verified {
         val directory=current()
         val own=directory.devices[device.deviceId]
-        check(refreshed&&directory.kind=="project"&&directory.state=="active"&&directory.ownerId==device.ownerId&&
-            own!=null&&!own.revoked&&own.role=="owner"&&own.userId==directory.ownerId){"E2EE_OWNER_REQUIRED"}
+        check(refreshed&&directory.kind=="project"&&directory.state=="active"&&
+            own!=null&&!own.revoked&&own.userId==device.ownerId){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
         check(directory.scopeId==anchor.get("scopeId")&&directory.ownerId==anchor.get("ownerId")&&directory.resourceId==anchor.get("projectId")&&
             directory.generation==E2eeCommands.integer(anchor.get("generation"),1)&&directory.checkpoint.revision==E2eeCommands.integer(anchor.get("directoryRevision"),1)&&
             directory.checkpoint.hash==anchor.get("checkpointHash")){"E2EE_MEMBERSHIP_STALE"}
         return directory
+    }
+    /** Re-derive an imported proof from the actual ciphertext in normal storage. */
+    @Synchronized internal fun verifyMembershipTemplateSuccessor(intentId:String,planHash:String,template:JSONObject,spaceId:String,
+        before:JSONObject,replacement:JSONObject,directories:Map<String,E2eeDirectory.Verified>,excluded:Map<String,Set<String>>,
+        previousPayloadHash:String?,guard:()->Unit):JSONObject {
+        E2eeMembershipAtomicContract.templateReplacement(replacement)
+        val proof=replacement.getJSONObject("proof")
+        val upload=replacement.getJSONObject("upload")
+        val eventId=if(proof.isNull("eventId"))null else proof.getString("eventId")
+        val templateId=template.getString("templateId")
+        val entries=template.getJSONArray("directories")
+        val scopes=(0 until entries.length()).map(entries::getJSONObject)
+        val anchor=scopes.singleOrNull{it.get("scopeId")==scopeId}?:error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
+        check(template.get("libraryScopeId")==scopeId&&upload.get("scopeId")==scopeId&&proof.get("templateId")==templateId){
+            "E2EE_MEMBERSHIP_REVIEW_MISMATCH"
+        }
+        val events=template.getJSONArray("auditEventIds")
+        if(eventId==null)check(E2eeProtectedTemplateRecord.referenceRevision(before)==template.getLong("revision")){"E2EE_MEMBERSHIP_STALE"}
+        else check((0 until events.length()).any{events.getString(it)==eventId}){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+        val roster=template.getString("nextRosterHash")
+        val after=JSONObject(proof.getJSONObject("successor").toString()).put("format","genesis-protected-shared-template-ref-v2")
+        val expectedId="protected-template:"+E2eeMembershipAtomicContract.digest(JSONObject()
+            .put("format","genesis-membership-template-file-v1").put("intentId",intentId).put("planHash",planHash)
+            .put("templateId",templateId).put("eventId",eventId?:JSONObject.NULL).put("scopeId",scopeId)
+            .put("reference",before).put("nextRosterHash",roster))
+        check(after.get("objectId")==expectedId){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+        val directory=membershipTemplateReadDirectory(anchor)
+        fun requireCurrent(){guard();check(refreshed&&current()===directory){"E2EE_DIRECTORY_CONFLICT"}}
+        fun projected(id:String):E2eeDirectory.Verified {
+            val frame=directories[id]?:error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
+            return E2eeDirectory.Verified(frame.ownerId,frame.scopeId,frame.resourceId,frame.kind,frame.cryptoEpoch,frame.securityEpoch,
+                frame.keyId,frame.generation,frame.state,frame.checkpoint,frame.recoveryKit,frame.recoveryCapsule,
+                frame.devices.filterKeys{it !in excluded[id].orEmpty()}.toMutableMap())
+        }
+        requireCurrent()
+        val projectId=anchor.getString("projectId")
+        val sourceIds=readProductTemplateSources(templateId,projectId,spaceId);requireCurrent()
+        val lineage=JSONObject().put("templateId",templateId).put("projectId",projectId)
+            .put("spaceId",spaceId).put("sourceProjectIds",JSONArray(sourceIds))
+        val futureLibrary=projected(scopeId)
+        val futureSources=scopes.map{it.getString("scopeId")}.filter{it!=scopeId}.map(::projected)
+        fun expected(payloadHash:String)=JSONObject().put("revision",1).put("payloadHash",payloadHash).put("currentGeneration",true)
+        val original=read("shared-project",before.getString("objectId"),previousPayloadHash?.let(::expected))
+            ?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
+        var successor:Opened?=null
+        try {
+            requireCurrent()
+            val next=read("shared-project",expectedId,expected(upload.getString("payloadHash")))?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
+            successor=next;requireCurrent()
+            val originalContext=E2eeEnvelope.Envelope.fromJson(E2eeProtectedTemplateRecord.decode(before,original).getJSONObject("manifest")).context
+            val successorContext=E2eeEnvelope.Envelope.fromJson(E2eeProtectedTemplateRecord.decode(after,next).getJSONObject("manifest")).context
+            val signer=directory.devices[successorContext.deviceId]
+            check(signer!=null&&!signer.revoked&&signer.role=="owner"&&signer.userId==directory.ownerId&&
+                originalContext.ownerId==directory.ownerId&&successorContext.ownerId==directory.ownerId&&
+                originalContext.dataGeneration==directory.generation&&successorContext.dataGeneration==directory.generation&&
+                originalContext.securityEpoch<=directory.securityEpoch&&successorContext.securityEpoch==directory.securityEpoch){
+                "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+            }
+            val verified=E2eeProtectedTemplateRecord.verifyRekeyFiles(E2eeProtectedTemplateRecord.ReviewFile(before,original),
+                E2eeProtectedTemplateRecord.ReviewFile(after,next),lineage,directory,futureLibrary,futureSources,device,roster,eventId,::requireCurrent)
+            requireCurrent()
+            check(verified.get("fingerprint")==proof.get("fingerprint")){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+            return JSONObject().put("proof",verified).put("upload",upload).put("reference",after)
+        }finally{original.bytes.fill(0);successor?.bytes?.fill(0)}
     }
     /** Prepare a replacement for owner review without changing the product head. */
     @Synchronized internal fun prepareMembershipTemplateReplacement(intentId:String,planHash:String,templateInput:JSONObject,spaceId:String,

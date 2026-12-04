@@ -5,12 +5,57 @@ import org.json.JSONObject
 
 /** Paged v2 effects review. V1 request/consent bytes cannot enter this codec. */
 internal object E2eeMembershipAtomicReview {
+    const val MAX_LIBRARY_CONTRIBUTION_BYTES=32*1024*1024
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
     private fun number(value:Any,max:Long)=E2eeCommands.integer(value).also{if(it>max)invalid()}
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
     private fun strings(value:JSONArray)=(0 until value.length()).map{value.getString(it)}
     private fun same(a:Any,b:Any)=E2eeProductJson.same(a,b)
     private fun digest(value:Any)=E2eeMembershipAtomicContract.digest(value)
+    data class ContributionFile(val replacement:JSONObject,val previousReference:JSONObject)
+    data class LibraryContribution(val request:JSONObject,val template:JSONObject,val files:List<ContributionFile>,val products:List<JSONObject>)
+    fun libraryContribution(input:JSONObject,requests:JSONArray,templates:JSONArray,
+        originals:List<JSONObject>,audits:List<JSONObject>):LibraryContribution {
+        E2eeKeys.exact(input,setOf("format","request","files","products"))
+        if(input.get("format")!="genesis-membership-library-successors-v1")invalid()
+        val request=rows(requests).firstOrNull{same(it,input.get("request"))}?:invalid()
+        val templateId=request.getString("templateId")
+        val scopeId=request.getJSONObject("libraryOwner").getString("scopeId")
+        val template=rows(templates).singleOrNull{it.get("templateId")==templateId&&it.get("libraryScopeId")==scopeId}?:invalid()
+        val original=originals.singleOrNull{it.get("templateId")==templateId&&it.get("libraryScopeId")==scopeId}?:invalid()
+        val files=input.getJSONArray("files")
+        val writes=input.getJSONArray("products")
+        if(writes.length()!=(if(original.isNull("reference"))0 else 1)||
+            files.length()!=writes.length()+template.getJSONArray("auditEventIds").length())invalid()
+        val products=rows(writes).map{row->
+            E2eeKeys.exact(row,setOf("scopeId","operation"))
+            if(row.get("scopeId")!=scopeId)invalid()
+            JSONObject().put("scopeId",scopeId).put("operation",E2eeProductContract.operation(row.getJSONObject("operation")))
+        }
+        val predecessors=mutableMapOf<String?,JSONObject>()
+        original.optJSONObject("reference")?.let{predecessors[null]=it}
+        for(row in audits)if(row.get("templateId")==templateId&&row.get("libraryScopeId")==scopeId)
+            predecessors[row.getString("eventId")]=row.getJSONObject("reference")
+        val checked=rows(files).map{file->
+            E2eeKeys.exact(file,setOf("proof","upload","reference"))
+            val proof=file.getJSONObject("proof")
+            val upload=file.getJSONObject("upload")
+            val eventId=if(proof.isNull("eventId"))null else proof.getString("eventId")
+            val replacement=JSONObject().put("proof",proof).put("upload",upload)
+                .put("operation",if(eventId==null)products.singleOrNull()?.getJSONObject("operation")?:invalid() else JSONObject.NULL)
+            E2eeMembershipAtomicContract.templateReplacement(replacement)
+            val previous=predecessors.remove(eventId)?:invalid()
+            val claimed=proof.getJSONObject("previous")
+            if(proof.get("templateId")!=templateId||upload.get("scopeId")!=scopeId||proof.get("rosterHash")!=template.get("nextRosterHash")||
+                listOf("objectId","sha256").any{claimed.get(it)!=previous.get(it)}||
+                E2eeCommands.integer(claimed.get("size"))!=E2eeCommands.integer(previous.get("size"))||
+                E2eeCommands.integer(claimed.get("revision"))!=E2eeProtectedTemplateRecord.referenceRevision(previous)||
+                !same(file.get("reference"),JSONObject(proof.getJSONObject("successor").toString()).put("format","genesis-protected-shared-template-ref-v2")))invalid()
+            ContributionFile(replacement,previous)
+        }
+        if(predecessors.isNotEmpty())invalid()
+        return LibraryContribution(request,template,checked,products)
+    }
     fun previewRef(index:Int,page:JSONObject,after:Int):JSONObject {
         number(index,5000);number(after,5000)
         return JSONObject().put("index",index).put("after",after).put("count",page.getJSONArray("scopePlans").length())

@@ -357,6 +357,13 @@ test('a project owner prepares an authenticated rekey and resumes the same ciphe
   assert.equal(result.reference.revision,2);
   assert.equal(result.proof.rosterHash,template.nextRosterHash);
   assert.equal(result.upload.objectId,result.reference.objectId);
+  const replacement={proof:result.proof,upload:result.upload,operation:{action:'update',kind:'template',entityId:'template:'+templateId,
+    expectedRevision:1,domain:'shared-project',objectId:'product-version:00000000-0000-0000-0000-000000000001',payloadHash:planHash,parentId:null,
+    metadata:{protocol:1},proposalId:null}};
+  const imported={intentId,planHash,template,spaceId,previousReference:original.reference,replacement};
+  assert.deepEqual(await client.verifyMembershipTemplateSuccessor(imported,projected,()=>{}),result);
+  await assert.rejects(client.verifyMembershipTemplateSuccessor({...imported,replacement:{...replacement,
+    upload:{...result.upload,payloadHash:'B'+'A'.repeat(42)}}},projected,()=>{}),/E2EE_MANIFEST_MISMATCH/);
   assert.deepEqual(await client.prepareMembershipTemplateReplacement(input,projected,()=>{}),result);
   assert.equal(attempts.length,requests);
   await assert.rejects(client.prepareMembershipTemplateReplacement(input,new Map([[scopeId,library],[source.scopeId,source]]),()=>{}),

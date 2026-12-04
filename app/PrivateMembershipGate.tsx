@@ -86,6 +86,15 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
   const prepared=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint,current);current();
   setProtectedReview(prepared);
  };
+ const importTemplateSuccessors=async(file:File)=>{
+  if(!protectedReview?.preparationFingerprint||!('prepared'in protectedReview)||!protectedReview.prepared)return;
+  const {MAX_MEMBERSHIP_LIBRARY_CONTRIBUTION_BYTES:limit}=await import('./e2ee/membership-atomic-review');current();
+  if(file.size<1||file.size>limit)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  const contribution=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',limit);current();
+  const result=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint,current,
+   [...protectedReview.prepared.acceptedContributions,contribution]);current();
+  setProtectedReview(result);
+ };
  const saveReview=async()=>{
   type Writer={write:(bytes:Uint8Array)=>Promise<void>;close:()=>Promise<void>;abort:()=>Promise<void>};
   const picker=(window as unknown as {showSaveFilePicker?:(options:unknown)=>Promise<{createWritable:()=>Promise<Writer>}>}).showSaveFilePicker;
@@ -143,6 +152,11 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
     {libraryRequest?<button type="button" disabled={busy} onClick={()=>void run(async()=>{
      current();download('genesis-template.genesis-library-review',[JSON.stringify(libraryRequest)],'application/octet-stream');
     })}>{c.exportReview}</button>:null}
+    {protectedReview.prepared.libraryRequests.length>0?<>
+     <label>{c.importReview}<input type="file" accept=".genesis-library-successors,application/octet-stream" disabled={busy}
+      onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void run(()=>importTemplateSuccessors(file));}}/></label>
+     <span role="status">{formatCount.format(protectedReview.prepared.acceptedContributions.length)} / {formatCount.format(protectedReview.prepared.libraryRequests.length)}</span>
+    </>:null}
     <p role="status">{c.awaiting}</p>
    </>:<>
     <label className="backup-check"><input type="checkbox" checked={ack} disabled={busy} onChange={event=>setAck(event.target.checked)}/>{c.ack}</label>

@@ -405,6 +405,17 @@ class E2eeScopeClientTest {
             assertEquals(2,replacement.getJSONObject("reference").getInt("revision"))
             assertEquals(id,replacement.getJSONObject("proof").getJSONObject("previous").getString("objectId"))
             val writes=f.writes
+            val operation=JSONObject().put("action","update").put("kind","template").put("entityId","template:$templateId")
+                .put("expectedRevision",1).put("domain","shared-project").put("objectId","product-version:00000000-0000-0000-0000-000000000001")
+                .put("payloadHash","A".repeat(43)).put("parentId",JSONObject.NULL).put("metadata",JSONObject().put("protocol",1))
+                .put("proposalId",JSONObject.NULL)
+            val imported=JSONObject().put("proof",replacement.get("proof")).put("upload",replacement.get("upload")).put("operation",operation)
+            fun verify(input:JSONObject)=client.verifyMembershipTemplateSuccessor("template-rekey","A".repeat(43),template,spaceId,
+                original.reference,input,mapOf(library.scopeId to library,source.scopeId to source),excluded,null,f.device::requireOpen)
+            assertTrue(E2eeProductJson.same(replacement,verify(imported)))
+            val wrongReceipt=JSONObject(imported.toString())
+            wrongReceipt.getJSONObject("upload").put("payloadHash","B"+"A".repeat(42))
+            reject("E2EE_MANIFEST_MISMATCH"){verify(wrongReceipt)}
             assertTrue(E2eeProductJson.same(replacement,prepare()))
             assertEquals(writes,f.writes)
         }finally{original.bytes.fill(0);f.device.vault.lock();f.recovery.secret.fill(0);f.root.fill(0)}

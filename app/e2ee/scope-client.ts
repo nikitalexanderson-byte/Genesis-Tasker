@@ -687,13 +687,73 @@ export class E2eeScopeClient {
     }finally{bytes.fill(0);}
   }
   #membershipTemplateDirectory(anchor:TemplateRekeyPreview['directories'][number]){
+    const directory=this.#membershipTemplateReadDirectory(anchor),own=directory.devices.get(this.#device.deviceId);
+    if(directory.ownerId!==this.#device.ownerId||own?.role!=='owner')throw new Error('E2EE_OWNER_REQUIRED');
+    return directory;
+  }
+  #membershipTemplateReadDirectory(anchor:TemplateRekeyPreview['directories'][number]){
     const directory=this.#open(),own=directory.devices.get(this.#device.deviceId);
-    if(!this.#refreshed||directory.kind!=='project'||directory.state!=='active'||directory.ownerId!==this.#device.ownerId||
-      !own||own.revoked||own.role!=='owner'||own.userId!==directory.ownerId)throw new Error('E2EE_OWNER_REQUIRED');
+    if(!this.#refreshed||directory.kind!=='project'||directory.state!=='active'||!own||own.revoked||
+      own.userId!==this.#device.ownerId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
     if(directory.scopeId!==anchor.scopeId||directory.ownerId!==anchor.ownerId||directory.resourceId!==anchor.projectId||
       directory.generation!==anchor.generation||directory.checkpoint.revision!==anchor.directoryRevision||
       directory.checkpoint.hash!==anchor.checkpointHash)throw new Error('E2EE_MEMBERSHIP_STALE');
     return directory;
+  }
+  /** Re-derive an imported proof from the actual ciphertext in normal storage. */
+  async verifyMembershipTemplateSuccessor(input:{
+    intentId:string;planHash:string;template:TemplateRekeyPreview;spaceId:string;
+    previousReference:unknown;previousPayloadHash?:string;
+    replacement:import('./membership-atomic-contract.ts').MembershipTemplateReplacement;
+  },projected:ReadonlyMap<string,VerifiedDirectory>,guard:()=>void){
+    const {intentId,planHash,template,spaceId,previousReference,previousPayloadHash,replacement}=snapshotE2eeValue(input);
+    const {proof,upload}=validateMembershipTemplateReplacement(replacement),before=protectedTemplateReference(previousReference);
+    const eventId=proof.eventId??undefined,anchor=template.directories.find(row=>row.scopeId===template.libraryScopeId);
+    if(!anchor||anchor.scopeId!==this.#scopeId||upload.scopeId!==this.#scopeId||proof.templateId!==template.templateId||
+      (eventId===undefined?(before.revision??1)!==template.revision:!template.auditEventIds.includes(eventId)))
+      throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    const after=protectedTemplateReference({format:'genesis-protected-shared-template-ref-v2',...proof.successor});
+    const expectedId='protected-template:'+membershipAtomicDigest({format:'genesis-membership-template-file-v1',intentId,planHash,
+      templateId:template.templateId,eventId:proof.eventId,scopeId:this.#scopeId,reference:before,nextRosterHash:template.nextRosterHash});
+    if(after.objectId!==expectedId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    await this.#waitForRefresh();
+    const directory=this.#membershipTemplateReadDirectory(anchor);
+    const current=()=>{guard();if(!this.#refreshed||this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');};
+    current();
+    const sourceProjectIds=await this.readProductTemplateSources(template.templateId,anchor.projectId,spaceId);current();
+    const lineage={templateId:template.templateId,projectId:anchor.projectId,spaceId,sourceProjectIds};
+    const libraryDirectory=projected.get(anchor.scopeId);
+    const sourceDirectories=template.directories.filter(row=>row.scopeId!==anchor.scopeId).map(row=>{
+      const source=projected.get(row.scopeId);
+      if(!source)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+      return source;
+    });
+    if(!libraryDirectory)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    const original=await this.read('shared-project',before.objectId,
+      previousPayloadHash?{revision:1,payloadHash:previousPayloadHash,currentGeneration:true}:undefined);
+    if(!original)throw new Error('E2EE_PRIVATE_FILE_UNAVAILABLE');
+    let successor:typeof original|null=null;
+    try {
+      current();
+      successor=await this.read('shared-project',after.objectId,{revision:1,payloadHash:upload.payloadHash,currentGeneration:true});current();
+      if(!successor)throw new Error('E2EE_PRIVATE_FILE_UNAVAILABLE');
+      const beforeContext=validateE2eeEnvelope((await decodeProtectedTemplatePayload(before,original)).manifest).context;current();
+      const afterContext=validateE2eeEnvelope((await decodeProtectedTemplatePayload(after,successor)).manifest).context;current();
+      const originalSigner=directory.devices.get(beforeContext.deviceId),successorSigner=directory.devices.get(afterContext.deviceId);
+      if(!originalSigner||!successorSigner||successorSigner.revoked||successorSigner.role!=='owner'||successorSigner.userId!==directory.ownerId||
+        beforeContext.ownerId!==directory.ownerId||afterContext.ownerId!==directory.ownerId||
+        beforeContext.dataGeneration!==directory.generation||afterContext.dataGeneration!==directory.generation||
+        beforeContext.securityEpoch>directory.securityEpoch||afterContext.securityEpoch!==directory.securityEpoch)
+        throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
+      const common={lineage,deviceId:this.#device.deviceId,receivingKey:this.#device.keys().receiving.privateKey,requireCurrent:current};
+      const verified=await verifyProtectedTemplateRekeyFiles(
+        {...common,reference:before,file:original,context:beforeContext,signer:await signingPublicKey(originalSigner.signingKey)},
+        {...common,reference:after,file:successor,context:afterContext,signer:await signingPublicKey(successorSigner.signingKey),
+          libraryDirectory,sourceDirectories},template.nextRosterHash,eventId);
+      current();
+      if(verified.fingerprint!==proof.fingerprint)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+      return {proof:verified,upload:{...upload},reference:after};
+    } finally {original.bytes.fill(0);successor?.bytes.fill(0);}
   }
   /** Prepare one immutable successor for the verified owner review. Publishing
    * it still requires the separate signatures and atomic membership commit. */

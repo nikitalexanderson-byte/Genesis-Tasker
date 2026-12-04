@@ -1,14 +1,29 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {readFileSync} from 'node:fs';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
-import {membershipTemplatePreparationFingerprint,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {membershipLibraryContribution,membershipTemplatePreparationFingerprint,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
 import {openRoot} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope.ts';
+
+test('a returned library file must cover exactly the predecessors in its retained request',()=>{
+ const {review,originals,proofs,uploads}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+ const [template]=review.templatePlans,[proof]=proofs,[upload]=uploads;
+ const request={templateId:template.templateId,intentId:review.intentId,planHash:review.planHash,
+  rosterChangesHash:review.rosterChangesHash,libraryOwner:{ownerId:'owner-library',scopeId:template.libraryScopeId}};
+ const file={proof,upload,reference:{...proof.successor,format:'genesis-protected-shared-template-ref-v2'}};
+ const input={format:'genesis-membership-library-successors-v1',request,files:[file],products:[]};
+ const parse=value=>membershipLibraryContribution(value,[request],review.templatePlans,originals);
+ assert.deepEqual(parse(input).files,[{replacement:{proof,upload,operation:null},previousReference:originals.auditRecords[0].reference}]);
+ assert.throws(()=>parse({...input,request:{...request,intentId:'another-intent'}}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ assert.throws(()=>parse({...input,files:[]}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ assert.throws(()=>parse({...input,files:[{...file,reference:{...file.reference,size:file.reference.size+1}}]}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+});
 
 function ownerModel(f,extra={}){
  const local=durableRows();let rotations=0,reviews=0;

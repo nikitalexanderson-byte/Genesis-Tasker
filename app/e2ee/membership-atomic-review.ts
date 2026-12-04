@@ -8,9 +8,9 @@ import {validateMembershipOperation} from './membership-operation-plan.ts';
 import {membershipRotationShapeForHash,type MembershipPeerPorts} from './membership-exchange.ts';
 import {verifyMembershipAtomicPacket} from './membership-atomic-proofs.ts';
 import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
- type TemplateRekeyPreview} from './membership-atomic-preview.ts';
+ type MembershipTemplateLibraryRequest,type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicDigest,membershipAtomicPages,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
- type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts,type MembershipTemplateReplacement} from './membership-atomic-contract.ts';
+ validateMembershipTemplateReplacement,type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts,type MembershipTemplateReplacement} from './membership-atomic-contract.ts';
 import {commandBytes,verifyE2eeCommand,type SignedE2eeCommand} from './commands.ts';
 import {protectedSharedTemplateReference,sharedEntityId,type SharedRecordBody} from './shared-domain.ts';
 import {productMutation,type ProductEntity,type ProductMutation} from './product-contract.ts';
@@ -197,6 +197,46 @@ export async function verifyMembershipTemplatePredecessors(
 type TemplateRekeyProof=Awaited<ReturnType<typeof verifyProtectedTemplateRekeyFiles>>;
 type TemplateReviewOriginals=Awaited<ReturnType<typeof verifyMembershipTemplatePredecessors>>;
 type TemplateRekeyUpload={scopeId:string;objectId:string;revision:number;payloadHash:string};
+export const MAX_MEMBERSHIP_LIBRARY_CONTRIBUTION_BYTES=32*1024*1024;
+/** The file claims no authority. Match the retained request and enumerate
+ * the exact ciphertexts the caller must read back before combining reviews. */
+export function membershipLibraryContribution(input:unknown,requests:readonly MembershipTemplateLibraryRequest[],
+ templates:readonly TemplateRekeyPreview[],originals:TemplateReviewOriginals){
+ exactKeys(input,['format','request','files','products']);
+ if(input.format!=='genesis-membership-library-successors-v1')invalid();
+ const request=requests.find(row=>same(row,input.request));
+ if(!request)invalid();
+ const template=templates.find(row=>row.templateId===request.templateId&&row.libraryScopeId===request.libraryOwner.scopeId);
+ const original=originals.templateRecords.find(row=>row.templateId===request.templateId&&row.libraryScopeId===request.libraryOwner.scopeId);
+ if(!template||!original||!Array.isArray(input.files)||!Array.isArray(input.products)||
+   input.products.length!==(original.reference?1:0)||input.files.length!==input.products.length+template.auditEventIds.length)invalid();
+ const products=input.products.map(row=>{
+  exactKeys(row,['scopeId','operation']);
+  if(row.scopeId!==template.libraryScopeId)invalid();
+  return {scopeId:template.libraryScopeId,operation:productMutation(row.operation)};
+ });
+ const predecessors=new Map<string|null,ReturnType<typeof protectedTemplateReference>>();
+ if(original.reference)predecessors.set(null,original.reference);
+ for(const row of originals.auditRecords)if(row.templateId===template.templateId&&row.libraryScopeId===template.libraryScopeId)predecessors.set(row.eventId,row.reference);
+ const files=input.files.map(file=>{
+  exactKeys(file,['proof','upload','reference']);
+  exactKeys(file.proof,['format','templateId','eventId','previous','successor','rosterHash','fingerprint']);
+  const replacement=validateMembershipTemplateReplacement({
+   proof:file.proof,upload:file.upload,operation:file.proof.eventId===null?products[0]?.operation:null,
+  });
+  const {proof,upload}=replacement;
+  const previousReference=predecessors.get(proof.eventId);
+  if(!previousReference||proof.templateId!==template.templateId||upload.scopeId!==template.libraryScopeId||
+    proof.rosterHash!==template.nextRosterHash||proof.previous.objectId!==previousReference.objectId||
+    proof.previous.revision!==(previousReference.revision??1)||proof.previous.sha256!==previousReference.sha256||
+    proof.previous.size!==previousReference.size||
+    !same(file.reference,{format:'genesis-protected-shared-template-ref-v2',...proof.successor}))invalid();
+  predecessors.delete(proof.eventId);
+  return {replacement,previousReference};
+ });
+ if(predecessors.size)invalid();
+ return {request,template,files,products};
+}
 /** Bind preparation consent to verified predecessors and the exact records and
  * recipients shown. The upload manifest advances as replacements are staged. */
 export function membershipTemplatePreparationFingerprint(input:{planHash:string;rosterChangesHash:string;

@@ -147,7 +147,7 @@ export class MembershipAtomicStager{
   return this.#run(async()=>{
    const {state}=await this.#load(intentId);
    await this.#staging(intentId,state.planHash);
-   const payload={intentId,planHash:state.planHash,after:0,templateReview:'library-scope' as const,templateId,rosterChangesHash,
+   const payload={intentId,planHash:state.planHash,after:0 as const,templateReview:'library-scope' as const,templateId,rosterChangesHash,
     libraryOwner:{ownerId:library.ownerId,scopeId:libraryScopeId},templateHash:membershipAtomicDigest(template)};
    const authorization=await this.#request('membership-atomic-preview',payload);
    await this.#staging(intentId,state.planHash);

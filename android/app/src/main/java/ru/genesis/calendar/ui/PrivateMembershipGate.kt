@@ -33,8 +33,8 @@ import java.io.ByteArrayOutputStream
 
 private fun memberCopy(context:Context,language:String,name:String)=context.assets.open(name).use{input->val bytes=input.readBytes();try{check(bytes.size<=512*1024);val all=JSONObject(bytes.toString(Charsets.UTF_8));all.optJSONObject(language)?:all.getJSONObject("en")}finally{bytes.fill(0)}}
 private fun memberRows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
-private fun memberApproval(context:Context,uri:Uri,current:()->Unit):JSONObject=context.contentResolver.openInputStream(uri)?.use{input->
-    val output=ByteArrayOutputStream();val buffer=ByteArray(8192);try{while(true){current();val size=input.read(buffer);if(size<0)break;if(size==0)continue;check(output.size()+size<=2*1024*1024){"E2EE_MEMBERSHIP_PAGE_TOO_LARGE"};output.write(buffer,0,size)}
+private fun memberApproval(context:Context,uri:Uri,current:()->Unit,limit:Int=2*1024*1024):JSONObject=context.contentResolver.openInputStream(uri)?.use{input->
+    val output=ByteArrayOutputStream();val buffer=ByteArray(8192);try{while(true){current();val size=input.read(buffer);if(size<0)break;if(size==0)continue;check(output.size()+size<=limit){"E2EE_MEMBERSHIP_PAGE_TOO_LARGE"};output.write(buffer,0,size)}
         val bytes=output.toByteArray();try{E2eeFileManifestJson.readPrivateDocument(bytes)}finally{bytes.fill(0)}}finally{buffer.fill(0);output.close()}
 }?:error("E2EE_MEMBERSHIP_FILE_TRUNCATED")
 private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:()->Unit){
@@ -89,6 +89,15 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     DisposableEffect(lifecycle,view.id){alive.set(true);val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)jobs.coroutineContext.cancelChildren()};lifecycle.addObserver(observer);onDispose{alive.set(false);lifecycle.removeObserver(observer)}}
     LaunchedEffect(view.id){run{load()}}
     val approvalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{val value=withContext(Dispatchers.IO){memberApproval(context,uri,::current)};current();controller.acceptPrivateAtomicOwnerApproval(fingerprint,value.toString());current();message=c.getString("approvalSaved")}}
+    val contributionPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
+        val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
+        val prepared=review.getJSONObject("prepared")
+        val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current,E2eeMembershipAtomicReview.MAX_LIBRARY_CONTRIBUTION_BYTES)}
+        current()
+        val contributions=JSONArray(prepared.getJSONArray("acceptedContributions").toString()).put(input)
+        val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),::current,contributions)
+        current();protectedReview=result
+    }}
     val exportPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->val request=export;export=null;if(uri!=null&&request!=null)run{
         if(request.first=="review")controller.exportPrivateMembershipReviewFile(request.second,uri)else{val approval=controller.exportPrivateAtomicOwnerApproval(request.second,request.third);current();withContext(Dispatchers.IO){val bytes=approval.toString().toByteArray(Charsets.UTF_8);try{current();context.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()}finally{bytes.fill(0)}}}
     }}
@@ -180,6 +189,12 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                     memberRows(prepared.getJSONArray("libraryRequests")).firstOrNull{it.get("templateId")==template.get("templateId")}?.let{request->
                         OutlinedButton({current();libraryExport=request;libraryPicker.launch("genesis-template.genesis-library-review")},
                             enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
+                    }
+                    val requests=prepared.getJSONArray("libraryRequests").length()
+                    if(requests>0){
+                        OutlinedButton({current();contributionPicker.launch(arrayOf("application/octet-stream","application/json"))},
+                            enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("importReview"))}
+                        UntranslatedText("${count.format(prepared.getJSONArray("acceptedContributions").length())} / ${count.format(requests)}")
                     }
                     UntranslatedText(c.getString("awaiting"))
                 }
