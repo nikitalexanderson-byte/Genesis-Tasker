@@ -104,17 +104,17 @@ export function validateMembershipTemplateReplacement(input:unknown):MembershipT
  if(proof.eventId===null){
   const product=productMutation(operation);
   if(product.action!=='update'||product.kind!=='template'||product.entityId!=='template:'+proof.templateId||product.expectedRevision<1)invalid();
-  if(hasPublication){
-   exactKeys(input.publication,['command','signature']);
-   const command=input.publication.command as SignedE2eeCommand['command'];
-   commandBytes(command).fill(0);decodeE2eeBytes(input.publication.signature,64);
-   const payload=command.payload;
-   exactKeys(payload,['intentId','planHash','reviewFingerprint','replacementHash','operation']);
-   assertTechnical(payload.intentId);decodeE2eeBytes(payload.planHash,32);decodeE2eeBytes(payload.reviewFingerprint,32);
-   if(command.action!=='membership-template-publication'||command.scopeId!==upload.scopeId||
-     payload.replacementHash!==membershipAtomicDigest({proof,upload})||!same(payload.operation,product))invalid();
-  }
- }else if(operation!==null||hasPublication)invalid();
+ }else if(operation!==null)invalid();
+ if(hasPublication){
+  exactKeys(input.publication,['command','signature']);
+  const command=input.publication.command as SignedE2eeCommand['command'];
+  commandBytes(command).fill(0);decodeE2eeBytes(input.publication.signature,64);
+  const payload=command.payload;
+  exactKeys(payload,['intentId','planHash','reviewFingerprint','replacementHash','operation']);
+  assertTechnical(payload.intentId);decodeE2eeBytes(payload.planHash,32);decodeE2eeBytes(payload.reviewFingerprint,32);
+  if(command.action!=='membership-template-publication'||command.scopeId!==upload.scopeId||
+    payload.replacementHash!==membershipAtomicDigest({proof,upload})||!same(payload.operation,operation))invalid();
+ }
  return input as MembershipTemplateReplacement;
 }
 export function membershipAtomicOperationHeader(input:unknown):MembershipAtomicOperationHeader{
@@ -174,48 +174,68 @@ export function validateMembershipAtomicPlan(input:unknown):MembershipAtomicPlan
  validateMembershipAtomicRefs(input.pages,false);return structuredClone(input) as MembershipAtomicPlan;
 }
 export function membershipAtomicPlanHash(input:MembershipAtomicPlan){return membershipAtomicDigest(validateMembershipAtomicPlan(input));}
-export function membershipAtomicChangeHash(input:MembershipAtomicPlan){const plan=validateMembershipAtomicPlan(input);return membershipAtomicDigest({protocol:2,actorId:plan.actorId,intentId:plan.intentId,planHash:membershipAtomicPlanHash(plan),scopeIds:plan.scopeIds});}
+export function membershipAtomicChangeHash(input:MembershipAtomicPlan,templateReviewFingerprint?:string){
+ const plan=validateMembershipAtomicPlan(input);
+ const changeHash=membershipAtomicDigest({protocol:2,actorId:plan.actorId,intentId:plan.intentId,planHash:membershipAtomicPlanHash(plan),scopeIds:plan.scopeIds});
+ if(templateReviewFingerprint===undefined)return changeHash;
+ decodeE2eeBytes(templateReviewFingerprint,32);
+ return membershipAtomicDigest({format:'genesis-membership-template-change-v1',changeHash,reviewFingerprint:templateReviewFingerprint});
+}
 export function membershipAtomicBatchHash(input:MembershipAtomicPlan,pages:MembershipAtomicPageRef[]){return membershipAtomicDigest({protocol:2,planHash:membershipAtomicPlanHash(input),packetPages:validateMembershipAtomicRefs(pages,true)});}
 /** Technical binding only. An imported owner packet still needs independent
  * pinned-directory verification/review; this collector grants no trust. */
 export class MembershipAtomicPacketBindings{
- #anchors=new Map<string,MembershipAtomicAnchor>();#products=new Map<string,string>();#rotations=new Set<string>();#seenProducts=new Set<string>();#changeHash:string;#plan:MembershipAtomicPlan;
+ #anchors=new Map<string,MembershipAtomicAnchor>();#products=new Map<string,string>();#rotations=new Set<string>();#seenProducts=new Set<string>();#packetChangeHash?:string;#plan:MembershipAtomicPlan;
  #templateConsents=new Set<string>();#templateBindingHash:string|undefined;
+ #templateReviewFingerprint?:string;#publicationFingerprint?:string;#publications=0;#planHash:string;
  #templateReplacements=new Set<string>();#templateReplacementUploads=new Set<string>();
- constructor(plan:MembershipAtomicPlan){this.#plan=validateMembershipAtomicPlan(plan);this.#changeHash=membershipAtomicChangeHash(this.#plan);}
+ constructor(plan:MembershipAtomicPlan){this.#plan=validateMembershipAtomicPlan(plan);this.#planHash=membershipAtomicPlanHash(this.#plan);}
  planPage(input:MembershipAtomicPage){const page=validateMembershipAtomicPage(input);
   if(page.kind==='anchors')for(const row of page.items){if(this.#anchors.has(row.scopeId)||!this.#plan.scopeIds.includes(row.scopeId))invalid();this.#anchors.set(row.scopeId,row);}
   if(page.kind==='product-operations')for(const row of page.items){const key=row.scopeId+'\0'+row.intentId;if(this.#products.has(key)||!this.#plan.scopeIds.includes(row.scopeId))invalid();this.#products.set(key,membershipAtomicDigest(row.operations));}
  }
  packetPage(input:MembershipAtomicPage){const page=validateMembershipAtomicPage(input);
   if(page.kind==='template-consents'){
-   const planHash=membershipAtomicPlanHash(this.#plan);
    for(const {command} of page.items){
     const payload=membershipTemplateConsentPayload(command.payload),binding=membershipAtomicDigest(payload);
-    if(payload.intentId!==this.#plan.intentId||payload.planHash!==planHash||
+    if(payload.intentId!==this.#plan.intentId||payload.planHash!==this.#planHash||
       this.#templateBindingHash!==undefined&&this.#templateBindingHash!==binding||this.#templateConsents.has(command.scopeId))invalid();
-    this.#templateBindingHash=binding;this.#templateConsents.add(command.scopeId);
+    this.#templateBindingHash=binding;this.#templateReviewFingerprint=payload.reviewFingerprint;this.#templateConsents.add(command.scopeId);
    }
    return;
   }
   if(page.kind==='template-replacements'){
-   for(const {proof,upload} of page.items){
+   for(const {proof,upload,publication} of page.items){
     const itemKey=proof.templateId+'\0'+(proof.eventId??''),uploadKey=upload.scopeId+'\0'+upload.objectId;
     if(this.#templateReplacements.has(itemKey)||this.#templateReplacementUploads.has(uploadKey))invalid();
     this.#templateReplacements.add(itemKey);this.#templateReplacementUploads.add(uploadKey);
+    if(publication){
+     const {intentId,planHash,reviewFingerprint}=publication.command.payload;
+     if(intentId!==this.#plan.intentId||planHash!==this.#planHash||
+       this.#publicationFingerprint!==undefined&&this.#publicationFingerprint!==reviewFingerprint)invalid();
+     this.#publicationFingerprint=String(reviewFingerprint);this.#publications++;
+    }
    }
    return;
   }
   if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
   for(const packet of page.items){const c=packet.command,anchor=this.#anchors.get(c.scopeId);
-   if(!anchor||c.ownerId!==anchor.ownerId||c.expectedRevision!==anchor.directoryRevision||c.checkpointHash!==anchor.checkpointHash||c.payload.membershipHash!==this.#changeHash)invalid();
+   const declaredHash=c.payload.membershipHash;
+   decodeE2eeBytes(declaredHash,32);
+   if(!anchor||c.ownerId!==anchor.ownerId||c.expectedRevision!==anchor.directoryRevision||c.checkpointHash!==anchor.checkpointHash||
+     this.#packetChangeHash!==undefined&&declaredHash!==this.#packetChangeHash)invalid();
+   this.#packetChangeHash=String(declaredHash);
    if(page.kind==='rotation-packets'){if(this.#rotations.has(c.scopeId))invalid();this.#rotations.add(c.scopeId);}
    else{const key=c.scopeId+'\0'+c.payload.intentId;exactKeys(c.payload,['intentId','membershipHash','operations']);assertTechnical(c.payload.intentId);
     if(this.#seenProducts.has(key)||!this.#products.has(key)||this.#products.get(key)!==membershipAtomicDigest(c.payload.operations))invalid();this.#seenProducts.add(key);}
   }
  }
- complete(){if(!same([...this.#anchors.keys()].sort(),this.#plan.scopeIds)||!same([...this.#rotations].sort(),this.#plan.scopeIds)||this.#seenProducts.size!==this.#products.size||
-  this.#templateReplacements.size&&!this.#templateConsents.size)invalid();}
+ complete(){
+  if(!same([...this.#anchors.keys()].sort(),this.#plan.scopeIds)||!same([...this.#rotations].sort(),this.#plan.scopeIds)||this.#seenProducts.size!==this.#products.size||
+    this.#templateReplacements.size&&!this.#templateConsents.size)invalid();
+  if(this.#publications&&(this.#publications!==this.#templateReplacements.size||this.#publicationFingerprint!==this.#templateReviewFingerprint))invalid();
+  if(this.#packetChangeHash!==membershipAtomicChangeHash(this.#plan,this.#publicationFingerprint))invalid();
+ }
 }
 /** Adaptive paging keeps the complete ordered result and never drops a suffix. */
 export function membershipAtomicPages(kind:MembershipAtomicPage['kind'],items:unknown[]):MembershipAtomicPage[]{

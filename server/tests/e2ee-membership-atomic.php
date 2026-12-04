@@ -198,6 +198,12 @@ $missing=atomicPlan('atomic-missing-owner');$preview=atomicStage($missing);$pack
 $missingCommit=atomicSeal($missing,$packets);
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$missingCommit,$session),'E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');storeCheck(atomicSnapshot()===$baseline);
 
+$unbound=atomicPlan('atomic-template-change-without-review');$unboundPreview=atomicStage($unbound);
+$unbound['changeHash']=genesisMembershipAtomicChangeHash($unbound['plan'],$consent['reviewFingerprint']);
+$unboundCommit=atomicSeal($unbound,atomicPackets($unbound,$unboundPreview));
+storeReject(fn()=>genesisMembershipAtomicCommit($owner,$unboundCommit,$session),'E2EE_CONTEXT_MISMATCH');
+storeCheck(atomicSnapshot()===$baseline);
+
 $valid=atomicPlan('atomic-valid');$preview=atomicStage($valid);$packets=atomicPackets($valid,$preview);
 $forgedValue=atomicPlan('atomic-forged-owner');$forgedPreview=atomicStage($forgedValue);
 $forged=atomicPackets($forgedValue,$forgedPreview);$forged['items'][0]['signature']=storeB64(random_bytes(64));$forgedCommit=atomicSeal($forgedValue,$forged);

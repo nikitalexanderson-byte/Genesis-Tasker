@@ -299,7 +299,7 @@ function genesisMembershipAtomicTemplateReviewFingerprint(array $binding,array $
         'planHash'=>$binding['planHash'],'rosterChangesHash'=>$binding['rosterChangesHash'],'plans'=>$rows]);
 }
 
-function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor,array $plan,array $aclRows,array $consents,array $replacements):void
+function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor,array $plan,array $aclRows,array $consents,array $replacements):string
 {
     [$changes,$binding,$scopesByProject]=genesisMembershipAtomicCheckStagedTemplateConsents($db,$actor,$plan,$aclRows,$consents);
     $plans=[];$libraries=[];$heads=[];
@@ -315,8 +315,9 @@ function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor
     $read=$db->prepare("SELECT revision,payload_hash,json_extract(envelope,'$.context.cryptoEpoch') AS epoch,
         json_extract(envelope,'$.context.securityEpoch') AS security_epoch,json_extract(envelope,'$.context.keyId') AS key_id
         FROM e2ee_objects WHERE scope_id=? AND generation=? AND domain='shared-project' AND object_id=?");
+    $publishers=[];$completePublications=true;
     foreach($replacements as $item){
-        $scope=$libraries[$item['upload']['scopeId']];
+        $scopeId=$item['upload']['scopeId'];$scope=$libraries[$scopeId];
         if($item['operation']!==null){
             $operation=$item['operation'];
             $head=$heads[$item['proof']['templateId']];
@@ -324,21 +325,22 @@ function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor
                 !hash_equals(genesisMembershipAtomicDigest($operation['metadata']),
                     genesisMembershipAtomicDigest(json_decode($head['metadata_json'],true,16,JSON_THROW_ON_ERROR))))
                 throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
-            if(isset($item['publication'])){
-                $packet=$item['publication'];$command=$packet['command'];$payload=$command['payload'];
-                if($command['ownerId']!==$scope['owner_id']||$payload['intentId']!==$binding['intentId']||
-                    $payload['planHash']!==$binding['planHash']||$payload['reviewFingerprint']!==$fingerprint)
-                    throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
-                if($command['expectedRevision']!==(int)$scope['directory_revision']||
-                    $command['checkpointHash']!==$scope['checkpoint_hash']||$command['securityEpoch']!==(int)$scope['security_epoch'])
-                    throw new DomainException('E2EE_MEMBERSHIP_STALE');
-                $device=genesisE2eeRow($db,'SELECT * FROM e2ee_devices WHERE scope_id=? AND device_id=?',
-                    [$scope['scope_id'],$command['deviceId']]);
-                if(!$device||$device['revoked']||$device['role']!=='owner'||$device['user_id']!==$scope['owner_id'])
-                    throw new DomainException('E2EE_OWNER_REQUIRED');
-                genesisE2eeVerifyCommand($packet,$device['signing_key']);
-            }
         }
+        if(isset($item['publication'])){
+            $packet=$item['publication'];$command=$packet['command'];$payload=$command['payload'];
+            if($command['ownerId']!==$scope['owner_id']||$payload['intentId']!==$binding['intentId']||
+                $payload['planHash']!==$binding['planHash']||$payload['reviewFingerprint']!==$fingerprint)
+                throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+            if($command['expectedRevision']!==(int)$scope['directory_revision']||
+                $command['checkpointHash']!==$scope['checkpoint_hash']||$command['securityEpoch']!==(int)$scope['security_epoch'])
+                throw new DomainException('E2EE_MEMBERSHIP_STALE');
+            $deviceId=$command['deviceId'];
+            $device=$publishers[$scopeId][$deviceId]??=genesisE2eeRow($db,
+                'SELECT user_id,role,revoked,signing_key FROM e2ee_devices WHERE scope_id=? AND device_id=?',[$scopeId,$deviceId]);
+            if(!$device||$device['revoked']||$device['role']!=='owner'||$device['user_id']!==$scope['owner_id'])
+                throw new DomainException('E2EE_OWNER_REQUIRED');
+            genesisE2eeVerifyCommand($packet,$device['signing_key']);
+        }else $completePublications=false;
         foreach([$item['upload'],...($item['operation']===null?[]:[$item['operation']])] as $reference){
             $read->execute([$scope['scope_id'],$scope['generation'],$reference['objectId']]);
             $object=$read->fetch();$read->closeCursor();
@@ -347,6 +349,8 @@ function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor
                 $object['key_id']!==$scope['key_id'])throw new DomainException('E2EE_OBJECT_REFERENCE_MISMATCH');
         }
     }
+    if(!$completePublications)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
+    return $fingerprint;
 }
 function genesisMembershipAtomicReceiptPage(string $kind,array $items):array
 {
@@ -387,7 +391,8 @@ function genesisMembershipAtomicCommit(string $actor,array $input,string $sessio
         $sealed=genesisE2eeRow($db,'SELECT * FROM e2ee_membership_atomic_packet_manifests WHERE actor_id=? AND intent_id=?',[$actor,$intent]);
         if(!$sealed||$sealed['plan_hash']!==$hash||$sealed['batch_hash']!==$batch)throw new DomainException('E2EE_MEMBERSHIP_PACKET_MANIFEST_REQUIRED');
         $plan=genesisMembershipAtomicPlan(json_decode($stored['manifest_json'],true,64,JSON_THROW_ON_ERROR));$refs=genesisMembershipAtomicRefs(json_decode($sealed['manifest_json'],true,64,JSON_THROW_ON_ERROR),true);
-        if(genesisMembershipAtomicBatchHash($plan,$refs)!==$batch)throw new DomainException('E2EE_CONTEXT_MISMATCH');$changeHash=genesisMembershipAtomicChangeHash($plan);
+        if(genesisMembershipAtomicBatchHash($plan,$refs)!==$batch)throw new DomainException('E2EE_CONTEXT_MISMATCH');
+        $packetChangeHash=null;
         $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);$rotations=[];$products=[];$templateConsents=[];$templateReplacements=[];
         foreach(genesisMembershipAtomicReadPages($db,$actor,$intent,'packets',$refs)as $pageIndex=>$page)foreach($page['items'] as $itemIndex=>$packet){
             if($page['kind']==='template-replacements'){
@@ -402,7 +407,9 @@ function genesisMembershipAtomicCommit(string $actor,array $input,string $sessio
                 continue;
             }
             $command=genesisE2eeCommand($packet['command']);$id=$command['scopeId'];if(!isset($prepared['scopes'][$id]))throw new DomainException('E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');
-            $checked=genesisMembershipAtomicPacket($db,$prepared['scopes'][$id],$packet,$page['kind']==='rotation-packets'?'rotate-membership':'product-commit-bound',$changeHash);
+            $declaredHash=$command['payload']['membershipHash']??null;
+            genesisE2eeDecode($declaredHash,32);$packetChangeHash??=$declaredHash;
+            $checked=genesisMembershipAtomicPacket($db,$prepared['scopes'][$id],$packet,$page['kind']==='rotation-packets'?'rotate-membership':'product-commit-bound',$packetChangeHash);
             if($page['kind']==='rotation-packets'){
                 if(isset($rotations[$id]))throw new DomainException('E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');$rotations[$id]=[$pageIndex,$itemIndex];
             }else{
@@ -418,10 +425,13 @@ function genesisMembershipAtomicCommit(string $actor,array $input,string $sessio
                 genesisMembershipAtomicCheckStagedTemplateConsents($db,$actor,$plan,$prepared['aclRows'],array_values($templateConsents));
                 throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
             }
-            genesisMembershipAtomicVerifyTemplateReplacements($db,$actor,$plan,$prepared['aclRows'],array_values($templateConsents),$templateReplacements);
+            $review=genesisMembershipAtomicVerifyTemplateReplacements($db,$actor,$plan,$prepared['aclRows'],array_values($templateConsents),$templateReplacements);
+            if($packetChangeHash!==genesisMembershipAtomicChangeHash($plan,$review))throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
             // Publication stays closed until clients can verify the replacement audit heads and the new directory together.
             throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
         }
+        $changeHash=genesisMembershipAtomicChangeHash($plan);
+        if($packetChangeHash!==$changeHash)throw new DomainException('E2EE_CONTEXT_MISMATCH');
         $loadPacket=static function(int $pageIndex,int $itemIndex)use($db,$actor,$intent,$refs):array{
             $row=genesisE2eeRow($db,"SELECT payload_json FROM e2ee_membership_atomic_pages WHERE actor_id=? AND intent_id=? AND phase='packets' AND page_index=?",[$actor,$intent,$pageIndex]);
             if(!$row)throw new DomainException('E2EE_MEMBERSHIP_PAGE_INCOMPLETE');$page=genesisMembershipAtomicPage(json_decode($row['payload_json'],true,64,JSON_THROW_ON_ERROR));

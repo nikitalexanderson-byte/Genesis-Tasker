@@ -53,21 +53,21 @@ internal object E2eeMembershipAtomicContract {
             val operation=E2eeProductContract.operation(input.getJSONObject("operation"))
             if(operation.get("action")!="update"||operation.get("kind")!="template"||operation.get("entityId")!="template:$template"||
                 number(operation.get("expectedRevision"))<1)invalid()
-            if(hasPublication){
-                val publication=input.getJSONObject("publication")
-                E2eeKeys.exact(publication,setOf("command","signature"))
-                val command=publication.getJSONObject("command")
-                E2eeCommands.commandBytes(command).fill(0)
-                E2eeEnvelope.decode(publication.getString("signature"),64)
-                val payload=command.getJSONObject("payload")
-                E2eeKeys.exact(payload,setOf("intentId","planHash","reviewFingerprint","replacementHash","operation"))
-                E2eeKeys.technical(payload.getString("intentId"))
-                for(key in listOf("planHash","reviewFingerprint"))E2eeEnvelope.decode(payload.getString(key),32)
-                if(command.get("action")!="membership-template-publication"||command.get("scopeId")!=upload.get("scopeId")||
-                    payload.get("replacementHash")!=digest(JSONObject().put("proof",proof).put("upload",upload))||
-                    digest(payload.getJSONObject("operation"))!=digest(operation))invalid()
-            }
-        }else if(!input.isNull("operation")||hasPublication)invalid()
+        }else if(!input.isNull("operation"))invalid()
+        if(hasPublication){
+            val publication=input.getJSONObject("publication")
+            E2eeKeys.exact(publication,setOf("command","signature"))
+            val command=publication.getJSONObject("command")
+            E2eeCommands.commandBytes(command).fill(0)
+            E2eeEnvelope.decode(publication.getString("signature"),64)
+            val payload=command.getJSONObject("payload")
+            E2eeKeys.exact(payload,setOf("intentId","planHash","reviewFingerprint","replacementHash","operation"))
+            E2eeKeys.technical(payload.getString("intentId"))
+            for(key in listOf("planHash","reviewFingerprint"))E2eeEnvelope.decode(payload.getString(key),32)
+            if(command.get("action")!="membership-template-publication"||command.get("scopeId")!=upload.get("scopeId")||
+                payload.get("replacementHash")!=digest(JSONObject().put("proof",proof).put("upload",upload))||
+                digest(payload.get("operation"))!=digest(input.get("operation")))invalid()
+        }
         return template+"\u0000"+(event?:"")
     }
     fun stagingPayload(action:String,input:JSONObject):JSONObject {
@@ -202,7 +202,15 @@ internal object E2eeMembershipAtomicContract {
         if(command.get("ownerId")!=owner||command.get("action")!=action||!E2eeProductJson.same(command.getJSONObject("payload"),payload))invalid()
         return JSONObject(input.toString())
     }
-    fun changeHash(rawPlan:JSONObject):String {val value=plan(rawPlan);return digest(JSONObject().put("protocol",2).put("actorId",value.get("actorId")).put("intentId",value.get("intentId")).put("planHash",digest(value)).put("scopeIds",value.get("scopeIds")))}
+    fun changeHash(rawPlan:JSONObject,templateReviewFingerprint:String?=null):String {
+        val value=plan(rawPlan)
+        val changeHash=digest(JSONObject().put("protocol",2).put("actorId",value.get("actorId"))
+            .put("intentId",value.get("intentId")).put("planHash",digest(value)).put("scopeIds",value.get("scopeIds")))
+        if(templateReviewFingerprint==null)return changeHash
+        E2eeEnvelope.decode(templateReviewFingerprint,32)
+        return digest(JSONObject().put("format","genesis-membership-template-change-v1").put("changeHash",changeHash)
+            .put("reviewFingerprint",templateReviewFingerprint))
+    }
     fun batchHash(rawPlan:JSONObject,pages:JSONArray)=digest(JSONObject().put("protocol",2).put("planHash",digest(plan(rawPlan))).put("packetPages",refs(pages,true)))
     fun packetsId(owner:String,intent:String)="membership-atomic-packets:"+stem(owner,intent)
     fun packetPageId(owner:String,intent:String,index:Int):String {number(index,0,9999);return "membership-atomic-packet-page:"+stem(owner,intent)+":"+index}
@@ -219,9 +227,11 @@ internal object E2eeMembershipAtomicContract {
     /** Binding only; pinned-directory verification and owner review remain
      * separate. No imported packet becomes an authority pin here. */
     class PacketBindings(input:JSONObject){
-        private val plan=E2eeMembershipAtomicContract.plan(input);private val change=changeHash(plan);private val scopes=(0 until plan.getJSONArray("scopeIds").length()).map{plan.getJSONArray("scopeIds").getString(it)}
+        private val plan=E2eeMembershipAtomicContract.plan(input);private val scopes=(0 until plan.getJSONArray("scopeIds").length()).map{plan.getJSONArray("scopeIds").getString(it)}
+        private val planHash=digest(plan);private var packetChangeHash:String?=null
         private val anchors=mutableMapOf<String,JSONObject>();private val products=mutableMapOf<String,String>();private val rotations=mutableSetOf<String>();private val seenProducts=mutableSetOf<String>()
         private val templateConsents=mutableSetOf<String>();private var templateBindingHash:String?=null
+        private var templateReviewFingerprint:String?=null;private var publicationFingerprint:String?=null;private var publications=0
         private val templateReplacements=mutableSetOf<String>();private val templateReplacementUploads=mutableSetOf<String>()
         fun planPage(input:JSONObject){val page=page(input)
             if(page.get("kind")=="anchors")for(row in rows(page.getJSONArray("items"))){val id=row.getString("scopeId");if(id !in scopes||anchors.put(id,row)!=null)invalid()}
@@ -233,6 +243,13 @@ internal object E2eeMembershipAtomicContract {
                     val upload=item.getJSONObject("upload")
                     val uploadKey=upload.getString("scopeId")+"\u0000"+upload.getString("objectId")
                     if(!templateReplacements.add(templateReplacement(item))||!templateReplacementUploads.add(uploadKey))invalid()
+                    if(item.has("publication")){
+                        val payload=item.getJSONObject("publication").getJSONObject("command").getJSONObject("payload")
+                        val fingerprint=payload.getString("reviewFingerprint")
+                        if(payload.get("intentId")!=plan.get("intentId")||payload.get("planHash")!=planHash||
+                            publicationFingerprint!=null&&publicationFingerprint!=fingerprint)invalid()
+                        publicationFingerprint=fingerprint;publications++
+                    }
                 }
                 return
             }
@@ -240,20 +257,29 @@ internal object E2eeMembershipAtomicContract {
                 if(kind=="template-consents"){
                     val consent=templateConsentPayload(payload)
                     val hash=digest(consent)
-                    if(consent.get("intentId")!=plan.get("intentId")||consent.get("planHash")!=digest(plan)||
+                    if(consent.get("intentId")!=plan.get("intentId")||consent.get("planHash")!=planHash||
                         templateBindingHash!=null&&templateBindingHash!=hash||!templateConsents.add(scope))invalid()
                     templateBindingHash=hash
+                    templateReviewFingerprint=consent.getString("reviewFingerprint")
                     continue
                 }
                 val anchor=anchors[scope]?:invalid()
-                if(command.get("ownerId")!=anchor.get("ownerId")||number(command.get("expectedRevision"))!=number(anchor.get("directoryRevision"),1)||command.get("checkpointHash")!=anchor.get("checkpointHash")||payload.get("membershipHash")!=change)invalid()
+                val declaredHash=payload.getString("membershipHash")
+                E2eeEnvelope.decode(declaredHash,32)
+                if(command.get("ownerId")!=anchor.get("ownerId")||number(command.get("expectedRevision"))!=number(anchor.get("directoryRevision"),1)||
+                    command.get("checkpointHash")!=anchor.get("checkpointHash")||packetChangeHash!=null&&packetChangeHash!=declaredHash)invalid()
+                packetChangeHash=declaredHash
                 if(kind=="rotation-packets"){if(!rotations.add(scope))invalid()}else{
                     E2eeKeys.exact(payload,setOf("intentId","membershipHash","operations"));val key=scope+"\u0000"+E2eeKeys.technical(payload.getString("intentId"))
                     if(!seenProducts.add(key)||products[key]!=digest(payload.getJSONArray("operations")))invalid()
                 }
             }
         }
-        fun complete(){if(anchors.keys.sorted()!=scopes||rotations.sorted()!=scopes||seenProducts.size!=products.size||
-            templateReplacements.isNotEmpty()&&templateConsents.isEmpty())invalid()}
+        fun complete(){
+            if(anchors.keys.sorted()!=scopes||rotations.sorted()!=scopes||seenProducts.size!=products.size||
+                templateReplacements.isNotEmpty()&&templateConsents.isEmpty())invalid()
+            if(publications>0&&(publications!=templateReplacements.size||publicationFingerprint!=templateReviewFingerprint))invalid()
+            if(packetChangeHash!=changeHash(plan,publicationFingerprint))invalid()
+        }
     }
 }

@@ -428,6 +428,13 @@ test('template consent reads the exact prepared product version and requires the
   assert.throws(()=>validateMembershipAtomicPage(modified),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
   await assert.rejects(client.prepareMembershipTemplatePublication(binding,replacement,plan.directories[0],hash),
    /E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED/);
+  const auditProof={...proof,eventId:'audit-event'};
+  const audit={proof:{...auditProof,fingerprint:membershipAtomicDigest(auditProof)},upload:uploads[0],operation:null};
+  const auditPublication=await client.prepareMembershipTemplatePublication(binding,audit,plan.directories[0],reviewFingerprint);
+  assert.equal((await verifyE2eeCommand(auditPublication,f.keys.signing.publicKey)).payload.operation,null);
+  validateMembershipAtomicPage({kind:'template-replacements',items:[{...audit,publication:auditPublication}]});
+  assert.throws(()=>validateMembershipAtomicPage({kind:'template-replacements',items:[{...audit,publication}]}),
+   /E2EE_MEMBERSHIP_ATOMIC_INVALID/);
   await assert.rejects(approve(stale),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
   await assert.rejects(approve({...correct,payloadHash:stale.payloadHash}),/E2EE_MANIFEST_MISMATCH/);
  }finally{f.device.lock();f.raw.fill(0);}

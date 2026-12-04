@@ -383,7 +383,7 @@ class E2eeScopeClientTest {
                 .put("rosterChangesHash",hash).put("reviewFingerprint",reviewFingerprint)
             val row=JSONObject().put("proof",proof).put("upload",uploads.getJSONObject(0)).put("operation",correct)
             val publication=client.prepareMembershipTemplatePublication(binding,row,anchor,reviewFingerprint)
-            val command=publication.getJSONObject("command")
+            val command=E2eeCommands.verify(publication,f.device.keys().signing.public)
             assertEquals("membership-template-publication",command.get("action"))
             assertEquals(reviewFingerprint,command.getJSONObject("payload").get("reviewFingerprint"))
             assertEquals(E2eeMembershipAtomicContract.digest(correct),E2eeMembershipAtomicContract.digest(command.getJSONObject("payload").get("operation")))
@@ -392,6 +392,16 @@ class E2eeScopeClientTest {
             page.getJSONArray("items").getJSONObject(0).getJSONObject("upload").put("payloadHash","B".repeat(42)+"A")
             reject("E2EE_MEMBERSHIP_ATOMIC_INVALID"){E2eeMembershipAtomicContract.page(page)}
             reject("E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED"){client.prepareMembershipTemplatePublication(binding,row,anchor,hash)}
+            val auditProof=JSONObject(proof.toString()).put("eventId","audit-event").apply{remove("fingerprint")}
+            auditProof.put("fingerprint",E2eeMembershipAtomicContract.digest(auditProof))
+            val audit=JSONObject().put("proof",auditProof).put("upload",uploads.getJSONObject(0)).put("operation",JSONObject.NULL)
+            val auditPublication=client.prepareMembershipTemplatePublication(binding,audit,anchor,reviewFingerprint)
+            val auditCommand=E2eeCommands.verify(auditPublication,f.device.keys().signing.public)
+            assertTrue(auditCommand.getJSONObject("payload").isNull("operation"))
+            E2eeMembershipAtomicContract.templateReplacement(JSONObject(audit.toString()).put("publication",auditPublication))
+            reject("E2EE_MEMBERSHIP_ATOMIC_INVALID"){
+                E2eeMembershipAtomicContract.templateReplacement(JSONObject(audit.toString()).put("publication",publication))
+            }
             reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){approve(stale)}
             reject("E2EE_MANIFEST_MISMATCH"){approve(JSONObject(correct.toString()).put("payloadHash",stale.get("payloadHash")))}
         } finally {

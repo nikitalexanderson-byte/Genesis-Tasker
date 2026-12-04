@@ -39,6 +39,8 @@ class E2eeMembershipAtomicPreviewTest {
                 .put(E2eeMembershipAtomicContract.pageRef(1,
                     JSONObject().put("kind", "anchors").put("items", JSONArray().put(anchor)))))
         val planHash = E2eeMembershipAtomicContract.digest(plan)
+        assertEquals("lJZ3l01CotWAjY1HD8jVuvx7Y3IlN9eVSAm6TQ-unew",
+            E2eeMembershipAtomicContract.changeHash(plan, alternateHash))
         val consent = JSONObject().put("intentId","stage-intent").put("planHash",planHash)
             .put("rosterChangesHash",hash).put("reviewFingerprint",alternateHash)
         val signed = JSONObject().put("protocol",1).put("ownerId","another-owner").put("scopeId","project:stage-source")

@@ -624,7 +624,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         membershipTemplateDirectory(JSONObject(expected.toString()))
         return packet("membership-template-owner-consent",payload)
     }
-    /** Sign a live template head for this exact review under the library owner's directory. */
+    /** Sign the exact template or audit replacement under the library owner's directory. */
     @Synchronized fun prepareMembershipTemplatePublication(input:JSONObject,replacement:JSONObject,expected:JSONObject,displayedFingerprint:String):JSONObject {
         val review=E2eeMembershipAtomicContract.templateConsentPayload(input)
         check(review.get("reviewFingerprint")==displayedFingerprint){"E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED"}
@@ -632,7 +632,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         E2eeMembershipAtomicContract.templateReplacement(row)
         val upload=row.getJSONObject("upload")
         val anchor=JSONObject(expected.toString())
-        check(!row.isNull("operation")&&!row.has("publication")&&upload.get("scopeId")==anchor.get("scopeId")){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+        check(!row.has("publication")&&upload.get("scopeId")==anchor.get("scopeId")){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
         membershipTemplateDirectory(anchor)
         val replacementHash=E2eeMembershipAtomicContract.digest(JSONObject().put("proof",row.get("proof")).put("upload",upload))
         val payload=JSONObject().put("intentId",review.get("intentId")).put("planHash",review.get("planHash"))

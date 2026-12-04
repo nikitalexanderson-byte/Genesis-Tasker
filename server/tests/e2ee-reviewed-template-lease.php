@@ -249,7 +249,8 @@ try {
         return $signed;
     };
     $signedReview=$signReview($files);
-    genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$page['items']);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$page['items']),
+        'E2EE_TEMPLATE_REKEY_REQUIRED');
     $scopeId=$libraryScope;
     $bindingForPublication=$signedReview[0]['command']['payload'];
     $publicationPayload=['intentId'=>$bindingForPublication['intentId'],'planHash'=>$bindingForPublication['planHash'],
@@ -257,7 +258,13 @@ try {
         'replacementHash'=>genesisMembershipAtomicDigest(['proof'=>$files[0]['proof'],'upload'=>$files[0]['upload']])];
     $published=$files;
     $published[0]['publication']=storeCommand('membership-template-publication',$publicationPayload);
+    $auditPublication=array_replace($publicationPayload,['operation'=>null,
+        'replacementHash'=>genesisMembershipAtomicDigest(['proof'=>$files[1]['proof'],'upload'=>$files[1]['upload']])]);
+    $published[1]['publication']=storeCommand('membership-template-publication',$auditPublication);
     genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$published);
+    $missingAuditSignature=$published;unset($missingAuditSignature[1]['publication']);
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$missingAuditSignature),
+        'E2EE_TEMPLATE_REKEY_REQUIRED');
     storeReject(fn()=>genesisE2eeExecuteLocked($owner,$published[0]['publication'],$session,genesisMembershipAtomicChangeHash($intent)),
         'E2EE_MEMBERSHIP_BATCH_REQUIRED');
     $badPublication=$published;
@@ -270,6 +277,9 @@ try {
     $badPublication[0]['publication']=storeCommand('membership-template-publication',$publicationPayload,$recipientDevice);
     storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$badPublication),
         'E2EE_OWNER_REQUIRED');
+    $badAudit=$published;$badAudit[1]['publication']=$published[0]['publication'];
+    storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedReview,$badAudit),
+        'E2EE_MEMBERSHIP_ATOMIC_INVALID');
     $otherParent=$files;$otherParent[0]['operation']['parentId']=null;
     $signedOtherParent=$signReview($otherParent);
     storeReject(fn()=>genesisMembershipAtomicVerifyTemplateReplacements($db,$owner,$intent,$remove,$signedOtherParent,$otherParent),

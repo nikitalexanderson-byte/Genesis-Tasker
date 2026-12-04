@@ -636,13 +636,13 @@ export class E2eeScopeClient {
     if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
     return packet;
   }
-  /** Sign a live template head for this exact review under the library owner's directory. */
+  /** Sign the exact template or audit replacement under the library owner's directory. */
   async prepareMembershipTemplatePublication(input:unknown,replacement:unknown,expected:TemplateRekeyPreview['directories'][number],displayedFingerprint:string){
     const {intentId,planHash,reviewFingerprint}=membershipTemplateConsentPayload(input);
     if(reviewFingerprint!==displayedFingerprint)throw new Error('E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED');
     const {proof,upload,operation,publication}=validateMembershipTemplateReplacement(snapshotE2eeValue(replacement));
     const anchor=snapshotE2eeValue(expected);
-    if(!operation||publication||upload.scopeId!==anchor.scopeId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    if(publication||upload.scopeId!==anchor.scopeId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
     await this.#waitForRefresh();
     const directory=this.#membershipTemplateDirectory(anchor);
     const packet=await this.#packet('membership-template-publication',{

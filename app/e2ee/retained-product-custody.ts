@@ -13,7 +13,7 @@ import {validateMembershipReviewRequest,validateMembershipOwnerApproval,type Mem
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalPage,validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
-import {MembershipAtomicPacketBindings,membershipAtomicChangeHash,type MembershipAtomicPage} from './membership-atomic-contract.ts';
+import {MembershipAtomicPacketBindings,type MembershipAtomicPage} from './membership-atomic-contract.ts';
 import {membershipAtomicApplyId,membershipAtomicApplyRequestId,validateMembershipAtomicApplyState,type MembershipAtomicApplyState} from './membership-atomic-apply.ts';
 import {membershipAtomicApplyPayload,validateMembershipAtomicReceipt,validateMembershipAtomicReceiptPage,membershipAtomicReceiptPageRef,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import type {SourceStageReadVault} from './source-stage.ts';
@@ -169,10 +169,9 @@ export async function inspectRetainedProductCustody(options:Options){
   }return state;
  };
  const atomicSigned=async(state:MembershipAtomicLocalState,page:MembershipAtomicPage)=>{
-  // The sealed local manifest already checks these technical references.
-  if(page.kind==='template-replacements')return;
-  if(page.kind==='template-consents'){
-   for(const signed of page.items){
+  if(page.kind==='template-consents'||page.kind==='template-replacements'){
+   const packets=page.kind==='template-consents'?page.items:page.items.flatMap(row=>row.publication?[row.publication]:[]);
+   for(const signed of packets){
     const c=signed.command;
     const frame=await options.directory(c.scopeId,dir=>dir.checkpoint.revision===c.expectedRevision&&dir.checkpoint.hash===c.checkpointHash&&dir.securityEpoch===c.securityEpoch);current();
     const signer=frame.devices.get(c.deviceId);
@@ -184,7 +183,7 @@ export async function inspectRetainedProductCustody(options:Options){
   if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
   for(const signed of page.items){const c=signed.command,p=c.payload;
    const frame=await options.directory(c.scopeId,dir=>dir.checkpoint.revision===c.expectedRevision&&dir.checkpoint.hash===c.checkpointHash&&dir.securityEpoch===c.securityEpoch);current();
-   const signer=frame.devices.get(c.deviceId);if(frame.ownerId!==c.ownerId||!state.plan.scopeIds.includes(frame.scopeId)||!signer||signer.revoked||p.membershipHash!==membershipAtomicChangeHash(state.plan))invalid();
+   const signer=frame.devices.get(c.deviceId);if(frame.ownerId!==c.ownerId||!state.plan.scopeIds.includes(frame.scopeId)||!signer||signer.revoked)invalid();
    await verifyE2eeCommand(signed,await signingPublicKey(signer.signingKey));current();
    if(page.kind==='product-packets'){
     exactKeys(p,['intentId','membershipHash','operations']);assertTechnical(p.intentId);if(!['owner','writer'].includes(signer.role)||!Array.isArray(p.operations)||p.operations.length<1||p.operations.length>100)invalid();
