@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
-import {membershipLibraryContribution,membershipTemplatePreparationFingerprint,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
@@ -23,6 +23,30 @@ test('a returned library file must cover exactly the predecessors in its retaine
  assert.throws(()=>parse({...input,request:{...request,intentId:'another-intent'}}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  assert.throws(()=>parse({...input,files:[]}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  assert.throws(()=>parse({...input,files:[{...file,reference:{...file.reference,size:file.reference.size+1}}]}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+});
+test('a protected scope approval signs only the displayed complete review for its own scope',async()=>{
+ const {review,originals,proofs,uploads,products}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+ const verified=await prepareMembershipTemplateOwnerReview(review,originals,proofs,products,uploads,()=>assert.fail('The fixture has no head to read'));
+ const target={scopeId:'project:library',reviewFingerprint:verified.fingerprint},seen=[];
+ const open=anchor=>{
+  assert.equal(anchor.scopeId,target.scopeId);
+  return{
+   prepareMembershipTemplateConsent:async(payload,_anchor,fingerprint)=>{seen.push({kind:'consent',payload,fingerprint});return {consent:true};},
+   prepareMembershipTemplatePublication:async(payload,replacement,_anchor,fingerprint)=>{seen.push({kind:'publication',payload,fingerprint,replacement});return {publication:true};},
+  };
+ };
+ const approve=(value,ownerId,held)=>prepareMembershipTemplateScopeApproval(review,held,value,ownerId,open,async()=>{},()=>{});
+ await assert.rejects(approve(target,'owner-library',null),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await assert.rejects(approve({...target,reviewFingerprint:review.planHash},'owner-library',verified),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await assert.rejects(approve(target,'owner-source',verified),/E2EE_OWNER_REQUIRED/);
+ assert.deepEqual(seen,[]);
+ const result=await approve(target,'owner-library',verified);
+ assert.deepEqual(result.publications,[{publication:true}]);assert.deepEqual(result.consent,{consent:true});
+ assert.deepEqual(seen.map(row=>row.kind),['publication','consent']);
+ for(const row of seen){
+  assert.deepEqual(row.payload,{intentId:review.intentId,planHash:review.planHash,rosterChangesHash:review.rosterChangesHash,reviewFingerprint:verified.fingerprint});
+  assert.equal(row.fingerprint,verified.fingerprint);
+ }
 });
 
 function ownerModel(f,extra={}){

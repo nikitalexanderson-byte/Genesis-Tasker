@@ -550,8 +550,8 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         val held=JSONArray(productPackets.toString())
         ru.genesis.calendar.security.E2eeNativeMembershipAtomicReview.prepare(value.stager,value.atomicOwnerReview,intentId,{held},value.current,createdAt).also{value.current()}
     }
-    internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPreparationFingerprint:String,guard:()->Unit,contributions:JSONArray=JSONArray()):JSONObject=privateMembershipSession(guard) { value ->
-        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPreparationFingerprint,contributions).also{value.current()}
+    internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPreparationFingerprint:String,guard:()->Unit,contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null):JSONObject=privateMembershipSession(guard) { value ->
+        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPreparationFingerprint,contributions,approvalTarget).also{value.current()}
     }
     internal suspend fun inspectPrivateTemplateLibraryRequest(input:JSONObject,guard:()->Unit,displayedFingerprint:String?=null):JSONObject=privateMembershipSession(guard){ value ->
         value.atomicOwnerReview.inspectTemplateLibraryRequest(app,value.stager,input,displayedFingerprint).also{value.current()}

@@ -338,6 +338,32 @@ export async function prepareMembershipTemplateOwnerReview(
 export async function membershipTemplateOwnerReviewFingerprint(...input:Parameters<typeof prepareMembershipTemplateOwnerReview>){
  return (await prepareMembershipTemplateOwnerReview(...input)).fingerprint;
 }
+export async function prepareMembershipTemplateScopeApproval(
+ review:{intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]},
+ verified:Awaited<ReturnType<typeof prepareMembershipTemplateOwnerReview>>|null,
+ target:{scopeId:string;reviewFingerprint:string},ownerId:string,
+ open:(anchor:TemplateRekeyPreview['directories'][number])=>Pick<import('./scope-client.ts').E2eeScopeClient,
+  'prepareMembershipTemplateConsent'|'prepareMembershipTemplatePublication'>,
+ active:()=>Promise<void>,current:()=>void,
+){
+ const {scopeId,reviewFingerprint}=target;
+ if(!verified||reviewFingerprint!==verified.fingerprint)invalid();
+ const anchor=review.templatePlans.flatMap(row=>row.directories).find(row=>row.scopeId===scopeId);
+ if(!anchor||anchor.ownerId!==ownerId)throw new Error('E2EE_OWNER_REQUIRED');
+ const payload=membershipTemplateConsentPayload({intentId:review.intentId,planHash:review.planHash,
+  rosterChangesHash:review.rosterChangesHash,reviewFingerprint});
+ await active();
+ const client=open(anchor),publications:SignedE2eeCommand[]=[];
+ for(const page of verified.pages)if(page.kind==='template-replacements')for(const replacement of page.items)if(replacement.upload.scopeId===scopeId){
+  await active();
+  publications.push(await client.prepareMembershipTemplatePublication(payload,replacement,anchor,reviewFingerprint));current();
+ }
+ await active();
+ const consent=await client.prepareMembershipTemplateConsent(payload,anchor,reviewFingerprint);current();
+ await active();
+ return {format:'genesis-membership-template-owner-approval-v1',intentId:review.intentId,planHash:review.planHash,
+  reviewFingerprint,scopeId,consent,publications};
+}
 /** All required project owners must consent to the same exact review. */
 export async function verifyMembershipTemplateOwnerConsents(
  templates:readonly TemplateRekeyPreview[],input:unknown,approvals:readonly SignedE2eeCommand[],peers:MembershipPeerPorts,

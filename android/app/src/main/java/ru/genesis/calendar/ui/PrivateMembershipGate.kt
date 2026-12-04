@@ -170,9 +170,9 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                             Code(recipient.getString("deviceId"))
                         }
                         if(scopePlans.length()>1)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                            OutlinedButton({index--},enabled=!busy&&index>0,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("previous"))}
+                            OutlinedButton({index--;ack=false},enabled=!busy&&index>0,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("previous"))}
                             UntranslatedText("${count.format(index+1)} / ${count.format(scopePlans.length())}")
-                            OutlinedButton({index++},enabled=!busy&&index+1<scopePlans.length(),modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("next"))}
+                            OutlinedButton({index++;ack=false},enabled=!busy&&index+1<scopePlans.length(),modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("next"))}
                         }
                     }
                 }
@@ -185,7 +185,25 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                         current();protectedReview=result
                     }
                 }else{
-                    prepared.optJSONObject("ownerReview")?.getString("fingerprint")?.let{Code(it)}
+                    val ownerReview=prepared.optJSONObject("ownerReview")
+                    ownerReview?.getString("fingerprint")?.let{Code(it)}
+                    val protectedScope=scopePlans.optJSONObject(index)
+                    if(ownerReview!=null&&protectedScope!=null&&protectedScope.get("ownerId")==view.owner){
+                        val scopeId=protectedScope.getString("scopeId")
+                        Code(scopeId)
+                        Check("ack",ack){ack=it}
+                        Action("approve",ack){
+                            ack=false
+                            val target=scopeId to ownerReview.getString("fingerprint")
+                            val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),preparationFingerprint,
+                                ::current,prepared.getJSONArray("acceptedContributions"),target)
+                            current();protectedReview=result
+                        }
+                        prepared.optJSONObject("scopeApproval")?.takeIf{it.get("scopeId")==scopeId}?.let{approval->
+                            OutlinedButton({current();libraryExport=approval;libraryPicker.launch("genesis-template.genesis-template-approval")},
+                                enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportApproval"))}
+                        }
+                    }
                     memberRows(prepared.getJSONArray("libraryRequests")).firstOrNull{it.get("templateId")==template.get("templateId")}?.let{request->
                         OutlinedButton({current();libraryExport=request;libraryPicker.launch("genesis-template.genesis-library-review")},
                             enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}

@@ -741,13 +741,13 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             requireCurrent()
             val next=read("shared-project",expectedId,expected(upload.getString("payloadHash")))?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
             successor=next;requireCurrent()
-            val originalContext=E2eeEnvelope.Envelope.fromJson(E2eeProtectedTemplateRecord.decode(before,original).getJSONObject("manifest")).context
-            val successorContext=E2eeEnvelope.Envelope.fromJson(E2eeProtectedTemplateRecord.decode(after,next).getJSONObject("manifest")).context
-            val signer=directory.devices[successorContext.deviceId]
+            val originalContext=E2eeEnvelope.Envelope.fromJson(E2eeProtectedTemplateRecord.decode(before,original).getJSONObject("manifest")).context.toJson()
+            val successorContext=E2eeEnvelope.Envelope.fromJson(E2eeProtectedTemplateRecord.decode(after,next).getJSONObject("manifest")).context.toJson()
+            val signer=directory.devices[successorContext.getString("deviceId")]
             check(signer!=null&&!signer.revoked&&signer.role=="owner"&&signer.userId==directory.ownerId&&
-                originalContext.ownerId==directory.ownerId&&successorContext.ownerId==directory.ownerId&&
-                originalContext.dataGeneration==directory.generation&&successorContext.dataGeneration==directory.generation&&
-                originalContext.securityEpoch<=directory.securityEpoch&&successorContext.securityEpoch==directory.securityEpoch){
+                originalContext.get("ownerId")==directory.ownerId&&successorContext.get("ownerId")==directory.ownerId&&
+                originalContext.getLong("dataGeneration")==directory.generation&&successorContext.getLong("dataGeneration")==directory.generation&&
+                originalContext.getLong("securityEpoch")<=directory.securityEpoch&&successorContext.getLong("securityEpoch")==directory.securityEpoch){
                 "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
             }
             val verified=E2eeProtectedTemplateRecord.verifyRekeyFiles(E2eeProtectedTemplateRecord.ReviewFile(before,original),

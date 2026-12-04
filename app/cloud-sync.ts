@@ -4052,10 +4052,10 @@ export async function acceptCurrentPrivateAtomicOwnerApproval(fingerprint:string
 export async function exportCurrentPrivateAtomicOwnerApproval(fingerprint:string,scopeId:string){const {atomicOwnerReview,current}=await privateMembershipSession();const value=await atomicOwnerReview.exportApproval(fingerprint,scopeId);current();return value;}
 export async function prepareCurrentPrivateAtomicReview(intentId:string,productPackets:import('./e2ee/commands').SignedE2eeCommand[],createdAt:string){const {account,atomicOwnerReview,current}=await privateMembershipSession(),{prepareMembershipAtomicReview}=await import('./e2ee/membership-atomic-review-prepare');current();const value=await prepareMembershipAtomicReview(account.membershipAtomic(),atomicOwnerReview,intentId,productPackets,current,createdAt);current();return value;}
 export async function prepareCurrentPrivateTemplateMembershipReview(intentId:string,displayedPreparationFingerprint?:string,guard:()=>void=()=>{},
- contributions:readonly unknown[]=[]){
+ contributions:readonly unknown[]=[],approvalTarget?:{scopeId:string;reviewFingerprint:string}){
  const {account,peers,current:sessionCurrent}=await privateMembershipSession();
  const current=()=>{sessionCurrent();guard();};
- const {membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,verifyMembershipTemplateDirectories,
+ const {membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,
   verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters}=await import('./e2ee/membership-atomic-review');current();
  const stager=account.membershipAtomic(),review=await stager.templatePreview(intentId);current();
  if(!review.templatePlans.length){
@@ -4154,8 +4154,11 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
    return product;
   }):null;
  await active();
+ const ownerReview=otherLibraries.size?null:verified;
+ const scopeApproval=approvalTarget?await prepareMembershipTemplateScopeApproval(review,ownerReview,approvalTarget,account.ownerId,
+  anchor=>account.shared(anchor.scopeId,'project',anchor.projectId).client,active,current):undefined;
  return {...result,prepared:{files,products,otherLibraries:[...otherLibraries].sort(),libraryRequests,
-  acceptedContributions:[...accepted.values()].map(row=>row.input),ownerReview:otherLibraries.size?null:verified}};
+  acceptedContributions:[...accepted.values()].map(row=>row.input),ownerReview,scopeApproval}};
 }
 async function prepareOwnedPrivateTemplateSuccessors(
  account:import('./e2ee/product-session').WebPrivateAccount,intentId:string,planHash:string,

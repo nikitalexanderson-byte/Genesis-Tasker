@@ -107,6 +107,8 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  const selectedTemplate=protectedReview?.templatePlans[templateIndex],protectedScope=protectedReview?.scopePlans[scopeIndex];
  const libraryRequest=protectedReview&&'prepared'in protectedReview?
   protectedReview.prepared.libraryRequests.find(request=>request.templateId===selectedTemplate?.templateId):undefined;
+ const protectedOwnerReview=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.ownerReview:null;
+ const scopeApproval=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.scopeApproval:undefined;
  const formatCount=new Intl.NumberFormat(language);
  return <PrivateReviewModal titleId={titleId} className="private-membership-gate" onRequestClose={close}><div ref={dialogRef} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog private-membership-dialog" tabIndex={-1}>
   <header className="workspace-recovery-heading"><h2 id={titleId}>{c.title}</h2><p>{c.notice}</p></header>
@@ -142,13 +144,27 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
    {protectedScope?<details><summary>{c.recipients}</summary>{displayFingerprint(protectedScope.scopeId)}
     <ul className="private-membership-roster">{protectedScope.roles.map(row=><li key={row.deviceId}><strong>{roleName(row.role)}</strong><small>{displayFingerprint(row.userId)}{displayFingerprint(row.deviceId)}</small></li>)}</ul>
     {protectedReview.scopePlans.length>1?<nav className="workspace-recovery-actions" aria-label={c.scopes}>
-     <button type="button" disabled={busy||scopeIndex===0} onClick={()=>setScopeIndex(scopeIndex-1)}>{c.previous}</button>
+     <button type="button" disabled={busy||scopeIndex===0} onClick={()=>{setScopeIndex(scopeIndex-1);setAck(false);}}>{c.previous}</button>
      <span>{formatCount.format(scopeIndex+1)} / {formatCount.format(protectedReview.scopePlans.length)}</span>
-     <button type="button" disabled={busy||scopeIndex+1>=protectedReview.scopePlans.length} onClick={()=>setScopeIndex(scopeIndex+1)}>{c.next}</button>
+     <button type="button" disabled={busy||scopeIndex+1>=protectedReview.scopePlans.length} onClick={()=>{setScopeIndex(scopeIndex+1);setAck(false);}}>{c.next}</button>
     </nav>:null}
    </details>:null}
    {'prepared'in protectedReview&&protectedReview.prepared?<>
     {protectedReview.prepared.ownerReview?displayFingerprint(protectedReview.prepared.ownerReview.fingerprint):null}
+    {protectedOwnerReview&&protectedScope?.ownerId===state.ownerId&&protectedReview.preparationFingerprint?<section aria-label={c.owners}>
+     {displayFingerprint(protectedScope.scopeId)}
+     <label className="backup-check"><input type="checkbox" checked={ack} disabled={busy} onChange={event=>setAck(event.target.checked)}/>{c.ack}</label>
+     <button type="button" disabled={busy||!ack} onClick={()=>void run(async()=>{
+      setAck(false);
+      const approvalTarget={scopeId:protectedScope.scopeId,reviewFingerprint:protectedOwnerReview.fingerprint};
+      const value=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint??undefined,current,
+       protectedReview.prepared.acceptedContributions,approvalTarget);current();
+      setProtectedReview(value);
+     })}>{c.approve}</button>
+     {scopeApproval?.scopeId===protectedScope.scopeId?<button type="button" disabled={busy} onClick={()=>void run(async()=>{
+      current();download('genesis-template.genesis-template-approval',[JSON.stringify(scopeApproval)],'application/octet-stream');
+     })}>{c.exportApproval}</button>:null}
+    </section>:null}
     {libraryRequest?<button type="button" disabled={busy} onClick={()=>void run(async()=>{
      current();download('genesis-template.genesis-library-review',[JSON.stringify(libraryRequest)],'application/octet-stream');
     })}>{c.exportReview}</button>:null}
