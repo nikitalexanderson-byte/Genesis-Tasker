@@ -357,8 +357,11 @@ class E2eeScopeClientTest {
                 .put("priorRosterHash",hash).put("nextRosterHash",hash).put("directories",JSONArray().put(anchor)).put("auditEventIds",JSONArray())
             val review=JSONObject().put("intentId","replace-template").put("planHash",hash).put("rosterChangesHash",hash)
                 .put("templatePlans",JSONArray().put(plan))
+            fun templateBody(reference:JSONObject,title:String="Synthetic template")=JSONObject().put("kind","template")
+                .put("record",JSONObject().put("title",title).put("manifest_json",reference.toString()))
             val old=JSONObject().put("templateId",templateId).put("libraryScopeId",scope).put("revision",1).put("payloadHash",hash)
                 .put("reference",originalReference)
+                .put("bodyFingerprint",E2eeMembershipAtomicReview.templateBodyFingerprint(templateBody(originalReference)))
             val originals=JSONObject().put("templateRecords",JSONArray().put(old)).put("auditRecords",JSONArray())
             val proof=JSONObject().put("format","genesis-protected-template-rekey-proof-v1").put("templateId",templateId)
                 .put("eventId",JSONObject.NULL).put("previous",original).put("successor",replacement).put("rosterHash",hash)
@@ -366,8 +369,8 @@ class E2eeScopeClientTest {
             val uploads=JSONArray().put(JSONObject().put("scopeId",scope).put("objectId",replacement.get("objectId"))
                 .put("revision",1).put("payloadHash",hash))
             val model=E2eeSharedProduct(f.device,client,scope,f.device::requireOpen){_,body,_->body}
-            fun stage(intent:String,reference:JSONObject):JSONObject {
-                val body=JSONObject().put("kind","template").put("record",JSONObject().put("manifest_json",reference.toString()))
+            fun stage(intent:String,reference:JSONObject,title:String="Synthetic template"):JSONObject {
+                val body=templateBody(reference,title)
                 val edit=JSONObject().put("action","update").put("kind","template").put("entityId","template:$templateId")
                     .put("expectedRevision",1).put("parentId",JSONObject.NULL).put("metadata",JSONObject().put("protocol",1)).put("body",body)
                 model.stage(JSONArray().put(edit),intent,review.getString("intentId"))
@@ -375,6 +378,7 @@ class E2eeScopeClientTest {
             }
             val correct=stage("correct-update",replacementReference)
             val stale=stage("stale-update",originalReference)
+            val edited=stage("content-update",replacementReference,"Different template title")
             fun approve(operation:JSONObject):String {
                 val products=JSONArray().put(JSONObject().put("scopeId",scope).put("operation",operation))
                 return E2eeMembershipAtomicReview.templateOwnerReviewFingerprint(review,originals,JSONArray().put(proof),products,uploads){
@@ -406,6 +410,7 @@ class E2eeScopeClientTest {
                 E2eeMembershipAtomicContract.templateReplacement(JSONObject(audit.toString()).put("publication",publication))
             }
             reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){approve(stale)}
+            reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){approve(edited)}
             reject("E2EE_MANIFEST_MISMATCH"){approve(JSONObject(correct.toString()).put("payloadHash",stale.get("payloadHash")))}
             reject("E2EE_PRODUCT_PROOF_INVALID"){client.verifyServiceProof(publication)}
             val signedAudit=JSONObject(audit.toString()).put("publication",auditPublication)

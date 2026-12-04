@@ -80,7 +80,7 @@ test('template review authenticates exact predecessor revisions through the shar
   opened.push([scopeId,projectId]);
   return{index:async()=>entities,read:async entity=>{
    read.push(entity.entityId);
-   return{deleted:entity.entityId==='template:second',body:{kind:'template',record:{manifest_json:JSON.stringify(templateReference)}}};
+   return{deleted:entity.entityId==='template:second',body:{kind:'template',record:{title:'Synthetic template',manifest_json:JSON.stringify(templateReference)}}};
   },
    sourceTable:async table=>{assert.equal(table,'shared_audit_events');return source;}};
  };

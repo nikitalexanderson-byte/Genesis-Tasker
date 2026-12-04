@@ -17,7 +17,7 @@ import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
 import {encodeProtectedTemplatePayload,sealProtectedTemplateAudit,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import {membershipAtomicDigest,membershipTemplateRotationHash,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
-import {membershipTemplateOwnerReviewFingerprint} from '../app/e2ee/membership-atomic-review.ts';
+import {membershipTemplateBodyFingerprint,membershipTemplateOwnerReviewFingerprint} from '../app/e2ee/membership-atomic-review.ts';
 
 class Records {
   rows=new Map();fail=false;
@@ -399,19 +399,22 @@ test('template consent reads the exact prepared product version and requires the
   const plan={templateId,libraryScopeId:scopeId,revision:1,payloadHash:hash,priorRosterHash:hash,nextRosterHash:hash,
    directories:[{scopeId,projectId,ownerId,generation:1,directoryRevision:checkpoint.revision,checkpointHash:checkpoint.hash}],auditEventIds:[]};
   const review={intentId:'replace-template',planHash:hash,rosterChangesHash:hash,templatePlans:[plan]};
-  const originals={templateRecords:[{templateId,libraryScopeId:scopeId,revision:1,payloadHash:hash,reference:originalReference}],auditRecords:[]};
+  const templateBody=(reference,title='Synthetic template')=>({kind:'template',record:{title,manifest_json:JSON.stringify(reference)}});
+  const originals={templateRecords:[{templateId,libraryScopeId:scopeId,revision:1,payloadHash:hash,reference:originalReference,
+   bodyFingerprint:membershipTemplateBodyFingerprint(templateBody(originalReference))}],auditRecords:[]};
   const proof={format:'genesis-protected-template-rekey-proof-v1',templateId,eventId:null,previous:prior,successor:next,rosterHash:hash};
   const files=[{...proof,fingerprint:membershipAtomicDigest(proof)}];
   const uploads=[{scopeId,objectId:next.objectId,revision:1,payloadHash:hash}];
   const model=new E2eeSharedProduct({scopeId,kind:'project',device:f.device,client,assertCurrent:()=>f.device.requireOpen(),
    validateBody:(_kind,body)=>body});
-  const stage=async(intentId,reference)=>{
-   const body={kind:'template',record:{manifest_json:JSON.stringify(reference)}};
+  const stage=async(intentId,reference,title)=>{
+   const body=templateBody(reference,title);
    await model.stageForMembership([{action:'update',kind:'template',entityId,expectedRevision:1,parentId:null,metadata:{protocol:1},body}],
     review.intentId,intentId);
    return (await model.prepare(intentId))[0];
   };
   const correct=await stage('correct-update',successorReference),stale=await stage('stale-update',originalReference);
+  const edited=await stage('content-update',successorReference,'Different template title');
   const open=id=>{assert.equal(id,scopeId);return model;};
   const approve=operation=>membershipTemplateOwnerReviewFingerprint(review,originals,files,[{scopeId,operation}],uploads,open);
   const reviewFingerprint=await approve(correct);
@@ -437,6 +440,7 @@ test('template consent reads the exact prepared product version and requires the
   assert.throws(()=>validateMembershipAtomicPage({kind:'template-replacements',items:[{...audit,publication}]}),
    /E2EE_MEMBERSHIP_ATOMIC_INVALID/);
   await assert.rejects(approve(stale),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+  await assert.rejects(approve(edited),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
   await assert.rejects(approve({...correct,payloadHash:stale.payloadHash}),/E2EE_MANIFEST_MISMATCH/);
 
   await assert.rejects(client.verifyServiceProof(publication),/E2EE_PRODUCT_PROOF_INVALID/);

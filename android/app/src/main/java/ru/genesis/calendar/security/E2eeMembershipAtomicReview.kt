@@ -110,6 +110,14 @@ internal object E2eeMembershipAtomicReview {
     }
     data class TemplateOwnerReview(val fingerprint:String,val pages:JSONArray)
 
+    /** A recipient rotation may only replace the authenticated manifest reference. */
+    fun templateBodyFingerprint(body:JSONObject):String {
+        if(body.get("kind")!="template")invalid()
+        val original=JSONObject(body.toString())
+        original.getJSONObject("record").remove("manifest_json")
+        return digest(original)
+    }
+
     /** Commit to all verified rekey bytes and the complete proposed product operations. */
     fun prepareTemplateOwnerReview(reviewInput:JSONObject,originalsInput:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
         openProduct:(String)->E2eeSharedProduct):TemplateOwnerReview {
@@ -186,9 +194,11 @@ internal object E2eeMembershipAtomicReview {
                 val (proof,successor)=consume(null,original.getJSONObject("reference"),operation)
                 val verified=openProduct(library).readPreparedUpdate(operation)
                 if(verified.get("scopeId")!=library)invalid()
-                val manifest=verified.getJSONObject("body").getJSONObject("record").getString("manifest_json").toByteArray(Charsets.UTF_8)
+                val body=verified.getJSONObject("body")
+                val manifest=body.getJSONObject("record").getString("manifest_json").toByteArray(Charsets.UTF_8)
                 val actual=try{E2eeFileManifestJson.readPrivateValue(manifest)}finally{manifest.fill(0)}
-                if(!E2eeProtectedTemplateRecord.isReference(actual)||!same(actual,successor))invalid()
+                if(!E2eeProtectedTemplateRecord.isReference(actual)||!same(actual,successor)||
+                    templateBodyFingerprint(body)!=original.opt("bodyFingerprint"))invalid()
                 successorProductHash=digest(operation)
                 templateProof=proof
             }

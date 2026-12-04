@@ -124,6 +124,13 @@ export async function verifyMembershipTemplateRosters(templates:readonly Templat
   await compare(nextDirectories,template.nextRosterHash);
  }
 }
+/** A recipient rotation may only replace the authenticated manifest reference. */
+export function membershipTemplateBodyFingerprint(body:SharedRecordBody){
+ if(body.kind!=='template')invalid();
+ const record={...body.record};
+ delete record.manifest_json;
+ return membershipAtomicDigest({...body,record});
+}
 /** Read the claimed predecessor through the ordinary signed product repository. */
 export async function verifyMembershipTemplatePredecessors(
  templates:readonly TemplateRekeyPreview[],
@@ -134,7 +141,7 @@ export async function verifyMembershipTemplatePredecessors(
  const libraries=new Map<string,{
   projectId:string;records:Pick<E2eeSharedRecords,'index'|'read'|'sourceTable'>;entities:Map<string,ProductEntity>;auditByTemplate:Map<string,string[]>;
  }>();
- const templateRecords:{templateId:string;libraryScopeId:string;revision:number;payloadHash:string;reference:ReturnType<typeof protectedSharedTemplateReference>}[]=[];
+ const templateRecords:{templateId:string;libraryScopeId:string;revision:number;payloadHash:string;reference:ReturnType<typeof protectedSharedTemplateReference>;bodyFingerprint?:string}[]=[];
  for(const {templateId,libraryScopeId,revision,payloadHash,directories,auditEventIds} of templates){
   current();
   let library=libraries.get(libraryScopeId);
@@ -152,7 +159,8 @@ export async function verifyMembershipTemplatePredecessors(
   const version=await library.records.read(entity);current();
   const reference=version.deleted?null:protectedSharedTemplateReference(version.body as SharedRecordBody);
   if(!version.deleted&&(!reference||(reference.revision??1)!==revision))throw new Error('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
-  templateRecords.push({templateId,libraryScopeId,revision,payloadHash,reference});
+  templateRecords.push({templateId,libraryScopeId,revision,payloadHash,reference,
+   ...(reference?{bodyFingerprint:membershipTemplateBodyFingerprint(version.body as SharedRecordBody)}:{})});
   library.auditByTemplate.set(templateId,auditEventIds);
  }
  const auditRecords:{libraryScopeId:string;templateId:string;eventId:string;reference:ReturnType<typeof protectedTemplateReference>}[]=[];
@@ -249,7 +257,9 @@ export async function prepareMembershipTemplateOwnerReview(
    if(operation.kind!=='template'||operation.action!=='update'||operation.expectedRevision!==revision||operation.payloadHash===payloadHash)invalid();
    const replacement=consume(null,original.reference,operation);
    const verified=await openProduct(libraryScopeId).readPreparedUpdate(operation);
-   if(verified.scopeId!==libraryScopeId||!same(protectedSharedTemplateReference(verified.body as SharedRecordBody),replacement.successor))invalid();
+   const body=verified.body as SharedRecordBody;
+   if(verified.scopeId!==libraryScopeId||!same(protectedSharedTemplateReference(body),replacement.successor)||
+     membershipTemplateBodyFingerprint(body)!==original.bodyFingerprint)invalid();
    successorProductHash=membershipAtomicDigest(operation);
    templateProof=replacement.digest;
    writes.delete(entity);

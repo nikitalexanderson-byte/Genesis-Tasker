@@ -65,8 +65,10 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                         E2eeCommands.integer(plan.get("revision"),1)){"E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED"}
                     value
                 }
-                originals.add(JSONObject().put("templateId",plan.get("templateId")).put("libraryScopeId",scope)
-                    .put("revision",plan.get("revision")).put("payloadHash",plan.get("payloadHash")).put("reference",reference))
+                val original=JSONObject().put("templateId",plan.get("templateId")).put("libraryScopeId",scope)
+                    .put("revision",plan.get("revision")).put("payloadHash",plan.get("payloadHash")).put("reference",reference)
+                if(reference!=JSONObject.NULL)original.put("bodyFingerprint",E2eeMembershipAtomicReview.templateBodyFingerprint(version.getJSONObject("body")))
+                originals.add(original)
             }
             val ids=plans.map{it.getString("templateId")}.toSet()
             val found=mutableSetOf<String>()
