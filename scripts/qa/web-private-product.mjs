@@ -24,7 +24,8 @@ let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
-const sharedJourney=membershipRetryJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
+const protectedTemplatesJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
+const sharedJourney=membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
 const activityJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='activity';
@@ -255,6 +256,18 @@ try{
   const task=(await post(`shared/projects/${project.id}/tasks`,{title:'PRIVATE SHARED TASK '+canary,description:'Retained shared task body '+canary,statusId:status.id,requestId:crypto.randomUUID(),
    ...file?{attachments:[{name:'retained-private-file.txt',data:'data:text/plain;base64,'+file.toString('base64')}],imageData:'data:image/png;base64,'+image.toString('base64')}:{}})).task;
   sharedFixture={space,project,task,file,image,member,inbox};
+  if(protectedTemplatesJourney){
+   const title='PRIVATE TEMPLATE '+canary;
+   const template=await post(`shared/spaces/${space.id}/templates`,{
+    operationId:crypto.randomUUID(),title,projectId:project.id,sourceProjectId:project.id,sourceTaskId:task.id,
+    capture:{calendarMode:'profane',calendarContext:{version:2,timeZone:'Europe/Moscow',gregorianYearStart:'january'},anchorDate:'2026-01-15'},
+   });
+   const original=await context.request.get(`/api/shared/templates/${template.id}?language=ru`);
+   assert(original.ok(),'Legacy template capture must open before migration');
+   const {manifest}=(await original.json()).template;
+   assert.deepEqual(manifest.tasks.map(row=>row.title),[task.title]);
+   sharedFixture.template={id:template.id,title};
+  }
   if(activityJourney){
    const response=await context.request.get(`/api/shared/projects/${project.id}/activity?taskId=${task.id}`);
    assert(response.ok());
@@ -528,13 +541,16 @@ try{
   });
   await check('imported history survives cold unlock and leaves the current edited task intact',async()=>{
    await withRateRetry('backup cold reader',async()=>{
-    await page.goto('/?lang=ru#today');await page.reload();
+    await page.goto('/?lang=ru&affairs=personal#projects');await page.reload();
     if(localWorkJourney){
      const response=await context.request.get('/api/session'),session=await response.json();
      report.backupColdSession={status:response.status(),sameOwner:session.user?.uid===fixtureOwnerId};save();
     }
     const gate=page.locator('.private-vault-dialog');await gate.waitFor({timeout:60000});await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-    await page.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
+    // The local date can change during archive verification and rate-limit waits.
+    await page.getByRole('textbox',{name:'Поиск задач и проектов по названию или #тегу',exact:true}).fill(canary);
+    const results=page.getByRole('region',{name:'Результаты поиска дел',exact:true});
+    await results.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
    });
    await openBackups();const panel=importPanel();await panel.getByRole('button',{name:copy.history,exact:true}).click();await panel.getByRole('button',{name:report.contentBackup.backupId,exact:true}).click();
    await panel.getByRole('combobox',{name:copy.history,exact:true}).selectOption(`${selection.section}:${selection.index}:current`);assert((await panel.locator('pre').innerText()).includes(canary));
@@ -648,6 +664,22 @@ try{
     await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
    });
    await page.screenshot({path:`${output}/private-shared-task-readback.png`,fullPage:true,animations:'disabled'});
+  });
+  if(protectedTemplatesJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{
+   const {template,task}=sharedFixture;
+   const url=`/api/shared/templates/${template.id}?language=ru`;
+   const legacy=await context.request.get(url);
+   assert.equal(legacy.status(),409);
+   assert.equal((await legacy.json()).error,'E2EE_UPGRADE_REQUIRED');
+   await withRateRetry('protected template cold library',async()=>{
+    const dialog=page.getByRole('dialog',{name:'Шаблоны',exact:true});
+    if(!await dialog.isVisible())await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+    const entry=dialog.getByRole('button').filter({has:page.getByText(template.title,{exact:true})});
+    await entry.click({timeout:60000});
+    await dialog.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
+   });
+   report.protectedTemplate={id:template.id,legacyStatus:legacy.status(),coldLibraryRead:true};
+   save();
   });
   if(membershipJourney)await check('normal team role change requires explicit full owner review and survives cold readback',async()=>{
    // Phase logpoints and visible refusal surfaces observe this journey without
