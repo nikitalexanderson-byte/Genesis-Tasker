@@ -300,6 +300,8 @@ test('template rekey review can only derive recipients from the pinned device ke
   /E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  const forged={...library.scope,roles:library.scope.roles.map(role=>({...role,userId:'unexpected-user'}))};
  await assert.rejects(verifyMembershipTemplateRosters([review],directories,[forged],()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await verifyMembershipTemplateRosters([],directories,[library.scope],()=>{});
+ await assert.rejects(verifyMembershipTemplateRosters([],directories,[forged],()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  const invalidRoles={...library.scope,roles:library.scope.roles.map(role=>role.role==='owner'?{...role,role:'reader'}:role)};
  await assert.rejects(verifyMembershipTemplateRosters([review],directories,[invalidRoles],()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
 });

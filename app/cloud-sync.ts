@@ -4216,6 +4216,15 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
   const refreshed=await privateTemplateRotationPlans(stager,review,current);
   const reviewedRoles=({manifest:_manifest,...scope}:typeof rotationPlans[number])=>scope;
   if(!samePrivateJson(refreshed.map(reviewedRoles),rotationPlans.map(reviewedRoles)))throw new Error('E2EE_MEMBERSHIP_STALE');
+  // Ordinary scopes outside the template lineage still require authenticated recipient identities.
+  const {E2eeSharedTrust}=await import('./e2ee/shared-trust');current();
+  const trust=new E2eeSharedTrust(account.ownerId),rotationDirectories=new Map(directories);
+  for(const scope of refreshed){
+   if(rotationDirectories.has(scope.scopeId))continue;
+   const {directory}=await trust.open(scope.scopeId);current();
+   rotationDirectories.set(scope.scopeId,directory);
+  }
+  await verifyMembershipTemplateRosters([],rotationDirectories,refreshed,current);current();
   const {membershipTemplateRotationReviewFingerprint}=await import('./e2ee/membership-atomic-preview');current();
   rotationReview={scopes:refreshed,fingerprint:membershipTemplateRotationReviewFingerprint(review.planHash,ownerReview.fingerprint,refreshed)};
  }

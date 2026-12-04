@@ -185,6 +185,15 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             val refreshed=rotationPlans(stager,review)
             fun reviewedRoles(plans:List<JSONObject>)=JSONArray(plans.map{JSONObject(it.toString()).apply{remove("manifest")}})
             check(same(reviewedRoles(refreshed),reviewedRoles(rotations))){"E2EE_MEMBERSHIP_STALE"}
+            // Ordinary scopes outside the template lineage still require authenticated recipient identities.
+            val rotationDirectories=directories.toMutableMap()
+            val trust=E2eeSharedTrust(account)
+            for(scope in refreshed){
+                val scopeId=scope.getString("scopeId")
+                if(scopeId in rotationDirectories)continue
+                rotationDirectories[scopeId]=trust.open(scopeId).directory;current()
+            }
+            E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray(),rotationDirectories,JSONArray(refreshed),::current);current()
             val rotationFingerprint=E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,ownerReview.fingerprint,refreshed)
             JSONObject().put("scopes",JSONArray(refreshed)).put("fingerprint",rotationFingerprint)
         }else JSONObject.NULL
