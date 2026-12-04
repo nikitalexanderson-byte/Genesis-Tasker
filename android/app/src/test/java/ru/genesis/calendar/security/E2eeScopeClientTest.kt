@@ -191,6 +191,45 @@ class E2eeScopeClientTest {
         }
     }
 
+    @Test
+    fun templateRosterUsesOnlyPinnedKeysAndRemovesProjectedRevocations() {
+        val library=Fixture(kind="project",owner="roster-library")
+        val source=Fixture(kind="project",owner="roster-source")
+        val memberKeys=E2eeKeys.publicKeys(E2eeKeys.generateDeviceKeys())
+        val member=E2eeDirectory.Device("member","roster-guest","reader",memberKeys.getString("signingKey"),
+            memberKeys.getString("receivingKey"),false,JSONObject())
+        library.verified.devices[member.deviceId]=member
+        source.verified.devices.putAll(library.verified.devices)
+        val directories=mapOf(library.scope to library.verified,source.scope to source.verified)
+        val id="roster-template"
+        val prior=E2eeProtectedTemplateRecord.rosterFingerprint(id,library.verified,listOf(source.verified))
+        val after=E2eeProtectedTemplateRecord.rosterFingerprint(id,library.verified,listOf(source.verified),
+            mapOf(library.scope to setOf(member.deviceId)))
+        val template=JSONObject().put("templateId",id).put("libraryScopeId",library.scope)
+            .put("priorRosterHash",prior).put("nextRosterHash",after)
+            .put("directories",JSONArray().put(JSONObject().put("scopeId",library.scope)).put(JSONObject().put("scopeId",source.scope)))
+        val removed=JSONObject().put("deviceId",member.deviceId).put("userId",member.userId).put("role",JSONObject.NULL)
+        val scope=JSONObject().put("scopeId",library.scope).put("ownerId",library.owner).put("resourceId",library.owner)
+            .put("kind","project").put("generation",library.verified.generation)
+            .put("directoryRevision",library.verified.checkpoint.revision).put("checkpointHash",library.verified.checkpoint.hash)
+            .put("cryptoEpoch",library.verified.cryptoEpoch).put("securityEpoch",library.verified.securityEpoch)
+            .put("roles",JSONArray().put(JSONObject().put("deviceId",library.device.deviceId).put("userId",library.owner).put("role","owner")).put(removed))
+        try {
+            assertNotEquals(prior,after)
+            E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray().put(template),directories,JSONArray().put(scope)){}
+            removed.put("userId","unexpected-user")
+            assertEquals("E2EE_MEMBERSHIP_REVIEW_MISMATCH",assertThrows(IllegalStateException::class.java){
+                E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray().put(template),directories,JSONArray().put(scope)){}
+            }.message)
+        } finally {
+            for(fixture in listOf(library,source)){
+                fixture.device.vault.lock()
+                fixture.recovery.secret.fill(0)
+                fixture.root.fill(0)
+            }
+        }
+    }
+
     private class ImmutableProductFixture {
         val f=Fixture(kind="project");lateinit var page:JSONObject;var bodyGets=0;var indexReads=0
         private val transport=object:E2eeScopeTransport by f {

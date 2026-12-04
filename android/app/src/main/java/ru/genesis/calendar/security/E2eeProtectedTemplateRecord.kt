@@ -109,17 +109,21 @@ internal object E2eeProtectedTemplateRecord {
         library: E2eeDirectory.Verified,
         sources: List<E2eeDirectory.Verified>,
     ): Map<String, E2eeDirectory.Device> {
-        val projectId = lineage.getString("projectId")
-        val sourceIds = sourceIds(lineage).filter { it != projectId }.toSet()
+        val projectId=lineage.getString("projectId")
+        return recipientDevices(projectId,sourceIds(lineage).filter{it!=projectId}.toSet(),library,sources,emptyMap())
+    }
+
+    private fun recipientDevices(projectId:String,sourceIds:Set<String>,library:E2eeDirectory.Verified,
+        sources:List<E2eeDirectory.Verified>,excluded:Map<String,Set<String>>):Map<String,E2eeDirectory.Device> {
         val indexed = sources.associateBy { it.resourceId }
         check(library.kind == "project" && library.resourceId == projectId && indexed.size == sources.size &&
             indexed.keys == sourceIds && sources.all { it.kind == "project" }) {
             "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
         }
         return library.devices.toSortedMap().filter { (id, member) ->
-            !member.revoked && member.deviceId == id && sources.all { source ->
+            !member.revoked && member.deviceId == id && id !in excluded[library.scopeId].orEmpty() && sources.all { source ->
                 val peer = source.devices[id]
-                peer != null && !peer.revoked && peer.deviceId == id && peer.userId == member.userId &&
+                peer != null && !peer.revoked && peer.deviceId == id && id !in excluded[source.scopeId].orEmpty() && peer.userId == member.userId &&
                     peer.signingKey == member.signingKey && peer.receivingKey == member.receivingKey
             }
         }
@@ -236,9 +240,7 @@ internal object E2eeProtectedTemplateRecord {
             check(E2eeProductJson.same(devices, rosterDevices(recipients(lineage, library, sources)))) {
                 "E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED"
             }
-            val roster = JSONObject().put("format", "genesis-protected-template-roster-v1")
-                .put("templateId", lineage.getString("templateId")).put("scopeId", library.scopeId).put("devices", devices)
-            return E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(roster)))
+            return rosterFingerprint(lineage.getString("templateId"),library.scopeId,devices)
         }
         error("E2EE_TEMPLATE_REKEY_KEY_REUSED")
     }
@@ -247,6 +249,18 @@ internal object E2eeProtectedTemplateRecord {
         JSONObject().put("deviceId", device.deviceId).put("userId", device.userId)
             .put("signingKey", device.signingKey).put("receivingKey", device.receivingKey)
     })
+
+    private fun rosterFingerprint(templateId:String,scopeId:String,devices:JSONArray)=E2eeMembershipAtomicContract.digest(
+        JSONObject().put("format","genesis-protected-template-roster-v1").put("templateId",templateId)
+            .put("scopeId",scopeId).put("devices",devices))
+
+    fun rosterFingerprint(templateId:String,library:E2eeDirectory.Verified,sources:List<E2eeDirectory.Verified>,
+        excluded:Map<String,Set<String>> = emptyMap()):String {
+        E2eeKeys.technical(templateId)
+        check(sources.size in 1..50&&sources.none{it.resourceId==library.resourceId}){"E2EE_PROTECTED_TEMPLATE_INVALID"}
+        val devices=recipientDevices(library.resourceId,sources.map{it.resourceId}.toSet(),library,sources,excluded)
+        return rosterFingerprint(templateId,library.scopeId,rosterDevices(devices))
+    }
 
     private fun checkSuccessor(previous: E2eeEnvelope.Context, successor: E2eeEnvelope.Context) {
         val before = previous.toJson()

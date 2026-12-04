@@ -4053,9 +4053,19 @@ export async function exportCurrentPrivateAtomicOwnerApproval(fingerprint:string
 export async function prepareCurrentPrivateAtomicReview(intentId:string,productPackets:import('./e2ee/commands').SignedE2eeCommand[],createdAt:string){const {account,atomicOwnerReview,current}=await privateMembershipSession(),{prepareMembershipAtomicReview}=await import('./e2ee/membership-atomic-review-prepare');current();const value=await prepareMembershipAtomicReview(account.membershipAtomic(),atomicOwnerReview,intentId,productPackets,current,createdAt);current();return value;}
 export async function prepareCurrentPrivateTemplateMembershipReview(intentId:string){
  const {account,peers,current}=await privateMembershipSession();
- const {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors}=await import('./e2ee/membership-atomic-review');current();
- const review=await account.membershipAtomic().templatePreview(intentId);current();
- await verifyMembershipTemplateDirectories(review.templatePlans,peers);current();
+ const {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters}=await import('./e2ee/membership-atomic-review');current();
+ const stager=account.membershipAtomic(),review=await stager.templatePreview(intentId);current();
+ if(!review.templatePlans.length)return review;
+ const directories=await verifyMembershipTemplateDirectories(review.templatePlans,peers);current();
+ const scopes:import('./e2ee/membership-atomic-preview').MembershipAtomicScopePreview[]=[];
+ for(let after=0;;){
+  const page=await stager.previewPage(intentId,after,true);current();
+  if(page.planHash!==review.planHash||page.changeHash!==review.changeHash)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  for(const scope of page.scopePlans)if(directories.has(scope.scopeId))scopes.push(scope);
+  if(page.next===null)break;
+  after=page.next;
+ }
+ await verifyMembershipTemplateRosters(review.templatePlans,directories,scopes,current);
  await verifyMembershipTemplatePredecessors(review.templatePlans,async(scopeId,projectId)=>
   (await account.sharedRecords(scopeId,'project',projectId)).records,current);
  return review;

@@ -53,12 +53,13 @@ internal object E2eeMembershipAtomicReview {
         rotationShape(input.getJSONObject("packet"),header,scope);return JSONObject(input.toString())
     }
     /** Template dependencies can include projects outside the rotation plan. */
-    fun verifyTemplateDirectories(templates:JSONArray,ports:E2eeMembershipPeerPorts) {
+    fun verifyTemplateDirectories(templates:JSONArray,ports:E2eeMembershipPeerPorts):Map<String,E2eeDirectory.Verified> {
         val expected=linkedMapOf<String,JSONObject>()
         for(template in rows(templates))for(directory in rows(template.getJSONArray("directories"))){
             val prior=expected.put(directory.getString("scopeId"),directory)
             if(prior!=null&&!same(prior,directory))invalid()
         }
+        val verified=mutableMapOf<String,E2eeDirectory.Verified>()
         for((id,directory) in expected){
             ports.current()
             val target=E2eeDeviceAccessContract.target(ports.target(id));ports.current()
@@ -71,7 +72,40 @@ internal object E2eeMembershipAtomicReview {
             check(observed.checkpoint.revision==E2eeCommands.integer(directory.get("directoryRevision"),1)&&
                 observed.checkpoint.hash==directory.get("checkpointHash")&&observed.generation==E2eeCommands.integer(directory.get("generation"),1)&&
                 observed.kind=="project"&&observed.resourceId==project&&observed.state in setOf("active","retirement")){"E2EE_MEMBERSHIP_STALE"}
-            ports.remember(target,events);ports.current()
+            ports.remember(target,events);ports.current();verified[id]=observed
+        }
+        return verified
+    }
+    /** A role projection can remove a device, but cannot supply new keys. */
+    fun verifyTemplateRosters(templates:JSONArray,directories:Map<String,E2eeDirectory.Verified>,scopes:JSONArray,current:()->Unit) {
+        val excluded=mutableMapOf<String,Set<String>>()
+        for(scope in rows(scopes)){
+            val id=scope.getString("scopeId")
+            val directory=directories[id]?:continue
+            if(directory.ownerId!=scope.get("ownerId")||directory.resourceId!=scope.get("resourceId")||directory.kind!=scope.get("kind")||
+                directory.generation!=E2eeCommands.integer(scope.get("generation"),1)||directory.checkpoint.revision!=E2eeCommands.integer(scope.get("directoryRevision"),1)||
+                directory.checkpoint.hash!=scope.get("checkpointHash")||directory.cryptoEpoch!=E2eeCommands.integer(scope.get("cryptoEpoch"),1)||
+                directory.securityEpoch!=E2eeCommands.integer(scope.get("securityEpoch"),1)||id in excluded)invalid()
+            val roles=rows(scope.getJSONArray("roles"))
+            if(roles.size!=directory.devices.values.count{!it.revoked})invalid()
+            val seen=mutableSetOf<String>()
+            val revoked=mutableSetOf<String>()
+            for(role in roles){
+                val device=directory.devices[role.getString("deviceId")]?:invalid()
+                if(device.revoked||device.userId!=role.get("userId")||!seen.add(device.deviceId))invalid()
+                if(role.isNull("role"))revoked.add(device.deviceId)
+            }
+            excluded[id]=revoked
+        }
+        for(template in rows(templates)){
+            current()
+            val id=template.getString("templateId")
+            val library=directories[template.getString("libraryScopeId")]?:invalid()
+            val sources=rows(template.getJSONArray("directories")).filter{it.get("scopeId")!=library.scopeId}
+                .map{directories[it.getString("scopeId")]?:invalid()}
+            if(E2eeProtectedTemplateRecord.rosterFingerprint(id,library,sources)!=template.get("priorRosterHash")||
+                E2eeProtectedTemplateRecord.rosterFingerprint(id,library,sources,excluded)!=template.get("nextRosterHash"))invalid()
+            current()
         }
     }
     fun recipients(anchor:JSONObject,scope:JSONObject,ports:E2eeMembershipPeerPorts,request:JSONObject,retained:Boolean=false):Boolean {

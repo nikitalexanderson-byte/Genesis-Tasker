@@ -30,7 +30,18 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val review=stager.templatePreview(intentId);current()
         val templates=review.getJSONArray("templatePlans")
-        E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
+        if(templates.length()==0)return review
+        val directories=E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
+        val scopes=JSONArray()
+        var after=0
+        while(true){
+            val page=stager.previewPage(intentId,after,true);current()
+            if(page.get("planHash")!=review.get("planHash")||page.get("changeHash")!=review.get("changeHash"))invalid()
+            for(scope in rows(page.getJSONArray("scopePlans")))if(scope.getString("scopeId") in directories)scopes.put(scope)
+            if(page.isNull("next"))break
+            after=page.getInt("next")
+        }
+        E2eeMembershipAtomicReview.verifyTemplateRosters(templates,directories,scopes,::current)
         for((scope,plans) in rows(templates).groupBy{it.getString("libraryScopeId")}){
             val directory=rows(plans.first().getJSONArray("directories")).singleOrNull{it.get("scopeId")==scope}?:invalid()
             val records=E2eeSharedRecords(context,account,scope,"project",directory.getString("projectId"))

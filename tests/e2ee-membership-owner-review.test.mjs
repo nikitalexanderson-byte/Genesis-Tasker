@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
-import {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors} from '../app/e2ee/membership-atomic-review.ts';
+import {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
 import {openRoot} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope.ts';
 
@@ -71,6 +72,24 @@ test('template review authenticates exact predecessor revisions through the shar
  assert.deepEqual(read,['template:first','template:second']);
  await assert.rejects(verifyMembershipTemplatePredecessors([{...first,revision:2}],open,()=>{}),/E2EE_MEMBERSHIP_STALE/);
  assert.deepEqual(read,['template:first','template:second']);
+});
+test('template rekey review can only derive recipients from the pinned device keys and signed scope plans',async()=>{
+ const library=await membershipRuntime('library'),source=await membershipRuntime('source');
+ const sharedDevices=new Map(library.frame.devices);
+ const member=sharedDevices.get('review-member-device');
+ const sourceDirectory={...source.frame,devices:sharedDevices};
+ const nextLibrary={...library.frame,devices:new Map(sharedDevices).set(member.deviceId,{...member,revoked:true})};
+ const templateId='roster-template',libraryScopeId=library.scopeId;
+ const directories=new Map([[libraryScopeId,library.frame],[source.scopeId,sourceDirectory]]);
+ const priorRosterHash=await protectedTemplateRosterFingerprint(templateId,library.frame,[sourceDirectory]);
+ const nextRosterHash=await protectedTemplateRosterFingerprint(templateId,nextLibrary,[sourceDirectory]);
+ assert.notEqual(priorRosterHash,nextRosterHash);
+ const review={templateId,libraryScopeId,priorRosterHash,nextRosterHash,directories:[{scopeId:libraryScopeId},{scopeId:source.scopeId}]};
+ await verifyMembershipTemplateRosters([review],directories,[library.scope],()=>{});
+ await assert.rejects(verifyMembershipTemplateRosters([{...review,nextRosterHash:priorRosterHash}],directories,[library.scope],()=>{}),
+  /E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const forged={...library.scope,roles:library.scope.roles.map(role=>({...role,userId:'unexpected-user'}))};
+ await assert.rejects(verifyMembershipTemplateRosters([review],directories,[forged],()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
 });
 test('private-effect refusal and foreign ownership cannot release a new root',async()=>{
  const f=await membershipRuntime(),h=ownerModel(f,{reviewEffects:async()=>{throw new Error('E2EE_MEMBERSHIP_EFFECTS_INCOMPLETE');}}),model=h.model();await upload(model,f);

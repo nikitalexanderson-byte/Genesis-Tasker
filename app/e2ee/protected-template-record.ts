@@ -152,7 +152,8 @@ function recipientContext(context: E2eeContext, recipientId: string) {
   return { ownerId, scopeId, cryptoEpoch, keyId, recipientId };
 }
 
-function templateRecipients(bound: ProtectedTemplateLineage, library: TemplateDirectory, sources: TemplateDirectory[]) {
+function templateRecipients(bound: Pick<ProtectedTemplateLineage, 'projectId' | 'sourceProjectIds'>,
+  library: TemplateDirectory, sources: TemplateDirectory[]) {
   const expectedSources = bound.sourceProjectIds.filter(id => id !== bound.projectId);
   const indexed = new Map(sources.map(source => [source.resourceId, source]));
   if (library.kind !== 'project' || library.resourceId !== bound.projectId ||
@@ -174,6 +175,17 @@ function templateRecipients(bound: ProtectedTemplateLineage, library: TemplateDi
     recipients.push({ deviceId, userId, signingKey, receivingKey });
   }
   return recipients.sort((left, right) => left.deviceId < right.deviceId ? -1 : left.deviceId > right.deviceId ? 1 : 0);
+}
+
+function rosterFingerprint(templateId: string, scopeId: string, devices: ReturnType<typeof templateRecipients>) {
+  return payloadHash(canonicalE2eeValue({format:'genesis-protected-template-roster-v1',templateId,scopeId,devices}));
+}
+
+export function protectedTemplateRosterFingerprint(templateId: string, library: TemplateDirectory, sources: TemplateDirectory[]) {
+  assertTechnical(templateId);
+  if (!sources.length || sources.length > 50) invalid();
+  const devices=templateRecipients({projectId:library.resourceId,sourceProjectIds:sources.map(source=>source.resourceId)},library,sources);
+  return rosterFingerprint(templateId,library.scopeId,devices);
 }
 
 type SealInput = {
@@ -300,12 +312,7 @@ export async function verifyProtectedTemplateRekey(
     reused.fill(0);
   }catch(error){
     if(!(error instanceof Error)||error.message!=='E2EE_CORRUPT_ENVELOPE')throw error;
-    const fingerprint = await payloadHash(canonicalE2eeValue({
-      format: 'genesis-protected-template-roster-v1',
-      templateId: lineage.templateId,
-      scopeId: libraryDirectory.scopeId,
-      devices: expected,
-    }));
+    const fingerprint = await rosterFingerprint(lineage.templateId,libraryDirectory.scopeId,expected);
     previous.requireCurrent();
     successor.requireCurrent();
     if (!samePrivateJson(expected, templateRecipients(lineage, libraryDirectory, sourceDirectories))) {

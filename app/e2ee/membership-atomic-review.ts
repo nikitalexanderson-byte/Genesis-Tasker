@@ -15,6 +15,7 @@ import {commandBytes,verifyE2eeCommand,type SignedE2eeCommand} from './commands.
 import {sharedEntityId} from './shared-domain.ts';
 import type {ProductEntity} from './product-contract.ts';
 import type {E2eeSharedRecords} from './shared-records.ts';
+import {protectedTemplateRosterFingerprint} from './protected-template-record.ts';
 
 export type MembershipAtomicPreviewRef={index:number;after:number;count:number;pageHash:string};
 export type MembershipAtomicReview={format:'genesis-membership-atomic-review-v2';plan:MembershipAtomicPlan;previewPages:MembershipAtomicPreviewRef[];productPages:MembershipAtomicPageRef[];authorization:SignedE2eeCommand;createdAt?:string};
@@ -70,6 +71,7 @@ export async function verifyMembershipTemplateDirectories(templates:readonly Tem
   if(prior&&!same(prior,directory))invalid();
   expected.set(directory.scopeId,directory);
  }
+ const verified=new Map<string,VerifiedDirectory>();
  for(const {scopeId,projectId,ownerId,generation,directoryRevision,checkpointHash} of expected.values()){
   ports.current();
   const target=validateDeviceAccessTarget(await ports.target(scopeId));ports.current();
@@ -80,7 +82,44 @@ export async function verifyMembershipTemplateDirectories(templates:readonly Tem
   if(current.checkpoint.revision!==directoryRevision||current.checkpoint.hash!==checkpointHash||current.generation!==generation||
     current.kind!=='project'||current.resourceId!==projectId||!['active','retirement'].includes(current.state))
    throw new Error('E2EE_MEMBERSHIP_STALE');
-  await ports.remember(target,events);ports.current();
+  await ports.remember(target,events);ports.current();verified.set(scopeId,current);
+ }
+ return verified;
+}
+/** Compute both recipient sets locally. Previewed roles can remove devices
+ * from existing pinned directories but cannot supply key material. */
+export async function verifyMembershipTemplateRosters(templates:readonly TemplateRekeyPreview[],directories:ReadonlyMap<string,VerifiedDirectory>,
+ scopes:readonly MembershipAtomicScopePreview[],current:()=>void){
+ const nextDirectories=new Map(directories);
+ for(const scope of scopes){
+  const previous=directories.get(scope.scopeId);if(!previous)continue;
+  if(nextDirectories.get(scope.scopeId)!==previous||previous.ownerId!==scope.ownerId||previous.resourceId!==scope.resourceId||previous.kind!==scope.kind||
+    previous.generation!==scope.generation||previous.checkpoint.revision!==scope.directoryRevision||
+    previous.checkpoint.hash!==scope.checkpointHash||previous.cryptoEpoch!==scope.cryptoEpoch||
+    previous.securityEpoch!==scope.securityEpoch)invalid();
+  if(scope.roles.length!==[...previous.devices.values()].filter(device=>!device.revoked).length)invalid();
+  const devices=new Map(previous.devices);
+  const seen=new Set<string>();
+  for(const role of scope.roles){
+   const device=previous.devices.get(role.deviceId);
+   if(!device||device.revoked||device.userId!==role.userId||seen.has(role.deviceId))invalid();
+   seen.add(role.deviceId);
+   if(role.role===null)devices.set(role.deviceId,{...device,revoked:true});
+  }
+  nextDirectories.set(scope.scopeId,{...previous,devices});
+ }
+ for(const template of templates){
+  const compare=async(catalogue:ReadonlyMap<string,VerifiedDirectory>,expected:string)=>{
+   current();
+   const library=catalogue.get(template.libraryScopeId);if(!library)invalid();
+   const sources=template.directories.filter(row=>row.scopeId!==template.libraryScopeId).map(row=>{
+    const source=catalogue.get(row.scopeId);if(!source)invalid();return source;
+   });
+   if(await protectedTemplateRosterFingerprint(template.templateId,library,sources)!==expected)invalid();
+   current();
+  };
+  await compare(directories,template.priorRosterHash);
+  await compare(nextDirectories,template.nextRosterHash);
  }
 }
 /** Read the claimed predecessor through the ordinary signed product repository. */
