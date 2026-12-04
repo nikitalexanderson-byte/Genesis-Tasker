@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { E2EE_SUITE, importE2eeRoot, openE2eeEnvelope } from '../app/e2ee/envelope.ts';
 import { sealE2eeFile } from '../app/e2ee/files.ts';
 import { freshSecret, generateDeviceKeys, openRoot, publicDeviceKeys, sealRoot } from '../app/e2ee/keys.ts';
@@ -35,7 +37,7 @@ async function fixture() {
   const ownerEntry = await listed('owner-device', signer);
   const eligible = [ownerEntry, await listed('removed-device', removed), await listed('approved-device', approved)];
   const extra = await listed('library-only', libraryOnly);
-  const directory = (resourceId, entries) => ({ kind: 'project', resourceId, ownerId: 'owner',
+  const directory = (resourceId, entries) => ({ kind: 'project', scopeId: 'project:' + resourceId, resourceId, ownerId: 'owner',
     devices: new Map(entries.map(entry => [entry.deviceId, entry])) });
   const libraryDirectory = directory('library', [...eligible, extra]);
   const sourceDirectories = [directory('source-a', [...eligible, extra]), directory('source-b', eligible)];
@@ -108,7 +110,24 @@ test('template audit rekey preserves the event and notes for the remaining recip
   const successor = { ...signing, context: eventContext(2) };
   const replacement = await rekeyProtectedTemplateRecord(previous, successor, eventId);
   const review = { ...successor, ...reader, record: replacement };
-  await verifyProtectedTemplateRekey(previous, review, eventId);
+  const fingerprint = await verifyProtectedTemplateRekey(previous, review, eventId);
+  const devices = ['approved-device', 'owner-device'].map(id => {
+    const { deviceId, userId, signingKey, receivingKey } = libraryDirectory.devices.get(id);
+    return { deviceId, userId, signingKey, receivingKey };
+  });
+  const php = process.env.GENESIS_QA_PHP ?? 'php';
+  const serverRoot = fileURLToPath(new URL('../server/src/', import.meta.url));
+  const serverHash = execFileSync(php, ['-r', `
+    require $argv[1].'/e2ee-store.php';
+    require $argv[1].'/e2ee-template-membership.php';
+    $values=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR);
+    echo genesisE2eeTemplateRosterFingerprint($values['templateId'],$values['scopeId'],$values['devices']);
+  `, serverRoot], {
+    input: JSON.stringify({ templateId: lineage.templateId, scopeId: libraryDirectory.scopeId, devices }),
+    encoding: 'utf8',
+    timeout: 10_000,
+  });
+  assert.equal(fingerprint, serverHash);
   assert.deepEqual(await openProtectedTemplateAudit({ ...review, eventId,
     deviceId: 'approved-device', receivingKey: approved.receiving.privateKey }), details);
   await assert.rejects(openProtectedTemplateAudit({ ...review, eventId,

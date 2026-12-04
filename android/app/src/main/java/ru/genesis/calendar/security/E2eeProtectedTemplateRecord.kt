@@ -188,23 +188,35 @@ internal object E2eeProtectedTemplateRecord {
         device: E2eeScopeDevice,
         eventId: String? = null,
         requireCurrent: () -> Unit,
-    ) {
+    ): String {
         val before = openRecord(previous, lineage, revision, previousDirectory, device, eventId, requireCurrent)
         val after = openRecord(successor, lineage, revision + 1, library, device, eventId, requireCurrent)
         checkSuccessor(before.manifest.context, after.manifest.context)
         check(E2eeProductJson.same(before.content, after.content)) { "E2EE_TEMPLATE_REKEY_CONTENT_CHANGED" }
-        check(after.recipients == recipients(lineage, library, sources).keys.toList()) {
+        val expected = recipients(lineage, library, sources)
+        check(after.recipients == expected.keys.toList()) {
             "E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED"
         }
+        val devices = rosterDevices(expected)
         try {
             E2eeEnvelope.open(before.root, after.signer, after.manifest.context, after.manifest).fill(0)
         } catch (error: GeneralSecurityException) {
             if (error.message != "E2EE_CORRUPT_ENVELOPE") throw error
             requireCurrent()
-            return
+            check(E2eeProductJson.same(devices, rosterDevices(recipients(lineage, library, sources)))) {
+                "E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED"
+            }
+            val roster = JSONObject().put("format", "genesis-protected-template-roster-v1")
+                .put("templateId", lineage.getString("templateId")).put("scopeId", library.scopeId).put("devices", devices)
+            return E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(roster)))
         }
         error("E2EE_TEMPLATE_REKEY_KEY_REUSED")
     }
+
+    private fun rosterDevices(recipients: Map<String, E2eeDirectory.Device>) = JSONArray(recipients.values.map { device ->
+        JSONObject().put("deviceId", device.deviceId).put("userId", device.userId)
+            .put("signingKey", device.signingKey).put("receivingKey", device.receivingKey)
+    })
 
     private fun checkSuccessor(previous: E2eeEnvelope.Context, successor: E2eeEnvelope.Context) {
         val before = previous.toJson()

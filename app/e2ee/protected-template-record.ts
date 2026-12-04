@@ -1,4 +1,4 @@
-import { snapshotE2eeValue } from './commands.ts';
+import { canonicalE2eeValue, snapshotE2eeValue } from './commands.ts';
 import type { VerifiedDirectory } from './directory.ts';
 import { decodeE2eeBytes, encodeE2eeBytes, validateE2eeContext, validateE2eeEnvelope, importE2eeRoot,
   openE2eeEnvelope, type E2eeContext, type E2eeEnvelope } from './envelope.ts';
@@ -19,7 +19,7 @@ export type ProtectedTemplateLineage = {
   spaceId: string;
   sourceProjectIds: string[];
 };
-type TemplateDirectory = Pick<VerifiedDirectory, 'kind' | 'resourceId' | 'ownerId' | 'devices'>;
+type TemplateDirectory = Pick<VerifiedDirectory, 'kind' | 'scopeId' | 'resourceId' | 'ownerId' | 'devices'>;
 type RecipientCapsule = { deviceId: string; capsule: RootCapsule };
 export type ProtectedTemplateContent = { title: string; manifest: unknown; notices: unknown[] };
 type ProtectedTemplateRecord = {
@@ -145,7 +145,8 @@ function templateRecipients(bound: ProtectedTemplateLineage, library: TemplateDi
     });
     if (!hasEverySource) continue;
     assertTechnical(deviceId);
-    recipients.push({ deviceId, receivingKey: device.receivingKey });
+    const { userId, signingKey, receivingKey } = device;
+    recipients.push({ deviceId, userId, signingKey, receivingKey });
   }
   return recipients.sort((left, right) => left.deviceId < right.deviceId ? -1 : left.deviceId > right.deviceId ? 1 : 0);
 }
@@ -265,7 +266,8 @@ export async function verifyProtectedTemplateRekey(
   if (!samePrivateJson(validateContent(before.content), validateContent(next.content))) {
     throw new Error('E2EE_TEMPLATE_REKEY_CONTENT_CHANGED');
   }
-  const expected=templateRecipients(lineage,successor.libraryDirectory,successor.sourceDirectories);
+  const { libraryDirectory, sourceDirectories } = successor;
+  const expected = templateRecipients(lineage, libraryDirectory, sourceDirectories);
   if(after.ownerId!==successor.libraryDirectory.ownerId||!samePrivateJson(next.recipients,expected.map(row=>row.deviceId)))
     throw new Error('E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED');
   try{
@@ -273,8 +275,18 @@ export async function verifyProtectedTemplateRekey(
     reused.fill(0);
   }catch(error){
     if(!(error instanceof Error)||error.message!=='E2EE_CORRUPT_ENVELOPE')throw error;
-    previous.requireCurrent();successor.requireCurrent();
-    return;
+    const fingerprint = await payloadHash(canonicalE2eeValue({
+      format: 'genesis-protected-template-roster-v1',
+      templateId: lineage.templateId,
+      scopeId: libraryDirectory.scopeId,
+      devices: expected,
+    }));
+    previous.requireCurrent();
+    successor.requireCurrent();
+    if (!samePrivateJson(expected, templateRecipients(lineage, libraryDirectory, sourceDirectories))) {
+      throw new Error('E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED');
+    }
+    return fingerprint;
   }
   throw new Error('E2EE_TEMPLATE_REKEY_KEY_REUSED');
 }

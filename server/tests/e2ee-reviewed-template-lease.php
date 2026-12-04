@@ -131,13 +131,13 @@ try {
     genesisE2eeApplyAclRows($db,genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,['role'=>'commenter'])])['rows']);
     $remove=genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,null)])['rows'];
     $rosters=genesisE2eeTemplateMembershipRosters($db,$remove);
-    $fingerprint=static fn(array $keys):string=>hash('sha256',genesisE2eeCanonical([
+    $fingerprint=static fn(array $keys):string=>storeB64(hash('sha256',genesisE2eeCanonical([
         'format'=>'genesis-protected-template-roster-v1','templateId'=>$template,'scopeId'=>$libraryScope,
         'devices'=>[
             ['deviceId'=>'device-a','userId'=>$owner]+$public($device),
             ['deviceId'=>$recipientDevice,'userId'=>$recipient]+$public($keys),
         ],
-    ]));
+    ]),true));
     storeCheck($rosters===[$template=>$fingerprint($recipientKeys)]);
     storeCheck($rosters[$template]!==$fingerprint(storePair()));
     storeCheck(genesisE2eeTemplateRostersForResources($db,[$library],[])===$rosters);

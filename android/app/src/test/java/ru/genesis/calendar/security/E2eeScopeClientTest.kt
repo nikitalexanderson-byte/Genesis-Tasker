@@ -493,8 +493,13 @@ class E2eeScopeClientTest {
             }
             val replacement = decode(E2eeProtectedTemplateRecord.rekey(original, lineage, 1, library, context(2),
                 library, listOf(source), owner, eventId, owner::requireOpen))
-            E2eeProtectedTemplateRecord.verifyRekey(original, replacement, lineage, 1, library, library, listOf(source),
+            val reviewHash = E2eeProtectedTemplateRecord.verifyRekey(original, replacement, lineage, 1, library, library, listOf(source),
                 owner, eventId, owner::requireOpen)
+            val rosterDevice = E2eeKeys.publicKeys(owner.keys()).put("deviceId", owner.deviceId).put("userId", owner.ownerId)
+            val expectedRoster = JSONObject().put("format", "genesis-protected-template-roster-v1")
+                .put("templateId", "template-one").put("scopeId", f.scope).put("devices", JSONArray(listOf(rosterDevice)))
+            assertEquals(E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(expectedRoster))),
+                reviewHash)
             assertTrue(E2eeProductJson.same(details, E2eeProtectedTemplateRecord.open(replacement, lineage, 2, library,
                 owner, eventId, owner::requireOpen)))
             reject("E2EE_TEMPLATE_KEY_UNAVAILABLE") {

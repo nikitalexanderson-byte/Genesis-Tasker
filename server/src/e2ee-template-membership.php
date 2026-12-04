@@ -77,12 +77,18 @@ function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array 
         $recipients = $recipientQuery->fetchAll();
         $recipientQuery->closeCursor();
         if (count($recipients) > 2048) throw new GenesisResourceLimitException(413, 'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');
-        $rosters[$template['id']] = hash('sha256', genesisE2eeCanonical([
-            'format'=>'genesis-protected-template-roster-v1',
-            'templateId'=>$template['id'],
-            'scopeId'=>$template['scope_id'],
-            'devices'=>$recipients,
-        ]));
+        $rosters[$template['id']] = genesisE2eeTemplateRosterFingerprint($template['id'], $template['scope_id'], $recipients);
     }
     return $rosters;
+}
+
+function genesisE2eeTemplateRosterFingerprint(string $templateId, string $scopeId, array $devices): string
+{
+    $bytes = genesisE2eeCanonical([
+        'format'=>'genesis-protected-template-roster-v1',
+        'templateId'=>$templateId,
+        'scopeId'=>$scopeId,
+        'devices'=>$devices,
+    ]);
+    return rtrim(strtr(base64_encode(hash('sha256', $bytes, true)), '+/', '-_'), '=');
 }
