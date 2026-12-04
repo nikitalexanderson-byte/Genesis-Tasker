@@ -330,7 +330,9 @@ try {
     $scopeId=$libraryScope;
     $auditRead=['templateId'=>$template,'eventId'=>'reviewed-template-audit','after'=>1];
     storeCheck(genesisE2eeReadLocked($owner,storeCommand('template-audit-publications',$auditRead),$session)['replacements']===[]);
-    genesisE2eeAppendTemplateAuditPublication($db,$currentLibrary,$published[1]);
+    genesisMembershipAtomicPublishTemplateReplacements($db,$reviewed['libraries'],$published);
+    $live=genesisE2eeProductRow($db,$currentLibrary,'template:'.$template);
+    storeCheck((int)$live['revision']===2&&$live['payload_hash']===$stagedVersion['payloadHash']);
     $publishedRead=genesisE2eeReadLocked($owner,storeCommand('template-audit-publications',$auditRead),$session);
     storeCheck($publishedRead['replacements']===[$published[1]]&&$publishedRead['next']===null);
     storeReject(fn()=>genesisE2eeAppendTemplateAuditPublication($db,$currentLibrary,$published[1]),'E2EE_MEMBERSHIP_STALE');
@@ -340,10 +342,31 @@ try {
         storeReject(fn()=>genesisE2eeReadTemplateAuditPublications($db,$recipient,$currentLibrary,$auditRead),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
         return [];
     });
+    storeReject(fn()=>genesisE2eeApplyAclRows($db,$remove,reviewedTemplateChanges:[]),'E2EE_MEMBERSHIP_STALE');
+    storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);
+    genesisE2eeApplyAclRows($db,$remove,reviewedTemplateChanges:$reviewed['changes']);
+    foreach($currentScopes as $scopeId=>$sharedDirectory){
+        $verifiedScope=genesisMembershipAtomicPreviewScopePage($db,[$scopeId],[$scopeId=>$sharedDirectory],0)['scopePlans'][0];
+        $capsules=[];$revoked=[];$roleChanges=[];
+        foreach($verifiedScope['roles'] as $entry){
+            $id=$entry['deviceId'];
+            if($entry['role']===null){$revoked[]=$id;continue;}
+            $capsules[]=['deviceId'=>$id,'capsule'=>storeCapsule($id==='device-a'?$device:$recipientKeys)];
+            $roleChanges[]=['deviceId'=>$id,'role'=>$entry['role']];
+        }
+        $packet=storeCommand('rotate-membership',['membershipHash'=>$changeHash,'revokedDeviceIds'=>$revoked,'cryptoEpoch'=>2,
+            'securityEpoch'=>2,'keyId'=>$scopeId.':synthetic-next','capsules'=>$capsules,'roleChanges'=>$roleChanges,
+            'recoveryCapsule'=>storeCapsule($authority),'retiredManifestHash'=>$verifiedScope['manifest']['manifestHash'],
+            'retiredObjectCount'=>$verifiedScope['manifest']['objectCount']]);
+        $result=genesisE2eeExecuteLocked($owner,$packet,$session,$changeHash);
+        storeCheck($result['cryptoEpoch']===2);
+    }
+    storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===[$template=>$reviewed['changes'][$template]['after']]);
 } finally {
     $db->rollBack();
 }
 storeCheck((int)$db->query('SELECT COUNT(*) FROM e2ee_template_audit_publications')->fetchColumn()===0);
+storeCheck(genesisE2eeProductRow($db,$currentLibrary,'template:'.$template)===$templateHead);
 storeCheck(genesisE2eeRow($db,'SELECT role FROM shared_project_members WHERE project_id=? AND user_id=?',
     [$foreign,$recipient])['role']==='viewer');
 $scopeId=$foreignScope;

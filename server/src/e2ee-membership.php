@@ -87,13 +87,15 @@ function genesisE2eeMembershipScopes(PDO $db,array $prepared): array
         $lease=genesisE2eeRow($db,'SELECT lease_until FROM e2ee_migrations WHERE scope_id=?',[$id]);if($lease&&(int)$lease['lease_until']>=time())throw new DomainException('E2EE_MIGRATION_BUSY');unset($scopes[$id]);}}
     ksort($scopes,SORT_STRING);return$scopes;
 }
-/** Preview callbacks may read the proposed ACL under a savepoint which always rolls back. */
-function genesisE2eeApplyAclRows(PDO $db,array $rows,?callable $preview=null): array
+/** Preview callbacks always roll back. The atomic writer may apply a recipient
+ * change only after verifying the exact reviewed before/after fingerprints. */
+function genesisE2eeApplyAclRows(PDO $db,array $rows,?callable $preview=null,?array $reviewedTemplateChanges=null): array
 {
+    if($preview!==null&&$reviewedTemplateChanges!==null)throw new LogicException('E2EE_ACL_CONTEXT_NESTED');
     $bindings=genesisE2eeAclBindings();if(isset($bindings[$db]))throw new LogicException('E2EE_ACL_CONTEXT_NESTED');$permitted=[];
     $templateRosters=genesisE2eeTemplateMembershipRosters($db,$rows);
     foreach($rows as $row){$verb=$row['after']===null?'DELETE':($row['before']===null?'INSERT':'UPDATE');$permitted[genesisE2eeAclPermitKey($row['table'],$verb,$row['before'],$row['after'])]=true;}
-    $guarded=$preview!==null||$templateRosters!==[];
+    $guarded=$preview!==null||$reviewedTemplateChanges!==null||$templateRosters!==[];
     if($guarded){
         if(!$db->inTransaction())throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
         $db->exec('SAVEPOINT e2ee_template_membership_guard');
@@ -106,15 +108,15 @@ function genesisE2eeApplyAclRows(PDO $db,array $rows,?callable $preview=null): a
         else{$fields=array_values(array_diff(array_keys($after),$row['keys']));$db->prepare('UPDATE "'.$table.'" SET '.implode(',',array_map(static fn(string $field):string=>'"'.$field.'"=?',$fields)).' WHERE '.$row['where'])->execute([...array_map(static fn(string $field)=>$after[$field],$fields),...$row['parameters']]);}
     }
         $nextRosters=$guarded?genesisE2eeTemplateMembershipRosters($db,$rows):[];
-        if($preview!==null){
+        if($preview!==null||$reviewedTemplateChanges!==null){
             if(array_keys($templateRosters)!==array_keys($nextRosters))
                 throw new DomainException('E2EE_MEMBERSHIP_STALE');
             $changes=[];
             foreach(array_diff_assoc($templateRosters,$nextRosters) as $id=>$before)
                 $changes[$id]=['before'=>$before,'after'=>$nextRosters[$id]];
-            return $preview($changes);
-        }
-        if($templateRosters!==$nextRosters)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
+            if($preview!==null)return $preview($changes);
+            if($changes!==$reviewedTemplateChanges)throw new DomainException('E2EE_MEMBERSHIP_STALE');
+        }elseif($templateRosters!==$nextRosters)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
         $accept=true;
         return [];
     }finally{
