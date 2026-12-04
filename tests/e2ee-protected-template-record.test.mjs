@@ -115,6 +115,10 @@ test('template audit rekey preserves the event and notes for the remaining recip
   assert.equal(reference.revision, 2);
   const file = { bytes, filename: '', mediaType: 'application/json', revision: 1 };
   assert.equal(JSON.stringify(await decodeProtectedTemplatePayload(reference, file)), JSON.stringify(replacement));
+  const receivedBytes = file.bytes.slice();
+  const captured = decodeProtectedTemplatePayload(reference, { ...file, bytes: receivedBytes });
+  receivedBytes.fill(0);
+  assert.equal(JSON.stringify(await captured), JSON.stringify(replacement));
   await assert.rejects(decodeProtectedTemplatePayload({ ...reference, revision: 3 }, file), /E2EE_PROTECTED_TEMPLATE_INVALID/);
   const { revision, ...oldReference } = reference;
   assert.equal(revision, 2);

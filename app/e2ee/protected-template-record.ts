@@ -83,8 +83,8 @@ export function protectedTemplateReference(value: unknown): ProtectedTemplateRef
   invalid();
 }
 
-async function payloadHash(bytes: Uint8Array) {
-  return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array(bytes))));
+async function payloadHash(bytes: Uint8Array<ArrayBuffer>) {
+  return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 }
 
 /** The product body carries only a signed reference to the encrypted file. */
@@ -107,12 +107,19 @@ export async function decodeProtectedTemplatePayload(value: unknown, file: {
 }) {
   const reference = protectedTemplateReference(value);
   if (file.revision !== 1 || file.filename !== '' || file.mediaType !== MEDIA ||
-      file.bytes.length !== reference.size || await payloadHash(file.bytes) !== reference.sha256) invalid();
-  const record = parseLegacyMigrationJson(decoder.decode(file.bytes), 'E2EE_PROTECTED_TEMPLATE_INVALID', E2EE_MAX_FILE_BYTES);
-  exactKeys(record, ['format', 'lineage', 'capsules', 'manifest', 'chunks']);
-  const { context } = validateE2eeEnvelope(record.manifest);
-  if (context.revision !== (reference.revision ?? 1) || context.cryptoEpoch !== context.revision) invalid();
-  return record;
+      file.bytes.length !== reference.size) invalid();
+  // Hash and parse the same owned snapshot across the asynchronous digest.
+  const bytes = new Uint8Array(file.bytes);
+  try {
+    if (await payloadHash(bytes) !== reference.sha256) invalid();
+    const record = parseLegacyMigrationJson(decoder.decode(bytes), 'E2EE_PROTECTED_TEMPLATE_INVALID', E2EE_MAX_FILE_BYTES);
+    exactKeys(record, ['format', 'lineage', 'capsules', 'manifest', 'chunks']);
+    const { context } = validateE2eeEnvelope(record.manifest);
+    if (context.revision !== (reference.revision ?? 1) || context.cryptoEpoch !== context.revision) invalid();
+    return record;
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 export function validateProtectedTemplateContent(value: unknown) {

@@ -155,16 +155,23 @@ internal object E2eeProtectedTemplateRecord {
 
     fun decode(reference: JSONObject, file: E2eeScopeClient.Opened): JSONObject {
         val revision = referenceRevision(reference)
-        val hash = MessageDigest.getInstance("SHA-256").digest(file.bytes)
+        val expectedHash = reference.getString("sha256")
         check(file.revision == 1L && file.filename.isEmpty() && file.mediaType == "application/json" &&
-            file.bytes.size.toLong() == E2eeCommands.integer(reference.get("size"), 1) &&
-            E2eeEnvelope.encode(hash) == reference.getString("sha256")) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
-        val record = JSONObject(utf8(file.bytes))
-        val context = E2eeEnvelope.Envelope.fromJson(record.getJSONObject("manifest")).context.toJson()
-        check(context.getLong("revision") == revision && context.getLong("cryptoEpoch") == revision) {
-            "E2EE_PROTECTED_TEMPLATE_INVALID"
+            file.bytes.size.toLong() == E2eeCommands.integer(reference.get("size"), 1)) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
+        val bytes = file.bytes.copyOf()
+        try {
+            val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+            check(E2eeEnvelope.encode(hash) == expectedHash) { "E2EE_PROTECTED_TEMPLATE_INVALID" }
+            val record = JSONObject(utf8(bytes))
+            E2eeKeys.exact(record, setOf("format", "lineage", "capsules", "manifest", "chunks"))
+            val context = E2eeEnvelope.Envelope.fromJson(record.getJSONObject("manifest")).context.toJson()
+            check(context.getLong("revision") == revision && context.getLong("cryptoEpoch") == revision) {
+                "E2EE_PROTECTED_TEMPLATE_INVALID"
+            }
+            return record
+        } finally {
+            bytes.fill(0)
         }
-        return record
     }
 
     private fun utf8(bytes: ByteArray): String = Charsets.UTF_8.newDecoder()
