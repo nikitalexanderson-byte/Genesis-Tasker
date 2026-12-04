@@ -85,7 +85,14 @@ foreach(['head','history'] as $label){
 }
 
 $operation=['kind'=>'project-remove','projectId'=>$project,'userId'=>$recipient];
-$value=atomicPlan('atomic-template-publication',$operation);
+$scopeId=$sourceScope;
+$historyObject='product-version:'.genesisUuid();
+$historyBody=genesisE2eeExecute($owner,storePut($historyObject,0,[],'shared-project'),$session);
+$historyWrite=['action'=>'create','entityId'=>'history:'.genesisUuid(),'kind'=>'history','expectedRevision'=>0,
+    'domain'=>'shared-project','objectId'=>$historyObject,'payloadHash'=>$historyBody['payloadHash'],
+    'parentId'=>$sourceScope,'metadata'=>['protocol'=>1],'proposalId'=>null];
+$product=['intentId'=>'atomic-template-membership-history','operations'=>[$historyWrite]];
+$value=atomicPlan('atomic-template-publication',$operation,[['scopeId'=>$sourceScope]+$product]);
 storeReject(fn()=>atomicStage($value),'E2EE_TEMPLATE_REKEY_REQUIRED');
 $profile=atomicPreview($value,['templateReview'=>true]);
 storeCheck(count($profile['templatePlans'])===1&&$profile['next']===null);
@@ -132,7 +139,10 @@ foreach([...$sourcePlans,$libraryPlan] as $row){
         'retiredManifestHash'=>$row['manifest']['manifestHash'],'retiredObjectCount'=>$row['manifest']['objectCount']];
     $packets['items'][]=$scopeId===$libraryScope?$asLibraryOwner(fn()=>storeCommand('rotate-membership',$payload)):storeCommand('rotate-membership',$payload);
 }
-$commit=atomicSeal($value,$packets,[['kind'=>'template-consents','items'=>$consents],['kind'=>'template-replacements','items'=>$proofs]]);
+$scopeId=$sourceScope;
+$historyPacket=storeCommand('product-commit-bound',$product+['membershipHash'=>$value['changeHash']]);
+$commit=atomicSeal($value,$packets,[['kind'=>'product-packets','items'=>[$historyPacket]],
+    ['kind'=>'template-consents','items'=>$consents],['kind'=>'template-replacements','items'=>$proofs]]);
 $beforePublication=atomicSnapshot();
 // Simulate a storage failure at the final write, after publication and rotation.
 $db->exec("CREATE TEMP TRIGGER atomic_test_receipt_failure BEFORE UPDATE OF state ON e2ee_membership_atomic_plans
@@ -150,6 +160,8 @@ $receiptPayload=array_diff_key($commit,['authorization'=>true]);
 $receiptRead=$receiptPayload+['authorization'=>atomicAuth('membership-atomic-receipt',$receiptPayload)];
 storeCheck(genesisMembershipAtomicReceipt($owner,$receiptRead)===$receipt);
 storeCheck(genesisMembershipAtomicCommit($owner,$commit,$session)===$receipt && atomicSnapshot()===$afterPublication);
+storeCheck(genesisE2eeProductRow($db,genesisE2eeScope($owner,$sourceScope),$historyWrite['entityId'])['payload_hash']===$historyBody['payloadHash']);
+storeCheck(array_column($receipt['pages'],'kind')===['products','scopes']);
 storeCheck(genesisE2eeProductRow($db,genesisE2eeScope($libraryOwner,$libraryScope),'template:'.$templateId)['payload_hash']===$nextProduct['payloadHash']);
 storeCheck(count($db->query('SELECT revision FROM e2ee_template_audit_publications')->fetchAll())===1);
 $historyRead=['templateId'=>$templateId,'eventId'=>$eventId,'after'=>1];

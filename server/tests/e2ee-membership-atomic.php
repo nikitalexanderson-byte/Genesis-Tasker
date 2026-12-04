@@ -70,14 +70,16 @@ function atomicPrepareExternalTemplateCatalogue():array {
     return [$libraryOwner,$librarySpace,$libraryProject,$recipient,$templateId,$eventId];
 }
 function atomicAuth(string $action,array $payload):array {global $scopeId,$personal;$scopeId=$personal;return storeCommand($action,$payload);}
-function atomicPlan(string $intent,?array $op=null):array {
+function atomicPlan(string $intent,?array $op=null,array $products=[]):array {
     global $db,$owner,$member,$space;
     $op??=['kind'=>'project-grants','spaceId'=>$space,'userId'=>$member,'allProjects'=>false,'grants'=>[]];
     $db->beginTransaction();try{$snapshot=genesisMembershipOperationSnapshot($db,$owner,$space,$op);$effects=genesisMembershipOperationPlan($snapshot,$op);$fingerprint=genesisMembershipOperationFingerprint($snapshot,$op);}finally{$db->rollBack();}
     $anchors=[];foreach($effects['requiredScopes'] as $scope){$root=$scope['root'];$kind=str_starts_with($root['entityId'],'space:')?'space':'project';
         $anchors[]=['scopeId'=>$scope['scopeId'],'ownerId'=>$scope['ownerId'],'kind'=>$kind,'resourceId'=>substr($root['entityId'],strpos($root['entityId'],':')+1),
             'generation'=>$root['generation'],'directoryRevision'=>$root['directoryRevision'],'checkpointHash'=>$root['checkpointHash'],'entityId'=>$root['entityId'],'revision'=>$root['revision'],'payloadHash'=>$root['payloadHash'],'productIndexHash'=>$root['productIndexHash']];}
-    $pages=[];foreach(['operation'=>[array_diff_key($op,['grants'=>true])],'acl'=>$effects['changes'],'anchors'=>$anchors,'clear-assignments'=>$effects['clearAssignments'],'revoke-invitations'=>$effects['revokeInvitations'],'role-events'=>$effects['roleEvents']] as $kind=>$items)
+    $pages=[];foreach(['operation'=>[array_diff_key($op,['grants'=>true])],'acl'=>$effects['changes'],'anchors'=>$anchors,
+        'clear-assignments'=>$effects['clearAssignments'],'revoke-invitations'=>$effects['revokeInvitations'],
+        'role-events'=>$effects['roleEvents'],'product-operations'=>$products] as $kind=>$items)
         foreach(array_chunk($items,200) as $items)$pages[]=['kind'=>$kind,'items'=>$items];
     $refs=[];foreach($pages as $i=>$page)$refs[]=genesisMembershipAtomicPageRef($i,$page);
     $plan=genesisMembershipAtomicPlan(['format'=>'genesis-membership-atomic-plan-v2','actorId'=>$owner,'intentId'=>$intent,'spaceId'=>$space,'reviewFingerprint'=>$fingerprint,'scopeIds'=>$effects['scopeIds'],'pages'=>$refs]);
