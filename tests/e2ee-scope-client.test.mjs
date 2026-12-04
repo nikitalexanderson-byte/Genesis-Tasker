@@ -339,6 +339,7 @@ test('a project owner signs template consent and resumes the exact staged cipher
    const original=f.server.lastPut,sent=[],send=f.transport.command;
    f.transport.command=packet=>{sent.push(structuredClone(packet));return send(packet);};
    client=await f.reopen();await client.refresh();
+   assert.deepEqual(await client.prepareMembershipTemplateConsent(payload,anchor,hash),signed);
    const uploaded=await client.uploadStagedMembershipTemplateRekeyFile(payload.intentId,prepared.reference,anchor);
    assert.deepEqual(sent[0],original);
    assert.equal(uploaded.objectId,prepared.reference.objectId);
@@ -421,6 +422,7 @@ test('template consent reads the exact prepared product version and requires the
   const binding={intentId:review.intentId,planHash:hash,rosterChangesHash:hash,reviewFingerprint};
   const replacement={proof:files[0],upload:uploads[0],operation:correct};
   const publication=await client.prepareMembershipTemplatePublication(binding,replacement,plan.directories[0],reviewFingerprint);
+  assert.deepEqual(await client.prepareMembershipTemplatePublication(binding,replacement,plan.directories[0],reviewFingerprint),publication);
   const command=await verifyE2eeCommand(publication,f.keys.signing.publicKey);
   assert.equal(command.action,'membership-template-publication');
   assert.equal(command.payload.reviewFingerprint,reviewFingerprint);

@@ -635,9 +635,7 @@ export class E2eeScopeClient {
     const anchor=snapshotE2eeValue(expected);
     await this.#waitForRefresh();
     const directory=this.#membershipTemplateDirectory(anchor);
-    const packet=await this.#packet('membership-template-owner-consent',payload);
-    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
-    return packet;
+    return this.#preparedTemplatePacket('membership-template-owner-consent',payload,directory);
   }
   /** Sign the exact template or audit replacement under the library owner's directory. */
   async prepareMembershipTemplatePublication(input:unknown,replacement:unknown,expected:TemplateRekeyPreview['directories'][number],displayedFingerprint:string){
@@ -648,11 +646,44 @@ export class E2eeScopeClient {
     if(publication||upload.scopeId!==anchor.scopeId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
     await this.#waitForRefresh();
     const directory=this.#membershipTemplateDirectory(anchor);
-    const packet=await this.#packet('membership-template-publication',{
+    return this.#preparedTemplatePacket('membership-template-publication',{
       intentId,planHash,reviewFingerprint,replacementHash:membershipAtomicDigest({proof,upload}),operation,
-    });
-    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
-    return packet;
+    },directory);
+  }
+  /** A retry must reuse the signature because the packet page commits to its bytes. */
+  async #preparedTemplatePacket(action:string,payload:Record<string,WireValue>,directory:VerifiedDirectory){
+    const current=()=>{if(!this.#refreshed||this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');};
+    const binding={action,payload,ownerId:directory.ownerId,scopeId:directory.scopeId,deviceId:this.#device.deviceId,
+      expectedRevision:directory.checkpoint.revision,checkpointHash:directory.checkpoint.hash,securityEpoch:directory.securityEpoch};
+    const fingerprint=membershipAtomicDigest(binding),id='membership-template-packet:'+fingerprint;
+    const read=async()=>{
+      const saved=await this.#device.vault.read('outbox',id);
+      try{
+        current();
+        if(!saved)return null;
+        const packet=JSON.parse(decoder.decode(saved.value)) as SignedE2eeCommand;
+        const {protocol,operationId,...observed}=await verifyE2eeCommand(packet,this.#device.keys().signing.publicKey);
+        current();
+        assertTechnical(operationId);
+        if(protocol!==1||saved.serial!==1||membershipAtomicDigest(observed)!==fingerprint)throw new Error('E2EE_CORRUPT_OUTBOX');
+        return {command:snapshotE2eeValue(packet.command),signature:packet.signature};
+      }finally{saved?.value.fill(0);}
+    };
+    const saved=await read();
+    if(saved)return saved;
+    current();
+    const packet=await this.#packet(action,payload),bytes=encoder.encode(JSON.stringify(packet));
+    try {
+      current();
+      await this.#device.vault.write([{domain:'outbox',objectId:id,value:bytes,expected:null}],current);
+      current();
+      return packet;
+    }catch(error){
+      if(!(error instanceof Error)||error.message!=='E2EE_LOCAL_CONFLICT')throw error;
+      const concurrent=await read();
+      if(!concurrent)throw error;
+      return concurrent;
+    }finally{bytes.fill(0);}
   }
   #membershipTemplateDirectory(anchor:TemplateRekeyPreview['directories'][number]){
     const directory=this.#open(),own=directory.devices.get(this.#device.deviceId);

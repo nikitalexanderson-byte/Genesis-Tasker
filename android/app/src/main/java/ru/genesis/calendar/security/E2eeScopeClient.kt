@@ -626,8 +626,8 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     @Synchronized fun prepareMembershipTemplateConsent(input:JSONObject,expected:JSONObject,displayedFingerprint:String):JSONObject {
         val payload=E2eeMembershipAtomicContract.templateConsentPayload(input)
         check(payload.get("reviewFingerprint")==displayedFingerprint){"E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED"}
-        membershipTemplateDirectory(JSONObject(expected.toString()))
-        return packet("membership-template-owner-consent",payload)
+        val directory=membershipTemplateDirectory(JSONObject(expected.toString()))
+        return preparedTemplatePacket("membership-template-owner-consent",payload,directory)
     }
     /** Sign the exact template or audit replacement under the library owner's directory. */
     @Synchronized fun prepareMembershipTemplatePublication(input:JSONObject,replacement:JSONObject,expected:JSONObject,displayedFingerprint:String):JSONObject {
@@ -638,11 +638,45 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         val upload=row.getJSONObject("upload")
         val anchor=JSONObject(expected.toString())
         check(!row.has("publication")&&upload.get("scopeId")==anchor.get("scopeId")){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
-        membershipTemplateDirectory(anchor)
+        val directory=membershipTemplateDirectory(anchor)
         val replacementHash=E2eeMembershipAtomicContract.digest(JSONObject().put("proof",row.get("proof")).put("upload",upload))
         val payload=JSONObject().put("intentId",review.get("intentId")).put("planHash",review.get("planHash"))
             .put("reviewFingerprint",review.get("reviewFingerprint")).put("replacementHash",replacementHash).put("operation",row.get("operation"))
-        return packet("membership-template-publication",payload)
+        return preparedTemplatePacket("membership-template-publication",payload,directory)
+    }
+    /** A retry must reuse the signature because the packet page commits to its bytes. */
+    private fun preparedTemplatePacket(action:String,payload:JSONObject,directory:E2eeDirectory.Verified):JSONObject {
+        fun requireCurrent(){check(refreshed&&current()===directory){"E2EE_DIRECTORY_CONFLICT"}}
+        val binding=JSONObject().put("action",action).put("payload",payload).put("ownerId",directory.ownerId)
+            .put("scopeId",directory.scopeId).put("deviceId",device.deviceId).put("expectedRevision",directory.checkpoint.revision)
+            .put("checkpointHash",directory.checkpoint.hash).put("securityEpoch",directory.securityEpoch)
+        val fingerprint=E2eeMembershipAtomicContract.digest(binding)
+        val key="membership-template-packet:$fingerprint"
+        fun read():JSONObject? {
+            val saved=device.vault.read("outbox",key)
+            try{
+                requireCurrent()
+                if(saved==null)return null
+                val signed=E2eeFileManifestJson.readPrivateDocument(saved.bytes)
+                val command=E2eeCommands.verify(signed,device.keys().signing.public)
+                val observed=JSONObject(command.toString()).apply{remove("protocol");remove("operationId")}
+                requireCurrent()
+                check(saved.serial==1L&&E2eeMembershipAtomicContract.digest(observed)==fingerprint){"E2EE_CORRUPT_OUTBOX"}
+                return signed
+            }finally{saved?.bytes?.fill(0)}
+        }
+        read()?.let{return it}
+        requireCurrent()
+        val signed=packet(action,payload)
+        val bytes=signed.toString().toByteArray(Charsets.UTF_8)
+        try{
+            device.vault.write(listOf(UnlockedE2eeVault.Write("outbox",key,bytes,null)),::requireCurrent)
+            requireCurrent()
+            return signed
+        }catch(error:IllegalStateException){
+            if(error.message!="E2EE_LOCAL_CONFLICT")throw error
+            return read()?:throw error
+        }finally{bytes.fill(0)}
     }
     private fun membershipTemplateDirectory(anchor:JSONObject):E2eeDirectory.Verified {
         val directory=current()
