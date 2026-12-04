@@ -125,6 +125,54 @@ class NativePrivateProductHttpsTest {
         val fixture = request("/api/qa/identity")
         check(fixture.getBoolean("synthetic") && fixture.getString("runId") == runId)
     }
+    private suspend fun fixtureColdUnlock(auth:AuthController,owner:String,attempt:Int,secret:String="",kit:JSONObject?=null){
+        val outcome=CompletableDeferred<Exception?>()
+        val credential=NativeMigrationCredential.captureVault(owner,"controller-cold-$attempt",attempt.toLong(),secret,kit,
+            false,false,SystemClock.elapsedRealtime(),auth.privateUiOwnerGuard(owner))
+        try {
+            host.scenario.onActivity{activity->activity.setContent{
+                CompositionLocalProvider(LocalGenesisLanguage provides "en"){
+                    RecoveryCredentialActivity(credential,"GENESIS cold unlock QA","Unlock the retained private account",
+                        operation={_,held,admit->admit();auth.unlockPrivateVault(held.secret.takeIf{it.isNotEmpty()}?.let(E2eeEnvelope::encode),held.kit);admit()},
+                        finished={_,error->outcome.complete(error)})
+                }
+            }}
+            val ui=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            val pin=By.text(Pattern.compile(Pattern.quote("Use device screen lock"),Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE))
+            val credentialField=By.pkg(Pattern.compile("com\\.android\\.(settings|systemui)"))
+                .clazz(Pattern.compile(".*(EditText|PasswordTextView)"))
+            if(ui.wait(Until.findObject(credentialField),1500)==null){
+                ui.wait(Until.findObject(pin),10000)?.click()
+                ui.wait(Until.findObject(By.res("com.android.systemui:id/button_use_credential")),5000)?.click()
+            }
+            assertTrue("Observed system PIN field",ui.wait(Until.hasObject(credentialField),20000))
+            ui.dumpWindowHierarchy(File(app.getExternalFilesDir(null),"genesis-owned-unlock-prompt.xml"))
+            val args=InstrumentationRegistry.getArguments()
+            val fingerprint=java.security.MessageDigest.getInstance("SHA-256")
+                .digest(Base64.getDecoder().decode(requireNotNull(args.getString("genesisFixtureCa"))))
+                .joinToString(""){"%02X".format(it)}
+            File(app.getExternalFilesDir(null),"genesis-controller-pin-ready.json")
+                .writeText(JSONObject().put("fixture",fingerprint).put("request",attempt).toString())
+            withTimeout(120000){outcome.await()}?.let{throw it}
+        } finally {
+            credential.close()
+            host.scenario.onActivity{it.setContent{}}
+        }
+    }
+
+    private suspend fun readServerPersonalTask(scope:String,taskId:String):JSONObject=withContext(Dispatchers.IO){
+        val account=NativePrivateProducts.currentAccount(scope)
+        val remote=requireNotNull(account.client.read("workspace","personal-product-live-v1"))
+        try {
+            val tasks=JSONObject(remote.bytes.toString(Charsets.UTF_8)).getJSONObject("tasks").getJSONArray("tasks")
+            (0 until tasks.length()).map(tasks::getJSONObject).single{it.getString("id")==taskId}.getJSONObject("value")
+        } finally { remote.bytes.fill(0) }
+    }
+    private fun queueContinuation()=File(app.noBackupFilesDir,"genesis-synthetic-queue-continuation.json")
+    private fun requireQueueFixture(args:Bundle,phase:String){
+        check(BuildConfig.DEBUG&&AUTH_ORIGIN=="https://localhost:4443"&&app.packageName=="ru.genesis.calendar.qa1103.debug")
+        check(args.getString("genesisFullQaHttps")=="true"&&args.getString("genesisQueueProcessDeath")==phase)
+    }
 
     @Test fun personalAndSharedControllerMigrationRetainsNormalEditsThroughLockAndColdUnlock()=runBlocking {
         val args=InstrumentationRegistry.getArguments()
@@ -183,33 +231,7 @@ class NativePrivateProductHttpsTest {
             val material=E2eeKeys.createRecoveryKit(owner);recovery=material
             var coldAttempt=0
             suspend fun coldUnlock(){
-                val attempt=++coldAttempt;val outcome=CompletableDeferred<Exception?>()
-                val credential=NativeMigrationCredential.captureVault(owner,"controller-cold-$attempt",attempt.toLong(),E2eeEnvelope.encode(material.secret),material.kit,
-                    false,false,SystemClock.elapsedRealtime(),auth.privateUiOwnerGuard(owner))
-                host.scenario.onActivity{activity->activity.setContent{
-                    CompositionLocalProvider(LocalGenesisLanguage provides "en"){
-                        RecoveryCredentialActivity(credential,"GENESIS cold unlock QA","Unlock the retained private account",
-                            operation={_,held,admit->admit();auth.unlockPrivateVault(E2eeEnvelope.encode(held.secret),held.kit);admit()},
-                            finished={_,error->outcome.complete(error)})
-                    }
-                }}
-                val ui=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-                val pin=By.text(Pattern.compile(Pattern.quote("Use device screen lock"),Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE))
-                val credentialField = By.pkg(Pattern.compile("com\\.android\\.(settings|systemui)"))
-                    .clazz(Pattern.compile(".*(EditText|PasswordTextView)"))
-                // Without an enrolled biometric Android opens the credential field directly.
-                if (ui.wait(Until.findObject(credentialField), 1500) == null) {
-                    ui.wait(Until.findObject(pin), 10000)?.click()
-                    ui.wait(Until.findObject(By.res("com.android.systemui:id/button_use_credential")),5000)?.click()
-                }
-                assertTrue("Observed system PIN field",ui.wait(Until.hasObject(credentialField),20000))
-                ui.dumpWindowHierarchy(File(app.getExternalFilesDir(null),"genesis-owned-unlock-prompt.xml"))
-                val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(Base64.getDecoder().decode(requireNotNull(args.getString("genesisFixtureCa"))))
-                    .joinToString("") { "%02X".format(it) }
-                File(app.getExternalFilesDir(null),"genesis-controller-pin-ready.json").writeText(JSONObject().put("fixture",fingerprint).put("request",attempt).toString())
-                try{withTimeout(120000){outcome.await()}?.let{throw it}}
-                finally{credential.close();host.scenario.onActivity{it.setContent{}}}
+                fixtureColdUnlock(auth,owner,++coldAttempt,E2eeEnvelope.encode(material.secret),material.kit)
             }
             NativeMigrationUiState.show(owner,"en",false)
             val intent=requireNotNull(NativeMigrationUiState.state.value)
@@ -316,18 +338,20 @@ class NativePrivateProductHttpsTest {
             assertFalse(uiPreferences.values.first().use24)
             assertEquals("Private UI writes retain the exact legacy DataStore source",retainedUiOriginal,uiPreferences.backupRaw().toString())
             repository.saveProject(localProject.copy(title="EDITED $canary"));NativePrivateProducts.flush(accountScope)
-            suspend fun serverTask():JSONObject=withContext(Dispatchers.IO){
-                val account=NativePrivateProducts.currentAccount(accountScope)
-                val remote=requireNotNull(account.client.read("workspace","personal-product-live-v1"))
-                try {
-                    val tasks=JSONObject(remote.bytes.toString(Charsets.UTF_8)).getJSONObject("tasks").getJSONArray("tasks")
-                    (0 until tasks.length()).map(tasks::getJSONObject).single{it.getString("id")==privateTask.id}.getJSONObject("value")
-                } finally { remote.bytes.fill(0) }
-            }
-            val remoteBefore=serverTask()
+            val remoteBefore=readServerPersonalTask(accountScope,privateTask.id)
             val queued=app.repository.save(requireNotNull(app.repository.get(privateTask.id)).copy(description="Queued before cold unlock"))
             assertNotEquals(queued.description,remoteBefore.getString("description"))
             assertTrue("The normal task writer must leave an unsent local change",NativePrivateProducts.hasPendingPersonalChanges(accountScope))
+            if(args.getString("genesisQueueProcessDeath")=="seed"){
+                requireQueueFixture(args,"seed")
+                val marker=queueContinuation()
+                check(!marker.exists())
+                marker.writeText(JSONObject().put("pid",android.os.Process.myPid()).put("owner",owner)
+                    .put("deviceId",NativePrivateProducts.currentAccount(accountScope).device.deviceId)
+                    .put("taskId",queued.id).put("description",queued.description).put("revision",queued.revision)
+                    .put("remoteBefore",remoteBefore.getString("description")).toString())
+                return@runBlocking
+            }
             auth.onTrialBackground();assertFalse(NativePrivateProducts.isOpen(accountScope));auth.onTrialForeground()
             coldUnlock()
             assertEquals(privateTask.title, app.repository.get(privateTask.id)?.title)
@@ -336,7 +360,7 @@ class NativePrivateProductHttpsTest {
             assertEquals(queued.revision,restored.revision)
             NativePrivateProducts.flush(accountScope)
             assertFalse(NativePrivateProducts.hasPendingPersonalChanges(accountScope))
-            val remoteAfter=serverTask()
+            val remoteAfter=readServerPersonalTask(accountScope,queued.id)
             assertEquals(queued.id,remoteAfter.getString("id"))
             assertEquals(queued.description,remoteAfter.getString("description"))
             assertEquals("fahrenheit",uiPreferences.values.first().weatherTemperatureUnit)
@@ -401,6 +425,45 @@ class NativePrivateProductHttpsTest {
         } finally {
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
             controller?.onTrialBackground();recovery?.secret?.fill(0);HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    @Test fun queuedTaskResumesInAnotherAndroidProcess() = runBlocking {
+        val args=InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("genesisQueueProcessDeath")=="resume")
+        requireQueueFixture(args,"resume")
+        val previous=installFixtureTrust(args)
+        val marker=queueContinuation()
+        var auth:AuthController?=null
+        try {
+            val snapshot=JSONObject(marker.readText())
+            assertNotEquals("A new Android process must open the original queue",snapshot.getInt("pid"),android.os.Process.myPid())
+            val owner=signInFixtureAccount()
+            assertEquals(snapshot.getString("owner"),owner)
+            val scope=CloudAccountSnapshot.scopeFor(owner)
+            val controller=AuthController.get(app)
+            auth=controller
+            controller.onTrialForeground()
+            controller.checkSession()
+            withTimeout(120000){controller.state.first{it.user?.uid==owner&&it.user?.privateVault==true&&!it.busy&&!it.requiresSignIn}}
+            assertEquals(scope,app.workspaceScope)
+            assertFalse(NativePrivateProducts.isOpen(scope))
+            fixtureColdUnlock(controller,owner,2)
+            assertEquals(snapshot.getString("deviceId"),NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val taskId=snapshot.getString("taskId")
+            val task=requireNotNull(app.repository.get(taskId))
+            assertEquals(snapshot.getString("description"),task.description)
+            assertEquals(snapshot.getLong("revision"),task.revision.toLong())
+            assertEquals(snapshot.getString("remoteBefore"),readServerPersonalTask(scope,taskId).getString("description"))
+            NativePrivateProducts.flush(scope)
+            assertFalse(NativePrivateProducts.hasPendingPersonalChanges(scope))
+            val remote=readServerPersonalTask(scope,taskId)
+            assertEquals(taskId,remote.getString("id"))
+            assertEquals(task.description,remote.getString("description"))
+        } finally {
+            auth?.onTrialBackground()
+            if(marker.isFile)check(marker.delete())
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
     }
 
