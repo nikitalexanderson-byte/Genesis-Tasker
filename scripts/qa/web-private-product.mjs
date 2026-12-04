@@ -547,10 +547,9 @@ try{
      report.backupColdSession={status:response.status(),sameOwner:session.user?.uid===fixtureOwnerId};save();
     }
     const gate=page.locator('.private-vault-dialog');await gate.waitFor({timeout:60000});await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-    // The local date can change during archive verification and rate-limit waits.
-    await page.getByRole('textbox',{name:'Поиск задач и проектов по названию или #тегу',exact:true}).fill(canary);
-    const results=page.getByRole('region',{name:'Результаты поиска дел',exact:true});
-    await results.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
+    // The fixture task has no project. Its personal inbox lists tasks across dates.
+    const inbox=page.getByRole('region',{name:'Хаос-бокс (личный)',exact:true});
+    await inbox.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true,pressed:true}).waitFor({timeout:60000});
    });
    await openBackups();const panel=importPanel();await panel.getByRole('button',{name:copy.history,exact:true}).click();await panel.getByRole('button',{name:report.contentBackup.backupId,exact:true}).click();
    await panel.getByRole('combobox',{name:copy.history,exact:true}).selectOption(`${selection.section}:${selection.index}:current`);assert((await panel.locator('pre').innerText()).includes(canary));
