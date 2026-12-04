@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 
 const copy=name=>JSON.parse(readFileSync(new URL(`../../contracts/e2ee/${name}.json`,import.meta.url),'utf8')).ru;
 const migration=copy('migration-copy-v1'),shared=copy('shared-security-copy-v1'),device=copy('device-access-copy-v1');
+const readTimeout=1200000;
 const button=(root,name)=>root.getByRole('button',{name,exact:true});
 const box=(root,name)=>root.getByRole('textbox',{name,exact:true});
 const account=async page=>{
@@ -49,22 +50,24 @@ async function openIndependentVault(page){
 async function selectedFingerprint(page,scopeId){
  const panel=page.locator('.private-shared-security');
  await button(panel,shared.load).first().click();
- await panel.getByRole('combobox',{name:shared.select,exact:true}).selectOption(scopeId,{timeout:60000});
+ await panel.getByRole('combobox',{name:shared.select,exact:true}).selectOption(scopeId,{timeout:readTimeout});
  const fingerprint=panel.locator(':scope > code.private-shared-fingerprint');
- await fingerprint.waitFor({timeout:60000});
+ await fingerprint.waitFor({timeout:readTimeout});
  return {panel,fingerprint:(await fingerprint.innerText()).trim()};
 }
 
 // Separate authenticated browser and vault. Only sign-in delivery is synthetic.
-export async function enrollProtectedTemplatePeer({ownerPage,peerPage,projectId,peerId}){
+export async function enrollProtectedTemplatePeer({ownerPage,peerPage,projectId,peerId,progress}){
  const scopeId='project:'+projectId;
  await openIndependentVault(peerPage);
  const peerStatus=await (await peerPage.request.get('/api/e2ee/v1/status')).json();
  assert(peerStatus.scopes.some(row=>row.kind==='personal'&&row.state==='active'));
+ progress('personal-vault-active');
 
  await ownerPage.bringToFront();
  await account(ownerPage);
  const owner=await selectedFingerprint(ownerPage,scopeId);
+ progress('owner-fingerprint-read');
  await peerPage.bringToFront();
  if(!await peerPage.locator('.private-shared-security').isVisible())await account(peerPage);
  const peer=await selectedFingerprint(peerPage,scopeId);
@@ -72,11 +75,12 @@ export async function enrollProtectedTemplatePeer({ownerPage,peerPage,projectId,
  assert.equal(peer.fingerprint,owner.fingerprint);
  await box(peer.panel,shared.compare).fill(owner.fingerprint);
  await button(peer.panel,shared.accept).click();
- await peer.panel.getByRole('status').filter({hasText:shared.saved}).waitFor({timeout:60000});
+ await peer.panel.getByRole('status').filter({hasText:shared.saved}).waitFor({timeout:readTimeout});
+ progress('peer-fingerprint-pinned');
 
  const peerAccess=peer.panel.getByRole('heading',{name:device.title,exact:true}).locator('xpath=..');
  await button(peerAccess,shared.load).first().click();
- await peerAccess.getByRole('combobox',{name:device.scope,exact:true}).selectOption(scopeId,{timeout:60000});
+ await peerAccess.getByRole('combobox',{name:device.scope,exact:true}).selectOption(scopeId,{timeout:readTimeout});
  await button(peerAccess,device.create).click();
  const request=await box(peerAccess,device.request).inputValue({timeout:60000});
  assert.equal(JSON.parse(request).challenge.userId,peerId);

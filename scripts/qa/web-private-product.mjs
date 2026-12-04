@@ -702,7 +702,8 @@ try{
     const session=await (await peer.request.get('/api/session')).json();
     assert.equal(session.user.uid,member.uid);
     const peerPage=await peer.newPage();
-    const guestDeviceId=await enrollProtectedTemplatePeer({ownerPage:page,peerPage,projectId:project.id,peerId:member.uid});
+    const progress=step=>{(report.protectedEnrollmentSteps??=[]).push(step);save();};
+    const guestDeviceId=await enrollProtectedTemplatePeer({ownerPage:page,peerPage,projectId:project.id,peerId:member.uid,progress});
     const peerDirectory=()=>peer.request.post('/api/e2ee/v1/directory',{
      headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{scopeId},
     });
