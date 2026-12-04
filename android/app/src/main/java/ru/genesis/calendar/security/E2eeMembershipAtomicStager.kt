@@ -78,8 +78,9 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
     }
     suspend fun previewPage(intent:String,after:Int=0,includeTemplateChanges:Boolean=false):JSONObject=
         preview(intent,after,if(includeTemplateChanges)"scope-plans" else null)
-    suspend fun templatePreviewPage(intent:String,after:Int=0):JSONObject=preview(intent,after,true)
-    private suspend fun preview(intent:String,after:Int,mode:Any?):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
+    suspend fun templatePreviewPage(intent:String,after:Int=0,rosterChangesHash:String?=null):JSONObject=
+        preview(intent,after,true,rosterChangesHash)
+    private suspend fun preview(intent:String,after:Int,mode:Any?,rosterChangesHash:String?=null):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
         val templateReview=mode==true
         val limit=if(templateReview)10000 else 5001
         check(after in 0..limit){"E2EE_MEMBERSHIP_ATOMIC_INVALID"}
@@ -90,14 +91,41 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
         staging(intent,hash)
         val anchors=anchors(state,plan)
         if(after==0)stagePlanLocked(intent)
+        previewPageLocked(plan,hash,anchors,after,mode,rosterChangesHash)
+    }}
+    private fun previewPageLocked(plan:JSONObject,hash:String,anchors:Map<String,JSONObject>,
+        after:Int,mode:Any?,rosterChangesHash:String?):JSONObject {
+        val intent=plan.getString("intentId")
+        staging(intent,hash)
         val payload=JSONObject().put("intentId",intent).put("planHash",hash).put("after",after)
         if(mode!=null)payload.put("templateReview",mode)
+        if(rosterChangesHash!=null)payload.put("rosterChangesHash",rosterChangesHash)
         val authorization=request("membership-atomic-preview",payload)
         staging(intent,hash)
         val response=transport.membershipAtomicPreview(payload.put("authorization",authorization))
         current()
-        if(templateReview)E2eeMembershipAtomicPreview.templatePage(response,plan,hash,after,anchors)
+        return if(mode==true)E2eeMembershipAtomicPreview.templatePage(response,plan,hash,after,anchors,rosterChangesHash)
         else E2eeMembershipAtomicPreview.page(response,plan,hash,after,anchors)
+    }
+    suspend fun templatePreview(intent:String):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
+        val state=load(intent).value
+        val hash=state.getString("planHash")
+        val plan=state.getJSONObject("plan")
+        staging(intent,hash)
+        val anchors=anchors(state,plan)
+        stagePlanLocked(intent)
+        var page=previewPageLocked(plan,hash,anchors,0,true,null)
+        val rosterChangesHash=page.getString("rosterChangesHash")
+        val templates=JSONArray()
+        while(true){
+            val rows=page.getJSONArray("templatePlans")
+            for(index in 0 until rows.length())templates.put(rows.getJSONObject(index))
+            if(page.isNull("next"))break
+            page=previewPageLocked(plan,hash,anchors,page.getInt("next"),true,rosterChangesHash)
+        }
+        E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(templates,rosterChangesHash)
+        JSONObject().put("intentId",intent).put("planHash",hash).put("changeHash",page.getString("changeHash"))
+            .put("rosterChangesHash",rosterChangesHash).put("templatePlans",templates)
     }}
     private fun stagePlanLocked(intent:String):JSONObject {
         val state=load(intent).value;val hash=state.getString("planHash");staging(intent,hash);val plan=state.getJSONObject("plan");val refs=plan.getJSONArray("pages")

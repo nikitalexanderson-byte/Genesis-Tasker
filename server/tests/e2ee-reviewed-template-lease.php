@@ -162,7 +162,13 @@ try {
         storeCheck($directory['ownerId']===$state['owner_id'] && $directory['checkpointHash']===$state['checkpoint_hash'] &&
             $directory['directoryRevision']===(int)$state['directory_revision']);
     }
-    storeCheck(genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1)===['templatePlans'=>[],'next'=>null]);
+    $changesHash=genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-roster-changes-v1','changes'=>[
+        ['templateId'=>$template,'priorRosterHash'=>$plans[0]['priorRosterHash'],'nextRosterHash'=>$plans[0]['nextRosterHash']],
+    ]]);
+    storeCheck($plan['rosterChangesHash']===$changesHash);
+    storeCheck(genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1,$changesHash)
+        ===['rosterChangesHash'=>$changesHash,'templatePlans'=>[],'next'=>null]);
+    storeReject(fn()=>genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1,storeB64(random_bytes(32))),'E2EE_MEMBERSHIP_STALE');
     storeReject(fn()=>genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,2),'E2EE_MEMBERSHIP_ATOMIC_INVALID');
     $scopePreview=genesisE2eeApplyAclRows($db,$remove,static fn()=>genesisMembershipAtomicPreviewScopePage(
         $db,[$foreignScope],$currentScopes,0));

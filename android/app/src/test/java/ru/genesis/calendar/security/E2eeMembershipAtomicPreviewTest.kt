@@ -39,14 +39,25 @@ class E2eeMembershipAtomicPreviewTest {
                 .put(E2eeMembershipAtomicContract.pageRef(1,
                     JSONObject().put("kind", "anchors").put("items", JSONArray().put(anchor)))))
         val planHash = E2eeMembershipAtomicContract.digest(plan)
+        val changes = JSONArray().put(JSONObject().put("templateId", "stage-template")
+            .put("priorRosterHash", hash).put("nextRosterHash", alternateHash))
+        val rosterChangesHash = E2eeMembershipAtomicContract.digest(JSONObject()
+            .put("format", "genesis-membership-template-roster-changes-v1").put("changes", changes))
+        assertEquals("kb_oLqfmqPaa-J6yw3Mr5kDb-CldOEebwBy0Yekog5E", rosterChangesHash)
         val request = JSONObject().put("intentId", "stage-intent").put("planHash", planHash)
-            .put("after", 2).put("templateReview", true)
+            .put("after", 2).put("templateReview", true).put("rosterChangesHash", rosterChangesHash)
         assertEquals(true, E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", request).get("templateReview"))
         val invalidRequest = JSONObject(request.toString()).put("templateReview", false)
+            .apply { remove("rosterChangesHash") }
+        assertThrows(IllegalArgumentException::class.java) {
+            E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", JSONObject(request.toString())
+                .apply { remove("rosterChangesHash") })
+        }
         assertThrows(IllegalStateException::class.java) {
             E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", invalidRequest)
         }
         val scopeRequest = JSONObject(request.toString()).put("templateReview", "scope-plans")
+            .apply { remove("rosterChangesHash") }
         assertEquals("scope-plans", E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", scopeRequest).get("templateReview"))
         scopeRequest.put("after", 5002)
         assertThrows(IllegalStateException::class.java) {
@@ -59,10 +70,18 @@ class E2eeMembershipAtomicPreviewTest {
             .put("nextRosterHash", alternateHash).put("directories", JSONArray().put(directory).put(source))
         val page = JSONObject().put("intentId", "stage-intent").put("planHash", planHash)
             .put("changeHash", E2eeMembershipAtomicContract.changeHash(plan))
+            .put("rosterChangesHash", rosterChangesHash)
             .put("templatePlans", JSONArray().put(row)).put("next", 3)
         val anchors = mapOf("project:stage-project" to anchor)
-        val checked = E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 2, anchors)
+        val checked = E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 2, anchors, rosterChangesHash)
         assertEquals(3, checked.getInt("next"))
+        E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(checked.getJSONArray("templatePlans"), rosterChangesHash)
+        assertThrows(IllegalStateException::class.java) {
+            E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(JSONArray(), rosterChangesHash)
+        }
+        assertThrows(IllegalStateException::class.java) {
+            E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 2, anchors, hash)
+        }
         assertThrows(IllegalStateException::class.java) {
             E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 1, anchors)
         }

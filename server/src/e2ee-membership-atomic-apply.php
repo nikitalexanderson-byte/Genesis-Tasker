@@ -67,11 +67,17 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
 {
     $hasTemplateMode=array_key_exists('templateReview',$input);
     $templateReview=$input['templateReview']??null;
-    genesisE2eeExactFields($input,['intentId','planHash','after','authorization',...($hasTemplateMode?['templateReview']:[])]);
-    $intent=genesisE2eeIdentifier($input['intentId']);$hash=$input['planHash'];genesisE2eeDecode($hash,32);$after=genesisMembershipAtomicInteger($input['after']);
+    $after=genesisMembershipAtomicInteger($input['after']??null);
+    $continuingTemplates=$templateReview===true&&$after>0;
+    genesisE2eeExactFields($input,['intentId','planHash','after','authorization',...($hasTemplateMode?['templateReview']:[]),
+        ...($continuingTemplates?['rosterChangesHash']:[])]);
+    $intent=genesisE2eeIdentifier($input['intentId']);$hash=$input['planHash'];genesisE2eeDecode($hash,32);
     if($after>($templateReview===true?10000:5001)||$hasTemplateMode&&!in_array($templateReview,[true,'scope-plans'],true))
         throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    $rosterChangesHash=$continuingTemplates?$input['rosterChangesHash']:null;
+    if($continuingTemplates)genesisE2eeDecode($rosterChangesHash,32);
     $payload=['intentId'=>$intent,'planHash'=>$hash,'after'=>$after]+($hasTemplateMode?['templateReview'=>$templateReview]:[]);
+    if($continuingTemplates)$payload['rosterChangesHash']=$rosterChangesHash;
     $db=genesisDb();genesisBeginWriteTransaction($db);
     try{
         $authorized=genesisMembershipAtomicAuthorization($db,$actor,$input['authorization'],'membership-atomic-preview',$payload);
@@ -80,7 +86,7 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
         if($templateReview!==true&&$after>count($plan['scopeIds']))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
         $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);
         $header=['intentId'=>$intent,'planHash'=>$hash,'changeHash'=>genesisMembershipAtomicChangeHash($plan)];
-        if($templateReview===true)return $header+genesisMembershipAtomicPreviewTemplates($db,$actor,$prepared['aclRows'],$after);
+        if($templateReview===true)return $header+genesisMembershipAtomicPreviewTemplates($db,$actor,$prepared['aclRows'],$after,$rosterChangesHash);
         $scopePage=static fn()=>genesisMembershipAtomicPreviewScopePage($db,$plan['scopeIds'],$prepared['scopes'],$after);
         if($templateReview==='scope-plans')return $header+genesisE2eeApplyAclRows($db,$prepared['aclRows'],$scopePage);
         genesisE2eeApplyAclRows($db,$prepared['aclRows']);
@@ -109,9 +115,13 @@ function genesisMembershipAtomicPreviewScopePage(PDO $db,array $scopeIds,array $
 /** Template dependencies can require consent from owners outside the normal
  * rotation set. Expose technical coordinates only for sources the caller can
  * already read, after the simulated ACL has been rolled back. */
-function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $aclRows,int $after):array
+function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $aclRows,int $after,?string $expectedRosterChangesHash=null):array
 {
     $changes=genesisE2eeApplyAclRows($db,$aclRows,static fn(array $changes)=>$changes);
+    $rosterChanges=[];
+    foreach($changes as $id=>$rosters)$rosterChanges[]=['templateId'=>(string)$id,'priorRosterHash'=>$rosters['before'],'nextRosterHash'=>$rosters['after']];
+    $rosterChangesHash=genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-roster-changes-v1','changes'=>$rosterChanges]);
+    if($expectedRosterChangesHash!==null&&!hash_equals($expectedRosterChangesHash,$rosterChangesHash))throw new DomainException('E2EE_MEMBERSHIP_STALE');
     if($after>count($changes))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
     $plans=[];
     foreach(array_slice($changes,$after,50,true) as $templateId=>$rosters){
@@ -141,7 +151,7 @@ function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $ac
         }
     }
     $next=$after+count($plans);
-    return ['templatePlans'=>$plans,'next'=>$next<count($changes)?$next:null];
+    return ['rosterChangesHash'=>$rosterChangesHash,'templatePlans'=>$plans,'next'=>$next<count($changes)?$next:null];
 }
 
 function genesisMembershipAtomicPacket(PDO $db,array $scope,array $packet,string $action,string $changeHash):array

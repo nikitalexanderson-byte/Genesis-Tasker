@@ -2,7 +2,8 @@ import {commandBytes,type SignedE2eeCommand,type WireValue} from './commands.ts'
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
-import {validateMembershipAtomicPreviewPage,validateMembershipTemplatePreviewPage} from './membership-atomic-preview.ts';
+import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,validateMembershipTemplatePreviewPage,
+ type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState as State,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
@@ -92,18 +93,39 @@ export class MembershipAtomicStager{
   const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
   return validateMembershipAtomicPreviewPage(response,state.plan,state.planHash,after,anchors);
  });}
- templatePreviewPage(intentId:string,after=0){
+ async #templatePreviewPage(state:State,anchors:ReadonlyMap<string,MembershipAtomicAnchor>,after:number,rosterChangesHash?:string){
+  const {plan,planHash}=state;
+  const payload={intentId:plan.intentId,planHash,after,templateReview:true as const,
+   ...(rosterChangesHash===undefined?{}:{rosterChangesHash})};
+  await this.#staging(plan.intentId,planHash);
+  const authorization=await this.#request('membership-atomic-preview',payload);await this.#staging(plan.intentId,planHash);
+  const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
+  return validateMembershipTemplatePreviewPage(response,plan,planHash,after,anchors,rosterChangesHash);
+ }
+ templatePreviewPage(intentId:string,after=0,rosterChangesHash?:string){
   if(!Number.isSafeInteger(after)||after<0||after>10000)throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');
   return this.#run(async()=>{
    const {state}=await this.#load(intentId);await this.#staging(intentId,state.planHash);
    const anchors=await this.#anchors(state);
    if(after===0)await this.#stagePlan(intentId);
-   const payload={intentId,planHash:state.planHash,after,templateReview:true as const};
-   const authorization=await this.#request('membership-atomic-preview',payload);await this.#staging(intentId,state.planHash);
-   const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
-   return validateMembershipTemplatePreviewPage(response,state.plan,state.planHash,after,anchors);
+   return this.#templatePreviewPage(state,anchors,after,rosterChangesHash);
   });
  }
+ templatePreview(intentId:string){return this.#run(async()=>{
+  const {state}=await this.#load(intentId);
+  await this.#staging(intentId,state.planHash);
+  const anchors=await this.#anchors(state);
+  await this.#stagePlan(intentId);
+  let page=await this.#templatePreviewPage(state,anchors,0);
+  const {rosterChangesHash}=page;
+  const templatePlans:TemplateRekeyPreview[]=[...page.templatePlans];
+  while(page.next!==null){
+   page=await this.#templatePreviewPage(state,anchors,page.next,rosterChangesHash);
+   templatePlans.push(...page.templatePlans);
+  }
+  requireCompleteTemplateRosterChanges(templatePlans,rosterChangesHash);
+  return {intentId,planHash:state.planHash,changeHash:page.changeHash,rosterChangesHash,templatePlans};
+ });}
  async #stagePlan(intentId:string){
   const {state}=await this.#load(intentId);if(state.cancelRequested)throw new Error('E2EE_MEMBERSHIP_CANCELLED');if(!state.ready)throw new Error('E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED');
   // Verify every local page before the first external request. Large pages are

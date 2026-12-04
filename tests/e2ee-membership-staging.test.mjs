@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {generateKeyPairSync,sign,verify} from 'node:crypto';
 import {MembershipAtomicStager} from '../app/e2ee/membership-atomic-stager.ts';
-import {membershipAtomicChangeHash,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload} from '../app/e2ee/membership-atomic-contract.ts';
+import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId} from '../app/e2ee/membership-atomic-local.ts';
 import {commandBytes} from '../app/e2ee/commands.ts';
 
@@ -46,12 +46,18 @@ function harness(){
 test('template preview signs its mode and cursor, retries the original and validates catalogue coordinates',async()=>{
  const h=harness(),{plan,pages}=fixture(),model=h.model();
  const planHash=membershipAtomicPlanHash(plan),changeHash=membershipAtomicChangeHash(plan);
- const hash='A'.repeat(43),alternateHash='AQ'+'A'.repeat(41);
+ const hash='A'.repeat(43),alternateHash=Buffer.alloc(32,1).toString('base64url');
  const directory={projectId:'stage-project',scopeId:'project:stage-project',ownerId,generation:1,directoryRevision:1,checkpointHash:hash};
  const row={templateId:'stage-template',libraryScopeId:directory.scopeId,revision:2,payloadHash:hash,priorRosterHash:hash,
   nextRosterHash:alternateHash,directories:[directory,{...directory,projectId:'stage-source',scopeId:'project:stage-source',ownerId:'another-owner'}]};
- const response=(templatePlans,next)=>({intentId,planHash,changeHash,templatePlans,next});
- h.preview(({after})=>after===0?response([row],1):response([{...row,templateId:'stage-template-2'}],null));
+ const second={...row,templateId:'stage-template-2'};
+ const changes=[row,second].map(({templateId,priorRosterHash,nextRosterHash})=>({templateId,priorRosterHash,nextRosterHash}));
+ assert.equal(membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes:changes.slice(0,1)}),
+  'kb_oLqfmqPaa-J6yw3Mr5kDb-CldOEebwBy0Yekog5E');
+ const rosterChangesHash=membershipAtomicDigest({format:'genesis-membership-template-roster-changes-v1',changes});
+ const response=(templatePlans,next)=>({intentId,planHash,changeHash,rosterChangesHash,templatePlans,next});
+ const respond=({after})=>after===0?response([row],1):response([second],null);
+ h.preview(respond);
  await model.create(plan,pages);
  h.drop(action=>action==='membership-atomic-preview');
  await assert.rejects(model.templatePreviewPage(intentId),/SYNTHETIC_LOST_ACK/);
@@ -59,9 +65,15 @@ test('template preview signs its mode and cursor, retries the original and valid
  const previews=h.calls.filter(call=>call.action==='membership-atomic-preview');
  assert.deepEqual(previews[0],previews[1]);
  assert.deepEqual(previews[0].input.authorization.command.payload,{intentId,planHash,after:0,templateReview:true});
- assert.equal((await h.model().templatePreviewPage(intentId,1)).next,null);
+ assert.equal((await h.model().templatePreviewPage(intentId,1,rosterChangesHash)).next,null);
+ assert.deepEqual(h.calls.at(-1).input.authorization.command.payload,{intentId,planHash,after:1,templateReview:true,rosterChangesHash});
+ assert.deepEqual(await h.model().templatePreview(intentId),{intentId,planHash,changeHash,rosterChangesHash,templatePlans:[row,second]});
+ h.preview(({after})=>after===0?response([row],1):response([],null));
+ await assert.rejects(h.model().templatePreview(intentId),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ h.preview(({after})=>after===0?response([row],1):{...response([second],null),rosterChangesHash:hash});
+ await assert.rejects(h.model().templatePreview(intentId),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(()=>response([],null));
- assert.deepEqual(await h.model().templatePreviewPage(intentId,2),response([],null));
+ assert.deepEqual(await h.model().templatePreviewPage(intentId,2,rosterChangesHash),response([],null));
  assert.throws(()=>membershipAtomicStagingPayload('membership-atomic-preview',{intentId,planHash,after:5002}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
  assert.throws(()=>membershipAtomicStagingPayload('membership-atomic-preview',{intentId,planHash,after:0,templateReview:false}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
  assert.throws(()=>membershipAtomicStagingPayload('membership-atomic-preview',{intentId,planHash,after:5002,templateReview:'scope-plans'}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);

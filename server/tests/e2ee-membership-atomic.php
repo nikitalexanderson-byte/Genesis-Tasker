@@ -120,13 +120,20 @@ $invalid=atomicPlan('atomic-late-rotation-invalid');$preview=atomicStage($invali
 storeCheck(count($preview['scopePlans'])===3&&$preview['next']===null);storeCheck(atomicSnapshot()===$baseline);
 $payload=['intentId'=>$invalid['plan']['intentId'],'planHash'=>$invalid['planHash'],'after'=>0,'templateReview'=>true];
 $templatePreview=genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]);
+$emptyRosterHash=genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-roster-changes-v1','changes'=>[]]);
+storeCheck(genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-roster-changes-v1','changes'=>[
+    ['templateId'=>'stage-template','priorRosterHash'=>storeB64(str_repeat(chr(0),32)),'nextRosterHash'=>storeB64(str_repeat(chr(1),32))],
+]])==='kb_oLqfmqPaa-J6yw3Mr5kDb-CldOEebwBy0Yekog5E');
 storeCheck($templatePreview===['intentId'=>$payload['intentId'],'planHash'=>$payload['planHash'],
-    'changeHash'=>$invalid['changeHash'],'templatePlans'=>[],'next'=>null]);
+    'changeHash'=>$invalid['changeHash'],'rosterChangesHash'=>$emptyRosterHash,'templatePlans'=>[],'next'=>null]);
 $unsignedMode=array_diff_key($payload,['templateReview'=>true]);
 storeReject(fn()=>genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$unsignedMode)]),'E2EE_CONTEXT_MISMATCH');
 $scopeMode=array_replace($payload,['templateReview'=>'scope-plans']);
 storeCheck(genesisMembershipAtomicPreview($owner,$scopeMode+['authorization'=>atomicAuth('membership-atomic-preview',$scopeMode)])===$preview);
 storeReject(fn()=>genesisMembershipAtomicPreview($owner,$scopeMode+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]),'E2EE_CONTEXT_MISMATCH');
+$continue=array_replace($payload,['after'=>1,'rosterChangesHash'=>$emptyRosterHash]);
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$continue+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]),'E2EE_CONTEXT_MISMATCH');
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$continue+['authorization'=>atomicAuth('membership-atomic-preview',$continue)]),'E2EE_MEMBERSHIP_ATOMIC_INVALID');
 storeCheck(atomicSnapshot()===$baseline);
 $invalidCommit=atomicSeal($invalid,atomicPackets($invalid,$preview,true));
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$invalidCommit,$session),'E2EE_INVALID_ENVELOPE');

@@ -30,7 +30,7 @@ export type MembershipAtomicPageInput={intentId:string;planHash:string;phase:Mem
 export type MembershipAtomicStatusInput={intentId:string;planHash:string;phase:MembershipAtomicPhase;after:number;authorization:SignedE2eeCommand};
 export type MembershipAtomicCancelInput={intentId:string;planHash:string;authorization:SignedE2eeCommand};
 export type MembershipAtomicSealInput={intentId:string;planHash:string;packetPages:MembershipAtomicPageRef[];authorization:SignedE2eeCommand};
-export type MembershipAtomicPreviewInput={intentId:string;planHash:string;after:number;authorization:SignedE2eeCommand;templateReview?:true|'scope-plans'};
+export type MembershipAtomicPreviewInput={intentId:string;planHash:string;after:number;authorization:SignedE2eeCommand;templateReview?:true|'scope-plans';rosterChangesHash?:string};
 export type MembershipAtomicStagingAction='membership-atomic-begin'|'membership-atomic-page'|'membership-atomic-status'|'membership-atomic-cancel'|'membership-atomic-seal'|'membership-atomic-preview';
 export interface MembershipAtomicTransport{
  membershipAtomicBegin(input:MembershipAtomicBeginInput):Promise<unknown>;
@@ -45,9 +45,12 @@ const packetKinds=['rotation-packets','product-packets'] as const;
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');}
 const integer=(value:unknown,min=0)=>{if(!Number.isSafeInteger(value)||Number(value)<min||Number(value)>=Number.MAX_SAFE_INTEGER)invalid();};
 export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAction,input:unknown):Record<string,WireValue>{
- const templateReview=action==='membership-atomic-preview'&&input!==null&&typeof input==='object'&&Object.hasOwn(input,'templateReview');
+ const preview=action==='membership-atomic-preview'&&input!==null&&typeof input==='object'?input as Record<string,unknown>:null;
+ const templateReview=preview!==null&&Object.hasOwn(preview,'templateReview');
+ const continuingTemplates=preview?.templateReview===true&&typeof preview.after==='number'&&preview.after>0;
  const fields=action==='membership-atomic-page'?['intentId','planHash','phase','index','pageHash']:
-  action==='membership-atomic-status'?['intentId','planHash','phase','after']:action==='membership-atomic-seal'?['intentId','planHash','batchHash']:action==='membership-atomic-preview'?['intentId','planHash','after',...(templateReview?['templateReview']:[])]:['intentId','planHash'];
+  action==='membership-atomic-status'?['intentId','planHash','phase','after']:action==='membership-atomic-seal'?['intentId','planHash','batchHash']:action==='membership-atomic-preview'?
+   ['intentId','planHash','after',...(templateReview?['templateReview']:[]),...(continuingTemplates?['rosterChangesHash']:[])]:['intentId','planHash'];
  if(!['membership-atomic-begin','membership-atomic-page','membership-atomic-status','membership-atomic-cancel','membership-atomic-seal','membership-atomic-preview'].includes(action))invalid();exactKeys(input,fields);
  assertTechnical(input.intentId);decodeE2eeBytes(input.planHash,32);
  if(action==='membership-atomic-page'||action==='membership-atomic-status')if(!['plan','packets'].includes(String(input.phase)))invalid();
@@ -58,6 +61,7 @@ export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAct
   integer(input.after);
   if(Number(input.after)>(input.templateReview===true?10000:5001)||
     templateReview&&input.templateReview!==true&&input.templateReview!=='scope-plans')invalid();
+  if(continuingTemplates)decodeE2eeBytes(input.rosterChangesHash,32);
  }
  return structuredClone(input) as Record<string,WireValue>;
 }

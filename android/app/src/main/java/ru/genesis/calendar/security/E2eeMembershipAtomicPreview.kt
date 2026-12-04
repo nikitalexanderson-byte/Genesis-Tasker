@@ -1,5 +1,6 @@
 package ru.genesis.calendar.security
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal object E2eeMembershipAtomicPreview {
@@ -25,12 +26,16 @@ internal object E2eeMembershipAtomicPreview {
     }
 
     /** Catalogue coordinates still require independent directory and record verification. */
-    fun templatePage(input:JSONObject,plan:JSONObject,hash:String,after:Int,anchors:Map<String,JSONObject>):JSONObject {
+    fun templatePage(input:JSONObject,plan:JSONObject,hash:String,after:Int,anchors:Map<String,JSONObject>,
+        expectedRosterChangesHash:String?=null):JSONObject {
         number(after,0,10000)
-        E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","templatePlans","next"))
+        E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","rosterChangesHash","templatePlans","next"))
         if(hash!=E2eeMembershipAtomicContract.digest(E2eeMembershipAtomicContract.plan(plan))||
             input.get("intentId")!=plan.get("intentId")||input.get("planHash")!=hash||
             input.get("changeHash")!=E2eeMembershipAtomicContract.changeHash(plan))invalid()
+        val rosterChangesHash=input.getString("rosterChangesHash")
+        E2eeEnvelope.decode(rosterChangesHash,32)
+        if(expectedRosterChangesHash!=null&&expectedRosterChangesHash!=rosterChangesHash)invalid()
         val rows=input.getJSONArray("templatePlans")
         val end=after+rows.length()
         if(rows.length()>50||end>10000)invalid()
@@ -67,5 +72,21 @@ internal object E2eeMembershipAtomicPreview {
             if(library !in scopes)invalid()
         }
         return JSONObject(input.toString())
+    }
+
+    fun requireCompleteTemplateRosterChanges(rows:JSONArray,expected:String) {
+        val changes=JSONArray()
+        var previous=""
+        for(index in 0 until rows.length()){
+            val row=rows.getJSONObject(index)
+            val id=row.getString("templateId")
+            if(id<=previous)invalid()
+            previous=id
+            changes.put(JSONObject().put("templateId",id)
+                .put("priorRosterHash",row.getString("priorRosterHash")).put("nextRosterHash",row.getString("nextRosterHash")))
+        }
+        val digest=E2eeMembershipAtomicContract.digest(JSONObject()
+            .put("format","genesis-membership-template-roster-changes-v1").put("changes",changes))
+        if(digest!=expected)invalid()
     }
 }

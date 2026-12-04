@@ -17,11 +17,16 @@ internal object E2eeMembershipAtomicContract {
     fun stagingPayload(action:String,input:JSONObject):JSONObject {
         if(action !in actions)invalid()
         val templateReview=action=="membership-atomic-preview"&&input.has("templateReview")
+        val mode=if(templateReview)input.get("templateReview")else null
+        val after=if(action=="membership-atomic-preview")number(input.get("after"))else 0L
+        val continuingTemplates=mode==true&&after>0
         val extra=when(action){
             "membership-atomic-page"->setOf("phase","index","pageHash")
             "membership-atomic-status"->setOf("phase","after")
             "membership-atomic-seal"->setOf("batchHash")
-            "membership-atomic-preview"->if(templateReview)setOf("after","templateReview")else setOf("after")
+            "membership-atomic-preview"->setOf("after")+
+                (if(templateReview)setOf("templateReview")else emptySet())+
+                (if(continuingTemplates)setOf("rosterChangesHash")else emptySet())
             else->emptySet()
         }
         E2eeKeys.exact(input,setOf("intentId","planHash")+extra);E2eeKeys.technical(input.getString("intentId"));E2eeEnvelope.decode(input.getString("planHash"),32)
@@ -30,9 +35,9 @@ internal object E2eeMembershipAtomicContract {
         if(action=="membership-atomic-status")number(input.get("after"),0,10000)
         if(action=="membership-atomic-seal")E2eeEnvelope.decode(input.getString("batchHash"),32)
         if(action=="membership-atomic-preview"){
-            val mode=if(templateReview)input.get("templateReview")else null
             if(templateReview&&mode!=true&&mode!="scope-plans")invalid()
-            number(input.get("after"),0,if(mode==true)10000 else 5001)
+            if(after>(if(mode==true)10000 else 5001))invalid()
+            if(continuingTemplates)E2eeEnvelope.decode(input.getString("rosterChangesHash"),32)
         }
         return JSONObject(input.toString())
     }
