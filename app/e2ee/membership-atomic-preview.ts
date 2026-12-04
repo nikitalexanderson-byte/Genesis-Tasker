@@ -1,13 +1,16 @@
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
-import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPlanHash,type MembershipAtomicPlan,type MembershipAtomicAnchor} from './membership-atomic-contract.ts';
+import {membershipAtomicChangeHash,membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicStagingPayload,type MembershipAtomicPlan,type MembershipAtomicAnchor} from './membership-atomic-contract.ts';
+import {commandBytes,type SignedE2eeCommand} from './commands.ts';
 export type MembershipAtomicScopePreview={scopeId:string;ownerId:string;kind:'space'|'project';resourceId:string;generation:number;directoryRevision:number;checkpointHash:string;cryptoEpoch:number;securityEpoch:number;
  roles:{deviceId:string;userId:string;role:'owner'|'writer'|'commenter'|'reader'|null}[];manifest:{manifestHash:string;objectCount:number}};
 export type MembershipAtomicPreviewPage={intentId:string;planHash:string;changeHash:string;scopePlans:MembershipAtomicScopePreview[];next:number|null};
 export type TemplateRekeyPreview={templateId:string;libraryScopeId:string;revision:number;payloadHash:string;priorRosterHash:string;nextRosterHash:string;auditEventIds:string[];
  directories:{projectId:string;scopeId:string;ownerId:string;generation:number;directoryRevision:number;checkpointHash:string}[]};
 export type MembershipTemplatePreviewPage={intentId:string;planHash:string;changeHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[];next:number|null};
+export type MembershipTemplateLibraryRequest={intentId:string;planHash:string;after:0;templateReview:'library-scope';rosterChangesHash:string;
+ templateId:string;libraryOwner:{ownerId:string;scopeId:string};templateHash:string;authorization:SignedE2eeCommand};
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');}
 const integer=(value:unknown,min=0,max=Number.MAX_SAFE_INTEGER-1)=>{if(!Number.isSafeInteger(value)||Number(value)<min||Number(value)>max)invalid();};
 function scopePreviewRow(row:unknown,anchor:Pick<MembershipAtomicAnchor,'scopeId'|'ownerId'|'kind'|'resourceId'|'generation'|'directoryRevision'|'checkpointHash'>){
@@ -35,6 +38,30 @@ export function validateMembershipTemplateLibraryPreview(input:unknown,plan:Memb
  if(!anchor)invalid();
  return structuredClone(scopePreviewRow(input.scopePlan,{...anchor,kind:'project',resourceId:anchor.projectId}));
 }
+export function validateMembershipTemplateLibraryRequest(input:unknown,ownerId:string):MembershipTemplateLibraryRequest{
+ exactKeys(input,['intentId','planHash','after','templateReview','rosterChangesHash','templateId','libraryOwner','templateHash','authorization']);
+ exactKeys(input.libraryOwner,['ownerId','scopeId']);
+ if(input.libraryOwner.ownerId!==ownerId||input.templateReview!=='library-scope'||input.after!==0)invalid();
+ const {authorization,...payload}=input;
+ const expected=membershipAtomicStagingPayload('membership-atomic-preview',payload);
+ exactKeys(authorization,['command','signature']);
+ const packet=authorization as SignedE2eeCommand;
+ commandBytes(packet.command).fill(0);decodeE2eeBytes(packet.signature,64);
+ if(packet.command.action!=='membership-atomic-preview'||packet.command.ownerId===ownerId||
+   !same(packet.command.payload,expected))invalid();
+ return structuredClone(input) as MembershipTemplateLibraryRequest;
+}
+export function validateMembershipTemplateLibraryHandoff(input:unknown,request:MembershipTemplateLibraryRequest){
+ exactKeys(input,['intentId','planHash','changeHash','templateId','rosterChangesHash','scopePlan','template']);
+ if(input.intentId!==request.intentId||input.planHash!==request.planHash||input.templateId!==request.templateId||
+   input.rosterChangesHash!==request.rosterChangesHash||membershipAtomicDigest(input.template)!==request.templateHash)invalid();
+ decodeE2eeBytes(input.changeHash,32);
+ const [template]=validateTemplateRekeyRows([input.template],new Map());
+ if(template.templateId!==request.templateId||template.libraryScopeId!==request.libraryOwner.scopeId)invalid();
+ const library=template.directories.find(row=>row.scopeId===template.libraryScopeId);
+ if(!library||library.ownerId!==request.libraryOwner.ownerId)invalid();
+ return structuredClone({template,scopePlan:scopePreviewRow(input.scopePlan,{...library,kind:'project',resourceId:library.projectId})});
+}
 
 /** Coordinates only. Ownership, current directories and the predecessor's
  * encrypted body require independent verification before authorizing a rekey. */
@@ -50,9 +77,13 @@ export function validateMembershipTemplatePreviewPage(
  decodeE2eeBytes(input.rosterChangesHash,32);
  if(expectedRosterChangesHash!==undefined&&input.rosterChangesHash!==expectedRosterChangesHash)invalid();
  if(input.next!==null&&(!input.templatePlans.length||input.next!==after+input.templatePlans.length||Number(input.next)>=10000))invalid();
+ validateTemplateRekeyRows(input.templatePlans,anchors);
+ return structuredClone(input) as MembershipTemplatePreviewPage;
+}
+function validateTemplateRekeyRows(rows:unknown[],anchors:ReadonlyMap<string,MembershipAtomicAnchor>):TemplateRekeyPreview[]{
  const projectAnchors=new Map([...anchors.values()].filter(anchor=>anchor.kind==='project').map(anchor=>[anchor.resourceId,anchor]));
  let previous='';
- for(const row of input.templatePlans){
+ for(const row of rows){
   exactKeys(row,['templateId','libraryScopeId','revision','payloadHash','priorRosterHash','nextRosterHash','directories','auditEventIds']);
   assertTechnical(row.templateId);assertTechnical(row.libraryScopeId);integer(row.revision,1);
   for(const hash of [row.payloadHash,row.priorRosterHash,row.nextRosterHash])decodeE2eeBytes(hash,32);
@@ -76,7 +107,7 @@ export function validateMembershipTemplatePreviewPage(
   }
   if(!scopes.has(row.libraryScopeId))invalid();
  }
- return structuredClone(input) as MembershipTemplatePreviewPage;
+ return rows as TemplateRekeyPreview[];
 }
 
 export function requireCompleteTemplateRosterChanges(rows:readonly TemplateRekeyPreview[],expected:string){

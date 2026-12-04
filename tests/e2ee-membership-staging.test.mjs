@@ -85,6 +85,18 @@ test('template preview signs its mode and cursor, retries the original and valid
  assert.deepEqual(authorization.command.payload,unsigned);
  assert.deepEqual(await h.model().exportTemplateLibraryRequest(intentId,externalTemplate,rosterChangesHash),handoff);
  assert.equal(h.calls.length,callsBeforeHandoff);
+ const ownerHandoff={...libraryResponse,template:externalTemplate};
+ let handoffResponse=ownerHandoff,ownerReads=0;
+ const libraryOwner=new MembershipAtomicStager({...h.ports,ownerId:libraryAnchor.ownerId,
+  sign:async()=>assert.fail('The library owner does not re-sign the review request'),
+  transport:{...h.ports.transport,membershipAtomicPreview:async input=>{
+   ownerReads++;assert.deepEqual(input,handoff);return structuredClone(handoffResponse);
+  }}});
+ assert.deepEqual(await libraryOwner.readTemplateLibraryRequest(handoff),{request:handoff,template:externalTemplate,scopePlan:libraryScopePlan});
+ assert.throws(()=>h.model().readTemplateLibraryRequest(handoff),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ assert.equal(ownerReads,1);
+ handoffResponse={...ownerHandoff,template:{...externalTemplate,revision:externalTemplate.revision+1}};
+ await assert.rejects(libraryOwner.readTemplateLibraryRequest(handoff),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(()=>({...libraryResponse,scopePlan:{...libraryScopePlan,checkpointHash:alternateHash}}));
  await assert.rejects(h.model().templateLibraryPreview(intentId,externalTemplate,rosterChangesHash),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(({after})=>after===0?response([row],1):response([],null));

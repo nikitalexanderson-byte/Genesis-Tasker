@@ -161,6 +161,14 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
             payload.put("authorization",authorization)
         }}
     }
+    suspend fun readTemplateLibraryRequest(input:JSONObject):JSONObject {
+        val request=E2eeMembershipAtomicPreview.templateLibraryRequest(input,device.ownerId)
+        return withContext(Dispatchers.IO){mutex.withLock{
+            current()
+            val response=transport.membershipAtomicPreview(request);current()
+            E2eeMembershipAtomicPreview.templateLibraryHandoff(response,request).put("request",request)
+        }}
+    }
     private fun stagePlanLocked(intent:String):JSONObject {
         val state=load(intent).value;val hash=state.getString("planHash");staging(intent,hash);val plan=state.getJSONObject("plan");val refs=plan.getJSONArray("pages")
         for(at in 0 until refs.length())page(state,at)

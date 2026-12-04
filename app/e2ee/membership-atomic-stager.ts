@@ -2,7 +2,8 @@ import {commandBytes,type SignedE2eeCommand,type WireValue} from './commands.ts'
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
-import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,validateMembershipTemplateLibraryPreview,validateMembershipTemplatePreviewPage,
+import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,validateMembershipTemplateLibraryPreview,validateMembershipTemplateLibraryRequest,
+ validateMembershipTemplateLibraryHandoff,validateMembershipTemplatePreviewPage,
  type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
@@ -151,6 +152,14 @@ export class MembershipAtomicStager{
    const authorization=await this.#request('membership-atomic-preview',payload);
    await this.#staging(intentId,state.planHash);
    return {...payload,authorization};
+  });
+ }
+ readTemplateLibraryRequest(input:unknown){
+  const request=validateMembershipTemplateLibraryRequest(input,this.ports.ownerId);
+  return this.#run(async()=>{
+   this.ports.current();
+   const response=await this.ports.transport.membershipAtomicPreview(request);this.ports.current();
+   return {request,...validateMembershipTemplateLibraryHandoff(response,request)};
   });
  }
  async #stagePlan(intentId:string){

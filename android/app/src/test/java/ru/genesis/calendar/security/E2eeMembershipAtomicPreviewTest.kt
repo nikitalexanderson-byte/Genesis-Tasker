@@ -118,6 +118,20 @@ class E2eeMembershipAtomicPreviewTest {
             .put("templateId",row.get("templateId")).put("scopePlan",libraryScope)
         val externalTemplate=JSONObject(row.toString()).put("libraryScopeId",source.get("scopeId"))
         assertEquals(source.get("scopeId"),E2eeMembershipAtomicPreview.templateLibrary(libraryResponse,plan,externalTemplate,rosterChangesHash).get("scopeId"))
+        val libraryOwner=source.getString("ownerId")
+        val delegated=JSONObject(libraryRequest.toString())
+            .put("libraryOwner",JSONObject().put("ownerId",libraryOwner).put("scopeId",source.get("scopeId")))
+            .put("templateHash",E2eeMembershipAtomicContract.digest(externalTemplate))
+        val signedRequest=JSONObject(signed.toString()).put("action","membership-atomic-preview")
+            .put("scopeId","personal:stage-owner").put("ownerId","stage-owner").put("payload",JSONObject(delegated.toString()))
+        delegated.put("authorization",JSONObject().put("command",signedRequest).put("signature","A".repeat(86)))
+        val checkedRequest=E2eeMembershipAtomicPreview.templateLibraryRequest(delegated,libraryOwner)
+        assertThrows(IllegalStateException::class.java){E2eeMembershipAtomicPreview.templateLibraryRequest(delegated,"someone-else")}
+        val handoff=JSONObject(libraryResponse.toString()).put("template",externalTemplate)
+        assertEquals(source.get("scopeId"),E2eeMembershipAtomicPreview.templateLibraryHandoff(handoff,checkedRequest)
+            .getJSONObject("scopePlan").get("scopeId"))
+        handoff.getJSONObject("template").put("revision",3)
+        assertThrows(IllegalStateException::class.java){E2eeMembershipAtomicPreview.templateLibraryHandoff(handoff,checkedRequest)}
         libraryScope.put("checkpointHash",alternateHash)
         assertThrows(IllegalStateException::class.java){
             E2eeMembershipAtomicPreview.templateLibrary(libraryResponse,plan,externalTemplate,rosterChangesHash)

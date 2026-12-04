@@ -38,6 +38,38 @@ internal object E2eeMembershipAtomicPreview {
         scopeRow(scope,anchor)
         return JSONObject(scope.toString())
     }
+    fun templateLibraryRequest(input:JSONObject,ownerId:String):JSONObject {
+        E2eeKeys.exact(input,setOf("intentId","planHash","after","templateReview","rosterChangesHash","templateId","libraryOwner","templateHash","authorization"))
+        val library=input.getJSONObject("libraryOwner")
+        E2eeKeys.exact(library,setOf("ownerId","scopeId"))
+        if(library.get("ownerId")!=ownerId||input.get("templateReview")!="library-scope"||number(input.get("after"))!=0L)invalid()
+        val payload=JSONObject(input.toString()).apply{remove("authorization")}
+        val expected=E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview",payload)
+        val authorization=input.getJSONObject("authorization")
+        E2eeKeys.exact(authorization,setOf("command","signature"))
+        val command=authorization.getJSONObject("command")
+        E2eeCommands.commandBytes(command).fill(0);E2eeEnvelope.decode(authorization.getString("signature"),64)
+        if(command.get("action")!="membership-atomic-preview"||command.get("ownerId")==ownerId||
+            !E2eeProductJson.same(command.get("payload"),expected))invalid()
+        return JSONObject(input.toString())
+    }
+    fun templateLibraryHandoff(input:JSONObject,request:JSONObject):JSONObject {
+        E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","templateId","rosterChangesHash","scopePlan","template"))
+        if(listOf("intentId","planHash","templateId","rosterChangesHash").any{input.get(it)!=request.get(it)})invalid()
+        E2eeEnvelope.decode(input.getString("changeHash"),32)
+        val template=input.getJSONObject("template")
+        if(E2eeMembershipAtomicContract.digest(template)!=request.get("templateHash"))invalid()
+        validateTemplateRows(JSONArray().put(template),emptyMap())
+        val library=request.getJSONObject("libraryOwner")
+        if(template.get("templateId")!=request.get("templateId")||template.get("libraryScopeId")!=library.get("scopeId"))invalid()
+        val directories=template.getJSONArray("directories")
+        val bound=(0 until directories.length()).map{directories.getJSONObject(it)}.singleOrNull{
+            it.get("scopeId")==library.get("scopeId")&&it.get("ownerId")==library.get("ownerId")
+        }?:invalid()
+        val scope=input.getJSONObject("scopePlan")
+        scopeRow(scope,JSONObject(bound.toString()).put("kind","project").put("resourceId",bound.get("projectId")))
+        return JSONObject().put("template",template).put("scopePlan",scope)
+    }
 
     /** Catalogue coordinates still require independent directory and record verification. */
     fun templatePage(input:JSONObject,plan:JSONObject,hash:String,after:Int,anchors:Map<String,JSONObject>,
@@ -54,6 +86,11 @@ internal object E2eeMembershipAtomicPreview {
         val end=after+rows.length()
         if(rows.length()>50||end>10000)invalid()
         if(!input.isNull("next")&&(rows.length()==0||end>=10000||number(input.get("next"))!=end.toLong()))invalid()
+        validateTemplateRows(rows,anchors)
+        return JSONObject(input.toString())
+    }
+
+    private fun validateTemplateRows(rows:JSONArray,anchors:Map<String,JSONObject>){
         val projectAnchors=anchors.values.filter{it.get("kind")=="project"}.associateBy{it.getString("resourceId")}
         var previous=""
         for(index in 0 until rows.length()){
@@ -93,7 +130,6 @@ internal object E2eeMembershipAtomicPreview {
             }
             if(library !in scopes)invalid()
         }
-        return JSONObject(input.toString())
     }
 
     fun requireCompleteTemplateRosterChanges(rows:JSONArray,expected:String) {
