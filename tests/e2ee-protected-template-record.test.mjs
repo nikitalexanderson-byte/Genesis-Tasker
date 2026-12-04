@@ -7,8 +7,8 @@ import { E2EE_SUITE, importE2eeRoot, openE2eeEnvelope } from '../app/e2ee/envelo
 import { sealE2eeFile } from '../app/e2ee/files.ts';
 import { freshSecret, generateDeviceKeys, openRoot, publicDeviceKeys, sealRoot } from '../app/e2ee/keys.ts';
 import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateAudit,
-  openProtectedTemplateRecord, prepareProtectedTemplateRekeyFile, rekeyProtectedTemplateRecord, sealProtectedTemplateAudit,
-  sealProtectedTemplateRecord, verifyProtectedTemplateRekey, verifyProtectedTemplateRekeyFiles } from '../app/e2ee/protected-template-record.ts';
+  openProtectedTemplateRecord, prepareProtectedTemplateRekeyFile, protectedTemplateRosterFingerprint, rekeyProtectedTemplateRecord, sealProtectedTemplateAudit,
+  sealProtectedTemplateRecord, verifyProjectedTemplateRecipients, verifyProtectedTemplateRekey, verifyProtectedTemplateRekeyFiles } from '../app/e2ee/protected-template-record.ts';
 import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
 import { membershipTemplateOwnerReviewFingerprint, prepareMembershipTemplateOwnerReview } from '../app/e2ee/membership-atomic-review.ts';
 import { validateMembershipAtomicPage } from '../app/e2ee/membership-atomic-contract.ts';
@@ -108,6 +108,19 @@ test('template data is encrypted for approved devices and keyed to the exact sou
   await assert.rejects(f.review(sealed,changed),/E2EE_TEMPLATE_REKEY_CONTENT_CHANGED/);
   await assert.rejects(f.review(sealed,{...replacement,capsules:[...replacement.capsules,{deviceId:'removed-device',capsule}]}),
     /E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED/);
+});
+test('a library owner verifies the projected intersection against every pinned source',async()=>{
+  const {libraryDirectory,sourceDirectories}=await fixture(),templateId=lineage.templateId;
+  const prior=await protectedTemplateRosterFingerprint(templateId,libraryDirectory,sourceDirectories);
+  const projected=structuredClone(sourceDirectories);
+  const devices=projected[1].devices;
+  devices.set('removed-device',{...devices.get('removed-device'),revoked:true});
+  const next=await protectedTemplateRosterFingerprint(templateId,libraryDirectory,projected);
+  await verifyProjectedTemplateRecipients(templateId,libraryDirectory,sourceDirectories,prior,next,['approved-device','owner-device']);
+  for(const ids of [['approved-device'],['approved-device','library-only','owner-device'],['approved-device','owner-device','removed-device']]){
+    await assert.rejects(verifyProjectedTemplateRecipients(templateId,libraryDirectory,sourceDirectories,prior,next,ids),
+      /E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+  }
 });
 
 test('template audit rekey preserves the event and notes for the remaining recipient devices', async () => {

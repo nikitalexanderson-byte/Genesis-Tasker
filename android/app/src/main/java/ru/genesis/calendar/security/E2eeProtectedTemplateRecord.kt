@@ -316,6 +316,17 @@ internal object E2eeProtectedTemplateRecord {
         return rosterFingerprint(templateId,library.scopeId,rosterDevices(devices))
     }
 
+    fun verifyProjectedRecipients(templateId:String,library:E2eeDirectory.Verified,sources:List<E2eeDirectory.Verified>,
+        priorRosterHash:String,nextRosterHash:String,recipientDeviceIds:List<String>){
+        val candidates=recipientDevices(library.resourceId,sources.map{it.resourceId}.toSet(),library,sources,emptyMap())
+        check(rosterFingerprint(templateId,library.scopeId,rosterDevices(candidates))==priorRosterHash){"E2EE_MEMBERSHIP_STALE"}
+        val selected=recipientDeviceIds.toSet()
+        val projected=candidates.filterKeys{it in selected}
+        check(projected.keys.toList()==recipientDeviceIds&&rosterFingerprint(templateId,library.scopeId,rosterDevices(projected))==nextRosterHash){
+            "E2EE_MEMBERSHIP_REVIEW_MISMATCH"
+        }
+    }
+
     private fun checkSuccessor(previous: E2eeEnvelope.Context, successor: E2eeEnvelope.Context) {
         val before = previous.toJson()
         val after = successor.toJson()

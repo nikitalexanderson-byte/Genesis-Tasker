@@ -128,6 +128,7 @@ class E2eeMembershipAtomicPreviewTest {
         val checkedRequest=E2eeMembershipAtomicPreview.templateLibraryRequest(delegated,libraryOwner)
         assertThrows(IllegalStateException::class.java){E2eeMembershipAtomicPreview.templateLibraryRequest(delegated,"someone-else")}
         val handoff=JSONObject(libraryResponse.toString()).put("template",externalTemplate)
+            .put("recipientDeviceIds",JSONArray().put("library-owner-device"))
         assertEquals(source.get("scopeId"),E2eeMembershipAtomicPreview.templateLibraryHandoff(handoff,checkedRequest)
             .getJSONObject("scopePlan").get("scopeId"))
         handoff.getJSONObject("template").put("revision",3)

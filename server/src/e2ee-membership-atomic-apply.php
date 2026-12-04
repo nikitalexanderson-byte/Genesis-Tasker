@@ -140,9 +140,19 @@ function genesisMembershipAtomicPreviewLibrary(PDO $db,string $actor,array $aclR
             throw new DomainException('E2EE_MEMBERSHIP_STALE');
     }
     $id=$scope['scope_id'];
-    $page=genesisE2eeApplyAclRows($db,$aclRows,static fn()=>genesisMembershipAtomicPreviewScopePage($db,[$id],[$id=>$scope],0));
-    return ['templateId'=>$templateId,'rosterChangesHash'=>$rosterChangesHash,'scopePlan'=>$page['scopePlans'][0]]+
-        ($template===null?[]:['template'=>$template]);
+    $preview=genesisE2eeApplyAclRows($db,$aclRows,static function()use($db,$id,$scope,$template,$templateId){
+        $page=genesisMembershipAtomicPreviewScopePage($db,[$id],[$id=>$scope],0);
+        $result=['scopePlan'=>$page['scopePlans'][0]];
+        if($template===null)return $result;
+        $query=genesisE2eeTemplateRecipientQuery($db);
+        $query->execute([$scope['resource_id'],$id,$templateId]);
+        $devices=$query->fetchAll();$query->closeCursor();
+        if(count($devices)>2048)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');
+        if(!hash_equals($template['nextRosterHash'],genesisE2eeTemplateRosterFingerprint($templateId,$id,$devices)))
+            throw new DomainException('E2EE_MEMBERSHIP_STALE');
+        return $result+['template'=>$template,'recipientDeviceIds'=>array_column($devices,'deviceId')];
+    });
+    return ['templateId'=>$templateId,'rosterChangesHash'=>$rosterChangesHash]+$preview;
 }
 
 function genesisMembershipAtomicPreviewScopePage(PDO $db,array $scopeIds,array $scopes,int $after):array

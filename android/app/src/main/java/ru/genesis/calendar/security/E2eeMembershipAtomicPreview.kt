@@ -54,7 +54,7 @@ internal object E2eeMembershipAtomicPreview {
         return JSONObject(input.toString())
     }
     fun templateLibraryHandoff(input:JSONObject,request:JSONObject):JSONObject {
-        E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","templateId","rosterChangesHash","scopePlan","template"))
+        E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","templateId","rosterChangesHash","scopePlan","template","recipientDeviceIds"))
         if(listOf("intentId","planHash","templateId","rosterChangesHash").any{input.get(it)!=request.get(it)})invalid()
         E2eeEnvelope.decode(input.getString("changeHash"),32)
         val template=input.getJSONObject("template")
@@ -68,7 +68,17 @@ internal object E2eeMembershipAtomicPreview {
         }?:invalid()
         val scope=input.getJSONObject("scopePlan")
         scopeRow(scope,JSONObject(bound.toString()).put("kind","project").put("resourceId",bound.get("projectId")))
-        return JSONObject().put("template",template).put("scopePlan",scope)
+        val roles=scope.getJSONArray("roles")
+        val eligible=(0 until roles.length()).map{roles.getJSONObject(it)}.filterNot{it.isNull("role")}.map{it.getString("deviceId")}.toSet()
+        val recipients=input.getJSONArray("recipientDeviceIds")
+        if(recipients.length()>eligible.size)invalid()
+        var previous=""
+        for(index in 0 until recipients.length()){
+            val id=E2eeKeys.technical(recipients.getString(index))
+            if(id<=previous||id !in eligible)invalid()
+            previous=id
+        }
+        return JSONObject().put("template",template).put("scopePlan",scope).put("recipientDeviceIds",recipients)
     }
 
     /** Catalogue coordinates still require independent directory and record verification. */

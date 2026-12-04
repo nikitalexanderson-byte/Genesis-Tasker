@@ -157,9 +157,18 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             }
         }?:invalid()
         E2eeCommands.verify(authorization,E2eeDirectory.signingKey(signer.signingKey));current()
+        val recipients=view.getJSONArray("recipientDeviceIds")
+        val recipientIds=(0 until recipients.length()).map{recipients.getString(it)}
+        val sources=directories.values.filter{it.scopeId!=scopeId}
+        E2eeProtectedTemplateRecord.verifyProjectedRecipients(template.getString("templateId"),directory,sources,
+            template.getString("priorRosterHash"),template.getString("nextRosterHash"),recipientIds);current()
         val originals=readTemplateOriginals(context,templates);current()
+        val selected=recipientIds.toSet()
+        val projected=JSONArray(rows(roles).map{row->JSONObject(row.toString()).apply{
+            if(getString("deviceId") !in selected)put("role",JSONObject.NULL)
+        }})
         return JSONObject().put("templateId",template.get("templateId")).put("templateHash",request.get("templateHash"))
-            .put("scopeId",scopeId).put("roles",roles).put("auditCount",originals.audits.size)
+            .put("scopeId",scopeId).put("roles",projected).put("auditCount",originals.audits.size)
     }
     private data class TemplateOriginals(val records:List<JSONObject>,val audits:List<JSONObject>,
         val uploads:Map<Triple<String,String,String>,String>)

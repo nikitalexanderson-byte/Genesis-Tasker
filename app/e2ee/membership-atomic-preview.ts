@@ -52,7 +52,7 @@ export function validateMembershipTemplateLibraryRequest(input:unknown,ownerId:s
  return structuredClone(input) as MembershipTemplateLibraryRequest;
 }
 export function validateMembershipTemplateLibraryHandoff(input:unknown,request:MembershipTemplateLibraryRequest){
- exactKeys(input,['intentId','planHash','changeHash','templateId','rosterChangesHash','scopePlan','template']);
+ exactKeys(input,['intentId','planHash','changeHash','templateId','rosterChangesHash','scopePlan','template','recipientDeviceIds']);
  if(input.intentId!==request.intentId||input.planHash!==request.planHash||input.templateId!==request.templateId||
    input.rosterChangesHash!==request.rosterChangesHash||membershipAtomicDigest(input.template)!==request.templateHash)invalid();
  decodeE2eeBytes(input.changeHash,32);
@@ -60,7 +60,17 @@ export function validateMembershipTemplateLibraryHandoff(input:unknown,request:M
  if(template.templateId!==request.templateId||template.libraryScopeId!==request.libraryOwner.scopeId)invalid();
  const library=template.directories.find(row=>row.scopeId===template.libraryScopeId);
  if(!library||library.ownerId!==request.libraryOwner.ownerId)invalid();
- return structuredClone({template,scopePlan:scopePreviewRow(input.scopePlan,{...library,kind:'project',resourceId:library.projectId})});
+ const scopePlan=scopePreviewRow(input.scopePlan,{...library,kind:'project',resourceId:library.projectId});
+ const eligible=new Set(scopePlan.roles.filter(row=>row.role!==null).map(row=>row.deviceId));
+ const recipientDeviceIds=input.recipientDeviceIds;
+ if(!Array.isArray(recipientDeviceIds)||recipientDeviceIds.length>eligible.size)invalid();
+ let previous='';
+ for(const deviceId of recipientDeviceIds){
+  assertTechnical(deviceId);
+  if(deviceId<=previous||!eligible.has(deviceId))invalid();
+  previous=deviceId;
+ }
+ return structuredClone({template,scopePlan,recipientDeviceIds:recipientDeviceIds as string[]});
 }
 
 /** Coordinates only. Ownership, current directories and the predecessor's

@@ -47,7 +47,21 @@ function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array 
     $affected->closeCursor();
     if (count($templates) > 10000) throw new GenesisResourceLimitException(413, 'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');
 
-    $recipientQuery = $db->prepare(<<<'SQL'
+    $recipientQuery = genesisE2eeTemplateRecipientQuery($db);
+    $rosters = [];
+    foreach ($templates as $template) {
+        $recipientQuery->execute([$template['library_id'], $template['scope_id'], $template['id']]);
+        $recipients = $recipientQuery->fetchAll();
+        $recipientQuery->closeCursor();
+        if (count($recipients) > 2048) throw new GenesisResourceLimitException(413, 'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');
+        $rosters[$template['id']] = genesisE2eeTemplateRosterFingerprint($template['id'], $template['scope_id'], $recipients);
+    }
+    return $rosters;
+}
+
+function genesisE2eeTemplateRecipientQuery(PDO $db):PDOStatement
+{
+    return $db->prepare(<<<'SQL'
         SELECT d.device_id AS deviceId, d.user_id AS userId,
             d.signing_key AS signingKey, d.receiving_key AS receivingKey
         FROM e2ee_devices d
@@ -71,15 +85,6 @@ function genesisE2eeTemplateRostersForResources(PDO $db, array $projects, array 
           )
         ORDER BY d.device_id LIMIT 2049
         SQL);
-    $rosters = [];
-    foreach ($templates as $template) {
-        $recipientQuery->execute([$template['library_id'], $template['scope_id'], $template['id']]);
-        $recipients = $recipientQuery->fetchAll();
-        $recipientQuery->closeCursor();
-        if (count($recipients) > 2048) throw new GenesisResourceLimitException(413, 'E2EE_MEMBERSHIP_SNAPSHOT_TOO_LARGE');
-        $rosters[$template['id']] = genesisE2eeTemplateRosterFingerprint($template['id'], $template['scope_id'], $recipients);
-    }
-    return $rosters;
 }
 
 function genesisE2eeTemplateRosterFingerprint(string $templateId, string $scopeId, array $devices): string

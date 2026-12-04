@@ -128,6 +128,7 @@ $libraryOwnerRequest=$libraryOwnerPayload+['authorization'=>atomicAuth('membersh
 $beforeLibraryReview=atomicSnapshot();
 $libraryOwnerView=genesisMembershipAtomicPreview($libraryOwner,$libraryOwnerRequest);
 storeCheck($libraryOwnerView['scopePlan']===$libraryPlan && $libraryOwnerView['template']===$plan);
+storeCheck($libraryOwnerView['recipientDeviceIds']===['device-history']);
 storeCheck(genesisMembershipAtomicPreview($libraryOwner,$libraryOwnerRequest)===$libraryOwnerView);
 storeReject(fn()=>genesisMembershipAtomicPreview($recipient,$libraryOwnerRequest),'E2EE_OWNER_REQUIRED');
 $wrongRoster=array_replace($libraryOwnerRequest,['rosterChangesHash'=>storeB64(random_bytes(32))]);

@@ -4160,7 +4160,7 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
 export async function inspectCurrentPrivateTemplateLibraryRequest(input:unknown,guard:()=>void){
  const {account,peers,current:sessionCurrent}=await privateMembershipSession();
  const current=()=>{sessionCurrent();guard();};current();
- const {request,template,scopePlan}=await account.membershipAtomic().readTemplateLibraryRequest(input);current();
+ const {request,template,scopePlan,recipientDeviceIds}=await account.membershipAtomic().readTemplateLibraryRequest(input);current();
  const {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors}=await import('./e2ee/membership-atomic-review');current();
  const directories=await verifyMembershipTemplateDirectories([template],{...peers,current});current();
  const directory=directories.get(scopePlan.scopeId);
@@ -4178,13 +4178,17 @@ export async function inspectCurrentPrivateTemplateLibraryRequest(input:unknown,
  if(!signer)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
  const {verifyE2eeCommand}=await import('./e2ee/commands'),{signingPublicKey}=await import('./e2ee/directory');current();
  await verifyE2eeCommand(authorization,await signingPublicKey(signer.signingKey));current();
+ const {verifyProjectedTemplateRecipients}=await import('./e2ee/protected-template-record');current();
+ const sources=[...directories.values()].filter(value=>value.scopeId!==directory.scopeId);
+ await verifyProjectedTemplateRecipients(template.templateId,directory,sources,template.priorRosterHash,template.nextRosterHash,recipientDeviceIds);current();
  const originals=await verifyMembershipTemplatePredecessors([template],async(scopeId,projectId)=>{
   current();const result=await account.sharedRecords(scopeId,'project',projectId);current();return result.records;
  },current,async(scopeId,projectId,templateId,eventId,reference)=>{
   const result=await account.shared(scopeId,'project',projectId).client.currentTemplateAuditPredecessor(templateId,eventId,reference);current();return result.reference;
  });
+ const recipients=new Set(recipientDeviceIds);
  current();return {templateId:template.templateId,templateHash:request.templateHash,scopeId:template.libraryScopeId,
-  roles:scopePlan.roles,auditCount:originals.auditRecords.length};
+  roles:scopePlan.roles.map(row=>({...row,role:recipients.has(row.deviceId)?row.role:null})),auditCount:originals.auditRecords.length};
 }
 export async function currentPrivatePersonalRestore(action:'pending'|'inspect'|'preview'|'confirm'|'apply',id?:string,fingerprint?:string,guard:()=>void=()=>{}){
  const {account,current:baseCurrent}=await privateMembershipSession(),current=()=>{baseCurrent();guard();},{webPersonalContentRestore}=await import('./e2ee/personal-content-restore-web');current();const restore=webPersonalContentRestore(account,current);

@@ -192,6 +192,15 @@ export function protectedTemplateRosterFingerprint(templateId: string, library: 
   return rosterFingerprint(templateId,library.scopeId,devices);
 }
 
+export async function verifyProjectedTemplateRecipients(templateId:string,library:TemplateDirectory,sources:TemplateDirectory[],
+ priorRosterHash:string,nextRosterHash:string,recipientDeviceIds:readonly string[]){
+ const candidates=templateRecipients({projectId:library.resourceId,sourceProjectIds:sources.map(source=>source.resourceId)},library,sources);
+ if(await rosterFingerprint(templateId,library.scopeId,candidates)!==priorRosterHash)throw new Error('E2EE_MEMBERSHIP_STALE');
+ const selected=new Set(recipientDeviceIds),projected=candidates.filter(device=>selected.has(device.deviceId));
+ if(projected.length!==recipientDeviceIds.length||!samePrivateJson(projected.map(device=>device.deviceId),recipientDeviceIds)||
+   await rosterFingerprint(templateId,library.scopeId,projected)!==nextRosterHash)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+}
+
 type SealInput = {
   lineage: ProtectedTemplateLineage;
   context: E2eeContext;
