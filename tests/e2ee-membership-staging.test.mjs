@@ -101,7 +101,8 @@ test('template preview signs its mode and cursor, retries the original and valid
  assert.deepEqual(readMembershipTemplateLibraryRequestFile(group,libraryAnchor.ownerId),[handoff,secondRequest]);
  assert.deepEqual(membershipTemplateLibraryRequestFile([handoff]),handoff);
  assert.throws(()=>membershipTemplateLibraryRequestFile([handoff,handoff]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
- const {authorization:_,...secondPayload}=secondRequest;
+ const {authorization:secondAuthorization,...secondPayload}=secondRequest;
+ assert.deepEqual(secondAuthorization.command.payload,secondPayload);
  const anotherLibrary={...secondPayload,libraryOwner:{...secondPayload.libraryOwner,scopeId:'project:another-library'}};
  const anotherRequest={...anotherLibrary,authorization:await h.ports.sign('membership-atomic-preview',anotherLibrary)};
  assert.throws(()=>membershipTemplateLibraryRequestFile([handoff,anotherRequest]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
