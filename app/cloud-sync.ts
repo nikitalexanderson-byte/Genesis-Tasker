@@ -4051,6 +4051,25 @@ export async function approveCurrentPrivateAtomicOwner(fingerprint:string,scopeI
 export async function acceptCurrentPrivateAtomicOwnerApproval(fingerprint:string,input:import('./e2ee/membership-atomic-review').MembershipAtomicOwnerApproval){const {atomicOwnerReview,current}=await privateMembershipSession();const value=await atomicOwnerReview.acceptApproval(fingerprint,input);current();return value;}
 export async function exportCurrentPrivateAtomicOwnerApproval(fingerprint:string,scopeId:string){const {atomicOwnerReview,current}=await privateMembershipSession();const value=await atomicOwnerReview.exportApproval(fingerprint,scopeId);current();return value;}
 export async function prepareCurrentPrivateAtomicReview(intentId:string,productPackets:import('./e2ee/commands').SignedE2eeCommand[],createdAt:string){const {account,atomicOwnerReview,current}=await privateMembershipSession(),{prepareMembershipAtomicReview}=await import('./e2ee/membership-atomic-review-prepare');current();const value=await prepareMembershipAtomicReview(account.membershipAtomic(),atomicOwnerReview,intentId,productPackets,current,createdAt);current();return value;}
+async function privateTemplateRotationPlans(stager:import('./e2ee/membership-atomic-stager').MembershipAtomicStager,
+ review:Awaited<ReturnType<import('./e2ee/membership-atomic-stager').MembershipAtomicStager['templatePreview']>>,current:()=>void){
+ const scopes:import('./e2ee/membership-atomic-preview').MembershipAtomicScopePreview[]=[];
+ for(let after=0;;){
+  const page=await stager.previewPage(review.intentId,after,true);current();
+  if(page.planHash!==review.planHash||page.changeHash!==review.changeHash)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  scopes.push(...page.scopePlans);
+  if(page.next===null)break;
+  after=page.next;
+ }
+ const covered=new Set(scopes.map(scope=>scope.scopeId));
+ if(covered.size!==scopes.length)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+ for(const template of review.templatePlans){
+  if(covered.has(template.libraryScopeId))continue;
+  scopes.push(await stager.templateLibraryPreview(review.intentId,template,review.rosterChangesHash));current();
+  covered.add(template.libraryScopeId);
+ }
+ return scopes.sort((left,right)=>left.scopeId<right.scopeId?-1:left.scopeId>right.scopeId?1:0);
+}
 export async function prepareCurrentPrivateTemplateMembershipReview(intentId:string,displayedPreparationFingerprint?:string,guard:()=>void=()=>{},
  contributions:readonly unknown[]=[],approvalTarget?:{scopeId:string;reviewFingerprint:string},approvals:readonly unknown[]=[]){
  const {account,peers,current:sessionCurrent}=await privateMembershipSession();
@@ -4063,20 +4082,8 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
   return {...review,templateRecords:[],auditRecords:[],scopePlans:[],approvalScopes:[],preparationFingerprint:null};
  }
  const directories=await verifyMembershipTemplateDirectories(review.templatePlans,{...peers,current});current();
- const scopes:import('./e2ee/membership-atomic-preview').MembershipAtomicScopePreview[]=[];
- for(let after=0;;){
-  const page=await stager.previewPage(intentId,after,true);current();
-  if(page.planHash!==review.planHash||page.changeHash!==review.changeHash)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
-  for(const scope of page.scopePlans)if(directories.has(scope.scopeId))scopes.push(scope);
-  if(page.next===null)break;
-  after=page.next;
- }
- const covered=new Set(scopes.map(scope=>scope.scopeId));
- for(const template of review.templatePlans){
-  if(covered.has(template.libraryScopeId))continue;
-  const scope=await stager.templateLibraryPreview(intentId,template,review.rosterChangesHash);current();
-  scopes.push(scope);covered.add(scope.scopeId);
- }
+ const rotationPlans=await privateTemplateRotationPlans(stager,review,current);
+ const scopes=rotationPlans.filter(scope=>directories.has(scope.scopeId));
  const projected=await verifyMembershipTemplateRosters(review.templatePlans,directories,scopes,current);
  const projectedScopes=new Map(scopes.map(scope=>[scope.scopeId,scope]));
  const approvalScopes=[...directories.keys()].sort().map(scopeId=>{
@@ -4203,9 +4210,51 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
  for(const approval of approvalSet?.acceptedApprovals??[]){
   await approvalSlots.get(approval.scopeId)!.retainVerified(approval);current();
  }
+ let rotationReview:{scopes:typeof rotationPlans;fingerprint:string}|null=null;
+ if(ownerReview&&approvalSet?.pages?.some(page=>page.kind==='template-replacements')&&rotationPlans.every(scope=>scope.ownerId===account.ownerId)){
+  await active();
+  const refreshed=await privateTemplateRotationPlans(stager,review,current);
+  const reviewedRoles=({manifest:_manifest,...scope}:typeof rotationPlans[number])=>scope;
+  if(!samePrivateJson(refreshed.map(reviewedRoles),rotationPlans.map(reviewedRoles)))throw new Error('E2EE_MEMBERSHIP_STALE');
+  const {membershipTemplateRotationReviewFingerprint}=await import('./e2ee/membership-atomic-preview');current();
+  rotationReview={scopes:refreshed,fingerprint:membershipTemplateRotationReviewFingerprint(review.planHash,ownerReview.fingerprint,refreshed)};
+ }
  await active();
  return {...result,prepared:{files,products,otherLibraries:[...otherLibraries].sort(),libraryRequests,
-  acceptedContributions:[...accepted.values()].map(row=>row.input),ownerReview,approvalSet}};
+  acceptedContributions:[...accepted.values()].map(row=>row.input),ownerReview,approvalSet,rotationReview}};
+}
+export async function prepareCurrentPrivateProtectedMembershipPackets(intentId:string,preparationFingerprint:string,rotationFingerprint:string,guard:()=>void){
+ const {account,current:sessionCurrent}=await privateMembershipSession();
+ const current=()=>{sessionCurrent();guard();};
+ const review=await prepareCurrentPrivateTemplateMembershipReview(intentId,preparationFingerprint,current);current();
+ const prepared='prepared'in review?review.prepared:undefined;
+ if(!prepared?.approvalSet?.pages||!prepared.ownerReview||prepared.rotationReview?.fingerprint!==rotationFingerprint)
+  throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+ const {membershipAtomicPages,membershipTemplateRotationHash}=await import('./e2ee/membership-atomic-contract');current();
+ const {E2eeSharedTrust}=await import('./e2ee/shared-trust');current();
+ const stager=account.membershipAtomic(),changeHash=membershipTemplateRotationHash(review.planHash,prepared.ownerReview.fingerprint);
+ const state=await stager.inspect(intentId);current();
+ if(state.cancelRequested||!state.ready||state.planHash!==review.planHash)throw new Error('E2EE_MEMBERSHIP_STALE');
+ const rotations:import('./e2ee/commands').SignedE2eeCommand[]=[],productPackets:typeof rotations=[];
+ const trust=new E2eeSharedTrust(account.ownerId),clients=new Map<string,import('./e2ee/scope-client').E2eeScopeClient>();
+ for(const scope of prepared.rotationReview.scopes){
+  const {client}=await trust.open(scope.scopeId);current();
+  clients.set(scope.scopeId,client);
+  await client.refresh();current();
+  rotations.push(await client.prepareMembershipRotation(changeHash,scope.roles.map(({deviceId,role})=>({deviceId,role})),scope.manifest,scope));current();
+ }
+ for(const [index,ref] of state.plan.pages.entries())if(ref.kind==='product-operations'){
+  const page=await stager.readPlanPage(intentId,index);current();
+  if(page.kind!=='product-operations')throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  for(const row of page.items){
+   const client=clients.get(row.scopeId);
+   if(!client)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+   productPackets.push(await client.prepareMembershipProduct(row.intentId,changeHash,row.operations));current();
+  }
+ }
+ const packets=await stager.createPackets(intentId,[
+  ...membershipAtomicPages('rotation-packets',rotations),...membershipAtomicPages('product-packets',productPackets),...prepared.approvalSet.pages,
+ ]);current();return packets;
 }
 async function prepareOwnedPrivateTemplateSuccessors(
  account:import('./e2ee/product-session').WebPrivateAccount,intentId:string,planHash:string,

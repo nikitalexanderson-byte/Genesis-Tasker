@@ -105,6 +105,8 @@ test('a protected template in another library requires its own signed directory 
 });
 test('a protected audit outcome requires both signed rotations and ordinary readback before acknowledgement',async()=>{
  const h=await harness({templateConsent:true,templatePublication:true,externalLibrary:'rotate'}),id=h.f.plan.intentId;
+ await assert.rejects(h.model().submit(id),/E2EE_MEMBERSHIP_FINAL_REVIEW_REQUIRED/);
+ assert.equal(h.calls.filter(row=>row.action==='commit').length,0);
  await h.confirmed();
  h.refuseTemplate(true);
  await assert.rejects(h.model().submit(id),/SYNTHETIC_TEMPLATE_READBACK_FAILURE/);

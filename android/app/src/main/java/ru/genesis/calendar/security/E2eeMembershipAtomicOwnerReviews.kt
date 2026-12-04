@@ -25,6 +25,25 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
     private fun same(a:Any,b:Any)=E2eeProductJson.same(a,b)
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
+    private suspend fun rotationPlans(stager:E2eeMembershipAtomicStager,review:JSONObject):List<JSONObject>{
+        val intent=review.getString("intentId")
+        val plans=mutableListOf<JSONObject>()
+        var after=0
+        while(true){
+            val page=stager.previewPage(intent,after,true);current()
+            if(page.get("planHash")!=review.get("planHash")||page.get("changeHash")!=review.get("changeHash"))invalid()
+            plans.addAll(rows(page.getJSONArray("scopePlans")))
+            if(page.isNull("next"))break
+            after=page.getInt("next")
+        }
+        val covered=plans.map{it.getString("scopeId")}.toMutableSet()
+        if(covered.size!=plans.size)invalid()
+        for(template in rows(review.getJSONArray("templatePlans")))if(covered.add(template.getString("libraryScopeId"))){
+            plans.add(stager.templateLibraryPreview(intent,template,review.getString("rosterChangesHash")));current()
+        }
+        return plans.sortedBy{it.getString("scopeId")}
+    }
+
     suspend fun prepareTemplateReview(context:Context,stager:E2eeMembershipAtomicStager,intentId:String,
         displayedPreparationFingerprint:String?=null,contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null,
         approvals:JSONArray=JSONArray()):JSONObject {
@@ -38,19 +57,8 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                 .put("approvalScopes",JSONArray()).put("preparationFingerprint",JSONObject.NULL)
         }
         val directories=E2eeMembershipAtomicReview.verifyTemplateDirectories(templates,peers);current()
-        val scopes=JSONArray()
-        var after=0
-        while(true){
-            val page=stager.previewPage(intentId,after,true);current()
-            if(page.get("planHash")!=review.get("planHash")||page.get("changeHash")!=review.get("changeHash"))invalid()
-            for(scope in rows(page.getJSONArray("scopePlans")))if(scope.getString("scopeId") in directories)scopes.put(scope)
-            if(page.isNull("next"))break
-            after=page.getInt("next")
-        }
-        val covered=rows(scopes).map{it.getString("scopeId")}.toMutableSet()
-        for(template in rows(templates))if(covered.add(template.getString("libraryScopeId"))){
-            scopes.put(stager.templateLibraryPreview(intentId,template,review.getString("rosterChangesHash")));current()
-        }
+        val rotations=rotationPlans(stager,review)
+        val scopes=JSONArray(rotations.filter{it.getString("scopeId") in directories})
         val excluded=E2eeMembershipAtomicReview.verifyTemplateRosters(templates,directories,scopes,::current)
         val projectedScopes=rows(scopes).associateBy{it.getString("scopeId")}
         val approvalScopes=JSONArray(directories.toSortedMap().map{(scope,directory)->
@@ -170,12 +178,59 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         for(approval in approvalSet?.getJSONArray("acceptedApprovals")?.let(::rows).orEmpty()){
             approvalSlots.getValue(approval.getString("scopeId")).retainVerified(approval);current()
         }
+        val packetPages=approvalSet?.optJSONArray("pages")
+        val rotationReview=if(ownerReview!=null&&packetPages?.let(::rows)?.any{it.get("kind")=="template-replacements"}==true&&
+            rotations.all{it.get("ownerId")==account.ownerId}){
+            active()
+            val refreshed=rotationPlans(stager,review)
+            fun reviewedRoles(plans:List<JSONObject>)=JSONArray(plans.map{JSONObject(it.toString()).apply{remove("manifest")}})
+            check(same(reviewedRoles(refreshed),reviewedRoles(rotations))){"E2EE_MEMBERSHIP_STALE"}
+            val rotationFingerprint=E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,ownerReview.fingerprint,refreshed)
+            JSONObject().put("scopes",JSONArray(refreshed)).put("fingerprint",rotationFingerprint)
+        }else JSONObject.NULL
         active()
         return result.put("prepared",JSONObject().put("files",files).put("products",products)
             .put("otherLibraries",JSONArray(otherLibraries)).put("libraryRequests",libraryRequests)
             .put("acceptedContributions",JSONArray(accepted.values.map{it.first}))
             .put("ownerReview",ownerReview?.let{JSONObject().put("fingerprint",it.fingerprint).put("pages",it.pages)}?:JSONObject.NULL)
-            .put("approvalSet",approvalSet?:JSONObject.NULL))
+            .put("approvalSet",approvalSet?:JSONObject.NULL).put("rotationReview",rotationReview))
+    }
+
+    suspend fun stageProtectedPackets(context:Context,stager:E2eeMembershipAtomicStager,intentId:String,
+        preparationFingerprint:String,rotationFingerprint:String):JSONObject {
+        val review=prepareTemplateReview(context,stager,intentId,preparationFingerprint);current()
+        val prepared=review.optJSONObject("prepared")?:invalid()
+        val rotationReview=prepared.optJSONObject("rotationReview")?:invalid()
+        if(rotationReview.get("fingerprint")!=rotationFingerprint)invalid()
+        val approvalPages=prepared.getJSONObject("approvalSet").getJSONArray("pages")
+        val planHash=review.getString("planHash")
+        val changeHash=E2eeMembershipAtomicContract.templateRotationHash(planHash,prepared.getJSONObject("ownerReview").getString("fingerprint"))
+        val state=stager.inspect(intentId);current()
+        check(!state.getBoolean("cancelRequested")&&state.getBoolean("ready")&&state.get("planHash")==planHash){"E2EE_MEMBERSHIP_STALE"}
+        val rotationScopes=rows(rotationReview.getJSONArray("scopes"))
+        val trust=E2eeSharedTrust(account)
+        val clients=mutableMapOf<String,E2eeScopeClient>()
+        val rotations=JSONArray()
+        val products=JSONArray()
+        for(scope in rotationScopes){
+            val id=scope.getString("scopeId")
+            val client=trust.open(id).client;current()
+            clients[id]=client
+            client.refresh();current()
+            val roles=JSONArray(rows(scope.getJSONArray("roles")).map{JSONObject().put("deviceId",it.get("deviceId")).put("role",it.get("role"))})
+            rotations.put(client.prepareMembershipRotation(changeHash,roles,scope.getJSONObject("manifest"),scope));current()
+        }
+        for((index,ref) in rows(state.getJSONObject("plan").getJSONArray("pages")).withIndex())if(ref.get("kind")=="product-operations"){
+            val page=stager.readPlanPage(intentId,index);current()
+            if(page.get("kind")!="product-operations")invalid()
+            for(row in rows(page.getJSONArray("items"))){
+                val client=clients[row.getString("scopeId")]?:invalid()
+                products.put(client.prepareMembershipProduct(row.getString("intentId"),changeHash,row.getJSONArray("operations")));current()
+            }
+        }
+        val pages=rows(E2eeMembershipAtomicContract.pages("rotation-packets",rotations))+
+            rows(E2eeMembershipAtomicContract.pages("product-packets",products))+rows(approvalPages)
+        return stager.createPackets(intentId,JSONArray(pages)).also{current()}
     }
 
     private suspend fun signTemplateScopeApproval(review:JSONObject,templates:JSONArray,

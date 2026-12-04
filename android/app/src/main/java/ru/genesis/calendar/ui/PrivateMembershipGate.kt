@@ -62,6 +62,8 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     var ownerGrants by remember{mutableStateOf<List<JSONObject>>(emptyList())};var grantPage by remember{mutableIntStateOf(0)}
     var final by remember{mutableStateOf<JSONObject?>(null)};var ack by remember{mutableStateOf(false)};var finalAck by remember{mutableStateOf(false)};var cancelAck by remember{mutableStateOf(false)}
     var protectedReview by remember{mutableStateOf<JSONObject?>(null)}
+    var rotationIndex by remember{mutableIntStateOf(0)}
+    var rotationAck by remember{mutableStateOf<String?>(null)}
     var templateIndex by remember{mutableIntStateOf(0)}
     var showProtectedRecipients by remember{mutableStateOf(false)}
     var libraryExport by remember{mutableStateOf<JSONObject?>(null)}
@@ -236,7 +238,36 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                             enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("importApproval"))}
                         UntranslatedText("${count.format(approvals.length())} / ${count.format(approvalSet.getInt("requiredScopeCount"))}")
                     }
-                    UntranslatedText(c.getString("awaiting"))
+                    val rotations=prepared.optJSONObject("rotationReview")
+                    if(rotations==null)UntranslatedText(c.getString("awaiting"))else{
+                        val plans=rotations.getJSONArray("scopes")
+                        val displayAt=rotationIndex.coerceAtMost(plans.length()-1)
+                        val rotationScope=plans.getJSONObject(displayAt)
+                        val rotationFingerprint=rotations.getString("fingerprint")
+                        UntranslatedText(c.getString("finalReview"),style=MaterialTheme.typography.titleSmall)
+                        Code(rotationFingerprint)
+                        Code(rotationScope.getString("scopeId"))
+                        UntranslatedText(c.getString("recipients"))
+                        for(recipient in memberRows(rotationScope.getJSONArray("roles"))){
+                            UntranslatedText(name(recipient.getString("userId"))+" · "+role(if(recipient.isNull("role"))null else recipient.getString("role")))
+                            Code(recipient.getString("deviceId"))
+                        }
+                        if(plans.length()>1)Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                            OutlinedButton({rotationIndex=(displayAt-1).coerceAtLeast(0)},enabled=!busy&&displayAt>0,modifier=Modifier.heightIn(min=48.dp)){
+                                UntranslatedText(c.getString("previous"))
+                            }
+                            UntranslatedText("${count.format(displayAt+1)} / ${count.format(plans.length())}")
+                            OutlinedButton({rotationIndex=(displayAt+1).coerceAtMost(plans.length()-1)},enabled=!busy&&displayAt+1<plans.length(),modifier=Modifier.heightIn(min=48.dp)){
+                                UntranslatedText(c.getString("next"))
+                            }
+                        }
+                        Check("ack",rotationAck==rotationFingerprint){rotationAck=if(it)rotationFingerprint else null}
+                        Action("prepare",rotationAck==rotationFingerprint){
+                            val intentId=review.getString("intentId")
+                            controller.preparePrivateProtectedMembershipPackets(intentId,preparationFingerprint,rotationFingerprint,::current);current()
+                            final=controller.describePrivateAtomicMembership(intentId);current();finalAck=false
+                        }
+                    }
                 }
             }
             if(selected!=null&&final==null){UntranslatedText(c.getString("owners"),style=MaterialTheme.typography.titleMedium);detail?.optString("title")?.takeIf{it.isNotBlank()}?.let{UntranslatedText(it)};Code(selected.getString("scopeId"));Code(fingerprint);UntranslatedText(name(selected.getString("ownerId")));Code(selected.getString("ownerId"))

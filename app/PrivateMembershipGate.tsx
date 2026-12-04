@@ -16,7 +16,7 @@ import {loadCurrentPrivateMembershipOperation,previewCurrentPrivateMembershipOpe
  reviewCurrentPrivateAtomicOwners,approveCurrentPrivateAtomicOwner,acceptCurrentPrivateAtomicOwnerApproval,exportCurrentPrivateAtomicOwnerApproval,prepareCurrentPrivateMembershipPackets,
  describeCurrentPrivateAtomicMembership,confirmCurrentPrivateAtomicMembership,submitCurrentPrivateAtomicMembership,reconcileCurrentPrivateAtomicMembership,cancelCurrentPrivateMembershipOperation,resolveCurrentPrivateMembershipOperation,
   describeCurrentPrivateMembershipScope,exportCurrentPrivateMembershipReviewFile,importCurrentPrivateMembershipReviewFile,completedCurrentPrivateMembershipOperation,
-  inspectCurrentPrivateTemplateLibraryRequest,prepareCurrentPrivateTemplateMembershipReview} from './cloud-sync';
+  inspectCurrentPrivateTemplateLibraryRequest,prepareCurrentPrivateTemplateMembershipReview,prepareCurrentPrivateProtectedMembershipPackets} from './cloud-sync';
 import {readCurrentPrivateAtomicOwnerPart} from './cloud-sync';
 import type {MembershipAtomicOwnerApproval} from './e2ee/membership-atomic-review';
 import type {MembershipAtomicOperationHeader} from './e2ee/membership-atomic-contract';
@@ -41,6 +41,7 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  const [scopeIndex,setScopeIndex]=useState(0),[detail,setDetail]=useState<ScopeDetail|null>(null),[final,setFinal]=useState<Final|null>(null),[ack,setAck]=useState(false),[finalAck,setFinalAck]=useState(false),[cancelAck,setCancelAck]=useState(false);
  const [protectedReview,setProtectedReview]=useState<ProtectedReview|null>(null);
  const [templateIndex,setTemplateIndex]=useState(0);
+ const [rotationIndex,setRotationIndex]=useState(0),[rotationAck,setRotationAck]=useState<string|null>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[message,setMessage]=useState(''),alive=useRef(true),lock=useRef(false),version=useRef(0);
  const current=()=>{requirePrivateAccount(state.ownerId).requireOpen();if(!alive.current||privateMembershipUi()?.id!==state.id||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};
  const close=()=>{if(!lock.current)closePrivateMembershipUi(state.id);},dialogRef=useDialogAccessibility<HTMLDivElement>(close);
@@ -119,6 +120,8 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  const protectedOwnerReview=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.ownerReview:null;
  const templateApprovals=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.approvalSet:null;
  const scopeApproval=templateApprovals?.acceptedApprovals.find(approval=>approval.scopeId===protectedScope?.scopeId);
+ const protectedRotations=protectedReview&&'prepared'in protectedReview?protectedReview.prepared?.rotationReview:null;
+ const rotationAt=Math.min(rotationIndex,(protectedRotations?.scopes.length??1)-1),rotationScope=protectedRotations?.scopes[rotationAt];
  const formatCount=new Intl.NumberFormat(language);
  return <PrivateReviewModal titleId={titleId} className="private-membership-gate" onRequestClose={close}><div ref={dialogRef} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog private-membership-dialog" tabIndex={-1}>
   <header className="workspace-recovery-heading"><h2 id={titleId}>{c.title}</h2><p>{c.notice}</p></header>
@@ -190,7 +193,25 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
       onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void run(()=>importTemplateApproval(file));}}/></label>
      <span role="status">{formatCount.format(templateApprovals.acceptedApprovals.length)} / {formatCount.format(templateApprovals.requiredScopeCount)}</span>
     </>:null}
-    <p role="status">{c.awaiting}</p>
+    {protectedRotations&&rotationScope&&protectedReview.preparationFingerprint?<section aria-label={c.finalReview}>
+     <h4>{c.finalReview}</h4>
+     {displayFingerprint(protectedRotations.fingerprint)}{displayFingerprint(rotationScope.scopeId)}
+     <h5>{c.recipients}</h5>
+     <ul className="private-membership-roster">{rotationScope.roles.map(row=><li key={row.deviceId}>
+      <span>{name(row.userId)}</span><strong>{roleName(row.role)}</strong><small>{displayFingerprint(row.deviceId)}</small>
+     </li>)}</ul>
+     {protectedRotations.scopes.length>1?<nav className="workspace-recovery-actions" aria-label={c.scopes}>
+      <button type="button" disabled={busy||rotationAt===0} onClick={()=>setRotationIndex(rotationAt-1)}>{c.previous}</button>
+      <span>{formatCount.format(rotationAt+1)} / {formatCount.format(protectedRotations.scopes.length)}</span>
+      <button type="button" disabled={busy||rotationAt+1>=protectedRotations.scopes.length} onClick={()=>setRotationIndex(rotationAt+1)}>{c.next}</button>
+     </nav>:null}
+     <label className="backup-check"><input type="checkbox" checked={rotationAck===protectedRotations.fingerprint} disabled={busy}
+      onChange={event=>setRotationAck(event.target.checked?protectedRotations.fingerprint:null)}/>{c.ack}</label>
+     <button type="button" disabled={busy||rotationAck!==protectedRotations.fingerprint} onClick={()=>void run(async()=>{
+      await prepareCurrentPrivateProtectedMembershipPackets(protectedReview.intentId,protectedReview.preparationFingerprint!,protectedRotations.fingerprint,current);current();
+      const value=await describeCurrentPrivateAtomicMembership(protectedReview.intentId);current();setFinal(value);setFinalAck(false);
+     })}>{c.prepare}</button>
+    </section>:<p role="status">{c.awaiting}</p>}
    </>:<>
     <label className="backup-check"><input type="checkbox" checked={ack} disabled={busy} onChange={event=>setAck(event.target.checked)}/>{c.ack}</label>
     <button type="button" className="primary-button" disabled={busy||!ack||!protectedReview.preparationFingerprint} onClick={()=>void run(prepareTemplates)}>{c.prepare}</button>

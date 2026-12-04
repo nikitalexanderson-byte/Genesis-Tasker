@@ -15,6 +15,11 @@ const LIBRARY_REQUEST_SET='genesis-membership-library-review-set-v1';
 export const MAX_MEMBERSHIP_LIBRARY_REQUEST_BYTES=32*1024*1024;
 type MembershipTemplateLibraryRequestFile=MembershipTemplateLibraryRequest|{format:typeof LIBRARY_REQUEST_SET;requests:MembershipTemplateLibraryRequest[]};
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');}
+export function membershipTemplateRotationReviewFingerprint(planHash:string,reviewFingerprint:string,scopes:readonly MembershipAtomicScopePreview[]){
+ decodeE2eeBytes(planHash,32);decodeE2eeBytes(reviewFingerprint,32);
+ return membershipAtomicDigest({format:'genesis-membership-template-rotation-review-v1',planHash,reviewFingerprint,
+  scopes:scopes.map(scope=>membershipAtomicDigest(scope))});
+}
 const integer=(value:unknown,min=0,max=Number.MAX_SAFE_INTEGER-1)=>{if(!Number.isSafeInteger(value)||Number(value)<min||Number(value)>max)invalid();};
 function scopePreviewRow(row:unknown,anchor:Pick<MembershipAtomicAnchor,'scopeId'|'ownerId'|'kind'|'resourceId'|'generation'|'directoryRevision'|'checkpointHash'>){
  exactKeys(row,['scopeId','ownerId','kind','resourceId','generation','directoryRevision','checkpointHash','cryptoEpoch','securityEpoch','roles','manifest']);

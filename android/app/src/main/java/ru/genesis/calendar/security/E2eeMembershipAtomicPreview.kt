@@ -7,6 +7,13 @@ internal object E2eeMembershipAtomicPreview {
     private const val LIBRARY_REQUEST_SET="genesis-membership-library-review-set-v1"
     const val MAX_LIBRARY_REQUEST_BYTES=32*1024*1024
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_REVIEW_MISMATCH")
+    fun templateRotationReviewFingerprint(planHash:String,reviewFingerprint:String,scopes:List<JSONObject>):String {
+        E2eeEnvelope.decode(planHash,32);E2eeEnvelope.decode(reviewFingerprint,32)
+        val scopeHashes=JSONArray(scopes.map{E2eeMembershipAtomicContract.digest(it)})
+        val binding=JSONObject().put("format","genesis-membership-template-rotation-review-v1").put("planHash",planHash)
+            .put("reviewFingerprint",reviewFingerprint).put("scopes",scopeHashes)
+        return E2eeMembershipAtomicContract.digest(binding)
+    }
     private fun number(input:Any,min:Long=0,max:Long=9007199254740990L)=E2eeCommands.integer(input,min).also{if(it>max)invalid()}
     private fun scopeRow(row:JSONObject,anchor:JSONObject){
         E2eeKeys.exact(row,setOf("scopeId","ownerId","kind","resourceId","generation","directoryRevision","checkpointHash","cryptoEpoch","securityEpoch","roles","manifest"))

@@ -9,6 +9,20 @@ import org.junit.Test
 
 class E2eeMembershipAtomicPreviewTest {
     @Test
+    fun protectedRotationReviewBindsTheSameRosterAndManifestAsWeb() {
+        val planHash="A".repeat(43)
+        val reviewFingerprint=E2eeEnvelope.encode(ByteArray(32){1})
+        val scope=JSONObject("""{"scopeId":"project:library","ownerId":"owner-library","resourceId":"library","kind":"project",
+            "generation":1,"directoryRevision":2,"checkpointHash":"$planHash","cryptoEpoch":2,"securityEpoch":2,
+            "roles":[{"deviceId":"owner-device","userId":"owner-library","role":"owner"}],
+            "manifest":{"manifestHash":"$planHash","objectCount":4}}""")
+        val fingerprint=E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,reviewFingerprint,listOf(scope))
+        assertEquals("DOzogI9cEF3CGBEfahfGFRFZFrTWD1EiN-7umROmF3g",fingerprint)
+        scope.getJSONObject("manifest").put("objectCount",5)
+        assertNotEquals(fingerprint,E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,reviewFingerprint,listOf(scope)))
+    }
+
+    @Test
     fun preparationConsentBindsPredecessorsAndProjectedRolesAcrossClients() {
         val hash = "A".repeat(43)
         val input = JSONObject("""{

@@ -6,7 +6,7 @@ import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwn
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
 import {combineMembershipTemplateScopeApprovals,membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
 import {membershipAtomicDigest} from '../app/e2ee/membership-atomic-contract.ts';
-import {templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
+import {membershipTemplateRotationReviewFingerprint,templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
@@ -15,6 +15,19 @@ import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope
 import {UnlockedWebDevice} from '../app/e2ee/device-vault.ts';
 import {inspectDeviceControlCustody} from '../app/e2ee/device-control-custody.ts';
 import {membershipTemplateImportSlot,MEMBERSHIP_TEMPLATE_IMPORT_PREFIX} from '../app/e2ee/membership-template-import-store.ts';
+
+test('the protected rotation review binds the roster and retired manifest on both clients',()=>{
+ const planHash='A'.repeat(43),reviewFingerprint=Buffer.alloc(32,1).toString('base64url');
+ const scope={scopeId:'project:library',ownerId:'owner-library',resourceId:'library',kind:'project',generation:1,
+  directoryRevision:2,checkpointHash:planHash,cryptoEpoch:2,securityEpoch:2,
+  roles:[{deviceId:'owner-device',userId:'owner-library',role:'owner'}],manifest:{manifestHash:planHash,objectCount:4}};
+ const fingerprint=membershipTemplateRotationReviewFingerprint(planHash,reviewFingerprint,[scope]);
+ assert.equal(fingerprint,'DOzogI9cEF3CGBEfahfGFRFZFrTWD1EiN-7umROmF3g');
+ const assignReader={...scope,roles:[...scope.roles,{deviceId:'reader-device',userId:'reader',role:'reader'}]};
+ const retireNewObject={...scope,manifest:{...scope.manifest,objectCount:5}};
+ for(const change of [assignReader,retireNewObject])
+  assert.notEqual(membershipTemplateRotationReviewFingerprint(planHash,reviewFingerprint,[change]),fingerprint);
+});
 
 test('a returned library file must cover exactly the predecessors in its retained request',()=>{
  const {review,originals,proofs,uploads}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
