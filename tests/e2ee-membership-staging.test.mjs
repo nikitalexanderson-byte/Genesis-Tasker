@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {generateKeyPairSync,sign,verify} from 'node:crypto';
 import {MembershipAtomicStager} from '../app/e2ee/membership-atomic-stager.ts';
-import {membershipAtomicPageRef,membershipAtomicPlanHash} from '../app/e2ee/membership-atomic-contract.ts';
+import {membershipAtomicChangeHash,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId} from '../app/e2ee/membership-atomic-local.ts';
 import {commandBytes} from '../app/e2ee/commands.ts';
 
@@ -21,8 +21,10 @@ function harness(){
  const write=async(id,value,expected)=>{if(failWrite?.(id,value))throw new Error('SYNTHETIC_WRITE_FAILURE');const prior=rows.get(id);assert.equal(prior?.serial??null,expected);const next=(expected??0)+1;rows.set(id,{serial:next,value:structuredClone(value)});return next;};
  function authorized(action,input){
   const payload=action==='membership-atomic-page'?{intentId:input.intentId,planHash:input.planHash,phase:input.phase,index:input.index,pageHash:membershipAtomicPageRef(input.index,input.page).pageHash}:
+   action==='membership-atomic-preview'?Object.fromEntries(Object.entries(input).filter(([key])=>key!=='authorization')):
    {intentId:input.intentId??input.plan.intentId,planHash:input.planHash??membershipAtomicPlanHash(input.plan)};
   const saved=rows.get(membershipAtomicLocalRequestId(ownerId,action,payload));assert(saved,'Authorization must be durable before IO');
+  assert.deepEqual(input.authorization.command.payload,payload);
   assert.deepEqual(saved.value.packet,input.authorization);assert(verify('sha256',commandBytes(input.authorization.command),{key:keys.publicKey,dsaEncoding:'ieee-p1363'},Buffer.from(input.authorization.signature,'base64url')));
   calls.push({action,input:structuredClone(input)});
   if(drop?.(action,input)){drop=null;throw new Error('SYNTHETIC_LOST_ACK');}
@@ -30,13 +32,54 @@ function harness(){
  const transport={
   membershipAtomicBegin:async input=>{authorized('membership-atomic-begin',input);return{intentId:input.plan.intentId,planHash:membershipAtomicPlanHash(input.plan),state:'staged'};},
   membershipAtomicPage:async input=>{authorized('membership-atomic-page',input);return{intentId:input.intentId,planHash:input.planHash,phase:input.phase,page:membershipAtomicPageRef(input.index,input.page)};},
-  membershipAtomicCancel:async input=>{authorized('membership-atomic-cancel',input);return{intentId:input.intentId,planHash:input.planHash,state:'cancelled'};}
+  membershipAtomicCancel:async input=>{authorized('membership-atomic-cancel',input);return{intentId:input.intentId,planHash:input.planHash,state:'cancelled'};},
+  membershipAtomicPreview:async input=>{authorized('membership-atomic-preview',input);return previewResponse(input);}
  };
+ let previewResponse;
  const ports={ownerId,deviceId,current:()=>{if(!current)throw new Error('E2EE_SESSION_CHANGED');},read,write,transport,
   sign:async(action,payload)=>{const command={protocol:1,ownerId,scopeId:'personal:'+ownerId,deviceId,action,expectedRevision:1,checkpointHash:'A'.repeat(43),securityEpoch:1,operationId:'signed-'+(++serial),payload:structuredClone(payload)};
    const packet={command,signature:sign('sha256',commandBytes(command),{key:keys.privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url')};signatures.push(packet);return packet;}};
- return{rows,calls,signatures,ports,model:()=>new MembershipAtomicStager(ports),failWrite:fn=>{failWrite=fn;},drop:fn=>{drop=fn;},logout:()=>{current=false;}};
+ return{rows,calls,signatures,ports,model:()=>new MembershipAtomicStager(ports),failWrite:fn=>{failWrite=fn;},drop:fn=>{drop=fn;},
+  preview:fn=>{previewResponse=fn;},logout:()=>{current=false;}};
 }
+
+test('template preview signs its mode and cursor, retries the original and validates catalogue coordinates',async()=>{
+ const h=harness(),{plan,pages}=fixture(),model=h.model();
+ const planHash=membershipAtomicPlanHash(plan),changeHash=membershipAtomicChangeHash(plan);
+ const hash='A'.repeat(43),alternateHash='AQ'+'A'.repeat(41);
+ const directory={projectId:'stage-project',scopeId:'project:stage-project',ownerId,generation:1,directoryRevision:1,checkpointHash:hash};
+ const row={templateId:'stage-template',libraryScopeId:directory.scopeId,revision:2,payloadHash:hash,priorRosterHash:hash,
+  nextRosterHash:alternateHash,directories:[directory,{...directory,projectId:'stage-source',scopeId:'project:stage-source',ownerId:'another-owner'}]};
+ const response=(templatePlans,next)=>({intentId,planHash,changeHash,templatePlans,next});
+ h.preview(({after})=>after===0?response([row],1):response([{...row,templateId:'stage-template-2'}],null));
+ await model.create(plan,pages);
+ h.drop(action=>action==='membership-atomic-preview');
+ await assert.rejects(model.templatePreviewPage(intentId),/SYNTHETIC_LOST_ACK/);
+ assert.deepEqual(await h.model().templatePreviewPage(intentId),response([row],1));
+ const previews=h.calls.filter(call=>call.action==='membership-atomic-preview');
+ assert.deepEqual(previews[0],previews[1]);
+ assert.deepEqual(previews[0].input.authorization.command.payload,{intentId,planHash,after:0,templateReview:true});
+ assert.equal((await h.model().templatePreviewPage(intentId,1)).next,null);
+ h.preview(()=>response([],null));
+ assert.deepEqual(await h.model().templatePreviewPage(intentId,2),response([],null));
+ assert.throws(()=>membershipAtomicStagingPayload('membership-atomic-preview',{intentId,planHash,after:5002}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
+ assert.throws(()=>membershipAtomicStagingPayload('membership-atomic-preview',{intentId,planHash,after:0,templateReview:false}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
+ assert.throws(()=>membershipAtomicStagingPayload('membership-atomic-preview',{intentId,planHash,after:5002,templateReview:'scope-plans'}),/E2EE_MEMBERSHIP_ATOMIC_INVALID/);
+ for(const damage of [
+  page=>{page.next=2;},
+  page=>{page.templatePlans[0].directories[0].directoryRevision++;},
+  page=>{page.templatePlans[0].directories[0].scopeId='project:substitute';page.templatePlans[0].libraryScopeId='project:substitute';},
+ ]){
+  const page=structuredClone(response([row],1));damage(page);h.preview(()=>page);
+  await assert.rejects(h.model().templatePreviewPage(intentId),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ }
+ const scopeResponse={intentId,planHash,changeHash,scopePlans:[],next:null};
+ h.preview(()=>scopeResponse);
+ assert.deepEqual(await h.model().previewPage(intentId,1,true),scopeResponse);
+ assert.deepEqual(h.calls.at(-1).input.authorization.command.payload,{intentId,planHash,after:1,templateReview:'scope-plans'});
+ assert.deepEqual(await h.model().previewPage(intentId,1),scopeResponse);
+ assert.deepEqual(h.calls.at(-1).input.authorization.command.payload,{intentId,planHash,after:1});
+});
 
 test('cold retry after a lost page ACK reuses the exact durable signed originals',async()=>{
  const h=harness(),value=fixture(),model=h.model();await model.create(value.plan,value.pages);

@@ -274,7 +274,8 @@ internal object E2eeRetainedProductCustody {
                         if(!state.getBoolean("ready")||manifest!=null&&!manifest.getBoolean("ready")||index>=refs.length()||refs.getJSONObject(index).get("pageHash")!=payload.get("pageHash"))invalid()
                     }else if(action=="membership-atomic-seal"){
                         val manifest=atomicPackets(state);if(!manifest.getBoolean("ready")||payload.get("batchHash")!=manifest.get("batchHash"))invalid()
-                    }else if(action=="membership-atomic-preview"&&(!state.getBoolean("ready")||number(payload,"after")>state.getJSONObject("plan").getJSONArray("scopeIds").length())
+                    }else if(action=="membership-atomic-preview"&&(!state.getBoolean("ready")||
+                        payload.opt("templateReview")!=true&&number(payload,"after")>state.getJSONObject("plan").getJSONArray("scopeIds").length())
                         ||action=="membership-atomic-begin"&&!state.getBoolean("ready")||action=="membership-atomic-cancel"&&!state.getBoolean("cancelRequested"))invalid()
                     val checked=packet(request.getJSONObject("packet"));current()
                     if(checked.command.get("deviceId")!=actor.deviceId||checked.frame.scopeId!=scope||checked.frame.kind!="personal"||checked.frame.ownerId!=actor.ownerId||checked.frame.devices[actor.deviceId]?.role!="owner")invalid()

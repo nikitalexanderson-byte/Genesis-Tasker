@@ -65,38 +65,45 @@ function genesisMembershipAtomicPreflight(PDO $db,string $actor,array $plan):arr
  * review pages, and always roll back. This never grants access or rotates keys. */
 function genesisMembershipAtomicPreview(string $actor,array $input):array
 {
-    $templateReview=array_key_exists('templateReview',$input);
-    genesisE2eeExactFields($input,['intentId','planHash','after','authorization',...($templateReview?['templateReview']:[])]);
+    $hasTemplateMode=array_key_exists('templateReview',$input);
+    $templateReview=$input['templateReview']??null;
+    genesisE2eeExactFields($input,['intentId','planHash','after','authorization',...($hasTemplateMode?['templateReview']:[])]);
     $intent=genesisE2eeIdentifier($input['intentId']);$hash=$input['planHash'];genesisE2eeDecode($hash,32);$after=genesisMembershipAtomicInteger($input['after']);
-    if($after>($templateReview?10000:5001)||$templateReview&&$input['templateReview']!==true)
+    if($after>($templateReview===true?10000:5001)||$hasTemplateMode&&!in_array($templateReview,[true,'scope-plans'],true))
         throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
-    $payload=['intentId'=>$intent,'planHash'=>$hash,'after'=>$after]+($templateReview?['templateReview'=>true]:[]);
+    $payload=['intentId'=>$intent,'planHash'=>$hash,'after'=>$after]+($hasTemplateMode?['templateReview'=>$templateReview]:[]);
     $db=genesisDb();genesisBeginWriteTransaction($db);
     try{
         $authorized=genesisMembershipAtomicAuthorization($db,$actor,$input['authorization'],'membership-atomic-preview',$payload);
         genesisMembershipAtomicNotCancelled($db,$actor,$intent);$stored=genesisMembershipAtomicStoredPlan($db,$actor,$intent,$hash,$authorized['scope']['scope_id']);
         if($stored['state']!=='staged')throw new DomainException('E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED');$plan=genesisMembershipAtomicPlan(json_decode($stored['manifest_json'],true,64,JSON_THROW_ON_ERROR));
-        if($templateReview){
-            $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);
-            return ['intentId'=>$intent,'planHash'=>$hash,'changeHash'=>genesisMembershipAtomicChangeHash($plan)]
-                +genesisMembershipAtomicPreviewTemplates($db,$actor,$prepared['aclRows'],$after);
-        }
-        if($after>count($plan['scopeIds']))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
-        $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);genesisE2eeApplyAclRows($db,$prepared['aclRows']);$plans=[];$next=null;
-        for($at=$after;$at<count($plan['scopeIds'])&&count($plans)<200;$at++){
-            $id=$plan['scopeIds'][$at];$scope=$prepared['scopes'][$id];genesisE2eeAccess($scope['owner_id'],$scope['kind'],$scope['resource_id'],'manage');
-            $q=$db->prepare('SELECT device_id,user_id FROM e2ee_devices WHERE scope_id=? AND revoked=0 ORDER BY device_id');$q->execute([$id]);$devices=$q->fetchAll();$q->closeCursor();$roles=[];
-            foreach($devices as $device){$role=null;try{$role=genesisE2eeDeviceRole($device['user_id'],$scope);}catch(GenesisSharedAccessException|GenesisResourceLimitException $error){if(!in_array($error->status,[403,404],true))throw $error;}
-                $roles[]=['deviceId'=>$device['device_id'],'userId'=>$device['user_id'],'role'=>$role];
-            }
-            $row=['scopeId'=>$id,'ownerId'=>$scope['owner_id'],'kind'=>$scope['kind'],'resourceId'=>$scope['resource_id'],'generation'=>(int)$scope['generation'],
-                'directoryRevision'=>(int)$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash'],'cryptoEpoch'=>(int)$scope['crypto_epoch'],'securityEpoch'=>(int)$scope['security_epoch'],
-                'roles'=>$roles,'manifest'=>genesisE2eeManifest($db,$scope)];$plans[]=$row;
-            if(strlen(genesisE2eeCanonical($plans))>512*1024){array_pop($plans);if(!$plans)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');break;}
-        }
-        if($after+count($plans)<count($plan['scopeIds']))$next=$after+count($plans);
-        return ['intentId'=>$intent,'planHash'=>$hash,'changeHash'=>genesisMembershipAtomicChangeHash($plan),'scopePlans'=>$plans,'next'=>$next];
+        if($templateReview!==true&&$after>count($plan['scopeIds']))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+        $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);
+        $header=['intentId'=>$intent,'planHash'=>$hash,'changeHash'=>genesisMembershipAtomicChangeHash($plan)];
+        if($templateReview===true)return $header+genesisMembershipAtomicPreviewTemplates($db,$actor,$prepared['aclRows'],$after);
+        $scopePage=static fn()=>genesisMembershipAtomicPreviewScopePage($db,$plan['scopeIds'],$prepared['scopes'],$after);
+        if($templateReview==='scope-plans')return $header+genesisE2eeApplyAclRows($db,$prepared['aclRows'],$scopePage);
+        genesisE2eeApplyAclRows($db,$prepared['aclRows']);
+        return $header+$scopePage();
     }finally{if($db->inTransaction())$db->rollBack();}
+}
+
+function genesisMembershipAtomicPreviewScopePage(PDO $db,array $scopeIds,array $scopes,int $after):array
+{
+    $plans=[];$next=null;
+    for($at=$after;$at<count($scopeIds)&&count($plans)<200;$at++){
+        $id=$scopeIds[$at];$scope=$scopes[$id];genesisE2eeAccess($scope['owner_id'],$scope['kind'],$scope['resource_id'],'manage');
+        $q=$db->prepare('SELECT device_id,user_id FROM e2ee_devices WHERE scope_id=? AND revoked=0 ORDER BY device_id');$q->execute([$id]);$devices=$q->fetchAll();$q->closeCursor();$roles=[];
+        foreach($devices as $device){$role=null;try{$role=genesisE2eeDeviceRole($device['user_id'],$scope);}catch(GenesisSharedAccessException|GenesisResourceLimitException $error){if(!in_array($error->status,[403,404],true))throw $error;}
+            $roles[]=['deviceId'=>$device['device_id'],'userId'=>$device['user_id'],'role'=>$role];
+        }
+        $row=['scopeId'=>$id,'ownerId'=>$scope['owner_id'],'kind'=>$scope['kind'],'resourceId'=>$scope['resource_id'],'generation'=>(int)$scope['generation'],
+            'directoryRevision'=>(int)$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash'],'cryptoEpoch'=>(int)$scope['crypto_epoch'],'securityEpoch'=>(int)$scope['security_epoch'],
+            'roles'=>$roles,'manifest'=>genesisE2eeManifest($db,$scope)];$plans[]=$row;
+        if(strlen(genesisE2eeCanonical($plans))>512*1024){array_pop($plans);if(!$plans)throw new GenesisResourceLimitException(413,'E2EE_MEMBERSHIP_PAGE_TOO_LARGE');break;}
+    }
+    if($after+count($plans)<count($scopeIds))$next=$after+count($plans);
+    return ['scopePlans'=>$plans,'next'=>$next];
 }
 
 /** Template dependencies can require consent from owners outside the normal
@@ -104,7 +111,7 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
  * already read, after the simulated ACL has been rolled back. */
 function genesisMembershipAtomicPreviewTemplates(PDO $db,string $actor,array $aclRows,int $after):array
 {
-    $changes=genesisE2eeApplyAclRows($db,$aclRows,previewTemplateChanges:true);
+    $changes=genesisE2eeApplyAclRows($db,$aclRows,static fn(array $changes)=>$changes);
     if($after>count($changes))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
     $plans=[];
     foreach(array_slice($changes,$after,50,true) as $templateId=>$rosters){

@@ -23,4 +23,49 @@ internal object E2eeMembershipAtomicPreview {
         }
         return JSONObject(input.toString())
     }
+
+    /** Catalogue coordinates still require independent directory and record verification. */
+    fun templatePage(input:JSONObject,plan:JSONObject,hash:String,after:Int,anchors:Map<String,JSONObject>):JSONObject {
+        number(after,0,10000)
+        E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","templatePlans","next"))
+        if(hash!=E2eeMembershipAtomicContract.digest(E2eeMembershipAtomicContract.plan(plan))||
+            input.get("intentId")!=plan.get("intentId")||input.get("planHash")!=hash||
+            input.get("changeHash")!=E2eeMembershipAtomicContract.changeHash(plan))invalid()
+        val rows=input.getJSONArray("templatePlans")
+        val end=after+rows.length()
+        if(rows.length()>50||end>10000)invalid()
+        if(!input.isNull("next")&&(rows.length()==0||end>=10000||number(input.get("next"))!=end.toLong()))invalid()
+        val projectAnchors=anchors.values.filter{it.get("kind")=="project"}.associateBy{it.getString("resourceId")}
+        var previous=""
+        for(index in 0 until rows.length()){
+            val row=rows.getJSONObject(index)
+            E2eeKeys.exact(row,setOf("templateId","libraryScopeId","revision","payloadHash","priorRosterHash","nextRosterHash","directories"))
+            val id=E2eeKeys.technical(row.getString("templateId"))
+            val library=E2eeKeys.technical(row.getString("libraryScopeId"))
+            number(row.get("revision"),1)
+            for(key in listOf("payloadHash","priorRosterHash","nextRosterHash"))E2eeEnvelope.decode(row.getString(key),32)
+            val directories=row.getJSONArray("directories")
+            if(id<=previous||row.get("priorRosterHash")==row.get("nextRosterHash")||directories.length() !in 2..51)invalid()
+            previous=id
+            val scopes=mutableSetOf<String>()
+            var previousProject=""
+            for(at in 0 until directories.length()){
+                val directory=directories.getJSONObject(at)
+                E2eeKeys.exact(directory,setOf("projectId","scopeId","ownerId","generation","directoryRevision","checkpointHash"))
+                val project=E2eeKeys.technical(directory.getString("projectId"))
+                val scope=E2eeKeys.technical(directory.getString("scopeId"))
+                E2eeKeys.technical(directory.getString("ownerId"))
+                for(key in listOf("generation","directoryRevision"))number(directory.get(key),1)
+                E2eeEnvelope.decode(directory.getString("checkpointHash"),32)
+                if(project<=previousProject||!scopes.add(scope))invalid()
+                previousProject=project
+                val anchor=anchors[scope]?:projectAnchors[project]
+                if(anchor!=null&&(anchor.get("kind")!="project"||anchor.get("resourceId")!=project||
+                    listOf("scopeId","ownerId","checkpointHash").any{directory.get(it)!=anchor.get(it)}||
+                    listOf("generation","directoryRevision").any{number(directory.get(it),1)!=number(anchor.get(it),1)}))invalid()
+            }
+            if(library !in scopes)invalid()
+        }
+        return JSONObject(input.toString())
+    }
 }

@@ -4,6 +4,9 @@ import {membershipAtomicChangeHash,membershipAtomicPlanHash,type MembershipAtomi
 export type MembershipAtomicScopePreview={scopeId:string;ownerId:string;kind:'space'|'project';resourceId:string;generation:number;directoryRevision:number;checkpointHash:string;cryptoEpoch:number;securityEpoch:number;
  roles:{deviceId:string;userId:string;role:'owner'|'writer'|'commenter'|'reader'|null}[];manifest:{manifestHash:string;objectCount:number}};
 export type MembershipAtomicPreviewPage={intentId:string;planHash:string;changeHash:string;scopePlans:MembershipAtomicScopePreview[];next:number|null};
+export type TemplateRekeyPreview={templateId:string;libraryScopeId:string;revision:number;payloadHash:string;priorRosterHash:string;nextRosterHash:string;
+ directories:{projectId:string;scopeId:string;ownerId:string;generation:number;directoryRevision:number;checkpointHash:string}[]};
+export type MembershipTemplatePreviewPage={intentId:string;planHash:string;changeHash:string;templatePlans:TemplateRekeyPreview[];next:number|null};
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');}
 const integer=(value:unknown,min=0,max=Number.MAX_SAFE_INTEGER-1)=>{if(!Number.isSafeInteger(value)||Number(value)<min||Number(value)>max)invalid();};
 export function validateMembershipAtomicPreviewPage(input:unknown,plan:MembershipAtomicPlan,planHash:string,after:number,anchors:ReadonlyMap<string,MembershipAtomicAnchor>):MembershipAtomicPreviewPage{
@@ -18,4 +21,41 @@ export function validateMembershipAtomicPreviewPage(input:unknown,plan:Membershi
   for(const role of row.roles){exactKeys(role,['deviceId','userId','role']);assertTechnical(role.deviceId);assertTechnical(role.userId);if(role.deviceId<=previous||role.role!==null&&!['owner','writer','commenter','reader'].includes(String(role.role)))invalid();previous=role.deviceId;}
  }
  return structuredClone(input) as MembershipAtomicPreviewPage;
+}
+
+/** Coordinates only. Ownership, current directories and the predecessor's
+ * encrypted body require independent verification before authorizing a rekey. */
+export function validateMembershipTemplatePreviewPage(
+ input:unknown,plan:MembershipAtomicPlan,planHash:string,after:number,anchors:ReadonlyMap<string,MembershipAtomicAnchor>,
+):MembershipTemplatePreviewPage{
+ integer(after,0,10000);
+ exactKeys(input,['intentId','planHash','changeHash','templatePlans','next']);
+ if(planHash!==membershipAtomicPlanHash(plan)||input.intentId!==plan.intentId||input.planHash!==planHash||
+   input.changeHash!==membershipAtomicChangeHash(plan)||!Array.isArray(input.templatePlans)||input.templatePlans.length>50||
+   after+input.templatePlans.length>10000)invalid();
+ if(input.next!==null&&(!input.templatePlans.length||input.next!==after+input.templatePlans.length||Number(input.next)>=10000))invalid();
+ const projectAnchors=new Map([...anchors.values()].filter(anchor=>anchor.kind==='project').map(anchor=>[anchor.resourceId,anchor]));
+ let previous='';
+ for(const row of input.templatePlans){
+  exactKeys(row,['templateId','libraryScopeId','revision','payloadHash','priorRosterHash','nextRosterHash','directories']);
+  assertTechnical(row.templateId);assertTechnical(row.libraryScopeId);integer(row.revision,1);
+  for(const hash of [row.payloadHash,row.priorRosterHash,row.nextRosterHash])decodeE2eeBytes(hash,32);
+  if(row.templateId<=previous||row.priorRosterHash===row.nextRosterHash||!Array.isArray(row.directories)||
+    row.directories.length<2||row.directories.length>51)invalid();
+  previous=row.templateId;
+  const scopes=new Set<string>();let previousProject='';
+  for(const directory of row.directories){
+   exactKeys(directory,['projectId','scopeId','ownerId','generation','directoryRevision','checkpointHash']);
+   assertTechnical(directory.projectId);assertTechnical(directory.scopeId);assertTechnical(directory.ownerId);
+   integer(directory.generation,1);integer(directory.directoryRevision,1);decodeE2eeBytes(directory.checkpointHash,32);
+   if(directory.projectId<=previousProject||scopes.has(directory.scopeId))invalid();
+   previousProject=directory.projectId;scopes.add(directory.scopeId);
+   const anchor=anchors.get(directory.scopeId)??projectAnchors.get(directory.projectId);
+   if(anchor&&(anchor.kind!=='project'||anchor.resourceId!==directory.projectId||anchor.scopeId!==directory.scopeId||anchor.ownerId!==directory.ownerId||
+     anchor.generation!==directory.generation||anchor.directoryRevision!==directory.directoryRevision||
+     anchor.checkpointHash!==directory.checkpointHash))invalid();
+  }
+  if(!scopes.has(row.libraryScopeId))invalid();
+ }
+ return structuredClone(input) as MembershipTemplatePreviewPage;
 }

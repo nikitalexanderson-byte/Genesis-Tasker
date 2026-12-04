@@ -164,6 +164,10 @@ try {
     }
     storeCheck(genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1)===['templatePlans'=>[],'next'=>null]);
     storeReject(fn()=>genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,2),'E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    $scopePreview=genesisE2eeApplyAclRows($db,$remove,static fn()=>genesisMembershipAtomicPreviewScopePage(
+        $db,[$foreignScope],$currentScopes,0));
+    $previewRoles=array_column($scopePreview['scopePlans'][0]['roles'],'role','deviceId');
+    storeCheck(array_key_exists($recipientDevice,$previewRoles) && $previewRoles[$recipientDevice]===null);
     storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);
     storeReject(fn()=>genesisE2eeApplyAclRows($db,$remove),'E2EE_TEMPLATE_REKEY_REQUIRED');
     storeCheck(genesisE2eeTemplateMembershipRosters($db,$remove)===$rosters);

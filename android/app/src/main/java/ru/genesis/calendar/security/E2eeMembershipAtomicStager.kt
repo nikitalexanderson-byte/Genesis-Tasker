@@ -68,15 +68,36 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
     suspend fun reviewAuthorization(intent:String):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
         val state=load(intent).value;val hash=state.getString("planHash");staging(intent,hash);request("membership-atomic-begin",JSONObject().put("intentId",intent).put("planHash",hash))
     }}
-    suspend fun previewPage(intent:String,after:Int=0):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
-        check(after in 0..5001){"E2EE_MEMBERSHIP_ATOMIC_INVALID"};val state=load(intent).value;val hash=state.getString("planHash");staging(intent,hash);val plan=state.getJSONObject("plan");val anchors=mutableMapOf<String,JSONObject>()
+    private fun anchors(state:JSONObject,plan:JSONObject):Map<String,JSONObject> {
+        val anchors=mutableMapOf<String,JSONObject>()
         for(index in 0 until plan.getJSONArray("pages").length()){
             val page=page(state,index);if(page.get("kind")=="anchors"){val rows=page.getJSONArray("items");for(at in 0 until rows.length()){val row=rows.getJSONObject(at);check(anchors.put(row.getString("scopeId"),row)==null){"E2EE_MEMBERSHIP_ATOMIC_INVALID"}}}
         }
-        val scopes=plan.getJSONArray("scopeIds");check(after<=scopes.length()&&anchors.size==scopes.length()&&(0 until scopes.length()).all{anchors.containsKey(scopes.getString(it))}){"E2EE_MEMBERSHIP_ATOMIC_INVALID"}
-        if(after==0)stagePlanLocked(intent);val authorization=request("membership-atomic-preview",JSONObject().put("intentId",intent).put("planHash",hash).put("after",after));staging(intent,hash)
-        val response=transport.membershipAtomicPreview(JSONObject().put("intentId",intent).put("planHash",hash).put("after",after).put("authorization",authorization));current()
-        E2eeMembershipAtomicPreview.page(response,plan,hash,after,anchors)
+        val scopes=plan.getJSONArray("scopeIds");check(anchors.size==scopes.length()&&(0 until scopes.length()).all{anchors.containsKey(scopes.getString(it))}){"E2EE_MEMBERSHIP_ATOMIC_INVALID"}
+        return anchors
+    }
+    suspend fun previewPage(intent:String,after:Int=0,includeTemplateChanges:Boolean=false):JSONObject=
+        preview(intent,after,if(includeTemplateChanges)"scope-plans" else null)
+    suspend fun templatePreviewPage(intent:String,after:Int=0):JSONObject=preview(intent,after,true)
+    private suspend fun preview(intent:String,after:Int,mode:Any?):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
+        val templateReview=mode==true
+        val limit=if(templateReview)10000 else 5001
+        check(after in 0..limit){"E2EE_MEMBERSHIP_ATOMIC_INVALID"}
+        val state=load(intent).value
+        val hash=state.getString("planHash")
+        val plan=state.getJSONObject("plan")
+        check(templateReview||after<=plan.getJSONArray("scopeIds").length()){"E2EE_MEMBERSHIP_ATOMIC_INVALID"}
+        staging(intent,hash)
+        val anchors=anchors(state,plan)
+        if(after==0)stagePlanLocked(intent)
+        val payload=JSONObject().put("intentId",intent).put("planHash",hash).put("after",after)
+        if(mode!=null)payload.put("templateReview",mode)
+        val authorization=request("membership-atomic-preview",payload)
+        staging(intent,hash)
+        val response=transport.membershipAtomicPreview(payload.put("authorization",authorization))
+        current()
+        if(templateReview)E2eeMembershipAtomicPreview.templatePage(response,plan,hash,after,anchors)
+        else E2eeMembershipAtomicPreview.page(response,plan,hash,after,anchors)
     }}
     private fun stagePlanLocked(intent:String):JSONObject {
         val state=load(intent).value;val hash=state.getString("planHash");staging(intent,hash);val plan=state.getJSONObject("plan");val refs=plan.getJSONArray("pages")

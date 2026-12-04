@@ -1,0 +1,75 @@
+package ru.genesis.calendar.security
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+
+class E2eeMembershipAtomicPreviewTest {
+    @Test
+    fun signedTemplatePreviewHasAnIndependentCursorAndChecksKnownProjects() {
+        val hash = E2eeEnvelope.encode(ByteArray(32))
+        val alternateHash = E2eeEnvelope.encode(ByteArray(32) { 1 })
+        val directory = JSONObject()
+            .put("projectId", "stage-project")
+            .put("scopeId", "project:stage-project")
+            .put("ownerId", "stage-owner")
+            .put("generation", 1)
+            .put("directoryRevision", 1)
+            .put("checkpointHash", hash)
+        val anchor = JSONObject(directory.toString()).apply { remove("projectId") }
+            .put("resourceId", "stage-project")
+            .put("kind", "project")
+            .put("entityId", "project:stage-project")
+            .put("revision", 1)
+            .put("payloadHash", hash)
+            .put("productIndexHash", hash)
+        val operation = JSONObject().put("kind", "project-remove")
+            .put("projectId", "stage-project").put("userId", "stage-member")
+        val plan = JSONObject()
+            .put("format", "genesis-membership-atomic-plan-v2")
+            .put("actorId", "stage-owner")
+            .put("intentId", "stage-intent")
+            .put("spaceId", "stage-space")
+            .put("reviewFingerprint", hash)
+            .put("scopeIds", JSONArray().put("project:stage-project"))
+            .put("pages", JSONArray().put(E2eeMembershipAtomicContract.pageRef(0,
+                JSONObject().put("kind", "operation").put("items", JSONArray().put(operation))))
+                .put(E2eeMembershipAtomicContract.pageRef(1,
+                    JSONObject().put("kind", "anchors").put("items", JSONArray().put(anchor)))))
+        val planHash = E2eeMembershipAtomicContract.digest(plan)
+        val request = JSONObject().put("intentId", "stage-intent").put("planHash", planHash)
+            .put("after", 2).put("templateReview", true)
+        assertEquals(true, E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", request).get("templateReview"))
+        val invalidRequest = JSONObject(request.toString()).put("templateReview", false)
+        assertThrows(IllegalStateException::class.java) {
+            E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", invalidRequest)
+        }
+        val scopeRequest = JSONObject(request.toString()).put("templateReview", "scope-plans")
+        assertEquals("scope-plans", E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", scopeRequest).get("templateReview"))
+        scopeRequest.put("after", 5002)
+        assertThrows(IllegalStateException::class.java) {
+            E2eeMembershipAtomicContract.stagingPayload("membership-atomic-preview", scopeRequest)
+        }
+        val source = JSONObject(directory.toString()).put("projectId", "stage-source")
+            .put("scopeId", "project:stage-source").put("ownerId", "another-owner")
+        val row = JSONObject().put("templateId", "stage-template").put("libraryScopeId", "project:stage-project")
+            .put("revision", 2).put("payloadHash", hash).put("priorRosterHash", hash)
+            .put("nextRosterHash", alternateHash).put("directories", JSONArray().put(directory).put(source))
+        val page = JSONObject().put("intentId", "stage-intent").put("planHash", planHash)
+            .put("changeHash", E2eeMembershipAtomicContract.changeHash(plan))
+            .put("templatePlans", JSONArray().put(row)).put("next", 3)
+        val anchors = mapOf("project:stage-project" to anchor)
+        val checked = E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 2, anchors)
+        assertEquals(3, checked.getInt("next"))
+        assertThrows(IllegalStateException::class.java) {
+            E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 1, anchors)
+        }
+        directory.put("scopeId", "project:substitute")
+        row.put("libraryScopeId", "project:substitute")
+        assertThrows(IllegalStateException::class.java) {
+            E2eeMembershipAtomicPreview.templatePage(page, plan, planHash, 2, anchors)
+        }
+    }
+}

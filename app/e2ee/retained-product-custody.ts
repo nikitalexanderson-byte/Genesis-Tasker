@@ -279,7 +279,7 @@ export async function inspectRetainedProductCustody(options:Options){
     if(!state.ready||manifest&&!manifest.ready||!ref||ref.pageHash!==request.payload.pageHash)invalid();
    }else if(request.action==='membership-atomic-seal'){
     const manifest=await atomicPackets(state);if(!manifest.ready||request.payload.batchHash!==manifest.batchHash)invalid();
-   }else if(request.action==='membership-atomic-preview'&&(!state.ready||Number(request.payload.after)>state.plan.scopeIds.length)
+   }else if(request.action==='membership-atomic-preview'&&(!state.ready||request.payload.templateReview!==true&&Number(request.payload.after)>state.plan.scopeIds.length)
     ||request.action==='membership-atomic-begin'&&!state.ready||request.action==='membership-atomic-cancel'&&!state.cancelRequested)invalid();
    const checked=await packet(request.packet),own=checked.directory.devices.get(options.actor.deviceId);current();
    if(checked.command.deviceId!==options.actor.deviceId||checked.directory.scopeId!==options.personalScopeId||checked.directory.kind!=='personal'

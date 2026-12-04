@@ -15,13 +15,25 @@ internal object E2eeMembershipAtomicContract {
     private fun number(value:Any,min:Long=0,max:Long=9007199254740990L)=E2eeCommands.integer(value,min).also{if(it>max)invalid()}
     fun digest(value:Any):String {val bytes=E2eeCommands.canonical(value);return try{E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes))}finally{bytes.fill(0)}}
     fun stagingPayload(action:String,input:JSONObject):JSONObject {
-        if(action !in actions)invalid();val extra=when(action){"membership-atomic-page"->setOf("phase","index","pageHash");"membership-atomic-status"->setOf("phase","after");"membership-atomic-seal"->setOf("batchHash");"membership-atomic-preview"->setOf("after");else->emptySet()}
+        if(action !in actions)invalid()
+        val templateReview=action=="membership-atomic-preview"&&input.has("templateReview")
+        val extra=when(action){
+            "membership-atomic-page"->setOf("phase","index","pageHash")
+            "membership-atomic-status"->setOf("phase","after")
+            "membership-atomic-seal"->setOf("batchHash")
+            "membership-atomic-preview"->if(templateReview)setOf("after","templateReview")else setOf("after")
+            else->emptySet()
+        }
         E2eeKeys.exact(input,setOf("intentId","planHash")+extra);E2eeKeys.technical(input.getString("intentId"));E2eeEnvelope.decode(input.getString("planHash"),32)
         if(action in setOf("membership-atomic-page","membership-atomic-status")&&input.get("phase") !in setOf("plan","packets"))invalid()
         if(action=="membership-atomic-page"){number(input.get("index"),0,9999);E2eeEnvelope.decode(input.getString("pageHash"),32)}
         if(action=="membership-atomic-status")number(input.get("after"),0,10000)
         if(action=="membership-atomic-seal")E2eeEnvelope.decode(input.getString("batchHash"),32)
-        if(action=="membership-atomic-preview")number(input.get("after"),0,5001)
+        if(action=="membership-atomic-preview"){
+            val mode=if(templateReview)input.get("templateReview")else null
+            if(templateReview&&mode!=true&&mode!="scope-plans")invalid()
+            number(input.get("after"),0,if(mode==true)10000 else 5001)
+        }
         return JSONObject(input.toString())
     }
     private fun anchor(value:JSONObject){

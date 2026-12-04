@@ -124,6 +124,9 @@ storeCheck($templatePreview===['intentId'=>$payload['intentId'],'planHash'=>$pay
     'changeHash'=>$invalid['changeHash'],'templatePlans'=>[],'next'=>null]);
 $unsignedMode=array_diff_key($payload,['templateReview'=>true]);
 storeReject(fn()=>genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$unsignedMode)]),'E2EE_CONTEXT_MISMATCH');
+$scopeMode=array_replace($payload,['templateReview'=>'scope-plans']);
+storeCheck(genesisMembershipAtomicPreview($owner,$scopeMode+['authorization'=>atomicAuth('membership-atomic-preview',$scopeMode)])===$preview);
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$scopeMode+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]),'E2EE_CONTEXT_MISMATCH');
 storeCheck(atomicSnapshot()===$baseline);
 $invalidCommit=atomicSeal($invalid,atomicPackets($invalid,$preview,true));
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$invalidCommit,$session),'E2EE_INVALID_ENVELOPE');
