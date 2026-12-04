@@ -21,9 +21,6 @@ const id = args['run-id'] ?? `web-${Date.now()}-${randomBytes(3).toString('hex')
 if (!/^[a-zA-Z0-9-]{6,80}$/.test(id)) throw new Error('Invalid run ID');
 const output = path.resolve(root, args.output ?? `output/playwright/full-qa/${id}`);
 if (existsSync(output)) throw new Error('Fresh run output required');
-mkdirSync(output, { recursive: true });
-const runtime = path.join(output, 'runtime');
-const php = await resolveBackendPhp(args.php);
 const bundleDirectory = path.resolve(root, args.bundle ?? 'dist-web/public_html');
 const bundleIdentity = () => {
   const files = filesBelow(bundleDirectory).sort().map(file => ({ path: path.relative(bundleDirectory, file).replaceAll('\\', '/'), sha256: hash(readFileSync(file)) }));
@@ -31,6 +28,13 @@ const bundleIdentity = () => {
   return { sha256: hash(JSON.stringify(files)), files };
 };
 const build = bundleIdentity();
+if(suite==='private-product'&&args.focus==='shared-records'&&
+  !build.files.some(file=>file.path.startsWith('assets/')&&file.path.endsWith('.js')&&
+    readFileSync(path.join(bundleDirectory,file.path),'utf8').includes('shared-mindmaps-open')))
+  throw new Error('Shared-record acceptance requires the website bundle built with GENESIS_MINDMAPS=true');
+mkdirSync(output, { recursive: true });
+const runtime = path.join(output, 'runtime');
+const php = await resolveBackendPhp(args.php);
 async function freePort() {
   const socket = createServer();
   await new Promise((resolve, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', resolve); });
