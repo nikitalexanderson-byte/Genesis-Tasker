@@ -377,7 +377,12 @@ function genesisE2eeProductCommit(PDO $db,string $actor,array $scope,array $payl
         genesisE2eeInteger($operation['expectedRevision']);$metadata=genesisE2eeProductMetadata($operation['kind'],$operation['metadata']);$old=genesisE2eeProductRow($db,$scope,$id);
         if(($old?(int)$old['revision']:0)!==$operation['expectedRevision']||($old&&$old['kind']!==$operation['kind'])||($old===false)!==($operation['action']==='create'))throw new DomainException('E2EE_PRODUCT_REVISION_CONFLICT');
         if($old&&$old['deleted']&&$operation['action']!=='restore'||$old&&!$old['deleted']&&$operation['action']==='restore')throw new DomainException('E2EE_PRODUCT_DELETED');
-        $project=genesisE2eeProductPermission($actor,$scope,$operation['kind'],$operation['action'],$old);genesisE2eeProductReference($db,$scope,$operation);
+        $project=genesisE2eeProductPermission($actor,$scope,$operation['kind'],$operation['action'],$old);
+        if($operation['kind']==='template'&&$scope['kind']==='project'&&str_starts_with($id,'template:')&&
+            genesisE2eeRow($db,'SELECT 1 FROM shared_templates t JOIN shared_template_sources s ON s.template_id=t.id
+                WHERE t.id=? AND t.project_id=? AND s.project_id<>t.project_id LIMIT 1',[substr($id,9),$scope['resource_id']]))
+            throw new DomainException('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
+        genesisE2eeProductReference($db,$scope,$operation);
         if($operation['parentId']!==null){$parent=genesisE2eeProductRow($db,$scope,genesisE2eeIdentifier($operation['parentId']));
             $retainedHistory=$bound&&$operation['kind']==='history'&&$operation['action']==='create'&&$scope['kind']==='project'&&$operation['parentId']==='project:'.$scope['resource_id'];
             if(!$parent||$parent['deleted']&&!$retainedHistory||$operation['parentId']===$id)throw new DomainException('E2EE_PRODUCT_PARENT_INVALID');}

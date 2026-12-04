@@ -134,6 +134,16 @@ $db->prepare("INSERT INTO e2ee_product_entities(scope_id,generation,entity_id,ki
     ->execute([$libraryScope,'template:'.$template,$shadow['objectId'],$receipt['payloadHash'],'project:'.$library,$owner,'{"protocol":1}',$now]);
 genesisBeginWriteTransaction($db);
 try {
+    $currentLibrary=genesisE2eeScope($owner,$libraryScope);
+    $templateHead=genesisE2eeProductRow($db,$currentLibrary,'template:'.$template);
+    $update=['action'=>'update','entityId'=>'template:'.$template,'kind'=>'template','expectedRevision'=>1,
+        'domain'=>'shared-project','objectId'=>'product-version:'.genesisUuid(),'payloadHash'=>storeB64(random_bytes(32)),
+        'parentId'=>'project:'.$library,'metadata'=>['protocol'=>1],'proposalId'=>null];
+    $product=['intentId'=>'ordinary-template-update','operations'=>[$update]];
+    $scopeId=$libraryScope;
+    storeReject(fn()=>genesisE2eeProductCommit($db,$owner,$currentLibrary,$product,storeCommand('product-commit',$product)),
+        'E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
+    storeCheck(genesisE2eeProductRow($db,$currentLibrary,'template:'.$template)===$templateHead);
     genesisE2eeApplyAclRows($db,genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,['role'=>'commenter'])])['rows']);
     $remove=genesisE2eeAclChanges($db,$owner,[$aclChange($foreign,null)])['rows'];
     $rosters=genesisE2eeTemplateMembershipRosters($db,$remove);
