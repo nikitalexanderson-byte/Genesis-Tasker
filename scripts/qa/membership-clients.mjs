@@ -21,6 +21,7 @@ import {invitationAdmissionPage} from '../../app/e2ee/invitation-admission.ts';
 import {sharedInvitationService,verifySharedInvitationResult} from '../../app/e2ee/shared-invitation-request.ts';
 import {E2eeDeviceDocument} from '../../app/e2ee/device-document.ts';
 import {E2eeSharedRecords} from '../../app/e2ee/shared-records.ts';
+import {E2eeEditorQueue} from '../../app/e2ee/editor-queue.ts';
 import {resolveBackendPhp} from './backend-php.mjs';
 import {cleanupBackendRuntime} from './backend-cleanup.mjs';
 
@@ -79,6 +80,54 @@ async function writeProjectComment(records,authorId,body){
  },0,'create');
  await records.flush(intentId);
  return row;
+}
+
+async function retainedFileAfterUploadInterruption(scopeId,startedDevice){
+ const objectId='retained-test-file:'+crypto.randomUUID();
+ const bytes=Uint8Array.from({length:1331200},(_,index)=>index%251);
+ const metadata={filename:'retained-project-file.txt',mediaType:'text/plain'};
+ const route=transport('business'),requestDigest=packet=>createHash('sha256').update(JSON.stringify(packet)).digest('hex');
+ let puts=0,refused=null,repeat=null;
+ const channel=new E2eeScopeClient(startedDevice,setup.ownerId,scopeId,owner.authority.kit.authority,{
+  ...route,command:packet=>{
+   if(packet.command.action==='put'&&packet.command.payload.envelope.context.domain==='attachment'&&++puts===2){
+    refused=requestDigest(packet);
+    throw new Error('SYNTHETIC_UPLOAD_INTERRUPTED');
+   }
+   return route.command(packet);
+  },
+ });
+ try{
+  await channel.refresh();
+  const queue=new E2eeEditorQueue(startedDevice,channel,scopeId,'attachment',objectId);
+  await queue.stage(bytes,null,0,metadata);
+  await assert.rejects(queue.flush(),/SYNTHETIC_UPLOAD_INTERRUPTED/);
+  assert(refused,'An encrypted part must have been interrupted');
+ }finally{channel.close();startedDevice.lock();}
+
+ const device=await UnlockedWebDevice.unlock(setup.ownerId,owner.authority.secret,owner.storage,owner.keyStorage);
+ devices.push(device);
+ const reopened=new E2eeScopeClient(device,setup.ownerId,scopeId,owner.authority.kit.authority,{
+  ...route,command:packet=>{
+   const digest=requestDigest(packet);
+   if(digest===refused)repeat=digest;
+   return route.command(packet);
+  },
+ });
+ try{
+  await reopened.refresh();
+  const queue=new E2eeEditorQueue(device,reopened,scopeId,'attachment',objectId);
+  const pending=await queue.load();assert(pending?.pending);assert.deepEqual(pending.bytes,bytes);pending.bytes.fill(0);
+  assert.equal(await queue.flush(),1);
+  assert.equal(repeat,refused,'The refused part must keep its original signed bytes');
+  const accepted=await reopened.read('attachment',objectId);
+  assert.deepEqual(accepted.bytes,bytes);
+  assert.equal(accepted.filename,metadata.filename);
+  assert.equal(accepted.mediaType,metadata.mediaType);
+  assert.equal((await queue.load()).pending,false);
+  report.interruptedFile={bytes:bytes.length,repeatedSignedPart:repeat,readback:true};
+  accepted.bytes.fill(0);
+ }finally{reopened.close();device.lock();bytes.fill(0);}
 }
 
 async function seedScope(kind,resourceId) {
@@ -240,8 +289,10 @@ try {
  await check('first trusted device of another member decrypts old and current epochs with explicit history grants',async()=>{
   const old=await fresh.read('shared-project','client-history'),current=await fresh.read('shared-project','client-future');assert.equal(text(old),oldText);assert.equal(text(current),newText);old.bytes.fill(0);current.bytes.fill(0);
  });
+ owner.device.lock();
+ const coldDevice=await UnlockedWebDevice.unlock(setup.ownerId,owner.authority.secret,owner.storage,owner.keyStorage);
+ devices.push(coldDevice);
  await check('owner normal reader retains old and new ciphertext and both project comments after a separate cold unlock',async()=>{
-  owner.device.lock();const coldDevice=await UnlockedWebDevice.unlock(setup.ownerId,owner.authority.secret,owner.storage,owner.keyStorage);devices.push(coldDevice);
   const cold=scopeClient(coldDevice,scopeId);
   try{
    await cold.refresh();
@@ -251,6 +302,7 @@ try {
    for(const comment of comments)assert.deepEqual((await records.get('project-comment',comment.id)).body.record,comment);
   }finally{cold.close();}
  });
+ await check('interrupted multi-chunk project attachment resumes its exact signed part after a cold vault unlock',()=>retainedFileAfterUploadInterruption(scopeId,coldDevice));
  }
  report.status='PASS';report.scopes=3;
 } catch(error) {report.status='FAIL';report.error=error.message;report.errorFrames=(error.stack??'').split('\n').slice(1).filter(line=>line.trim().startsWith('at ')).slice(0,8);process.exitCode=1;console.error(error.message);}
