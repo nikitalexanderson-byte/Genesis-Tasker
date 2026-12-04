@@ -23,13 +23,14 @@ const browser=await chromium.launch({headless:true});report.browser=browser.vers
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
-const sharedJourney=['shared','shared-locales','content','files','membership','shared-records','import-history','activity','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
+const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
+const sharedJourney=membershipRetryJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
 const activityJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='activity';
 const sharedLocalWorkJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-local-work';
 const localWorkJourney=sharedLocalWorkJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='local-work';
-const membershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership';
+const membershipJourney=membershipRetryJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership';
 const membershipCopy=JSON.parse(readFileSync('contracts/e2ee/membership-review-copy-v2.json','utf8')).ru;
 const sharedFilesJourney=['content','files'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const localeJourney=['locales','shared-locales'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
@@ -704,8 +705,37 @@ try{
    });
    await dialog.screenshot({path:`${output}/membership-final-review.png`,animations:'disabled'});
    assert(await final.getByRole('button',{name:membershipCopy.apply,exact:true}).isDisabled());
-   await final.getByRole('checkbox',{name:membershipCopy.finalAck,exact:true}).check();await final.getByRole('button',{name:membershipCopy.apply,exact:true}).click();
-   await waitForMembership(dialog,'applied',{state:'hidden'});
+   await final.getByRole('checkbox',{name:membershipCopy.finalAck,exact:true}).check();
+   const apply=async()=>{
+    await final.getByRole('button',{name:membershipCopy.apply,exact:true}).click();
+    await waitForMembership(dialog,'applied',{state:'hidden'});
+   };
+   if(membershipRetryJourney){
+    const url=baseURL+'/api/e2ee/v1/membership-atomic-commit',commits=[];
+    const retryAfterSeconds=2;
+    const rateLimitFirstCommit=async route=>{
+     const request=route.request(),body=request.postDataBuffer(),packet=request.postDataJSON();
+     assert.equal(request.method(),'POST');
+     assert.equal(packet?.authorization?.command?.action,'membership-atomic-commit');
+     assert(body?.length);
+     commits.push({at:Date.now(),sha256:createHash('sha256').update(body).digest('hex')});
+     if(commits.length===1){
+      await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':String(retryAfterSeconds)},
+       body:JSON.stringify({error:'API_RATE_LIMIT'})});
+     }else await route.continue();
+    };
+    const limitStart=report.rateLimits.length;
+    await page.route(url,rateLimitFirstCommit);
+    try{await withRateRetry('signed membership commit',apply);}
+    finally{await page.unroute(url,rateLimitFirstCommit);}
+    assert(commits.length>=2,'The client must submit again after the rate refusal');
+    assert(commits[1].at-commits[0].at>=retryAfterSeconds*1000,'Respect the received Retry-After');
+    assert.equal(new Set(commits.map(commit=>commit.sha256)).size,1,'Every POST must retain the exact signed bytes');
+    assert(report.rateLimits.slice(limitStart).some(rate=>rate.path===new URL(url).pathname&&rate.retryAfterSeconds===retryAfterSeconds));
+    assert.equal(report.transportCounts[new URL(url).pathname+':directory-or-status:200'],1);
+    report.membershipCommitRetry={firstResponse:'synthetic 429 before forwarding to PHP',retryAfterSeconds,commits,successfulServerResponses:1};
+    save();
+   }else await apply();
    await withRateRetry('cold membership readback',async()=>{
     await page.reload();const gate=page.locator('.private-vault-dialog');await gate.waitFor();await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
     await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
