@@ -167,8 +167,7 @@ export class SignedMigrationTransport implements MigrationTransport {
     this.#device.requireOpen();
     const packet=await signE2eeCommand({protocol:1,ownerId:this.#owner,scopeId:this.#scope,deviceId:this.#device.deviceId,action,
       expectedRevision:this.#revision,checkpointHash:this.#checkpoint,securityEpoch:this.#securityEpoch,operationId:crypto.randomUUID(),payload},this.#device.keys().signing.privateKey);
-    const read=()=>this.#call('/read',packet);
-    const page=action==='product-context'?await retryE2eeRead(read,()=>this.#device.requireOpen()):await read();
+    const page=await retryE2eeRead(()=>this.#call('/read',packet),()=>this.#device.requireOpen());
     if(page.directoryRevision!==this.#revision||page.checkpointHash!==this.#checkpoint)throw new Error('E2EE_DIRECTORY_CONFLICT');return page;
   }
   /** No aggregate ciphertext list. One structurally validated envelope per

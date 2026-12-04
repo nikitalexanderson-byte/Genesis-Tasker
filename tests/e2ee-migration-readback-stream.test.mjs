@@ -9,12 +9,13 @@ import {E2eeReadRateError} from '../app/e2ee/read-rate-retry.ts';
 
 async function fixture(){
  const keys=await generateDeviceKeys(),raw=freshSecret(),root=await importE2eeRoot(raw);raw.fill(0);let live=true,mode='normal';
- const directory={ownerId:'owner',scopeId:'personal:stream-readback',securityEpoch:1,checkpoint:{revision:1,hash:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'}},calls=[],rows=[];
+ const directory={ownerId:'owner',scopeId:'personal:stream-readback',securityEpoch:1,checkpoint:{revision:1,hash:'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'}},calls=[],packets=[],rows=[];
  for(const[domain,objectId]of [['workspace','a'],['workspace','b'],['attachment','chunk-a']])rows.push(await sealE2eeEnvelope(root,keys.signing.privateKey,{cryptoProtocol:1,suite:E2EE_SUITE,
   ownerId:directory.ownerId,scopeId:directory.scopeId,domain,objectId,schemaVersion:1,dataGeneration:2,writerProtocol:9,cryptoEpoch:1,securityEpoch:1,revision:1,keyId:'root',deviceId:'device',operationId:crypto.randomUUID()},new Uint8Array([1,2,3])));
  const device={deviceId:'device',requireOpen(){if(!live)throw new Error('E2EE_UNLOCK_REQUIRED');},keys:()=>keys};
  const transport=new SignedMigrationTransport(device,directory,['workspace'],async(path,packet)=>{
-  assert.equal(path,'/read');const command=await verifyE2eeCommand(packet,keys.signing.publicKey);calls.push(command);const payload=command.payload;
+  assert.equal(path,'/read');const command=await verifyE2eeCommand(packet,keys.signing.publicKey);calls.push(command);packets.push(packet);const payload=command.payload;
+  if(mode==='rate'&&payload.domain==='workspace'&&payload.after==='a'){mode='normal';throw new E2eeReadRateError(0);}
   let selected=rows.filter(row=>row.context.domain===payload.domain&&(command.action==='get'?row.context.objectId===payload.objectId:mode==='loop'||row.context.objectId>payload.after)).slice(0,1).map(row=>structuredClone(row));
   if(mode==='foreign'&&selected[0])selected[0].context.scopeId='personal:foreign';
   if(mode==='oversized')selected=Array.from({length:9},()=>structuredClone(rows[0]));
@@ -22,7 +23,7 @@ async function fixture(){
   if(mode==='retire')live=false;
   return{checkpointHash:directory.checkpoint.hash,directoryRevision:directory.checkpoint.revision+(mode==='directory'?1:0),envelopes:selected};
  });
- return{transport,calls,rows,setMode:value=>{mode=value;},retire:()=>{live=false;}};
+ return{transport,calls,packets,rows,setMode:value=>{mode=value;},retire:()=>{live=false;}};
 }
 test('bounded inventory awaits each sink and checks final empty pages for every domain including attachments',async()=>{
  const f=await fixture(),received=[];const count=await f.transport.forEachEnvelope(async envelope=>{received.push(envelope.context.domain+':'+envelope.context.objectId);});
@@ -33,6 +34,13 @@ test('a pending sink blocks the next request and retirement after acknowledgemen
  const f=await fixture();let hit,release;const reached=new Promise(resolve=>{hit=resolve;});let callbacks=0;
  const pending=f.transport.forEachEnvelope(async()=>{callbacks++;hit();await new Promise(resolve=>{release=resolve;});});
  await reached;assert.equal(f.calls.length,1);f.retire();release();await assert.rejects(pending,/UNLOCK_REQUIRED/);assert.equal(f.calls.length,1);assert.equal(callbacks,1);
+});
+test('a readback rate limit retries the exact signed page without replaying accepted records',async()=>{
+ const f=await fixture(),received=[];f.setMode('rate');
+ assert.equal(await f.transport.forEachEnvelope(async envelope=>{received.push(envelope.context.objectId);}),3);
+ assert.deepEqual(received,['a','b','chunk-a']);
+ assert.deepEqual(f.calls.filter(row=>row.payload.domain==='workspace').map(row=>row.payload.after),['','a','a','b']);
+ assert.deepEqual(f.packets[1],f.packets[2]);
 });
 test('loops foreign scopes oversized pages directory changes and retirement cannot yield a complete inventory',async()=>{
  for(const mode of ['loop','foreign','oversized','directory','retire']){const f=await fixture();f.setMode(mode);await assert.rejects(f.transport.forEachEnvelope(async()=>{}),/E2EE_/);}
