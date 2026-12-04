@@ -179,6 +179,27 @@ try {
         ['templateId'=>$template,'priorRosterHash'=>$plans[0]['priorRosterHash'],'nextRosterHash'=>$plans[0]['nextRosterHash']],
     ]]);
     storeCheck($plan['rosterChangesHash']===$changesHash);
+    $intent=genesisMembershipAtomicPlan(['format'=>'genesis-membership-atomic-plan-v2','actorId'=>$owner,
+        'intentId'=>'reviewed-template-consent-test','spaceId'=>$space,'reviewFingerprint'=>storeB64(random_bytes(32)),
+        'scopeIds'=>[$libraryScope,$foreignScope],
+        'pages'=>[genesisMembershipAtomicPageRef(0,['kind'=>'operation','items'=>[
+            ['kind'=>'project-grants','spaceId'=>$space,'userId'=>$recipient,'allProjects'=>false],
+        ]])],
+    ]);
+    $binding=['intentId'=>$intent['intentId'],'planHash'=>genesisMembershipAtomicDigest($intent),
+        'rosterChangesHash'=>$changesHash,'reviewFingerprint'=>storeB64(random_bytes(32))];
+    $consents=[];
+    foreach($plans[0]['directories'] as $directory){
+        $scopeId=$directory['scopeId'];
+        $consents[]=storeCommand('membership-template-owner-consent',$binding);
+    }
+    genesisMembershipAtomicCheckStagedTemplateConsents($db,$owner,$intent,$remove,$consents);
+    storeReject(fn()=>genesisMembershipAtomicCheckStagedTemplateConsents($db,$owner,$intent,$remove,[$consents[0]]),
+        'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+    storeReject(fn()=>genesisMembershipAtomicCheckStagedTemplateConsents($db,$owner,$intent,$remove,[$consents[0],$consents[0]]),
+        'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+    storeReject(fn()=>genesisMembershipAtomicCheckStagedTemplateConsents($db,$owner,
+        array_replace($intent,['intentId'=>'another-template-review']),$remove,$consents),'E2EE_MEMBERSHIP_STALE');
     storeCheck(genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1,$changesHash)
         ===['rosterChangesHash'=>$changesHash,'templatePlans'=>[],'next'=>null]);
     storeReject(fn()=>genesisMembershipAtomicPreviewTemplates($db,$owner,$remove,1,storeB64(random_bytes(32))),'E2EE_MEMBERSHIP_STALE');
