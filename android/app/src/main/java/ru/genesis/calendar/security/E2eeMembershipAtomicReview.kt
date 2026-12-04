@@ -278,6 +278,78 @@ internal object E2eeMembershipAtomicReview {
     fun templateOwnerReviewFingerprint(review:JSONObject,originals:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
         openProduct:(String)->E2eeSharedProduct):String =
         prepareTemplateOwnerReview(review,originals,proofs,products,uploads,openProduct).fingerprint
+    private fun verifyTemplateScopeSignature(packet:JSONObject,directory:E2eeDirectory.Verified,current:()->Unit){
+        val command=packet.getJSONObject("command")
+        if(command.get("scopeId")!=directory.scopeId||command.get("ownerId")!=directory.ownerId)invalid()
+        check(E2eeCommands.integer(command.get("expectedRevision"))==directory.checkpoint.revision&&
+            command.get("checkpointHash")==directory.checkpoint.hash&&E2eeCommands.integer(command.get("securityEpoch"),1)==directory.securityEpoch){"E2EE_MEMBERSHIP_STALE"}
+        val owner=directory.devices[command.getString("deviceId")]
+        check(owner!=null&&!owner.revoked&&owner.role=="owner"&&owner.userId==directory.ownerId){"E2EE_OWNER_REQUIRED"}
+        E2eeCommands.verify(packet,E2eeDirectory.signingKey(owner.signingKey));current()
+    }
+    /** A prefix of the owner's returned signatures cannot be staged. */
+    fun combineTemplateScopeApprovals(review:JSONObject,verified:TemplateOwnerReview,input:JSONArray,
+        directories:Map<String,E2eeDirectory.Verified>,current:()->Unit):JSONObject {
+        val reviewFingerprint=verified.fingerprint
+        val binding=E2eeMembershipAtomicContract.templateConsentPayload(JSONObject().put("intentId",review.get("intentId"))
+            .put("planHash",review.get("planHash")).put("rosterChangesHash",review.get("rosterChangesHash"))
+            .put("reviewFingerprint",reviewFingerprint))
+        val required=rows(review.getJSONArray("templatePlans")).flatMap{rows(it.getJSONArray("directories"))}
+            .map{it.getString("scopeId")}.toSortedSet()
+        val replacements=linkedMapOf<String,JSONObject>()
+        val publicationsByScope=mutableMapOf<String,MutableSet<String>>()
+        for(page in rows(verified.pages))if(page.get("kind")=="template-replacements")for(replacement in rows(page.getJSONArray("items"))){
+            val upload=replacement.getJSONObject("upload")
+            val hash=digest(JSONObject().put("proof",replacement.get("proof")).put("upload",upload))
+            val scopeId=upload.getString("scopeId")
+            if(scopeId !in required||replacements.put(hash,replacement)!=null)invalid()
+            publicationsByScope.getOrPut(scopeId){mutableSetOf()}.add(hash)
+        }
+        val accepted=mutableMapOf<String,Pair<JSONObject,JSONObject>>()
+        val signed=mutableMapOf<String,JSONObject>()
+        for(raw in rows(input)){
+            current()
+            val file=JSONObject(raw.toString())
+            E2eeKeys.exact(file,setOf("format","intentId","planHash","reviewFingerprint","scopeId","consent","publications"))
+            val scopeId=file.getString("scopeId")
+            if(file.get("format")!="genesis-membership-template-owner-approval-v1"||file.get("intentId")!=review.get("intentId")||
+                file.get("planHash")!=review.get("planHash")||file.get("reviewFingerprint")!=reviewFingerprint||scopeId !in required)invalid()
+            val previous=accepted[scopeId]
+            if(previous!=null){if(!same(previous.first,file))invalid();continue}
+            val directory=directories[scopeId]?:invalid()
+            val consent=file.getJSONObject("consent")
+            E2eeKeys.exact(consent,setOf("command","signature"))
+            val command=consent.getJSONObject("command")
+            if(command.get("action")!="membership-template-owner-consent"||
+                !same(E2eeMembershipAtomicContract.templateConsentPayload(command.getJSONObject("payload")),binding))invalid()
+            verifyTemplateScopeSignature(consent,directory,current)
+            val outstanding=publicationsByScope[scopeId].orEmpty().toMutableSet()
+            val publications=file.getJSONArray("publications")
+            if(publications.length()!=outstanding.size)invalid()
+            for(publication in rows(publications)){
+                E2eeKeys.exact(publication,setOf("command","signature"))
+                val payload=publication.getJSONObject("command").getJSONObject("payload")
+                E2eeMembershipAtomicContract.templatePublicationOperation(payload)
+                val hash=payload.getString("replacementHash")
+                if(payload.get("intentId")!=binding.get("intentId")||payload.get("planHash")!=binding.get("planHash")||
+                    payload.get("reviewFingerprint")!=reviewFingerprint||!outstanding.remove(hash))invalid()
+                val replacement=replacements[hash]?:invalid()
+                E2eeMembershipAtomicContract.templateReplacement(JSONObject(replacement.toString()).put("publication",publication))
+                verifyTemplateScopeSignature(publication,directory,current)
+                signed[hash]=publication
+            }
+            accepted[scopeId]=file to consent
+        }
+        current()
+        val pages=if(accepted.size!=required.size)JSONObject.NULL else {
+            val consents=E2eeMembershipAtomicContract.pages("template-consents",JSONArray(required.map{accepted.getValue(it).second}))
+            val publications=E2eeMembershipAtomicContract.pages("template-replacements",
+                JSONArray(replacements.map{(hash,row)->JSONObject(row.toString()).put("publication",signed.getValue(hash))}))
+            JSONArray(rows(consents)+rows(publications))
+        }
+        return JSONObject().put("acceptedApprovals",JSONArray(required.mapNotNull{accepted[it]?.first}))
+            .put("requiredScopeCount",required.size).put("pages",pages)
+    }
     /** Consent must cover all independently verified source directories. */
     fun verifyTemplateOwnerConsents(templates:JSONArray,input:JSONObject,approvals:JSONArray,peers:E2eeMembershipPeerPorts) {
         val payload=E2eeMembershipAtomicContract.templateConsentPayload(input)
@@ -293,11 +365,7 @@ internal object E2eeMembershipAtomicReview {
             val directory=directories[id]?:invalid()
             if(command.get("action")!="membership-template-owner-consent"||command.get("ownerId")!=directory.ownerId||
                 !same(E2eeMembershipAtomicContract.templateConsentPayload(command.getJSONObject("payload")),payload))invalid()
-            check(E2eeCommands.integer(command.get("expectedRevision"))==directory.checkpoint.revision&&
-                command.get("checkpointHash")==directory.checkpoint.hash&&E2eeCommands.integer(command.get("securityEpoch"),1)==directory.securityEpoch){"E2EE_MEMBERSHIP_STALE"}
-            val owner=directory.devices[command.getString("deviceId")]
-            check(owner!=null&&!owner.revoked&&owner.role=="owner"&&owner.userId==directory.ownerId){"E2EE_OWNER_REQUIRED"}
-            E2eeCommands.verify(packet,E2eeDirectory.signingKey(owner.signingKey));peers.current()
+            verifyTemplateScopeSignature(packet,directory,peers::current)
         }
     }
     fun recipients(anchor:JSONObject,scope:JSONObject,ports:E2eeMembershipPeerPorts,request:JSONObject,retained:Boolean=false):Boolean {

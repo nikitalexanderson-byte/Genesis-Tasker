@@ -98,6 +98,16 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
         val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),::current,contributions)
         current();protectedReview=result
     }}
+    val templateApprovalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
+        val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
+        val prepared=review.getJSONObject("prepared")
+        val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current)}
+        current()
+        val approvals=JSONArray(prepared.getJSONObject("approvalSet").getJSONArray("acceptedApprovals").toString()).put(input)
+        val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),
+            ::current,prepared.getJSONArray("acceptedContributions"),approvals=approvals)
+        current();protectedReview=result
+    }}
     val exportPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->val request=export;export=null;if(uri!=null&&request!=null)run{
         if(request.first=="review")controller.exportPrivateMembershipReviewFile(request.second,uri)else{val approval=controller.exportPrivateAtomicOwnerApproval(request.second,request.third);current();withContext(Dispatchers.IO){val bytes=approval.toString().toByteArray(Charsets.UTF_8);try{current();context.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()}finally{bytes.fill(0)}}}
     }}
@@ -187,19 +197,24 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                 }else{
                     val ownerReview=prepared.optJSONObject("ownerReview")
                     ownerReview?.getString("fingerprint")?.let{Code(it)}
+                    val approvalSet=prepared.optJSONObject("approvalSet")
+                    val approvals=approvalSet?.getJSONArray("acceptedApprovals")?:JSONArray()
                     val protectedScope=scopePlans.optJSONObject(index)
                     if(ownerReview!=null&&protectedScope!=null&&protectedScope.get("ownerId")==view.owner){
                         val scopeId=protectedScope.getString("scopeId")
+                        val scopeApproval=memberRows(approvals).firstOrNull{it.get("scopeId")==scopeId}
                         Code(scopeId)
-                        Check("ack",ack){ack=it}
-                        Action("approve",ack){
-                            ack=false
-                            val target=scopeId to ownerReview.getString("fingerprint")
-                            val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),preparationFingerprint,
-                                ::current,prepared.getJSONArray("acceptedContributions"),target)
-                            current();protectedReview=result
+                        if(scopeApproval==null){
+                            Check("ack",ack){ack=it}
+                            Action("approve",ack){
+                                ack=false
+                                val target=scopeId to ownerReview.getString("fingerprint")
+                                val result=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),preparationFingerprint,
+                                    ::current,prepared.getJSONArray("acceptedContributions"),target,approvals)
+                                current();protectedReview=result
+                            }
                         }
-                        prepared.optJSONObject("scopeApproval")?.takeIf{it.get("scopeId")==scopeId}?.let{approval->
+                        scopeApproval?.let{approval->
                             OutlinedButton({current();libraryExport=approval;libraryPicker.launch("genesis-template.genesis-template-approval")},
                                 enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportApproval"))}
                         }
@@ -209,10 +224,15 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                             enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
                     }
                     val requests=prepared.getJSONArray("libraryRequests").length()
-                    if(requests>0){
+                    if(requests>0&&ownerReview==null){
                         OutlinedButton({current();contributionPicker.launch(arrayOf("application/octet-stream","application/json"))},
                             enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("importReview"))}
                         UntranslatedText("${count.format(prepared.getJSONArray("acceptedContributions").length())} / ${count.format(requests)}")
+                    }
+                    if(approvalSet!=null){
+                        OutlinedButton({current();templateApprovalPicker.launch(arrayOf("application/octet-stream","application/json"))},
+                            enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("importApproval"))}
+                        UntranslatedText("${count.format(approvals.length())} / ${count.format(approvalSet.getInt("requiredScopeCount"))}")
                     }
                     UntranslatedText(c.getString("awaiting"))
                 }

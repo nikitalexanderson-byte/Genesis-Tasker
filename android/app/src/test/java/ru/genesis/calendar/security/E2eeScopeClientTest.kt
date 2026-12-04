@@ -13,11 +13,15 @@ import java.security.Signature
 import java.util.UUID
 
 class E2eeScopeClientTest {
-    @Test
-    fun templateOwnerApprovalBindsTheSameUploadedFileAsWeb() {
+    private fun templateOwnerReviewVector(): JSONObject {
         val vector=generateSequence(File(requireNotNull(System.getProperty("user.dir")))){it.parentFile}
             .map{File(it,"tests/fixtures/e2ee/template-owner-review-v1.json")}.first{it.isFile}
-        val data=JSONObject(vector.readText())
+        return JSONObject(vector.readText())
+    }
+
+    @Test
+    fun templateOwnerApprovalBindsTheSameUploadedFileAsWeb() {
+        val data=templateOwnerReviewVector()
         val prepared=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(data.getJSONObject("review"),
             data.getJSONObject("originals"),data.getJSONArray("proofs"),data.getJSONArray("products"),data.getJSONArray("uploads")){
             error("Unexpected prepared product update")
@@ -31,6 +35,55 @@ class E2eeScopeClientTest {
         assertTrue(item.isNull("operation"))
         item.getJSONObject("upload").put("objectId","protected-template:another-upload")
         reject("E2EE_MEMBERSHIP_ATOMIC_INVALID"){E2eeMembershipAtomicContract.page(page)}
+    }
+
+    @Test
+    fun templateApprovalsRequireTheVerifiedSignaturesOfBothOwners() {
+        val data=templateOwnerReviewVector()
+        val review=data.getJSONObject("review")
+        val prepared=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,data.getJSONObject("originals"),
+            data.getJSONArray("proofs"),data.getJSONArray("products"),data.getJSONArray("uploads")){error("Unexpected prepared product update")}
+        val anchors=review.getJSONArray("templatePlans").getJSONObject(0).getJSONArray("directories")
+        val directories=mutableMapOf<String,E2eeDirectory.Verified>()
+        val files=(0 until anchors.length()).map{index->
+            val anchor=anchors.getJSONObject(index)
+            val scope=anchor.getString("scopeId")
+            val owner=anchor.getString("ownerId")
+            val revision=anchor.getLong("directoryRevision")
+            val checkpoint=anchor.getString("checkpointHash")
+            val deviceId="$owner-device"
+            val keys=E2eeKeys.generateDeviceKeys()
+            val public=E2eeKeys.publicKeys(keys)
+            val device=E2eeDirectory.Device(deviceId,owner,"owner",public.getString("signingKey"),public.getString("receivingKey"),false,JSONObject())
+            directories[scope]=E2eeDirectory.Verified(owner,scope,anchor.getString("projectId"),"project",1,1,"fixture-root",1,
+                "active",E2eeDirectory.Checkpoint(revision,checkpoint),JSONObject(),JSONObject(),mutableMapOf(deviceId to device))
+            fun sign(action:String,payload:JSONObject)=E2eeCommands.sign(JSONObject().put("protocol",1).put("scopeId",scope)
+                .put("ownerId",owner).put("deviceId",deviceId).put("action",action).put("expectedRevision",revision)
+                .put("checkpointHash",checkpoint).put("securityEpoch",1).put("operationId",action).put("payload",payload),keys.signing.private)
+            fun binding()=JSONObject().put("intentId",review.get("intentId")).put("planHash",review.get("planHash"))
+                .put("reviewFingerprint",prepared.fingerprint)
+            val publications=JSONArray()
+            val item=prepared.pages.getJSONObject(0).getJSONArray("items").getJSONObject(0)
+            if(item.getJSONObject("upload").get("scopeId")==scope){
+                val hash=E2eeMembershipAtomicContract.digest(JSONObject().put("proof",item.get("proof")).put("upload",item.get("upload")))
+                publications.put(sign("membership-template-publication",binding().put("replacementHash",hash).put("operation",item.get("operation"))))
+            }
+            binding().put("format","genesis-membership-template-owner-approval-v1").put("scopeId",scope).put("publications",publications)
+                .put("consent",sign("membership-template-owner-consent",binding().put("rosterChangesHash",review.get("rosterChangesHash"))))
+        }
+        val (library,source)=files
+        fun combine(vararg input:JSONObject)=E2eeMembershipAtomicReview.combineTemplateScopeApprovals(review,prepared,JSONArray(input.toList()),directories){}
+        val partial=combine(library,library)
+        assertEquals(1,partial.getJSONArray("acceptedApprovals").length())
+        assertEquals(2,partial.getInt("requiredScopeCount"))
+        assertTrue(partial.isNull("pages"))
+        val pages=combine(source,library).getJSONArray("pages")
+        assertEquals("template-consents",pages.getJSONObject(0).get("kind"))
+        assertEquals("template-replacements",pages.getJSONObject(1).get("kind"))
+        val published=pages.getJSONObject(1).getJSONArray("items").getJSONObject(0).getJSONObject("publication")
+        assertEquals(library.getJSONArray("publications").getJSONObject(0).get("signature"),published.get("signature"))
+        val incomplete=JSONObject(library.toString()).put("publications",JSONArray())
+        reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){combine(source,incomplete)}
     }
 
     private class Memory : E2eeRecordStorage {

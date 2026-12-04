@@ -4,11 +4,12 @@ import {readFileSync} from 'node:fs';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
-import {membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {combineMembershipTemplateScopeApprovals,membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {membershipAtomicDigest} from '../app/e2ee/membership-atomic-contract.ts';
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
-import {openRoot} from '../app/e2ee/keys.ts';
+import {generateDeviceKeys,openRoot,publicDeviceKeys} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope.ts';
 
 test('a returned library file must cover exactly the predecessors in its retained request',()=>{
@@ -47,6 +48,41 @@ test('a protected scope approval signs only the displayed complete review for it
   assert.deepEqual(row.payload,{intentId:review.intentId,planHash:review.planHash,rosterChangesHash:review.rosterChangesHash,reviewFingerprint:verified.fingerprint});
   assert.equal(row.fingerprint,verified.fingerprint);
  }
+});
+
+test('the initiator assembles complete signed scope approvals against the verified review',async()=>{
+ const {review,originals,proofs,uploads,products}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+ const verified=await prepareMembershipTemplateOwnerReview(review,originals,proofs,products,uploads,()=>assert.fail('The fixture has no head to read'));
+ const directories=new Map(),files=[];
+ for(const anchor of review.templatePlans[0].directories){
+  const keys=await generateDeviceKeys();
+  const {signingKey}=await publicDeviceKeys(keys);
+  const {scopeId,ownerId,checkpointHash,directoryRevision}=anchor;
+  const deviceId=ownerId+'-device';
+  directories.set(scopeId,{scopeId,ownerId,checkpoint:{revision:directoryRevision,hash:checkpointHash},securityEpoch:1,
+   devices:new Map([[deviceId,{userId:ownerId,role:'owner',revoked:false,signingKey}]])});
+  const sign=(action,payload)=>signE2eeCommand({protocol:1,scopeId,ownerId,deviceId,checkpointHash,expectedRevision:directoryRevision,
+   securityEpoch:1,operationId:action,action,payload},keys.signing.privateKey);
+  const input={scopeId,reviewFingerprint:verified.fingerprint};
+  files.push(await prepareMembershipTemplateScopeApproval(review,verified,input,ownerId,()=>({
+   prepareMembershipTemplateConsent:payload=>sign('membership-template-owner-consent',payload),
+   prepareMembershipTemplatePublication:({intentId,planHash,reviewFingerprint},{proof,upload,operation})=>
+    sign('membership-template-publication',{intentId,planHash,reviewFingerprint,replacementHash:membershipAtomicDigest({proof,upload}),operation}),
+  }),async()=>{},()=>{}));
+ }
+ const [library,source]=files;
+ const combine=input=>combineMembershipTemplateScopeApprovals(review,verified,input,directories,()=>{});
+ const partial=await combine([library,library]);
+ assert.equal(partial.acceptedApprovals.length,1);
+ assert.equal(partial.requiredScopeCount,2);
+ assert.equal(partial.pages,null);
+ const complete=await combine([source,library]);
+ assert.deepEqual(complete.pages.map(page=>page.kind),['template-consents','template-replacements']);
+ assert.deepEqual(complete.pages[0].items.map(item=>item.signature),files.map(file=>file.consent.signature));
+ assert.equal(complete.pages[1].items[0].publication.signature,library.publications[0].signature);
+ await assert.rejects(combine([source,{...library,publications:[]}]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await assert.rejects(combine([library,{...library,consent:source.consent}]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await assert.rejects(combine([{...library,reviewFingerprint:review.planHash}]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
 });
 
 function ownerModel(f,extra={}){

@@ -26,7 +26,8 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
     private fun same(a:Any,b:Any)=E2eeProductJson.same(a,b)
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
     suspend fun prepareTemplateReview(context:Context,stager:E2eeMembershipAtomicStager,intentId:String,
-        displayedPreparationFingerprint:String?=null,contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null):JSONObject {
+        displayedPreparationFingerprint:String?=null,contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null,
+        approvals:JSONArray=JSONArray()):JSONObject {
         current()
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val review=stager.templatePreview(intentId);current()
@@ -124,12 +125,12 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                 current()
                 repositories[it]?:delegatedRepositories[it]?:invalid()
             }
-            JSONObject().put("fingerprint",prepared.fingerprint).put("pages",prepared.pages)
+            prepared
         }
         active()
         val ownerReview=verified?.takeIf{otherLibraries.isEmpty()}
         val scopeApproval=approvalTarget?.let{(scopeId,reviewFingerprint)->
-            check(ownerReview!=null&&ownerReview.get("fingerprint")==reviewFingerprint){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+            check(ownerReview!=null&&ownerReview.fingerprint==reviewFingerprint){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
             val anchor=rows(templates).asSequence().flatMap{rows(it.getJSONArray("directories")).asSequence()}
                 .firstOrNull{it.get("scopeId")==scopeId}?:invalid()
             check(anchor.get("ownerId")==account.ownerId){"E2EE_OWNER_REQUIRED"}
@@ -137,7 +138,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             val payload=JSONObject().put("intentId",intentId).put("planHash",planHash)
                 .put("rosterChangesHash",review.get("rosterChangesHash")).put("reviewFingerprint",reviewFingerprint)
             val publications=JSONArray()
-            for(page in rows(ownerReview.getJSONArray("pages")))if(page.get("kind")=="template-replacements"){
+            for(page in rows(ownerReview.pages))if(page.get("kind")=="template-replacements"){
                 for(replacement in rows(page.getJSONArray("items")))if(replacement.getJSONObject("upload").get("scopeId")==scopeId){
                     active()
                     publications.put(client.prepareMembershipTemplatePublication(payload,replacement,anchor,reviewFingerprint));current()
@@ -150,10 +151,18 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                 .put("planHash",planHash).put("reviewFingerprint",reviewFingerprint).put("scopeId",scopeId)
                 .put("consent",consent).put("publications",publications)
         }
+        if(approvals.length()>0&&ownerReview==null)invalid()
+        val approvalSet=ownerReview?.let{
+            val input=JSONArray(approvals.toString())
+            if(scopeApproval!=null)input.put(scopeApproval)
+            E2eeMembershipAtomicReview.combineTemplateScopeApprovals(review,it,input,directories,::current)
+        }
+        active()
         return result.put("prepared",JSONObject().put("files",files).put("products",products)
             .put("otherLibraries",JSONArray(otherLibraries)).put("libraryRequests",libraryRequests)
             .put("acceptedContributions",JSONArray(accepted.values.map{it.first}))
-            .put("ownerReview",ownerReview?:JSONObject.NULL).put("scopeApproval",scopeApproval?:JSONObject.NULL))
+            .put("ownerReview",ownerReview?.let{JSONObject().put("fingerprint",it.fingerprint).put("pages",it.pages)}?:JSONObject.NULL)
+            .put("approvalSet",approvalSet?:JSONObject.NULL))
     }
     private data class TemplateSuccessors(val files:JSONArray,val products:JSONArray,val repositories:Map<String,E2eeSharedProduct>)
     private suspend fun prepareTemplateSuccessors(context:Context,intentId:String,planHash:String,templates:JSONArray,

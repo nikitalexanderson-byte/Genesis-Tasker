@@ -9,7 +9,7 @@ import {membershipRotationShapeForHash,type MembershipPeerPorts} from './members
 import {verifyMembershipAtomicPacket} from './membership-atomic-proofs.ts';
 import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
  type MembershipTemplateLibraryRequest,type TemplateRekeyPreview} from './membership-atomic-preview.ts';
-import {membershipAtomicDigest,membershipAtomicPages,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
+import {membershipAtomicDigest,membershipAtomicPages,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,membershipTemplatePublicationPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
  validateMembershipTemplateReplacement,type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts,type MembershipTemplateReplacement} from './membership-atomic-contract.ts';
 import {commandBytes,verifyE2eeCommand,type SignedE2eeCommand} from './commands.ts';
 import {protectedSharedTemplateReference,sharedEntityId,type SharedRecordBody} from './shared-domain.ts';
@@ -364,6 +364,78 @@ export async function prepareMembershipTemplateScopeApproval(
  return {format:'genesis-membership-template-owner-approval-v1',intentId:review.intentId,planHash:review.planHash,
   reviewFingerprint,scopeId,consent,publications};
 }
+async function verifyTemplateScopeSignature(packet:SignedE2eeCommand,directory:VerifiedDirectory,current:()=>void){
+ const {command}=packet;
+ if(command.scopeId!==directory.scopeId||command.ownerId!==directory.ownerId)invalid();
+ if(command.expectedRevision!==directory.checkpoint.revision||command.checkpointHash!==directory.checkpoint.hash||
+   command.securityEpoch!==directory.securityEpoch)throw new Error('E2EE_MEMBERSHIP_STALE');
+ const owner=directory.devices.get(command.deviceId);
+ if(!owner||owner.revoked||owner.role!=='owner'||owner.userId!==directory.ownerId)throw new Error('E2EE_OWNER_REQUIRED');
+ await verifyE2eeCommand(packet,await signingPublicKey(owner.signingKey));current();
+}
+/** Verify each returned signature only against the pinned frame and the exact
+ * review already derived from client readback. A prefix cannot be staged. */
+export async function combineMembershipTemplateScopeApprovals(
+ review:{intentId:string;planHash:string;rosterChangesHash:string;templatePlans:TemplateRekeyPreview[]},
+ verified:Awaited<ReturnType<typeof prepareMembershipTemplateOwnerReview>>,
+ input:readonly unknown[],directories:ReadonlyMap<string,VerifiedDirectory>,current:()=>void,
+){
+ const reviewFingerprint=verified.fingerprint;
+ const binding=membershipTemplateConsentPayload({intentId:review.intentId,planHash:review.planHash,rosterChangesHash:review.rosterChangesHash,reviewFingerprint});
+ const required=[...new Set(review.templatePlans.flatMap(row=>row.directories.map(anchor=>anchor.scopeId)))].sort();
+ const requiredSet=new Set(required),replacements=new Map<string,MembershipTemplateReplacement>();
+ const publicationsByScope=new Map<string,Set<string>>();
+ for(const page of verified.pages)if(page.kind==='template-replacements')for(const replacement of page.items){
+  const hash=membershipAtomicDigest({proof:replacement.proof,upload:replacement.upload});
+  const scopeId=replacement.upload.scopeId;
+  if(replacements.has(hash)||!requiredSet.has(scopeId))invalid();
+  replacements.set(hash,replacement);
+  const hashes=publicationsByScope.get(scopeId)??new Set<string>();hashes.add(hash);publicationsByScope.set(scopeId,hashes);
+ }
+ const accepted=new Map<string,Awaited<ReturnType<typeof prepareMembershipTemplateScopeApproval>>>();
+ const signed=new Map<string,SignedE2eeCommand>();
+ for(const raw of input){
+  current();
+  const file=structuredClone(raw);
+  exactKeys(file,['format','intentId','planHash','reviewFingerprint','scopeId','consent','publications']);
+  if(file.format!=='genesis-membership-template-owner-approval-v1'||file.intentId!==review.intentId||
+    file.planHash!==review.planHash||file.reviewFingerprint!==reviewFingerprint||typeof file.scopeId!=='string'||
+    !requiredSet.has(file.scopeId)||!Array.isArray(file.publications))invalid();
+  const prior=accepted.get(file.scopeId);
+  if(prior){if(!same(prior,file))invalid();continue;}
+  const directory=directories.get(file.scopeId);
+  if(!directory)invalid();
+  exactKeys(file.consent,['command','signature']);
+  const consent=file.consent as SignedE2eeCommand;
+  if(consent.command.action!=='membership-template-owner-consent'||!same(membershipTemplateConsentPayload(consent.command.payload),binding))invalid();
+  await verifyTemplateScopeSignature(consent,directory,current);
+  const outstanding=new Set(publicationsByScope.get(file.scopeId));
+  if(file.publications.length!==outstanding.size)invalid();
+  const publications:SignedE2eeCommand[]=[];
+  for(const entry of file.publications){
+   exactKeys(entry,['command','signature']);
+   const publication=entry as SignedE2eeCommand;
+   const payload=membershipTemplatePublicationPayload(publication.command.payload);
+   if(payload.intentId!==binding.intentId||payload.planHash!==binding.planHash||payload.reviewFingerprint!==reviewFingerprint||
+     !outstanding.delete(payload.replacementHash))invalid();
+   const replacement=replacements.get(payload.replacementHash);
+   if(!replacement)invalid();
+   validateMembershipTemplateReplacement({...replacement,publication});
+   await verifyTemplateScopeSignature(publication,directory,current);
+   signed.set(payload.replacementHash,publication);
+   publications.push(publication);
+  }
+  accepted.set(file.scopeId,{format:'genesis-membership-template-owner-approval-v1',intentId:review.intentId,planHash:review.planHash,
+   reviewFingerprint,scopeId:file.scopeId,consent,publications});
+ }
+ current();
+ const acceptedApprovals=required.flatMap(scopeId=>{const entry=accepted.get(scopeId);return entry?[entry]:[];});
+ const pages=accepted.size===required.length?[
+  ...membershipAtomicPages('template-consents',required.map(scopeId=>accepted.get(scopeId)!.consent)),
+  ...membershipAtomicPages('template-replacements',[...replacements].map(([hash,replacement])=>({...replacement,publication:signed.get(hash)!}))),
+ ]:null;
+ return {acceptedApprovals,requiredScopeCount:required.length,pages};
+}
 /** All required project owners must consent to the same exact review. */
 export async function verifyMembershipTemplateOwnerConsents(
  templates:readonly TemplateRekeyPreview[],input:unknown,approvals:readonly SignedE2eeCommand[],peers:MembershipPeerPorts,
@@ -380,11 +452,7 @@ export async function verifyMembershipTemplateOwnerConsents(
   const directory=directories.get(command.scopeId);if(!directory)invalid();
   if(command.action!=='membership-template-owner-consent'||command.ownerId!==directory.ownerId||
     !same(membershipTemplateConsentPayload(command.payload),payload))invalid();
-  if(command.expectedRevision!==directory.checkpoint.revision||command.checkpointHash!==directory.checkpoint.hash||
-    command.securityEpoch!==directory.securityEpoch)throw new Error('E2EE_MEMBERSHIP_STALE');
-  const owner=directory.devices.get(command.deviceId);
-  if(!owner||owner.revoked||owner.role!=='owner'||owner.userId!==directory.ownerId)throw new Error('E2EE_OWNER_REQUIRED');
-  await verifyE2eeCommand(packet,await signingPublicKey(owner.signingKey));peers.current();
+  await verifyTemplateScopeSignature(packet,directory,peers.current);
  }
 }
 /** The HTTP preview cannot assign user identities to public keys. Each claimed

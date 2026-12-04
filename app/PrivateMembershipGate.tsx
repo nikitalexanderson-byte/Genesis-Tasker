@@ -95,6 +95,16 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
    [...protectedReview.prepared.acceptedContributions,contribution]);current();
   setProtectedReview(result);
  };
+ const importTemplateApproval=async(file:File)=>{
+  if(!protectedReview?.preparationFingerprint||!('prepared'in protectedReview)||!protectedReview.prepared.approvalSet)return;
+  const limit=2*1024*1024;
+  if(file.size<1||file.size>limit)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  const approval=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',limit);current();
+  const {acceptedContributions,approvalSet}=protectedReview.prepared;
+  const value=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint,current,
+   acceptedContributions,undefined,[...approvalSet.acceptedApprovals,approval]);current();
+  setProtectedReview(value);
+ };
  const saveReview=async()=>{
   type Writer={write:(bytes:Uint8Array)=>Promise<void>;close:()=>Promise<void>;abort:()=>Promise<void>};
   const picker=(window as unknown as {showSaveFilePicker?:(options:unknown)=>Promise<{createWritable:()=>Promise<Writer>}>}).showSaveFilePicker;
@@ -108,7 +118,8 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  const libraryRequest=protectedReview&&'prepared'in protectedReview?
   protectedReview.prepared.libraryRequests.find(request=>request.templateId===selectedTemplate?.templateId):undefined;
  const protectedOwnerReview=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.ownerReview:null;
- const scopeApproval=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.scopeApproval:undefined;
+ const templateApprovals=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.approvalSet:null;
+ const scopeApproval=templateApprovals?.acceptedApprovals.find(approval=>approval.scopeId===protectedScope?.scopeId);
  const formatCount=new Intl.NumberFormat(language);
  return <PrivateReviewModal titleId={titleId} className="private-membership-gate" onRequestClose={close}><div ref={dialogRef} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog private-membership-dialog" tabIndex={-1}>
   <header className="workspace-recovery-heading"><h2 id={titleId}>{c.title}</h2><p>{c.notice}</p></header>
@@ -153,12 +164,12 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
     {protectedReview.prepared.ownerReview?displayFingerprint(protectedReview.prepared.ownerReview.fingerprint):null}
     {protectedOwnerReview&&protectedScope?.ownerId===state.ownerId&&protectedReview.preparationFingerprint?<section aria-label={c.owners}>
      {displayFingerprint(protectedScope.scopeId)}
-     <label className="backup-check"><input type="checkbox" checked={ack} disabled={busy} onChange={event=>setAck(event.target.checked)}/>{c.ack}</label>
-     <button type="button" disabled={busy||!ack} onClick={()=>void run(async()=>{
+     <label className="backup-check"><input type="checkbox" checked={ack} disabled={busy||Boolean(scopeApproval)} onChange={event=>setAck(event.target.checked)}/>{c.ack}</label>
+     <button type="button" disabled={busy||!ack||Boolean(scopeApproval)} onClick={()=>void run(async()=>{
       setAck(false);
       const approvalTarget={scopeId:protectedScope.scopeId,reviewFingerprint:protectedOwnerReview.fingerprint};
       const value=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,protectedReview.preparationFingerprint??undefined,current,
-       protectedReview.prepared.acceptedContributions,approvalTarget);current();
+       protectedReview.prepared.acceptedContributions,approvalTarget,templateApprovals?.acceptedApprovals);current();
       setProtectedReview(value);
      })}>{c.approve}</button>
      {scopeApproval?.scopeId===protectedScope.scopeId?<button type="button" disabled={busy} onClick={()=>void run(async()=>{
@@ -168,10 +179,15 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
     {libraryRequest?<button type="button" disabled={busy} onClick={()=>void run(async()=>{
      current();download('genesis-template.genesis-library-review',[JSON.stringify(libraryRequest)],'application/octet-stream');
     })}>{c.exportReview}</button>:null}
-    {protectedReview.prepared.libraryRequests.length>0?<>
+    {protectedReview.prepared.libraryRequests.length>0&&!protectedOwnerReview?<>
      <label>{c.importReview}<input type="file" accept=".genesis-library-successors,application/octet-stream" disabled={busy}
       onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void run(()=>importTemplateSuccessors(file));}}/></label>
      <span role="status">{formatCount.format(protectedReview.prepared.acceptedContributions.length)} / {formatCount.format(protectedReview.prepared.libraryRequests.length)}</span>
+    </>:null}
+    {templateApprovals?<>
+     <label>{c.importApproval}<input type="file" accept=".genesis-template-approval,application/octet-stream" disabled={busy}
+      onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void run(()=>importTemplateApproval(file));}}/></label>
+     <span role="status">{formatCount.format(templateApprovals.acceptedApprovals.length)} / {formatCount.format(templateApprovals.requiredScopeCount)}</span>
     </>:null}
     <p role="status">{c.awaiting}</p>
    </>:<>
