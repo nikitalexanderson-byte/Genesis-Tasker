@@ -137,8 +137,16 @@ $stagedFiles=[];
 foreach(['head','audit'] as $suffix){
     $objectId='protected-template:staged-'.$suffix;
     $file=genesisE2eeExecute($owner,storePut($objectId,0,[],'shared-project'),$session);
+    storeReject(fn()=>genesisE2eeExecute($owner,storePut($objectId,1,[],'shared-project'),$session),'E2EE_PROTECTED_TEMPLATE_IMMUTABLE');
+    storeCheck(genesisE2eeRow($db,"SELECT payload_hash FROM e2ee_objects WHERE scope_id=? AND domain='shared-project' AND object_id=?",
+        [$libraryScope,$objectId])['payload_hash']===$file['payloadHash']);
     $stagedFiles[$suffix]=['scopeId'=>$libraryScope,'objectId'=>$objectId,'revision'=>1,'payloadHash'=>$file['payloadHash']];
 }
+$chunkId=genesisUuid().':000000';
+$chunk=genesisE2eeExecute($owner,storePut($chunkId,0,[],'attachment'),$session);
+storeReject(fn()=>genesisE2eeExecute($owner,storePut($chunkId,1,[],'attachment'),$session),'E2EE_ATTACHMENT_CHUNK_IMMUTABLE');
+storeCheck(genesisE2eeRow($db,"SELECT payload_hash FROM e2ee_objects WHERE scope_id=? AND domain='attachment' AND object_id=?",
+    [$libraryScope,$chunkId])['payload_hash']===$chunk['payloadHash']);
 $versionId='product-version:'.genesisUuid();
 $stagedVersion=genesisE2eeExecute($owner,storePut($versionId,0,[],'shared-project'),$session);
 genesisBeginWriteTransaction($db);

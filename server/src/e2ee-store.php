@@ -347,6 +347,10 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             $expected=genesisE2eeInteger($p['expectedObjectRevision']); $envelope=genesisE2eeValidateEnvelope($p['envelope']); $ctx=$envelope['context'];
             if($ctx['domain']==='aurora'&&str_starts_with($ctx['objectId'],'aurora-result-live:')&&$expected!==0)throw new DomainException('AURORA_RESULT_IMMUTABLE');
             if(str_starts_with($ctx['objectId'],'product-version:')&&$expected!==0)throw new DomainException('E2EE_PRODUCT_VERSION_IMMUTABLE');
+            if($expected!==0&&$ctx['domain']==='shared-project'&&str_starts_with($ctx['objectId'],'protected-template:'))
+                throw new DomainException('E2EE_PROTECTED_TEMPLATE_IMMUTABLE');
+            if($expected!==0&&$ctx['domain']==='attachment'&&preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9]{6}\z/D',$ctx['objectId'])===1)
+                throw new DomainException('E2EE_ATTACHMENT_CHUNK_IMMUTABLE');
             if($ctx['domain']==='stoicheion'&&str_starts_with($ctx['objectId'],'stoicheion-live:')&&$expected!==0)throw new DomainException('E2EE_STOICHEION_IMMUTABLE');
             if($ctx['domain']==='workspace'&&str_starts_with($ctx['objectId'],'advice-live:')&&$expected!==0)throw new DomainException('E2EE_ADVICE_IMMUTABLE');
             if($expected!==0&&(str_starts_with($ctx['objectId'],'private-table:')||str_starts_with($ctx['objectId'],'private-path:')||str_starts_with($ctx['objectId'],'private-file:')))throw new DomainException('E2EE_MIGRATED_ORIGINAL_IMMUTABLE');
