@@ -679,7 +679,10 @@ try{
     await entry.click({timeout:60000});
     await dialog.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
    });
-   report.protectedTemplate={id:template.id,legacyStatus:legacy.status(),coldLibraryRead:true};
+   const dialog=page.getByRole('dialog',{name:'Шаблоны',exact:true});
+   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+   await dialog.waitFor({state:'hidden'});
+   report.protectedTemplate={id:template.id,legacyStatus:legacy.status(),coldLibraryRead:true,closed:true};
    save();
   });
   if(protectedMembershipJourney)await check('protected template publication waits for final confirmation and survives account revocation',async()=>{
