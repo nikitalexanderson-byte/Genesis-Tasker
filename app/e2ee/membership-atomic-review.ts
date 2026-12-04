@@ -104,7 +104,8 @@ export async function verifyMembershipTemplateRosters(templates:readonly Templat
   const seen=new Set<string>();
   for(const role of scope.roles){
    const device=previous.devices.get(role.deviceId);
-   if(!device||device.revoked||device.userId!==role.userId||seen.has(role.deviceId))invalid();
+   if(!device||device.revoked||device.userId!==role.userId||seen.has(role.deviceId)||
+     (role.role==='owner')!==(device.userId===previous.ownerId))invalid();
    seen.add(role.deviceId);
    if(role.role===null)devices.set(role.deviceId,{...device,revoked:true});
   }

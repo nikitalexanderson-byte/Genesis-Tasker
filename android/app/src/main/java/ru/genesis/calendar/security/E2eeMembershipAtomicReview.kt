@@ -92,7 +92,8 @@ internal object E2eeMembershipAtomicReview {
             val revoked=mutableSetOf<String>()
             for(role in roles){
                 val device=directory.devices[role.getString("deviceId")]?:invalid()
-                if(device.revoked||device.userId!=role.get("userId")||!seen.add(device.deviceId))invalid()
+                if(device.revoked||device.userId!=role.get("userId")||!seen.add(device.deviceId)||
+                    (role.get("role")=="owner")!=(device.userId==directory.ownerId))invalid()
                 if(role.isNull("role"))revoked.add(device.deviceId)
             }
             excluded[id]=revoked

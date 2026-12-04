@@ -259,6 +259,12 @@ class E2eeScopeClientTest {
         try {
             assertNotEquals(prior,after)
             E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray().put(template),directories,JSONArray().put(scope)){}
+            val ownerRole=scope.getJSONArray("roles").getJSONObject(0)
+            ownerRole.put("role","reader")
+            assertEquals("E2EE_MEMBERSHIP_REVIEW_MISMATCH",assertThrows(IllegalStateException::class.java){
+                E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray().put(template),directories,JSONArray().put(scope)){}
+            }.message)
+            ownerRole.put("role","owner")
             removed.put("userId","unexpected-user")
             assertEquals("E2EE_MEMBERSHIP_REVIEW_MISMATCH",assertThrows(IllegalStateException::class.java){
                 E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray().put(template),directories,JSONArray().put(scope)){}
