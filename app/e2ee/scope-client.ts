@@ -160,8 +160,13 @@ export class E2eeScopeClient {
       return {job,serial:record.serial};
     }finally{record.value.fill(0);}
   }
-  async #saveJob(id:string,job:UploadJob,serial:number|null,changes:LocalWrite[]=[]) {
-    const current=()=>{this.#device.requireOpen();requirePrivateProductMutation(this.#device.ownerId);};current();
+  async #saveJob(id:string,job:UploadJob,serial:number|null,changes:LocalWrite[]=[],expectedDirectory?:VerifiedDirectory) {
+    const current=()=>{
+      this.#device.requireOpen();
+      requirePrivateProductMutation(this.#device.ownerId);
+      if(expectedDirectory&&(!this.#refreshed||this.#open()!==expectedDirectory))throw new Error('E2EE_DIRECTORY_CONFLICT');
+    };
+    current();
     const bytes=encoder.encode(JSON.stringify(job));try{await this.#device.vault.write([...changes,{domain:'outbox',objectId:`job:${id}`,value:bytes,expected:serial}],current);}
     finally{bytes.fill(0);}return(serial??0)+1;
   }
@@ -178,8 +183,9 @@ export class E2eeScopeClient {
     if(originId!==null)assertTechnical(originId);
     return this.#prepare(domain,objectId,source,expectedRevision,metadata,undefined,originId);
   }
-  async #prepare(domain:E2eeContext['domain'],objectId:string,source:Uint8Array,expectedRevision:number,metadata:{filename:string;mediaType:string},replacement?:{serial:number;job:UploadJob;originId?:string},originId:string|null=null):Promise<void> {
+  async #prepare(domain:E2eeContext['domain'],objectId:string,source:Uint8Array,expectedRevision:number,metadata:{filename:string;mediaType:string},replacement?:{serial:number;job:UploadJob;originId?:string},originId:string|null=null,expectedDirectory?:VerifiedDirectory):Promise<void> {
     const directory=this.#open();if(directory.state!=='active')throw new Error('E2EE_NOT_ACTIVE');
+    if(expectedDirectory&&directory!==expectedDirectory)throw new Error('E2EE_DIRECTORY_CONFLICT');
     if(!Number.isSafeInteger(expectedRevision)||expectedRevision<0||expectedRevision>=Number.MAX_SAFE_INTEGER)throw new Error('E2EE_INVALID_REVISION');
     if(source.length>E2EE_MAX_FILE_BYTES||domain==='shared-comment'&&(source.length>65536||expectedRevision!==0))throw new Error('E2EE_FILE_TOO_LARGE');
     // Snapshot caller bytes before the first await. Local acceptance never relies on a background promise.
@@ -220,7 +226,7 @@ export class E2eeScopeClient {
       }
       const job:UploadJob={protocol:1,scopeId:this.#scopeId,domain,objectId,generation:directory.generation,cryptoEpoch:directory.cryptoEpoch,keyId:directory.keyId,
         expected:expectedRevision,size:bytes.length,metadata,originId:replacement?.originId??replacement?.job.originId??originId,draftId,draftParts,plan,uploaded:0,pending:null,cancelling:null,complete:false};
-      await this.#saveJob(id,job,previous?.serial??null,changes);
+      await this.#saveJob(id,job,previous?.serial??null,changes,expectedDirectory);
     }finally{bytes.fill(0);changes.forEach(change=>change.value.fill(0));}
   }
   async readDraft(domain:E2eeContext['domain'],objectId:string):Promise<Uint8Array|null> {
@@ -235,9 +241,19 @@ export class E2eeScopeClient {
     }catch(error){bytes.fill(0);throw error;}
   }
   async flush(domain:E2eeContext['domain'],objectId:string,originId?:string):Promise<number> {
+    return this.#flush(domain,objectId,originId);
+  }
+  async #flush(domain:E2eeContext['domain'],objectId:string,originId?:string,expectedDirectory?:VerifiedDirectory):Promise<number> {
     await this.#waitForRefresh();
     if(!this.#refreshed)throw new Error('E2EE_REFRESH_REQUIRED');
-    const directory=this.#open(),id=await this.#id(domain,objectId),loaded=await this.#loadJob(id);if(!loaded)throw new Error('E2EE_PENDING_SAVE_REQUIRED');
+    const directory=this.#open();
+    const requireCurrent=()=>{
+      this.#device.requireOpen();
+      if(expectedDirectory&&(!this.#refreshed||this.#open()!==expectedDirectory))throw new Error('E2EE_DIRECTORY_CONFLICT');
+    };
+    requireCurrent();
+    const id=await this.#id(domain,objectId),loaded=await this.#loadJob(id);if(!loaded)throw new Error('E2EE_PENDING_SAVE_REQUIRED');
+    requireCurrent();
     const {job}=loaded;let serial=loaded.serial;
     if(originId!==undefined&&job.originId!==originId)throw new Error('E2EE_PENDING_EDITOR_MISMATCH');
     if(job.complete)return job.expected+1;
@@ -247,7 +263,8 @@ export class E2eeScopeClient {
       const item=job.plan[job.uploaded],record=await this.#device.vault.read('outbox',item.recordId);if(!record)throw new Error('E2EE_CORRUPT_OUTBOX');
       let envelope:E2eeEnvelope;
       try{envelope=validateE2eeEnvelope(JSON.parse(decoder.decode(record.value)));if(await envelopePayloadHash(envelope)!==item.hash)throw new Error('E2EE_CORRUPT_OUTBOX');}finally{record.value.fill(0);}
-      if(!job.pending) {job.pending=await this.#packet('put',{envelope:envelope as unknown as WireValue,expectedObjectRevision:item.expected,migrationId:null,fence:0},envelope.context.operationId);serial=await this.#saveJob(id,job,serial);}
+      requireCurrent();
+      if(!job.pending) {job.pending=await this.#packet('put',{envelope:envelope as unknown as WireValue,expectedObjectRevision:item.expected,migrationId:null,fence:0},envelope.context.operationId);serial=await this.#saveJob(id,job,serial,[],expectedDirectory);}
       let result:Record<string,WireValue>;
       const pending=job.pending;
       if(pending.command.expectedRevision!==directory.checkpoint.revision||pending.command.checkpointHash!==directory.checkpoint.hash) {
@@ -257,10 +274,11 @@ export class E2eeScopeClient {
         if(lookup.receipt) {
           if(lookup.receipt.payloadHash!==await e2eeCommandHash(pending.command))throw new Error('E2EE_INVALID_RECEIPT');result=lookup.receipt.result;
         } else {
-          job.pending=await this.#packet('put',pending.command.payload,pending.command.operationId);serial=await this.#saveJob(id,job,serial);
-          this.#device.requireOpen();result=await this.#transport.command(job.pending);
+          requireCurrent();
+          job.pending=await this.#packet('put',pending.command.payload,pending.command.operationId);serial=await this.#saveJob(id,job,serial,[],expectedDirectory);
+          requireCurrent();result=await this.#transport.command(job.pending);
         }
-      } else {this.#device.requireOpen();result=await this.#transport.command(pending);}
+      } else {requireCurrent();result=await this.#transport.command(pending);}
       serial=await this.#acknowledge(id,job,serial,result);
     }
     return job.expected+1;
@@ -613,15 +631,67 @@ export class E2eeScopeClient {
     if(payload.reviewFingerprint!==displayedFingerprint)throw new Error('E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED');
     const anchor=snapshotE2eeValue(expected);
     await this.#waitForRefresh();
+    const directory=this.#membershipTemplateDirectory(anchor);
+    const packet=await this.#packet('membership-template-owner-consent',payload);
+    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    return packet;
+  }
+  #membershipTemplateDirectory(anchor:TemplateRekeyPreview['directories'][number]){
     const directory=this.#open(),own=directory.devices.get(this.#device.deviceId);
     if(!this.#refreshed||directory.kind!=='project'||directory.state!=='active'||directory.ownerId!==this.#device.ownerId||
       !own||own.revoked||own.role!=='owner'||own.userId!==directory.ownerId)throw new Error('E2EE_OWNER_REQUIRED');
     if(directory.scopeId!==anchor.scopeId||directory.ownerId!==anchor.ownerId||directory.resourceId!==anchor.projectId||
       directory.generation!==anchor.generation||directory.checkpoint.revision!==anchor.directoryRevision||
       directory.checkpoint.hash!==anchor.checkpointHash)throw new Error('E2EE_MEMBERSHIP_STALE');
-    const packet=await this.#packet('membership-template-owner-consent',payload);
+    return directory;
+  }
+  /** Queue the immutable encrypted replacement in the normal file outbox. */
+  async stageMembershipTemplateRekeyFile(intentId:string,input:{reference:unknown;bytes:Uint8Array},expected:TemplateRekeyPreview['directories'][number]){
+    assertTechnical(intentId);
+    const reference=protectedTemplateReference(input.reference),anchor=snapshotE2eeValue(expected);
+    if(reference.revision===undefined)throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
+    const bytes=new Uint8Array(input.bytes),metadata={filename:'',mediaType:'application/json'};
+    try{
+      await this.#waitForRefresh();
+      const directory=this.#membershipTemplateDirectory(anchor);
+      await decodeProtectedTemplatePayload(reference,{...metadata,bytes,revision:1});
+      if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+      const saved=await this.#loadJob(await this.#id('shared-project',reference.objectId));
+      if(saved&&saved.job.originId!==intentId)throw new Error('E2EE_PENDING_EDITOR_MISMATCH');
+      const prior=await this.readDraft('shared-project',reference.objectId);
+      try{
+        if(prior)await decodeProtectedTemplatePayload(reference,{...metadata,bytes:prior,revision:1});
+        else await this.#prepare('shared-project',reference.objectId,bytes,0,metadata,undefined,intentId,directory);
+        if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+        return reference;
+      }finally{prior?.fill(0);}
+    }finally{bytes.fill(0);}
+  }
+  /** Upload an unreferenced ciphertext and authenticate its ordinary readback. */
+  async uploadStagedMembershipTemplateRekeyFile(intentId:string,input:unknown,expected:TemplateRekeyPreview['directories'][number]){
+    assertTechnical(intentId);
+    const reference=protectedTemplateReference(input),anchor=snapshotE2eeValue(expected);
+    if(reference.revision===undefined)throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
+    await this.#waitForRefresh();
+    const directory=this.#membershipTemplateDirectory(anchor),domain='shared-project',objectId=reference.objectId;
+    const saved=await this.#loadJob(await this.#id(domain,objectId));
+    if(!saved||saved.job.originId!==intentId||saved.job.expected!==0||saved.job.size!==reference.size)
+      throw new Error('E2EE_PENDING_EDITOR_MISMATCH');
+    const prior=await this.readDraft(domain,objectId);
+    if(!prior)throw new Error('E2EE_PENDING_SAVE_REQUIRED');
+    try { await decodeProtectedTemplatePayload(reference,{...saved.job.metadata,bytes:prior,revision:1}); }
+    finally { prior.fill(0); }
     if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
-    return packet;
+    const payloadHash=saved.job.plan.at(-1)?.hash;
+    if(!payloadHash||await this.#flush(domain,objectId,intentId,directory)!==1)throw new Error('E2EE_OBJECT_REFERENCE_MISMATCH');
+    if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    const observed=await this.read(domain,objectId,{revision:1,payloadHash,currentGeneration:true});
+    if(!observed)throw new Error('E2EE_PRIVATE_FILE_UNAVAILABLE');
+    try {
+      await decodeProtectedTemplatePayload(reference,observed);
+      if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+      return {scopeId:directory.scopeId,objectId,revision:1,payloadHash};
+    } finally { observed.bytes.fill(0); }
   }
   async authorizeMembershipAtomicApply(action:MembershipAtomicApplyAction,input:Record<string,WireValue>){
     const payload=membershipAtomicApplyPayload(action,input);

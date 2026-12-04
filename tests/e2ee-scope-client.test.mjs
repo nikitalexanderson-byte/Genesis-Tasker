@@ -293,8 +293,9 @@ async function fixture(options={}){
   };
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
-test('a project owner can sign exact template review consent against the current directory without publishing it',async()=>{
- const f=await fixture({kind:'project'}),client=f.make();await client.refresh();
+test('a project owner signs template consent and resumes the exact staged ciphertext after restart',async()=>{
+ const f=await fixture({kind:'project',crashAfterPut:true});
+ let client=f.make();await client.refresh();
  try{
   const directory=await f.device.savedDirectory(f.rootContext.scopeId);
   const anchor={scopeId:directory.scopeId,projectId:directory.resourceId,ownerId:directory.ownerId,generation:directory.generation,
@@ -307,10 +308,80 @@ test('a project owner can sign exact template review consent against the current
   assert.equal(command.scopeId,anchor.scopeId);
   assert.equal(command.checkpointHash,anchor.checkpointHash);
   assert.deepEqual(structuredClone(command.payload),payload);
-  assert.equal(f.server.writes,0);
-  (await f.rotate()).fill(0);await client.refresh();
+  const lineage={templateId:'staged-template',projectId:directory.resourceId,spaceId:'space',sourceProjectIds:['source']};
+  const source={...directory,scopeId:'project:source',resourceId:'source'};
+  const context={cryptoProtocol:1,suite:E2EE_SUITE,ownerId:directory.ownerId,scopeId:'template:staged-template',domain:'shared-project',
+   objectId:'template:staged-template',schemaVersion:1,dataGeneration:1,writerProtocol:9,cryptoEpoch:2,securityEpoch:1,
+   revision:2,keyId:'new-template-key',deviceId:f.device.deviceId,operationId:'new-template'};
+  const record=await sealProtectedTemplateRecord({lineage,context,libraryDirectory:directory,sourceDirectories:[source],
+   signingKey:f.keys.signing.privateKey,requireCurrent:()=>f.device.requireOpen(),
+   content:{title:'Synthetic staged template',manifest:sharedPublicTemplateStarters('en')[1].manifest,notices:[]}});
+  const prepared=await encodeProtectedTemplatePayload(record,'protected-template:staged-owner-review');
+  try{
+   assert.deepEqual(await client.stageMembershipTemplateRekeyFile(payload.intentId,prepared,anchor),prepared.reference);
+   assert.deepEqual(await client.stageMembershipTemplateRekeyFile(payload.intentId,prepared,anchor),prepared.reference);
+   const initialReference={...prepared.reference,revision:1};
+   await assert.rejects(client.stageMembershipTemplateRekeyFile(payload.intentId,{...prepared,reference:initialReference},anchor),
+    /E2EE_PROTECTED_TEMPLATE_INVALID/);
+   const retained=await client.readDraft('shared-project',prepared.reference.objectId);
+   try{assert.deepEqual(retained,prepared.bytes);}finally{retained.fill(0);}
+   await assert.rejects(client.stageMembershipTemplateRekeyFile(payload.intentId,{...prepared,reference:{...prepared.reference,sha256:hash}},anchor),
+    /E2EE_PROTECTED_TEMPLATE_INVALID/);
+   await assert.rejects(client.uploadStagedMembershipTemplateRekeyFile('other-intent',prepared.reference,anchor),
+    /E2EE_PENDING_EDITOR_MISMATCH/);
+   assert.equal(f.server.writes,0);
+   await assert.rejects(client.uploadStagedMembershipTemplateRekeyFile(payload.intentId,prepared.reference,anchor),
+    /SYNTHETIC_PROCESS_DEATH/);
+   assert.equal(f.server.writes,1);
+   const original=f.server.lastPut,sent=[],send=f.transport.command;
+   f.transport.command=packet=>{sent.push(structuredClone(packet));return send(packet);};
+   client=await f.reopen();await client.refresh();
+   const uploaded=await client.uploadStagedMembershipTemplateRekeyFile(payload.intentId,prepared.reference,anchor);
+   assert.deepEqual(sent[0],original);
+   assert.equal(uploaded.objectId,prepared.reference.objectId);
+   assert.equal(uploaded.revision,1);
+   const writes=f.server.writes;
+   assert(writes>0);
+   assert.deepEqual(await client.uploadStagedMembershipTemplateRekeyFile(payload.intentId,prepared.reference,anchor),uploaded);
+   assert.equal(f.server.writes,writes);
+  }finally{prepared.bytes.fill(0);}
+  const uploadedWrites=f.server.writes;
+  const interrupted=await encodeProtectedTemplatePayload(record,'protected-template:interrupted-owner-review');
+  const stale=await encodeProtectedTemplatePayload(record,'protected-template:stale-owner-review');
+  await client.stageMembershipTemplateRekeyFile(payload.intentId,interrupted,anchor);
+  let release,paused;
+  const gate=new Promise(resolve=>release=resolve),atCipherRead=new Promise(resolve=>paused=resolve);
+  const vault=f.device.vault,read=vault.read.bind(vault);
+  vault.read=async(domain,objectId)=>{
+   if(domain==='outbox'&&objectId.includes(':cipher:')){
+    vault.read=read;
+    paused();
+    await gate;
+   }
+   return read(domain,objectId);
+  };
+  const pending=client.uploadStagedMembershipTemplateRekeyFile(payload.intentId,interrupted.reference,anchor);
+  const refused=assert.rejects(pending,/E2EE_DIRECTORY_CONFLICT/);
+  const durable=f.device.ensureDurableKeys.bind(f.device);
+  try{
+   await Promise.race([atCipherRead,pending.then(()=>assert.fail('Expected a pause before uploading'))]);
+   f.device.ensureDurableKeys=async()=>{
+    f.device.ensureDurableKeys=durable;
+    (await f.rotate()).fill(0);
+    await client.refresh();
+    return durable();
+   };
+   await assert.rejects(client.stageMembershipTemplateRekeyFile(payload.intentId,stale,anchor),/E2EE_DIRECTORY_CONFLICT/);
+   assert.equal(await client.readDraft('shared-project',stale.reference.objectId),null);
+  }finally{
+   release();
+   vault.read=read;
+   interrupted.bytes.fill(0);
+   stale.bytes.fill(0);
+   await refused;
+  }
   await assert.rejects(client.prepareMembershipTemplateConsent(payload,anchor,hash),/E2EE_MEMBERSHIP_STALE/);
-  assert.equal(f.server.writes,0);
+  assert.equal(f.server.writes,uploadedWrites);
  }finally{f.device.lock();f.raw.fill(0);}
 });
 test('custody retains the real shared-trust key-check upload without authorizing or rewriting it',async()=>{

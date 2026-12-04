@@ -3,7 +3,8 @@ import {test} from 'node:test';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
-import {verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
+import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {protectedTemplateRosterFingerprint} from '../app/e2ee/protected-template-record.ts';
 import {openRoot} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope} from '../app/e2ee/envelope.ts';
@@ -52,11 +53,18 @@ test('template review verifies fresh pinned directories for independently owned 
  const first={templateId:'first',directories},second={templateId:'second',directories};
  await verifyMembershipTemplateDirectories([first,second],peers);
  assert.equal(reads,2);
+ const hash='A'.repeat(43),payload={intentId:'review-intent',planHash:hash,rosterChangesHash:hash,reviewFingerprint:hash};
+ const consent=async runtime=>signE2eeCommand({...runtime.rotation.command,action:'membership-template-owner-consent',payload},runtime.owner.signing.privateKey);
+ const approvals=await Promise.all([consent(library),consent(source)]);
+ await verifyMembershipTemplateOwnerConsents([first,second],payload,approvals,peers);
+ await assert.rejects(verifyMembershipTemplateOwnerConsents([first],payload,[approvals[0]],peers),/E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE/);
+ await assert.rejects(verifyMembershipTemplateOwnerConsents([first],payload,[approvals[0],approvals[0]],peers),/E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE/);
  await assert.rejects(verifyMembershipTemplateDirectories([{...first,directories:[
   directories[0],{...directories[1],ownerId:library.ownerId},
  ]}],peers),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  await source.commit();
  await assert.rejects(verifyMembershipTemplateDirectories([first],peers),/E2EE_MEMBERSHIP_STALE/);
+ await assert.rejects(verifyMembershipTemplateOwnerConsents([first],payload,approvals,peers),/E2EE_MEMBERSHIP_STALE/);
 });
 test('template review authenticates exact predecessor revisions through the shared product repository',async()=>{
  const libraryScopeId='project:library',payloadHash='A'.repeat(43),libraries=[{projectId:'library',scopeId:libraryScopeId}];

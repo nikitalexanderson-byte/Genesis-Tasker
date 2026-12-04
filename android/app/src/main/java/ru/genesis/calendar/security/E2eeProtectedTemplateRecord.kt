@@ -248,6 +248,28 @@ internal object E2eeProtectedTemplateRecord {
         error("E2EE_TEMPLATE_REKEY_KEY_REUSED")
     }
 
+    /** Prepare encrypted replacement bytes without activating the record. */
+    fun prepareRekeyFile(previous:ReviewFile,lineage:JSONObject,previousDirectory:E2eeDirectory.Verified,
+        successorContext:E2eeEnvelope.Context,library:E2eeDirectory.Verified,sources:List<E2eeDirectory.Verified>,
+        device:E2eeScopeDevice,expectedRosterHash:String,eventId:String?=null,requireCurrent:()->Unit):Sealed {
+        E2eeEnvelope.decode(expectedRosterHash,32)
+        val bound=JSONObject(lineage.toString())
+        val before=JSONObject(previous.reference.toString())
+        val templateId=bound.getString("templateId")
+        requireCurrent()
+        check(rosterFingerprint(templateId,library,sources)==expectedRosterHash){"E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED"}
+        val original=decode(before,previous.file);requireCurrent()
+        val prepared=rekey(original,bound,referenceRevision(before),previousDirectory,successorContext,library,sources,device,eventId,requireCurrent)
+        try {
+            requireCurrent()
+            check(rosterFingerprint(templateId,library,sources)==expectedRosterHash){"E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED"}
+            return prepared
+        } catch(error:Throwable) {
+            prepared.bytes.fill(0)
+            throw error
+        }
+    }
+
     /** Digest of a verified pair of encrypted originals, suitable for an owner approval. */
     fun verifyRekeyFiles(previous:ReviewFile,successor:ReviewFile,lineage:JSONObject,previousDirectory:E2eeDirectory.Verified,
         library:E2eeDirectory.Verified,sources:List<E2eeDirectory.Verified>,device:E2eeScopeDevice,expectedRosterHash:String,

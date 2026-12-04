@@ -7,7 +7,7 @@ import {membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicBatchHa
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
 import {openRoot} from '../app/e2ee/keys.ts';
 
-async function harness(){
+async function harness({templateConsent=false}={}){
  const f=await membershipRuntime(),local=durableRows(),calls=[];let serial=0,committed=null,dropCommit=false,refuseReadback=false,reads=0,acks=0;
  const sign=async(action,payload)=>signE2eeCommand({protocol:1,ownerId:f.ownerId,scopeId:'personal:'+f.ownerId,deviceId:'review-owner-device',action,
   expectedRevision:1,checkpointHash:'A'.repeat(43),securityEpoch:1,operationId:'apply-auth-'+(++serial),payload},f.owner.signing.privateKey);
@@ -23,7 +23,14 @@ async function harness(){
   membershipAtomicCancel:async input=>({intentId:input.intentId,planHash:input.planHash,state:'cancelled'})
  };
  const stagePorts={ownerId:f.ownerId,deviceId:'review-owner-device',current:()=>{},...local,sign,transport};
- const stager=new MembershipAtomicStager(stagePorts);await stager.create(f.plan,f.pages);await stager.createPackets(f.plan.intentId,[{kind:'rotation-packets',items:[f.rotation]}]);
+ const stager=new MembershipAtomicStager(stagePorts);await stager.create(f.plan,f.pages);
+ const pages=[{kind:'rotation-packets',items:[f.rotation]}];
+ if(templateConsent){
+  const hash='A'.repeat(43),payload={intentId:f.plan.intentId,planHash:membershipAtomicPlanHash(f.plan),rosterChangesHash:hash,reviewFingerprint:hash};
+  const approval=await signE2eeCommand({...f.rotation.command,action:'membership-template-owner-consent',operationId:'template-approval',payload},f.owner.signing.privateKey);
+  pages.push({kind:'template-consents',items:[approval]});
+ }
+ await stager.createPackets(f.plan.intentId,pages);
  const ports={...stagePorts,stager,peers:f.peers,list:()=>local.list('membership-atomic-apply:'),scope:async packet=>{
   reads++;if(refuseReadback)throw new Error('SYNTHETIC_READBACK_FAILURE');assert.deepEqual(packet,f.rotation);
   await openRoot(packet.command.payload.capsules[0].capsule,f.owner.receiving.privateKey,f.rootContext(2,'review-root-two','review-owner-device'));},
@@ -32,6 +39,16 @@ async function harness(){
  return{f,local,calls,stager,model,counts:()=>({reads,acks}),drop:()=>{dropCommit=true;},refuse:value=>{refuseReadback=value;},confirmed:async()=>{
   const manifest=await stager.readPacketManifest(f.plan.intentId);return model().confirm(f.plan.intentId,membershipAtomicFinalReviewFingerprint(membershipAtomicPlanHash(f.plan),manifest.batchHash));}};
 }
+
+test('a relayed template consent survives sealed staging and cannot start apply without the rekey writer',async()=>{
+ const h=await harness({templateConsent:true}),id=h.f.plan.intentId;
+ const original=await h.stager.readPacketPage(id,1);
+ assert.equal(original.kind,'template-consents');
+ await h.stager.stagePackets(id);
+ assert.deepEqual(await h.stager.readPacketPage(id,1),original);
+ await assert.rejects(h.model().describe(id),/E2EE_TEMPLATE_REKEY_REQUIRED/);
+ assert.equal(h.calls.filter(row=>row.action==='commit').length,0);
+});
 
 test('a lost final ACK resumes with the same signed POST, no restaging, and complete verified readback',async()=>{
  const h=await harness(),id=h.f.plan.intentId;await h.confirmed();const originalKeys=[...h.local.rows.keys()];h.drop();

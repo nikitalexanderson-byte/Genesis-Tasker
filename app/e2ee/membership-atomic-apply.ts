@@ -50,7 +50,9 @@ export class MembershipAtomicApply{
  async #describe(intentId:string){const originals=await this.#originals(intentId),{stage:state,manifest}=originals;
   if(state.cancelRequested)throw new Error('E2EE_MEMBERSHIP_CANCELLED');const bindings=new MembershipAtomicPacketBindings(state.plan),anchors=new Map<string,MembershipAtomicAnchor>();
   for(let index=0;index<state.plan.pages.length;index++){const page=await this.ports.stager.readPlanPage(intentId,index);bindings.planPage(page);if(page.kind==='anchors')for(const row of page.items)anchors.set(row.scopeId,row);}
-  for(let index=0;index<manifest.pages.length;index++){const page=await this.ports.stager.readPacketPage(intentId,index);if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
+  for(let index=0;index<manifest.pages.length;index++){const page=await this.ports.stager.readPacketPage(intentId,index);
+   if(page.kind==='template-consents')throw new Error('E2EE_TEMPLATE_REKEY_REQUIRED');
+   if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
    for(const packet of page.items){const anchor=anchors.get(packet.command.scopeId);if(!anchor)invalid();await verifyMembershipAtomicPacket(state.plan,anchor,packet,this.ports.peers);this.ports.current();}bindings.packetPage(page);
   }bindings.complete();return {plan:structuredClone(state.plan),manifest:structuredClone(manifest),fingerprint:membershipAtomicFinalReviewFingerprint(state.planHash,manifest.batchHash)};
  }

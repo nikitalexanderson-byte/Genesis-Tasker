@@ -9,7 +9,7 @@ import {membershipRotationShapeForHash,type MembershipPeerPorts} from './members
 import {verifyMembershipAtomicPacket} from './membership-atomic-proofs.ts';
 import {validateMembershipAtomicPreviewPage,type MembershipAtomicPreviewPage,type MembershipAtomicScopePreview,
  type TemplateRekeyPreview} from './membership-atomic-preview.ts';
-import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
+import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicChangeHash,membershipAtomicPageRef,membershipTemplateConsentPayload,validateMembershipAtomicPage,validateMembershipAtomicPlan,validateMembershipAtomicRefs,
  type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicPageRef,type MembershipAtomicAnchor,type MembershipAtomicProducts} from './membership-atomic-contract.ts';
 import {commandBytes,verifyE2eeCommand,type SignedE2eeCommand} from './commands.ts';
 import {protectedSharedTemplateReference,sharedEntityId,type SharedRecordBody} from './shared-domain.ts';
@@ -182,6 +182,7 @@ export async function verifyMembershipTemplatePredecessors(
 
 type TemplateRekeyProof=Awaited<ReturnType<typeof verifyProtectedTemplateRekeyFiles>>;
 type TemplateReviewOriginals=Awaited<ReturnType<typeof verifyMembershipTemplatePredecessors>>;
+type TemplateRekeyUpload={scopeId:string;objectId:string;revision:number;payloadHash:string};
 /** Bind the complete set of independently verified ciphertext proofs and
  * product writes to the original membership plan, before any owner signs. */
 export function membershipTemplateOwnerReviewFingerprint(
@@ -189,6 +190,7 @@ export function membershipTemplateOwnerReviewFingerprint(
  originals:TemplateReviewOriginals,
  proofs:TemplateRekeyProof[],
  products:{scopeId:string;operation:ProductMutation}[],
+ uploads:TemplateRekeyUpload[],
 ){
  assertTechnical(review.intentId);decodeE2eeBytes(review.planHash,32);decodeE2eeBytes(review.rosterChangesHash,32);
  const templates=new Map(originals.templateRecords.map(row=>[row.templateId,row]));
@@ -199,6 +201,12 @@ export function membershipTemplateOwnerReviewFingerprint(
  if(replacements.size!==proofs.length)invalid();
  const writes=new Map(products.map(row=>[row.operation.entityId,row]));
  if(writes.size!==products.length)invalid();
+ const uploaded=new Map(uploads.map(row=>{
+  exactKeys(row,['scopeId','objectId','revision','payloadHash']);assertTechnical(row.scopeId);assertTechnical(row.objectId);
+  if(row.revision!==1)invalid();decodeE2eeBytes(row.payloadHash,32);
+  return [row.scopeId+'\0'+row.objectId,row] as const;
+ }));
+ if(uploaded.size!==uploads.length)invalid();
  let previous='';
  const plans=review.templatePlans.map(plan=>{
   const {templateId,libraryScopeId,revision,payloadHash,priorRosterHash,nextRosterHash}=plan;
@@ -217,8 +225,11 @@ export function membershipTemplateOwnerReviewFingerprint(
      proof.previous.objectId!==reference.objectId||proof.previous.sha256!==reference.sha256||proof.previous.size!==reference.size||
      proof.successor.objectId===reference.objectId||proof.successor.revision!==proof.previous.revision+1)invalid();
    protectedTemplateReference({format:'genesis-protected-shared-template-ref-v2',...proof.successor});
+   const uploadKey=libraryScopeId+'\0'+proof.successor.objectId,upload=uploaded.get(uploadKey);
+   if(!upload)invalid();
+   uploaded.delete(uploadKey);
    replacements.delete(key);
-   return fingerprint;
+   return membershipAtomicDigest({fileProof:fingerprint,upload});
   };
   const entity=sharedEntityId('template',templateId);
   const write=writes.get(entity);
@@ -240,9 +251,32 @@ export function membershipTemplateOwnerReviewFingerprint(
   return {templateId,libraryScopeId,revision,payloadHash,successorProductHash,priorRosterHash,nextRosterHash,templateProof,
    directoriesHash:membershipAtomicDigest(plan.directories),auditProofsHash:membershipAtomicDigest(auditProofs)};
  });
- if(replacements.size||writes.size||audits.size)invalid();
+ if(replacements.size||writes.size||audits.size||uploaded.size)invalid();
  return membershipAtomicDigest({format:'genesis-membership-template-owner-review-v1',intentId:review.intentId,planHash:review.planHash,
   rosterChangesHash:review.rosterChangesHash,plans});
+}
+/** All required project owners must consent to the same exact review. */
+export async function verifyMembershipTemplateOwnerConsents(
+ templates:readonly TemplateRekeyPreview[],input:unknown,approvals:readonly SignedE2eeCommand[],peers:MembershipPeerPorts,
+){
+ const payload=membershipTemplateConsentPayload(input);
+ const required=new Set(templates.flatMap(template=>template.directories.map(directory=>directory.scopeId)));
+ if(required.size!==approvals.length)throw new Error('E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+ const packets=approvals.map(approval=>structuredClone(approval));
+ const directories=await verifyMembershipTemplateDirectories(templates,peers);peers.current();
+ for(const packet of packets){
+  exactKeys(packet,['command','signature']);
+  const command=packet.command;
+  if(!required.delete(command.scopeId))throw new Error('E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+  const directory=directories.get(command.scopeId);if(!directory)invalid();
+  if(command.action!=='membership-template-owner-consent'||command.ownerId!==directory.ownerId||
+    !same(membershipTemplateConsentPayload(command.payload),payload))invalid();
+  if(command.expectedRevision!==directory.checkpoint.revision||command.checkpointHash!==directory.checkpoint.hash||
+    command.securityEpoch!==directory.securityEpoch)throw new Error('E2EE_MEMBERSHIP_STALE');
+  const owner=directory.devices.get(command.deviceId);
+  if(!owner||owner.revoked||owner.role!=='owner'||owner.userId!==directory.ownerId)throw new Error('E2EE_OWNER_REQUIRED');
+  await verifyE2eeCommand(packet,await signingPublicKey(owner.signingKey));peers.current();
+ }
 }
 /** The HTTP preview cannot assign user identities to public keys. Each claimed
  * user/device comes from an independently pinned signed directory frame. */

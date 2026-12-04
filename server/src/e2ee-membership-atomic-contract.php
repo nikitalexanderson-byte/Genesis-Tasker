@@ -5,7 +5,7 @@ require_once __DIR__.'/e2ee-product.php';
 require_once __DIR__.'/e2ee-membership-operation.php';
 
 const GENESIS_MEMBERSHIP_PLAN_KINDS=['operation','operation-grants','acl','anchors','clear-assignments','revoke-invitations','role-events','product-operations'];
-const GENESIS_MEMBERSHIP_PACKET_KINDS=['rotation-packets','product-packets'];
+const GENESIS_MEMBERSHIP_PACKET_KINDS=['rotation-packets','product-packets','template-consents'];
 
 function genesisMembershipAtomicDigest(mixed $value):string
 {
@@ -24,6 +24,13 @@ function genesisMembershipAtomicAnchor(mixed $input):array
     if(!in_array($row['kind'],['space','project'],true)||$row['entityId']!==$row['kind'].':'.$row['resourceId'])throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
     foreach(['generation','directoryRevision','revision'] as $key)genesisMembershipAtomicInteger($row[$key],1);
     genesisE2eeDecode($row['checkpointHash'],32);genesisE2eeDecode($row['payloadHash'],32);if(array_key_exists('productIndexHash',$row))genesisE2eeDecode($row['productIndexHash'],32);return $row;
+}
+function genesisMembershipTemplateConsentBinding(mixed $input):array
+{
+    $binding=genesisE2eeExactFields($input,['intentId','planHash','rosterChangesHash','reviewFingerprint']);
+    genesisE2eeIdentifier($binding['intentId']);
+    foreach(['planHash','rosterChangesHash','reviewFingerprint'] as $key)genesisE2eeDecode($binding[$key],32);
+    return $binding;
 }
 /** Structural validation only. Applying a page still requires complete graph,
  * fresh ACL/root anchors and owner-authorized bound commands in the final lock. */
@@ -83,9 +90,11 @@ function genesisMembershipAtomicPage(mixed $input):array
                         ||$operation['domain']!==genesisE2eeProductDomain($operation['kind'])||!preg_match('/\Aproduct-version:[a-f0-9-]{36}\z/D',$operation['objectId']))throw new InvalidArgumentException('E2EE_PRODUCT_BATCH_INVALID');
                     $entities[$operation['entityId']]=true;if($operation['parentId']!==null)genesisE2eeIdentifier($operation['parentId']);genesisE2eeProductMetadata($operation['kind'],$operation['metadata']);
                 }break;
-            case 'rotation-packets':case 'product-packets':
+            case 'rotation-packets':case 'product-packets':case 'template-consents':
                 genesisE2eeExactFields($row,['command','signature']);$command=genesisE2eeCommand($row['command']);genesisE2eeCommandBytes($command);genesisE2eeDecode($row['signature'],64);
-                if($command['action']!==($page['kind']==='rotation-packets'?'rotate-membership':'product-commit-bound'))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+                $action=match($page['kind']){'rotation-packets'=>'rotate-membership','product-packets'=>'product-commit-bound','template-consents'=>'membership-template-owner-consent'};
+                if($command['action']!==$action)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+                if($page['kind']==='template-consents')genesisMembershipTemplateConsentBinding($command['payload']);
                 $key=$command['scopeId']."\0".$command['operationId'];break;
         }
         if($key===null||isset($seen[$key]))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');$seen[$key]=true;

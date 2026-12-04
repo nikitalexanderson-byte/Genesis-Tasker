@@ -20,7 +20,8 @@ export type MembershipAtomicPage=
  |{kind:'revoke-invitations';items:{kind:'space'|'project';resourceId:string;userId:string}[]}
  |{kind:'role-events';items:{projectId:string;userId:string;from:string|null;to:string|null}[]}
  |{kind:'product-operations';items:MembershipAtomicProducts[]}
- |{kind:'rotation-packets'|'product-packets';items:SignedE2eeCommand[]};
+ |{kind:'rotation-packets'|'product-packets';items:SignedE2eeCommand[]}
+ |{kind:'template-consents';items:SignedE2eeCommand[]};
 export type MembershipAtomicPageRef={index:number;kind:MembershipAtomicPage['kind'];count:number;pageHash:string};
 export type MembershipAtomicPlan={format:'genesis-membership-atomic-plan-v2';actorId:string;intentId:string;spaceId:string;reviewFingerprint:string;scopeIds:string[];pages:MembershipAtomicPageRef[]};
 export type {MembershipAtomicReceipt} from './membership-atomic-receipts.ts';
@@ -42,7 +43,7 @@ export interface MembershipAtomicTransport{
  membershipAtomicPreview(input:MembershipAtomicPreviewInput):Promise<unknown>;
 }
 const planKinds=['operation','operation-grants','acl','anchors','clear-assignments','revoke-invitations','role-events','product-operations'] as const;
-const packetKinds=['rotation-packets','product-packets'] as const;
+export const membershipAtomicPacketKinds=['rotation-packets','product-packets','template-consents'] as const;
 function invalid():never{throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');}
 const integer=(value:unknown,min=0)=>{if(!Number.isSafeInteger(value)||Number(value)<min||Number(value)>=Number.MAX_SAFE_INTEGER)invalid();};
 export function membershipTemplateConsentPayload(input:unknown):MembershipTemplateConsentPayload{
@@ -84,7 +85,7 @@ export function validateMembershipAtomicAnchor(input:unknown):MembershipAtomicAn
  for(const key of ['generation','directoryRevision','revision'])integer(input[key],1);decodeE2eeBytes(input.checkpointHash,32);decodeE2eeBytes(input.payloadHash,32);if(Object.hasOwn(input,'productIndexHash'))decodeE2eeBytes(input.productIndexHash,32);return structuredClone(input) as MembershipAtomicAnchor;
 }
 export function validateMembershipAtomicPage(input:unknown):MembershipAtomicPage{
- exactKeys(input,['kind','items']);if(!Array.isArray(input.items)||input.items.length<1||input.items.length>200||![...planKinds,...packetKinds].includes(input.kind as never))invalid();
+ exactKeys(input,['kind','items']);if(!Array.isArray(input.items)||input.items.length<1||input.items.length>200||![...planKinds,...membershipAtomicPacketKinds].includes(input.kind as never))invalid();
  const seen=new Set<string>();const unique=(key:string)=>{if(seen.has(key))invalid();seen.add(key);};
  if(input.kind==='acl')validateMembershipChanges(input.items);
  else for(const item of input.items){
@@ -98,8 +99,13 @@ export function validateMembershipAtomicPage(input:unknown):MembershipAtomicPage
    case'role-events':exactKeys(item,['projectId','userId','from','to']);assertTechnical(item.projectId);assertTechnical(item.userId);for(const key of ['from','to'])if(item[key]!==null&&!['manager','member','commenter','viewer'].includes(String(item[key])))invalid();unique(item.projectId+'\0'+item.userId);break;
    case'product-operations':exactKeys(item,['scopeId','intentId','operations']);assertTechnical(item.scopeId);assertTechnical(item.intentId);unique(item.scopeId+'\0'+item.intentId);
     if(!Array.isArray(item.operations)||item.operations.length<1||item.operations.length>100||new Set(item.operations.map(row=>productMutation(row).entityId)).size!==item.operations.length||item.operations.some(row=>row.action==='propose-complete'))invalid();break;
-   case'rotation-packets':case'product-packets':exactKeys(item,['command','signature']);commandBytes(item.command as Parameters<typeof commandBytes>[0]);exactKeys(item.command,['protocol','ownerId','scopeId','deviceId','action','expectedRevision','checkpointHash','securityEpoch','operationId','payload']);decodeE2eeBytes(item.signature,64);
-    if(item.command.action!==(input.kind==='rotation-packets'?'rotate-membership':'product-commit-bound'))invalid();unique(item.command.scopeId+'\0'+item.command.operationId);break;
+   case'rotation-packets':case'product-packets':case'template-consents':{
+    exactKeys(item,['command','signature']);commandBytes(item.command as Parameters<typeof commandBytes>[0]);exactKeys(item.command,['protocol','ownerId','scopeId','deviceId','action','expectedRevision','checkpointHash','securityEpoch','operationId','payload']);decodeE2eeBytes(item.signature,64);
+    const action=input.kind==='rotation-packets'?'rotate-membership':input.kind==='product-packets'?'product-commit-bound':'membership-template-owner-consent';
+    if(item.command.action!==action)invalid();
+    if(input.kind==='template-consents')membershipTemplateConsentPayload(item.command.payload);
+    unique(item.command.scopeId+'\0'+item.command.operationId);break;
+   }
    default:invalid();
   }
  }
@@ -111,7 +117,7 @@ export function membershipAtomicPageRef(index:number,input:unknown):MembershipAt
 }
 export function validateMembershipAtomicRefs(input:unknown,packets:boolean):MembershipAtomicPageRef[]{
  if(!Array.isArray(input)||input.length>10000||!packets&&input.length<1)invalid();
- const kinds:readonly string[]=packets?packetKinds:planKinds;
+ const kinds:readonly string[]=packets?membershipAtomicPacketKinds:planKinds;
  for(const [index,row]of input.entries()){exactKeys(row,['index','kind','count','pageHash']);if(row.index!==index||!kinds.includes(String(row.kind)))invalid();integer(row.count,1);if(Number(row.count)>200)invalid();decodeE2eeBytes(row.pageHash,32);}
  return structuredClone(input) as MembershipAtomicPageRef[];
 }
@@ -128,12 +134,24 @@ export function membershipAtomicBatchHash(input:MembershipAtomicPlan,pages:Membe
  * pinned-directory verification/review; this collector grants no trust. */
 export class MembershipAtomicPacketBindings{
  #anchors=new Map<string,MembershipAtomicAnchor>();#products=new Map<string,string>();#rotations=new Set<string>();#seenProducts=new Set<string>();#changeHash:string;#plan:MembershipAtomicPlan;
+ #templateConsents=new Set<string>();#templateBindingHash:string|undefined;
  constructor(plan:MembershipAtomicPlan){this.#plan=validateMembershipAtomicPlan(plan);this.#changeHash=membershipAtomicChangeHash(this.#plan);}
  planPage(input:MembershipAtomicPage){const page=validateMembershipAtomicPage(input);
   if(page.kind==='anchors')for(const row of page.items){if(this.#anchors.has(row.scopeId)||!this.#plan.scopeIds.includes(row.scopeId))invalid();this.#anchors.set(row.scopeId,row);}
   if(page.kind==='product-operations')for(const row of page.items){const key=row.scopeId+'\0'+row.intentId;if(this.#products.has(key)||!this.#plan.scopeIds.includes(row.scopeId))invalid();this.#products.set(key,membershipAtomicDigest(row.operations));}
  }
- packetPage(input:MembershipAtomicPage){const page=validateMembershipAtomicPage(input);if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
+ packetPage(input:MembershipAtomicPage){const page=validateMembershipAtomicPage(input);
+  if(page.kind==='template-consents'){
+   const planHash=membershipAtomicPlanHash(this.#plan);
+   for(const {command} of page.items){
+    const payload=membershipTemplateConsentPayload(command.payload),binding=membershipAtomicDigest(payload);
+    if(payload.intentId!==this.#plan.intentId||payload.planHash!==planHash||
+      this.#templateBindingHash!==undefined&&this.#templateBindingHash!==binding||this.#templateConsents.has(command.scopeId))invalid();
+    this.#templateBindingHash=binding;this.#templateConsents.add(command.scopeId);
+   }
+   return;
+  }
+  if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
   for(const packet of page.items){const c=packet.command,anchor=this.#anchors.get(c.scopeId);
    if(!anchor||c.ownerId!==anchor.ownerId||c.expectedRevision!==anchor.directoryRevision||c.checkpointHash!==anchor.checkpointHash||c.payload.membershipHash!==this.#changeHash)invalid();
    if(page.kind==='rotation-packets'){if(this.#rotations.has(c.scopeId))invalid();this.#rotations.add(c.scopeId);}

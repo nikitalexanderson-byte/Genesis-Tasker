@@ -328,6 +328,35 @@ type RekeyFile = Omit<OpenInput, 'record'> & {
   file: Parameters<typeof decodeProtectedTemplatePayload>[1];
 };
 
+/** Prepare fresh ciphertext without publishing it. The caller retains these
+ * exact bytes for staging and obtains the independent owner approvals. */
+export async function prepareProtectedTemplateRekeyFile(
+  previous: RekeyFile,
+  successor: SealInput,
+  expectedRosterHash: string,
+  eventId?: string,
+) {
+  decodeE2eeBytes(expectedRosterHash,32);
+  const lineage=protectedTemplateLineage(previous.lineage),nextLineage=protectedTemplateLineage(successor.lineage);
+  sameLineage(nextLineage,lineage);
+  const current=()=>{previous.requireCurrent();successor.requireCurrent();};
+  current();
+  const expected=await protectedTemplateRosterFingerprint(lineage.templateId,successor.libraryDirectory,successor.sourceDirectories);
+  if(expected!==expectedRosterHash)throw new Error('E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED');
+  current();
+  const record=await decodeProtectedTemplatePayload(previous.reference,previous.file);
+  current();
+  const sealed=await rekeyProtectedTemplateRecord({...previous,lineage,record,requireCurrent:current},
+    {...successor,lineage:nextLineage,requireCurrent:current},eventId);
+  const prepared=await encodeProtectedTemplatePayload(sealed,'protected-template:'+crypto.randomUUID());
+  try{
+    const roster=await protectedTemplateRosterFingerprint(lineage.templateId,successor.libraryDirectory,successor.sourceDirectories);
+    current();
+    if(roster!==expectedRosterHash)throw new Error('E2EE_TEMPLATE_REKEY_RECIPIENTS_CHANGED');
+    return prepared;
+  }catch(error){prepared.bytes.fill(0);throw error;}
+}
+
 /** Verify the exact encrypted originals before producing the technical
  * fingerprint that an owner can include in a later membership approval. */
 export async function verifyProtectedTemplateRekeyFiles(

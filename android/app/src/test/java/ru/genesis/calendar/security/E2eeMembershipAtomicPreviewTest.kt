@@ -39,6 +39,16 @@ class E2eeMembershipAtomicPreviewTest {
                 .put(E2eeMembershipAtomicContract.pageRef(1,
                     JSONObject().put("kind", "anchors").put("items", JSONArray().put(anchor)))))
         val planHash = E2eeMembershipAtomicContract.digest(plan)
+        val consent = JSONObject().put("intentId","stage-intent").put("planHash",planHash)
+            .put("rosterChangesHash",hash).put("reviewFingerprint",alternateHash)
+        val signed = JSONObject().put("protocol",1).put("ownerId","another-owner").put("scopeId","project:stage-source")
+            .put("deviceId","source-device").put("action","membership-template-owner-consent").put("expectedRevision",1)
+            .put("checkpointHash",hash).put("securityEpoch",1).put("operationId","source-consent").put("payload",consent)
+        val consentPage = JSONObject().put("kind","template-consents")
+            .put("items",JSONArray().put(JSONObject().put("command",signed).put("signature","A".repeat(86))))
+        val packetBindings = E2eeMembershipAtomicContract.PacketBindings(plan)
+        packetBindings.packetPage(consentPage)
+        assertThrows(IllegalStateException::class.java) { packetBindings.packetPage(consentPage) }
         val changes = JSONArray().put(JSONObject().put("templateId", "stage-template")
             .put("priorRosterHash", hash).put("nextRosterHash", alternateHash))
         val rosterChangesHash = E2eeMembershipAtomicContract.digest(JSONObject()

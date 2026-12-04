@@ -9,7 +9,7 @@ import java.security.MessageDigest
 internal object E2eeMembershipAtomicContract {
     val actions=setOf("membership-atomic-begin","membership-atomic-page","membership-atomic-status","membership-atomic-cancel","membership-atomic-seal","membership-atomic-preview")
     private val planKinds=setOf("operation","operation-grants","acl","anchors","clear-assignments","revoke-invitations","role-events","product-operations")
-    private val packetKinds=setOf("rotation-packets","product-packets")
+    private val packetKinds=setOf("rotation-packets","product-packets","template-consents")
     private fun invalid():Nothing=error("E2EE_MEMBERSHIP_ATOMIC_INVALID")
     private fun rows(value:JSONArray)=(0 until value.length()).map{value.getJSONObject(it)}
     private fun number(value:Any,min:Long=0,max:Long=9007199254740990L)=E2eeCommands.integer(value,min).also{if(it>max)invalid()}
@@ -90,7 +90,14 @@ internal object E2eeMembershipAtomicContract {
             "revoke-invitations"->{E2eeKeys.exact(row,setOf("kind","resourceId","userId"));if(row.get("kind") !in setOf("space","project"))invalid();for(key in listOf("resourceId","userId"))E2eeKeys.technical(row.getString(key));unique(row.getString("kind")+"\u0000"+row.getString("resourceId")+"\u0000"+row.getString("userId"))}
             "role-events"->{E2eeKeys.exact(row,setOf("projectId","userId","from","to"));for(key in listOf("projectId","userId"))E2eeKeys.technical(row.getString(key));for(key in listOf("from","to"))if(!row.isNull(key)&&row.get(key) !in setOf("manager","member","commenter","viewer"))invalid();unique(row.getString("projectId")+"\u0000"+row.getString("userId"))}
             "product-operations"->{E2eeKeys.exact(row,setOf("scopeId","intentId","operations"));for(key in listOf("scopeId","intentId"))E2eeKeys.technical(row.getString(key));unique(row.getString("scopeId")+"\u0000"+row.getString("intentId"));val operations=rows(row.getJSONArray("operations"));val ids=mutableSetOf<String>();if(operations.size !in 1..100)invalid();for(raw in operations){val operation=E2eeProductContract.operation(raw);if(!ids.add(operation.getString("entityId"))||operation.get("action")=="propose-complete")invalid()}}
-            "rotation-packets","product-packets"->{E2eeKeys.exact(row,setOf("command","signature"));val command=row.getJSONObject("command");E2eeCommands.commandBytes(command).fill(0);E2eeEnvelope.decode(row.getString("signature"),64);if(command.get("action")!=(if(kind=="rotation-packets")"rotate-membership"else"product-commit-bound"))invalid();unique(command.getString("scopeId")+"\u0000"+command.getString("operationId"))}
+            "rotation-packets","product-packets","template-consents"->{
+                E2eeKeys.exact(row,setOf("command","signature"));val command=row.getJSONObject("command")
+                E2eeCommands.commandBytes(command).fill(0);E2eeEnvelope.decode(row.getString("signature"),64)
+                val action=when(kind){"rotation-packets"->"rotate-membership";"product-packets"->"product-commit-bound";else->"membership-template-owner-consent"}
+                if(command.get("action")!=action)invalid()
+                if(kind=="template-consents")templateConsentPayload(command.getJSONObject("payload"))
+                unique(command.getString("scopeId")+"\u0000"+command.getString("operationId"))
+            }
             else->invalid()
         }
         val bytes=E2eeCommands.canonical(pageProjection(input));try{check(bytes.size<=512*1024){"E2EE_MEMBERSHIP_PAGE_TOO_LARGE"}}finally{bytes.fill(0)}
@@ -163,12 +170,22 @@ internal object E2eeMembershipAtomicContract {
     class PacketBindings(input:JSONObject){
         private val plan=E2eeMembershipAtomicContract.plan(input);private val change=changeHash(plan);private val scopes=(0 until plan.getJSONArray("scopeIds").length()).map{plan.getJSONArray("scopeIds").getString(it)}
         private val anchors=mutableMapOf<String,JSONObject>();private val products=mutableMapOf<String,String>();private val rotations=mutableSetOf<String>();private val seenProducts=mutableSetOf<String>()
+        private val templateConsents=mutableSetOf<String>();private var templateBindingHash:String?=null
         fun planPage(input:JSONObject){val page=page(input)
             if(page.get("kind")=="anchors")for(row in rows(page.getJSONArray("items"))){val id=row.getString("scopeId");if(id !in scopes||anchors.put(id,row)!=null)invalid()}
             if(page.get("kind")=="product-operations")for(row in rows(page.getJSONArray("items"))){val id=row.getString("scopeId");val key=id+"\u0000"+row.getString("intentId");if(id !in scopes||products.put(key,digest(row.getJSONArray("operations")))!=null)invalid()}
         }
         fun packetPage(input:JSONObject){val page=page(input);val kind=page.getString("kind");if(kind !in packetKinds)invalid()
-            for(packet in rows(page.getJSONArray("items"))){val command=packet.getJSONObject("command");val scope=command.getString("scopeId");val anchor=anchors[scope]?:invalid();val payload=command.getJSONObject("payload")
+            for(packet in rows(page.getJSONArray("items"))){val command=packet.getJSONObject("command");val scope=command.getString("scopeId");val payload=command.getJSONObject("payload")
+                if(kind=="template-consents"){
+                    val consent=templateConsentPayload(payload)
+                    val hash=digest(consent)
+                    if(consent.get("intentId")!=plan.get("intentId")||consent.get("planHash")!=digest(plan)||
+                        templateBindingHash!=null&&templateBindingHash!=hash||!templateConsents.add(scope))invalid()
+                    templateBindingHash=hash
+                    continue
+                }
+                val anchor=anchors[scope]?:invalid()
                 if(command.get("ownerId")!=anchor.get("ownerId")||number(command.get("expectedRevision"))!=number(anchor.get("directoryRevision"),1)||command.get("checkpointHash")!=anchor.get("checkpointHash")||payload.get("membershipHash")!=change)invalid()
                 if(kind=="rotation-packets"){if(!rotations.add(scope))invalid()}else{
                     E2eeKeys.exact(payload,setOf("intentId","membershipHash","operations"));val key=scope+"\u0000"+E2eeKeys.technical(payload.getString("intentId"))

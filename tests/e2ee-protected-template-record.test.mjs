@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { E2EE_SUITE, importE2eeRoot, openE2eeEnvelope } from '../app/e2ee/envelope.ts';
 import { sealE2eeFile } from '../app/e2ee/files.ts';
 import { freshSecret, generateDeviceKeys, openRoot, publicDeviceKeys, sealRoot } from '../app/e2ee/keys.ts';
 import { decodeProtectedTemplatePayload, encodeProtectedTemplatePayload, openProtectedTemplateAudit,
-  openProtectedTemplateRecord, rekeyProtectedTemplateRecord, sealProtectedTemplateAudit,
+  openProtectedTemplateRecord, prepareProtectedTemplateRekeyFile, rekeyProtectedTemplateRecord, sealProtectedTemplateAudit,
   sealProtectedTemplateRecord, verifyProtectedTemplateRekey, verifyProtectedTemplateRekeyFiles } from '../app/e2ee/protected-template-record.ts';
 import { sharedPublicTemplateStarters } from '../app/e2ee/shared-template-catalog.ts';
 import { membershipTemplateOwnerReviewFingerprint } from '../app/e2ee/membership-atomic-review.ts';
+
+test('template owner approval binds the same uploaded file as Android', () => {
+  const {review,originals,proofs,products,uploads,expected}=JSON.parse(readFileSync(
+    new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+  assert.equal(membershipTemplateOwnerReviewFingerprint(review,originals,proofs,products,uploads),expected);
+});
 
 const lineage = { templateId: 'old-template', projectId: 'library', spaceId: 'space',
   sourceProjectIds: ['source-a', 'source-b'] };
@@ -149,6 +156,15 @@ test('template audit rekey preserves the event and notes for the remaining recip
   const priorInput={...previous,reference:prior.reference,file:{...file,bytes:prior.bytes}};
   const nextInput={...review,reference,file};
   try{
+    const prepared=await prepareProtectedTemplateRekeyFile(priorInput,successor,serverHash,eventId);
+    try{
+      assert.equal(prepared.reference.revision,2);
+      assert.notEqual(prepared.reference.sha256,reference.sha256);
+      const preparedProof=await verifyProtectedTemplateRekeyFiles(priorInput,{...nextInput,reference:prepared.reference,
+        file:{...file,bytes:prepared.bytes}},serverHash,eventId);
+      assert.equal(preparedProof.previous.sha256,prior.reference.sha256);
+      assert.equal(preparedProof.successor.sha256,prepared.reference.sha256);
+    }finally{prepared.bytes.fill(0);}
     const proof=await verifyProtectedTemplateRekeyFiles(priorInput,nextInput,serverHash,eventId);
     assert.deepEqual(proof.previous,{objectId:prior.reference.objectId,revision:1,size:prior.reference.size,sha256:prior.reference.sha256});
     assert.deepEqual(proof.successor,{objectId:reference.objectId,revision:2,size:reference.size,sha256:reference.sha256});
@@ -169,9 +185,12 @@ test('template audit rekey preserves the event and notes for the remaining recip
     const membership={intentId:'template-membership',planHash,rosterChangesHash:planHash,templatePlans:[plan]};
     const originals={templateRecords:[{templateId:plan.templateId,libraryScopeId,revision:1,payloadHash:planHash,reference:null}],
       auditRecords:[{templateId:plan.templateId,libraryScopeId,eventId,reference:prior.reference}]};
-    const ownerReviewHash=membershipTemplateOwnerReviewFingerprint(membership,originals,[proof],[]);
-    assert.notEqual(ownerReviewHash,membershipTemplateOwnerReviewFingerprint({...membership,intentId:'another-intent'},originals,[proof],[]));
-    assert.throws(()=>membershipTemplateOwnerReviewFingerprint(membership,originals,[],[]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+    const upload={scopeId:libraryScopeId,objectId:reference.objectId,revision:1,payloadHash:planHash};
+    const ownerReviewHash=membershipTemplateOwnerReviewFingerprint(membership,originals,[proof],[],[upload]);
+    assert.notEqual(ownerReviewHash,membershipTemplateOwnerReviewFingerprint({...membership,intentId:'another-intent'},originals,[proof],[],[upload]));
+    assert.notEqual(ownerReviewHash,membershipTemplateOwnerReviewFingerprint(membership,originals,[proof],[],[{...upload,payloadHash:reference.sha256}]));
+    assert.throws(()=>membershipTemplateOwnerReviewFingerprint(membership,originals,[],[],[upload]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+    assert.throws(()=>membershipTemplateOwnerReviewFingerprint(membership,originals,[proof],[],[]),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
     assert.deepEqual(await verifyProtectedTemplateRekeyFiles(priorInput,nextInput,serverHash,eventId),proof);
     await assert.rejects(verifyProtectedTemplateRekeyFiles(priorInput,{...nextInput,file:{...file,bytes:prior.bytes}},serverHash,eventId),
       /E2EE_PROTECTED_TEMPLATE_INVALID/);

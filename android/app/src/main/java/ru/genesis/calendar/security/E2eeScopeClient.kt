@@ -621,7 +621,10 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     @Synchronized fun prepareMembershipTemplateConsent(input:JSONObject,expected:JSONObject,displayedFingerprint:String):JSONObject {
         val payload=E2eeMembershipAtomicContract.templateConsentPayload(input)
         check(payload.get("reviewFingerprint")==displayedFingerprint){"E2EE_MEMBERSHIP_FINGERPRINT_REQUIRED"}
-        val anchor=JSONObject(expected.toString())
+        membershipTemplateDirectory(JSONObject(expected.toString()))
+        return packet("membership-template-owner-consent",payload)
+    }
+    private fun membershipTemplateDirectory(anchor:JSONObject):E2eeDirectory.Verified {
         val directory=current()
         val own=directory.devices[device.deviceId]
         check(refreshed&&directory.kind=="project"&&directory.state=="active"&&directory.ownerId==device.ownerId&&
@@ -629,7 +632,57 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         check(directory.scopeId==anchor.get("scopeId")&&directory.ownerId==anchor.get("ownerId")&&directory.resourceId==anchor.get("projectId")&&
             directory.generation==E2eeCommands.integer(anchor.get("generation"),1)&&directory.checkpoint.revision==E2eeCommands.integer(anchor.get("directoryRevision"),1)&&
             directory.checkpoint.hash==anchor.get("checkpointHash")){"E2EE_MEMBERSHIP_STALE"}
-        return packet("membership-template-owner-consent",payload)
+        return directory
+    }
+    /** Queue the immutable encrypted replacement in the normal file outbox. */
+    @Synchronized internal fun stageMembershipTemplateRekeyFile(intentId:String,input:E2eeProtectedTemplateRecord.Sealed,expected:JSONObject):JSONObject {
+        E2eeKeys.technical(intentId)
+        val reference=JSONObject(input.reference.toString())
+        check(E2eeProtectedTemplateRecord.referenceRevision(reference)>1){"E2EE_PROTECTED_TEMPLATE_INVALID"}
+        val directory=membershipTemplateDirectory(JSONObject(expected.toString()))
+        val objectId=reference.getString("objectId")
+        val bytes=input.bytes.copyOf()
+        try {
+            E2eeProtectedTemplateRecord.decode(reference,Opened(bytes,"","application/json",1))
+            check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+            val saved=loadJob(id("shared-project",objectId))
+            check(saved==null||saved.value.opt("originId")==intentId){"E2EE_PENDING_EDITOR_MISMATCH"}
+            val prior=readDraft("shared-project",objectId)
+            try {
+                if(prior!=null)E2eeProtectedTemplateRecord.decode(reference,Opened(prior,"","application/json",1))
+                else prepare("shared-project",objectId,bytes,0,originId=intentId)
+                check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+                return reference
+            }finally{prior?.fill(0)}
+        }finally{bytes.fill(0)}
+    }
+    /** Upload an unreferenced ciphertext and authenticate its ordinary readback. */
+    @Synchronized fun uploadStagedMembershipTemplateRekeyFile(intentId:String,input:JSONObject,expected:JSONObject):JSONObject {
+        E2eeKeys.technical(intentId)
+        val reference=JSONObject(input.toString())
+        check(E2eeProtectedTemplateRecord.referenceRevision(reference)>1){"E2EE_PROTECTED_TEMPLATE_INVALID"}
+        val directory=membershipTemplateDirectory(JSONObject(expected.toString()))
+        val domain="shared-project"
+        val objectId=reference.getString("objectId")
+        val saved=loadJob(id(domain,objectId))?.value
+        check(saved!=null&&saved.opt("originId")==intentId&&saved.getLong("expected")==0L&&
+            saved.getLong("size")==reference.getLong("size")){"E2EE_PENDING_EDITOR_MISMATCH"}
+        val prior=readDraft(domain,objectId)?:error("E2EE_PENDING_SAVE_REQUIRED")
+        val metadata=saved.getJSONObject("metadata")
+        try {
+            E2eeProtectedTemplateRecord.decode(reference,Opened(prior,metadata.getString("filename"),metadata.getString("mediaType"),1))
+        }finally{prior.fill(0)}
+        check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+        val plan=saved.getJSONArray("plan")
+        val payloadHash=plan.getJSONObject(plan.length()-1).getString("hash")
+        check(flush(domain,objectId,intentId)==1L){"E2EE_OBJECT_REFERENCE_MISMATCH"}
+        val proof=JSONObject().put("revision",1).put("payloadHash",payloadHash).put("currentGeneration",true)
+        val observed=read(domain,objectId,proof)?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
+        try {
+            E2eeProtectedTemplateRecord.decode(reference,observed)
+            check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+            return JSONObject().put("scopeId",directory.scopeId).put("objectId",objectId).put("revision",1).put("payloadHash",payloadHash)
+        }finally{observed.bytes.fill(0)}
     }
     @Synchronized fun authorizeMembershipAtomicApply(action:String,input:JSONObject):JSONObject{
         val payload=E2eeMembershipAtomicReceipts.payload(action,input);val value=current();val own=value.devices[device.deviceId]

@@ -89,9 +89,13 @@ function atomicPackets(array $value,array $preview,bool $badLast=false):array {
     }
     return ['kind'=>'rotation-packets','items'=>$packets];
 }
-function atomicSeal(array $value,array $page):array {
-    global $owner;$refs=[genesisMembershipAtomicPageRef(0,$page)];$batch=genesisMembershipAtomicBatchHash($value['plan'],$refs);
-    genesisMembershipAtomicStagePage($owner,atomicPage($value,'packets',0,$page));
+function atomicSeal(array $value,array $page,array $additional=[]):array {
+    global $owner;$refs=[];
+    foreach([$page,...$additional] as $at=>$staged){
+        $refs[]=genesisMembershipAtomicPageRef($at,$staged);
+        genesisMembershipAtomicStagePage($owner,atomicPage($value,'packets',$at,$staged));
+    }
+    $batch=genesisMembershipAtomicBatchHash($value['plan'],$refs);
     $payload=['intentId'=>$value['plan']['intentId'],'planHash'=>$value['planHash'],'batchHash'=>$batch];
     genesisMembershipAtomicSeal($owner,['intentId'=>$payload['intentId'],'planHash'=>$payload['planHash'],'packetPages'=>$refs,'authorization'=>atomicAuth('membership-atomic-seal',$payload)]);
     return $payload+['authorization'=>atomicAuth('membership-atomic-commit',$payload)];
@@ -146,6 +150,12 @@ $anchor=['scopeId'=>$scopeId,'projectId'=>$project,'ownerId'=>$owner,'generation
 $consent=['intentId'=>'atomic-template-consent','planHash'=>storeB64(random_bytes(32)),
     'rosterChangesHash'=>storeB64(random_bytes(32)),'reviewFingerprint'=>storeB64(random_bytes(32))];
 $ownerPacket=storeCommand('membership-template-owner-consent',$consent);
+$scopeId='project:'.$inbox;
+$inboxDirectory=genesisE2eeScope($owner,$scopeId);
+$inboxAnchor=['scopeId'=>$scopeId,'projectId'=>$inbox,'ownerId'=>$owner,'generation'=>(int)$inboxDirectory['generation'],
+    'directoryRevision'=>(int)$inboxDirectory['directory_revision'],'checkpointHash'=>$inboxDirectory['checkpoint_hash']];
+$inboxPacket=storeCommand('membership-template-owner-consent',$consent);
+$scopeId=$anchor['scopeId'];
 genesisBeginWriteTransaction($db);
 try {
     genesisMembershipTemplateOwnerConsent($db,$anchor,$consent,$ownerPacket);storeCheck(true);
@@ -155,9 +165,23 @@ try {
     storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$oldAnchor,$consent,$ownerPacket),'E2EE_MEMBERSHIP_STALE');
     $substitute=array_replace($ownerPacket,['signature'=>storeB64(random_bytes(64))]);
     storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$anchor,$consent,$substitute),'E2EE_UNTRUSTED_COMMAND');
+    $plans=[['directories'=>[$anchor,$inboxAnchor]],['directories'=>[$anchor,$inboxAnchor]]];
+    genesisMembershipTemplateOwnerConsents($db,$plans,$consent,[$inboxPacket,$ownerPacket]);storeCheck(true);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsents($db,$plans,$consent,[$ownerPacket]),'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsents($db,$plans,$consent,[$ownerPacket,$ownerPacket]),'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+    $stalePlans=[['directories'=>[$anchor,$inboxAnchor]],['directories'=>[$oldAnchor,$inboxAnchor]]];
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsents($db,$stalePlans,$consent,[$ownerPacket,$inboxPacket]),'E2EE_MEMBERSHIP_STALE');
 } finally {$db->rollBack();}
 storeReject(fn()=>genesisE2eeExecute($owner,$ownerPacket,$session),'E2EE_UNKNOWN_ACTION');
 $scopeId=$previousScope;
+storeCheck(atomicSnapshot()===$baseline);
+
+$extra=atomicPlan('atomic-template-consent-without-changes');$extraPreview=atomicStage($extra);
+$scopeId=$anchor['scopeId'];
+$extraBinding=array_replace($consent,['intentId'=>$extra['plan']['intentId'],'planHash'=>$extra['planHash'],'rosterChangesHash'=>$emptyRosterHash]);
+$extraPacket=storeCommand('membership-template-owner-consent',$extraBinding);$scopeId=$previousScope;
+$extraCommit=atomicSeal($extra,atomicPackets($extra,$extraPreview),[['kind'=>'template-consents','items'=>[$extraPacket]]]);
+storeReject(fn()=>genesisMembershipAtomicCommit($owner,$extraCommit,$session),'E2EE_CONTEXT_MISMATCH');
 storeCheck(atomicSnapshot()===$baseline);
 
 // A sealed, well-formed batch missing one owner signature cannot partly apply.

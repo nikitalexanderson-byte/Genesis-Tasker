@@ -57,7 +57,9 @@ internal class E2eeMembershipAtomicApply(private val account:E2eeProductAccount,
             val page=stager.readPlanPage(intent,index);binding.planPage(page);if(page.get("kind")=="anchors"){val rows=page.getJSONArray("items");for(at in 0 until rows.length()){val row=rows.getJSONObject(at);anchors[row.getString("scopeId")]=row}}
         }
         for(index in 0 until manifest.getJSONArray("pages").length()){
-            val page=stager.readPacketPage(intent,index);if(page.get("kind") !in setOf("rotation-packets","product-packets"))invalid();val packets=page.getJSONArray("items")
+            val page=stager.readPacketPage(intent,index)
+            check(page.get("kind")!="template-consents"){"E2EE_TEMPLATE_REKEY_REQUIRED"}
+            if(page.get("kind") !in setOf("rotation-packets","product-packets"))invalid();val packets=page.getJSONArray("items")
             for(at in 0 until packets.length()){val packet=packets.getJSONObject(at);val anchor=anchors[packet.getJSONObject("command").getString("scopeId")]?:invalid();E2eeMembershipAtomicProofs.verify(plan,anchor,packet,ports.peers);current()};binding.packetPage(page)
         };binding.complete()
         return JSONObject().put("plan",JSONObject(plan.toString())).put("manifest",JSONObject(manifest.toString())).put("fingerprint",reviewFingerprint(state.getString("planHash"),manifest.getString("batchHash")))

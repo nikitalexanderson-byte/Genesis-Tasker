@@ -2,7 +2,7 @@ import {commandBytes,type SignedE2eeCommand} from './commands.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
-import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicPageRef,membershipAtomicStagingPayload,
+import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicPageRef,membershipAtomicStagingPayload,membershipAtomicPacketKinds,
  validateMembershipAtomicPlan,validateMembershipAtomicPage,validateMembershipAtomicRefs,membershipAtomicBatchHash,type MembershipAtomicPlan,type MembershipAtomicStagingAction,type MembershipAtomicPageRef} from './membership-atomic-contract.ts';
 
 export type MembershipAtomicLocalState={format:'genesis-membership-local-stage-v2';ownerId:string;plan:MembershipAtomicPlan;planHash:string;ready:boolean;cancelRequested:boolean;cancelled:boolean};
@@ -31,7 +31,7 @@ export function validateMembershipAtomicLocalPackets(input:unknown,state:Members
 export function membershipAtomicLocalPacketPageMatches(manifest:MembershipAtomicLocalPackets,input:unknown){
  exactKeys(input,['format','ownerId','intentId','planHash','batchHash','index','page']);const index=input.index as number,page=validateMembershipAtomicPage(input.page);
  if(input.format!=='genesis-membership-local-packet-page-v2'||input.ownerId!==manifest.ownerId||input.intentId!==manifest.intentId||input.planHash!==manifest.planHash||input.batchHash!==manifest.batchHash
-  ||!Number.isSafeInteger(index)||index<0||index>=10000||!['rotation-packets','product-packets'].includes(page.kind)||!same(membershipAtomicPageRef(index,page),manifest.pages[index]))invalid();
+  ||!Number.isSafeInteger(index)||index<0||index>=10000||!membershipAtomicPacketKinds.some(kind=>kind===page.kind)||!same(membershipAtomicPageRef(index,page),manifest.pages[index]))invalid();
  return {index,page};
 }
 export function validateMembershipAtomicLocalState(input:unknown,ownerId:string){
@@ -44,7 +44,7 @@ export function validateMembershipAtomicLocalPage(input:unknown,ownerId:string){
  exactKeys(input,['format','ownerId','intentId','planHash','index','page']);assertTechnical(input.intentId);decodeE2eeBytes(input.planHash,32);
  if(input.format!=='genesis-membership-local-page-v2'||input.ownerId!==ownerId||!Number.isSafeInteger(input.index)||Number(input.index)<0||Number(input.index)>=10000)invalid();
  const page=validateMembershipAtomicPage(input.page),index=input.index as number;
- if(['rotation-packets','product-packets'].includes(page.kind))invalid();
+ if(membershipAtomicPacketKinds.some(kind=>kind===page.kind))invalid();
  return {format:input.format,ownerId,intentId:input.intentId,planHash:input.planHash as string,index,page};
 }
 export function validateMembershipAtomicLocalRequest(input:unknown,ownerId:string){
