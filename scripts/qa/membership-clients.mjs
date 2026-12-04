@@ -255,6 +255,47 @@ try {
    comments.push(comment);
   }
  });
+ await check('concurrent encrypted edits retain the losing draft until the participant explicitly resolves the conflict',async()=>{
+  const objectId='concurrent-edit:'+crypto.randomUUID(),domain='shared-project';
+  const ownerQueue=new E2eeEditorQueue(owner.device,client,scopeId,domain,objectId);
+  const memberQueue=new E2eeEditorQueue(member.device,memberClient,scopeId,domain,objectId);
+  const encode=value=>new TextEncoder().encode(value);
+  await ownerQueue.stage(encode('ORIGINAL EDIT'),null,0);
+  assert.equal(await ownerQueue.flush(),1);
+  const original=await memberClient.read(domain,objectId);
+  assert.equal(text(original),'ORIGINAL EDIT');
+  original.bytes.fill(0);
+
+  const base=await ownerQueue.load();
+  assert.equal(base.remoteRevision,1);
+  base.bytes.fill(0);
+  await Promise.all([
+   ownerQueue.stage(encode('OWNER EDIT'),base.serial,1),
+   memberQueue.stage(encode('MEMBER EDIT'),null,1),
+  ]);
+  assert.equal(await ownerQueue.flush(),2);
+  await assert.rejects(memberQueue.flush(),/E2EE_OBJECT_CONFLICT/);
+  const pending=await memberQueue.load();
+  assert(pending?.pending);
+  assert.equal(text(pending),'MEMBER EDIT');
+  pending.bytes.fill(0);
+
+  const remote=await memberClient.read(domain,objectId);
+  assert.equal(remote.revision,2);
+  assert.equal(text(remote),'OWNER EDIT');
+  remote.bytes.fill(0);
+  const history=await memberQueue.historyPage();
+  assert.equal(history.drafts.length,1);
+  await memberQueue.reviewConflict(encode('OWNER EDIT AND MEMBER EDIT'),pending.serial,remote.revision);
+  assert.equal(await memberQueue.flush(),3);
+  const resolved=await client.read(domain,objectId);
+  assert.equal(resolved.revision,3);
+  assert.equal(text(resolved),'OWNER EDIT AND MEMBER EDIT');
+  resolved.bytes.fill(0);
+  const retained=await memberQueue.openHistory(history.drafts[0].id);
+  assert.equal(text(retained),'MEMBER EDIT');
+  retained.bytes.fill(0);
+ });
  const before=await directory(scopeId),pendingFile=await sealE2eeFile(await importE2eeRoot(oldRoot.bytes),member.device.keys().signing.privateKey,{cryptoProtocol:1,suite:E2EE_SUITE,ownerId:setup.ownerId,scopeId,domain:'shared-project',objectId:'removed-write',schemaVersion:1,dataGeneration:1,writerProtocol:9,cryptoEpoch:1,securityEpoch:before.securityEpoch,revision:1,keyId:oldRoot.keyId,deviceId:member.device.deviceId,operationId:crypto.randomUUID()},new TextEncoder().encode('DRAFT SIGNED BEFORE REVOCATION'),{filename:'draft.json',mediaType:'application/json'});
  const pendingPut=await signed(scopeId,'put',{envelope:pendingFile.chunks[0],expectedObjectRevision:0,migrationId:null,fence:0},'business',member.device);
  const oldSignedPut=await signE2eeCommand({...pendingPut.command,operationId:pendingFile.chunks[0].context.operationId},member.device.keys().signing.privateKey);
