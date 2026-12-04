@@ -85,6 +85,7 @@ export function membershipAtomicStagingPayload(action:MembershipAtomicStagingAct
  return structuredClone(input) as Record<string,WireValue>;
 }
 export function membershipAtomicDigest(value:unknown){const bytes=canonicalE2eeValue(value as WireValue);try{return encodeE2eeBytes(sha256(bytes));}finally{bytes.fill(0);}}
+export const MEMBERSHIP_TEMPLATE_PACKET_PREFIX='membership-template-packet:';
 export function membershipTemplatePublicationPayload(input:unknown){
  exactKeys(input,['intentId','planHash','reviewFingerprint','replacementHash','operation']);
  assertTechnical(input.intentId);decodeE2eeBytes(input.planHash,32);decodeE2eeBytes(input.reviewFingerprint,32);decodeE2eeBytes(input.replacementHash,32);

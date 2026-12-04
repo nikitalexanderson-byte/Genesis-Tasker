@@ -13,7 +13,8 @@ import {validateMembershipReviewRequest,validateMembershipOwnerApproval,type Mem
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalPage,validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
-import {MembershipAtomicPacketBindings,type MembershipAtomicPage,type MembershipAtomicPacketContext} from './membership-atomic-contract.ts';
+import {MEMBERSHIP_TEMPLATE_PACKET_PREFIX,MembershipAtomicPacketBindings,membershipAtomicDigest,membershipTemplateConsentPayload,
+ membershipTemplatePublicationPayload,type MembershipAtomicPage,type MembershipAtomicPacketContext} from './membership-atomic-contract.ts';
 import {membershipAtomicApplyId,membershipAtomicApplyRequestId,validateMembershipAtomicApplyState,type MembershipAtomicApplyState} from './membership-atomic-apply.ts';
 import {membershipAtomicApplyPayload,validateMembershipAtomicReceipt,validateMembershipAtomicReceiptPage,membershipAtomicReceiptPageRef,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import type {SourceStageReadVault} from './source-stage.ts';
@@ -427,6 +428,17 @@ export async function inspectRetainedProductCustody(options:Options){
  for(const id of options.controlHistory)if(!claimed('local-snapshot',id))await inspectControl(await metadata('local-snapshot',id),id,'local-snapshot');
  for(const id of options.outbox){
   if(claimed('outbox',id))continue;
+  if(id.startsWith(MEMBERSHIP_TEMPLATE_PACKET_PREFIX)){
+   const {command,directory}=await packet(await metadata('outbox',id,true)),{protocol,operationId,...binding}=command;
+   if(protocol!==1||command.deviceId!==options.actor.deviceId||directory.kind!=='project'||directory.ownerId!==options.actor.ownerId||
+     directory.devices.get(command.deviceId)?.role!=='owner'||id!==MEMBERSHIP_TEMPLATE_PACKET_PREFIX+membershipAtomicDigest(binding))invalid();
+   assertTechnical(operationId);
+   if(command.action==='membership-template-owner-consent')membershipTemplateConsentPayload(command.payload);
+   else if(command.action==='membership-template-publication')membershipTemplatePublicationPayload(command.payload);
+   else invalid();
+   claim('outbox',id,directory.scopeId,'product-control');
+   continue;
+  }
   const value=await metadata('outbox',id);
    if(id.startsWith('service:')||id.startsWith('membership-product:')||id.startsWith('enrollment:')||id.startsWith('aurora-manifest:'))await inspectControl(value,id,'outbox');
   else if(id==='advice-pending-v1'||id==='advice-policy-v1'){

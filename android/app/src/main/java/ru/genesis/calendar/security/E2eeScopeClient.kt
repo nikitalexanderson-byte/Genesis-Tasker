@@ -651,7 +651,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             .put("scopeId",directory.scopeId).put("deviceId",device.deviceId).put("expectedRevision",directory.checkpoint.revision)
             .put("checkpointHash",directory.checkpoint.hash).put("securityEpoch",directory.securityEpoch)
         val fingerprint=E2eeMembershipAtomicContract.digest(binding)
-        val key="membership-template-packet:$fingerprint"
+        val key=E2eeMembershipAtomicContract.TEMPLATE_PACKET_PREFIX+fingerprint
         fun read():JSONObject? {
             val saved=device.vault.read("outbox",key)
             try{

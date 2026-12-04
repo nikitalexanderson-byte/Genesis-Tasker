@@ -311,6 +311,15 @@ test('a project owner signs template consent and resumes the exact staged cipher
   assert.equal(command.scopeId,anchor.scopeId);
   assert.equal(command.checkpointHash,anchor.checkpointHash);
   assert.deepEqual(structuredClone(command.payload),payload);
+  const retainedPackets=(await f.device.vault.listMigrationPlanOutputs()).remote;
+  const claims=new Map(),storageBefore=JSON.stringify([...f.storage.rows]);
+  await inspectRetainedProductCustody({vault:f.device.vault,actor:{ownerId:f.device.ownerId,deviceId:f.device.deviceId},
+   receivingKey:f.keys.receiving.privateKey,selfKeys:await publicDeviceKeys(f.keys),assertCurrent:()=>f.device.requireOpen(),
+   outbox:retainedPackets,copies:[],jobHistory:[],controlHistory:[],personalScopeId:null,
+   claimed:(domain,id)=>claims.has(domain+'\0'+id),claim:(domain,id,scopeId,role)=>claims.set(domain+'\0'+id,{scopeId,role}),
+   directory:async(scopeId,select)=>{assert.equal(scopeId,directory.scopeId);assert(select(directory));return directory;}});
+  assert.deepEqual([...claims.values()],[{scopeId:anchor.scopeId,role:'product-control'}]);
+  assert.equal(JSON.stringify([...f.storage.rows]),storageBefore);
   const lineage={templateId:'staged-template',projectId:directory.resourceId,spaceId:'space',sourceProjectIds:['source']};
   const source={...directory,scopeId:'project:source',resourceId:'source'};
   const context={cryptoProtocol:1,suite:E2EE_SUITE,ownerId:directory.ownerId,scopeId:'template:staged-template',domain:'shared-project',

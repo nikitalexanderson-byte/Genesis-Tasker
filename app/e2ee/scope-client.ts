@@ -8,7 +8,7 @@ import { UnlockedWebDevice } from './device-vault.ts';
 import type { LocalWrite } from './storage.ts';
 import {validatePrivateProjectSelection,validatePrivateProjectTopology,type PrivateProjectSelection} from './project-create-contract.ts';
 import {productMutation,type ProductMutation} from './product-contract.ts';
-import {membershipAtomicDigest,membershipAtomicStagingPayload,membershipTemplateConsentPayload,membershipTemplatePublicationPayload,membershipTemplateRotationHash,validateMembershipTemplateReplacement,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
+import {MEMBERSHIP_TEMPLATE_PACKET_PREFIX,membershipAtomicDigest,membershipAtomicStagingPayload,membershipTemplateConsentPayload,membershipTemplatePublicationPayload,membershipTemplateRotationHash,validateMembershipTemplateReplacement,type MembershipAtomicStagingAction} from './membership-atomic-contract.ts';
 import type {TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicApplyPayload,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import {requirePrivateProductMutation} from './product-mutation-fence.ts';
@@ -655,7 +655,7 @@ export class E2eeScopeClient {
     const current=()=>{if(!this.#refreshed||this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');};
     const binding={action,payload,ownerId:directory.ownerId,scopeId:directory.scopeId,deviceId:this.#device.deviceId,
       expectedRevision:directory.checkpoint.revision,checkpointHash:directory.checkpoint.hash,securityEpoch:directory.securityEpoch};
-    const fingerprint=membershipAtomicDigest(binding),id='membership-template-packet:'+fingerprint;
+    const fingerprint=membershipAtomicDigest(binding),id=MEMBERSHIP_TEMPLATE_PACKET_PREFIX+fingerprint;
     const read=async()=>{
       const saved=await this.#device.vault.read('outbox',id);
       try{

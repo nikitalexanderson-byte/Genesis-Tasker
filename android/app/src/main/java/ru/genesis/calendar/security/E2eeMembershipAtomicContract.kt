@@ -7,6 +7,7 @@ import java.security.MessageDigest
 /** Matching technical codec for membership-atomic-contract/local.ts. This
  * validates inert originals; it neither trusts a directory nor executes them. */
 internal object E2eeMembershipAtomicContract {
+    const val TEMPLATE_PACKET_PREFIX="membership-template-packet:"
     val actions=setOf("membership-atomic-begin","membership-atomic-page","membership-atomic-status","membership-atomic-cancel","membership-atomic-seal","membership-atomic-preview")
     private val planKinds=setOf("operation","operation-grants","acl","anchors","clear-assignments","revoke-invitations","role-events","product-operations")
     private val packetKinds=setOf("rotation-packets","product-packets","template-consents","template-replacements")

@@ -298,6 +298,7 @@ class E2eeScopeClientTest {
             assertEquals(directory.scopeId,command.get("scopeId"))
             assertEquals(directory.checkpoint.hash,command.get("checkpointHash"))
             assertTrue(E2eeProductJson.same(payload,command.getJSONObject("payload")))
+            assertEquals(listOf("product-control"),retainedCustodyClaims(f).values.toList())
             val source=E2eeDirectory.Verified("independent-source","project:source","source","project",
                 directory.cryptoEpoch,directory.securityEpoch,directory.keyId,directory.generation,directory.state,
                 directory.checkpoint,directory.recoveryKit,directory.recoveryCapsule,directory.devices.toMutableMap())
@@ -537,6 +538,13 @@ class E2eeScopeClientTest {
         val f=Fixture();val client=f.client();client.refresh()
         val bytes=JSONObject().put("protocol",1).put("ownerId",f.owner).put("document",JSONObject().put("scopes",JSONArray())).put("base",JSONObject().put("scopes",JSONArray())).toString().toByteArray()
         client.prepare("key-check","personal-shared-trust-live-v1",bytes,0)
+        try {
+            val claims=retainedCustodyClaims(f)
+            assertTrue(claims.values.contains("product-job"));assertTrue(claims.values.contains("product-cipher"));assertEquals(0,f.writes)
+        }finally{bytes.fill(0);f.device.vault.lock()}
+    }
+
+    private fun retainedCustodyClaims(f:Fixture):Map<Pair<String,String>,String> {
         val file=generateSequence(java.io.File(requireNotNull(System.getProperty("user.dir")))){it.parentFile}.map{java.io.File(it,"contracts/e2ee/private-paths-v1.json")}.first{it.isFile}
         val inventory=E2eePrivatePaths(JSONObject(file.readText()));val claims=mutableMapOf<Pair<String,String>,String>()
         val readOnly=object:E2eeDeviceReadView {
@@ -548,15 +556,16 @@ class E2eeScopeClientTest {
             override fun readKeys()=f.device.keys().let{E2eeKeys.ReadKeys(E2eeKeys.publicKeys(it),it.receiving,it.signing.public)}
             override fun readSavedDirectory(scopeId:String,onVerified:((E2eeDirectory.Verified)->Unit)?)=f.device.savedDirectory(scopeId,onVerified)
         }
+        val beforeCommit=f.storage.beforeCommit
         f.storage.beforeCommit={error("READ_ONLY_CUSTODY_MUST_NOT_WRITE")}
-        try{
+        try {
             E2eeRetainedProductCustody.inspect(E2eeRetainedProductCustody.Options(readOnly,f.device.vault,inventory,
-                f.device.vault.listMigrationPlanOutputs().first,emptyList(),emptyList(),emptyList(),f.scope,f.device::requireOpen,
+                f.device.vault.listMigrationPlanOutputs().first,emptyList(),emptyList(),emptyList(),f.scope.takeIf{f.verified.kind=="personal"},f.device::requireOpen,
                 {domain,id->claims.containsKey(domain to id)}, {domain,id,scope,role->assertEquals(f.scope,scope);claims[domain to id]=role},
                 {scope,select->assertEquals(f.scope,scope);assertTrue(select(f.verified));f.verified}))
-            assertTrue(claims.values.contains("product-job"));assertTrue(claims.values.contains("product-cipher"));assertEquals(0,f.writes)
             assertFalse(inventory.allowsProductDomain("project","diary"));assertFalse(inventory.allowsProductDomain("space","workspace"))
-        }finally{bytes.fill(0);f.device.vault.lock()}
+            return claims
+        }finally{f.storage.beforeCommit=beforeCommit}
     }
 
     @Test fun parameterlessReadsAndBootstrapCursorsUseUnambiguousSignedPayloads() {

@@ -42,6 +42,22 @@ internal object E2eeRetainedProductCustody {
             E2eeCommands.verify(value,E2eeDirectory.signingKey(key));current();return Packet(command,frame)
         }
         private fun roles(value:JSONArray):List<JSONObject>{if(value.length()>256)invalid();val ids=mutableSetOf<String>();return rows(value).onEach{row->E2eeKeys.exact(row,setOf("deviceId","role"));if(!ids.add(E2eeKeys.technical(row.getString("deviceId")))||!row.isNull("role")&&row.get("role") !in setOf("owner","writer","commenter","reader"))invalid()}}
+        private fun templatePacket(id:String) {
+            val checked=packet(metadata("outbox",id,true))
+            val command=checked.command
+            val frame=checked.frame
+            val binding=JSONObject(command.toString()).apply{remove("protocol");remove("operationId")}
+            if(command.get("deviceId")!=actor.deviceId||frame.kind!="project"||frame.ownerId!=actor.ownerId||
+                frame.devices[actor.deviceId]?.role!="owner"||
+                id!=E2eeMembershipAtomicContract.TEMPLATE_PACKET_PREFIX+E2eeMembershipAtomicContract.digest(binding))invalid()
+            val payload=command.getJSONObject("payload")
+            when(command.get("action")){
+                "membership-template-owner-consent"->E2eeMembershipAtomicContract.templateConsentPayload(payload)
+                "membership-template-publication"->E2eeMembershipAtomicContract.templatePublicationOperation(payload)
+                else->invalid()
+            }
+            claim("outbox",id,frame.scopeId,"product-control")
+        }
         private fun capsule(value:JSONObject){E2eeKeys.exact(value,setOf("suite","enc","ciphertext"));if(value.get("suite")!=E2eeKeys.HPKE_SUITE)invalid();E2eeEnvelope.decode(value.getString("enc"),65);E2eeEnvelope.decode(value.getString("ciphertext"),48)}
         private fun rotation(value:JSONObject):Packet {
             val checked=packet(value);val command=checked.command;val frame=checked.frame;val payload=command.getJSONObject("payload")
@@ -304,7 +320,10 @@ internal object E2eeRetainedProductCustody {
             // signed file + exact protected draft proves inert content only.
             for(id in groups.keys)group(id)
             for(id in options.controlHistory)if(!options.claimed("local-snapshot",id))control(metadata("local-snapshot",id,true),id,"local-snapshot")
-            for(id in options.outbox){if(options.claimed("outbox",id))continue;val value=metadata("outbox",id)
+            for(id in options.outbox){
+                if(options.claimed("outbox",id))continue
+                if(id.startsWith(E2eeMembershipAtomicContract.TEMPLATE_PACKET_PREFIX)){templatePacket(id);continue}
+                val value=metadata("outbox",id)
                 when{
                     id.startsWith("service:")||id.startsWith("membership-product:")||id.startsWith("enrollment:")||id.startsWith("aurora-manifest:")->control(value,id,"outbox")
                     id in setOf("advice-pending-v1","advice-policy-v1")->{val scope=options.personalScopeId?:invalid();val frame=options.directory(scope){true};if(frame.kind!="personal")invalid();E2eeProductCustodyCells.advice(id,value,actor.ownerId,scope);claim("outbox",id,scope,"advice-job")}
