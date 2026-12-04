@@ -206,7 +206,7 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
    <code className="private-membership-code" dir="ltr">{library.templateId}</code>
    <code className="private-membership-code" dir="ltr">{library.scopeId}</code>
    <code className="private-membership-code" dir="ltr">{library.fingerprint}</code>
-   <p>{translateText('История',lang)} · {new Intl.NumberFormat(lang).format(library.auditCount)}</p>
+   <p>{c.history} · {new Intl.NumberFormat(lang).format(library.auditCount)}</p>
    <details><summary>{c.recipients}</summary><ul className="private-membership-roster">{library.roles.map(row=><li key={row.deviceId}>
     <strong>{row.role?rolesCopy[lang].roles[row.role]:c.noAccess}</strong><small>{row.userId} · {row.deviceId}</small>
    </li>)}</ul></details>
@@ -219,7 +219,7 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
      const review=await inspectCurrentPrivateTemplateLibraryRequest(library.request,current,library.fingerprint);current();setLibrary({ownerId,review});
     })}>{c.prepare}</button>
    </>}
-   <button type="button" disabled={busy} onClick={()=>{setLibrary(null);setLibraryAck(false);}}>{translateText('Закрыть',lang)}</button>
+   <button type="button" disabled={busy} onClick={()=>{setLibrary(null);setLibraryAck(false);}}>{c.close}</button>
   </section>:null}
   {error?<p role="alert">{error}</p>:null}
  </section>;

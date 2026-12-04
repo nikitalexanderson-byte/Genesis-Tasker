@@ -238,7 +238,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
             for(label in listOf("templateId","scopeId","fingerprint"))UntranslatedText(preview.getString(label),
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
             val count=java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag(language)).format(preview.getInt("auditCount"))
-            UntranslatedText(translateGenesisText(context,"История",language)+" · "+count)
+            UntranslatedText(c.getString("history")+" · "+count)
             UntranslatedText(c.getString("recipients"),style=MaterialTheme.typography.titleSmall)
             for(item in memberRows(preview.getJSONArray("roles"))){
                 val role=if(item.isNull("role"))c.getString("noAccess")else roles.getString(item.getString("role"))
@@ -260,7 +260,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                     current();libraryView=prepared
                 }},enabled=!busy&&libraryAck,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("prepare"))}
             }
-            OutlinedButton({libraryView=null;libraryAck=false},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(translateGenesisText(context,"Закрыть",language))}
+            OutlinedButton({libraryView=null;libraryAck=false},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("close"))}
         }
     }
 }
