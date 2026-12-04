@@ -16,6 +16,7 @@ foreach([$owner=>'owner',$member=>'member'] as $id=>$role){
     $db->prepare('INSERT INTO shared_space_members(space_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$space,$id,$role,$now]);
     foreach([$inbox,$project] as $pid)$db->prepare('INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$pid,$id,$role,$now]);
 }
+[$libraryOwner,$librarySpace,$libraryProject,$recipient,$templateId,$eventId]=atomicPrepareExternalTemplateCatalogue();
 $kit=['protocol'=>1,'ownerId'=>$owner,'authority'=>$public($authority),'protectedKeys'=>['protocol'=>1,'ownerId'=>$owner,'purpose'=>'recovery-authority',
     'salt'=>storeB64(random_bytes(32)),'nonce'=>storeB64(random_bytes(12)),'ciphertext'=>storeB64(random_bytes(256))]];
 foreach(['personal'=>$owner,'space'=>$space,'inbox'=>$inbox,'project'=>$project] as $label=>$resource){
@@ -46,10 +47,32 @@ foreach(['personal'=>$owner,'space'=>$space,'inbox'=>$inbox,'project'=>$project]
     }
 }
 $personal='personal:'.$owner;$scopeId=$personal;
+/** Seed the retired catalogue before either participating scope is protected. */
+function atomicPrepareExternalTemplateCatalogue():array {
+    global $db,$owner,$project,$now;
+    $libraryOwner='atomic-library-owner';$librarySpace='atomic-library-space';$libraryProject='atomic-library-project';
+    $recipient='atomic-template-recipient';$templateId='atomic-protected-template';$eventId='atomic-template-history';
+    foreach([$libraryOwner,$recipient] as $user){
+        $db->prepare("INSERT INTO users(id,google_sub,email,display_name,subscription_plan,subscription_valid_until,shared_projects_enabled,created_at,updated_at)
+            VALUES(?,?,?,?,'business','2035-01-01T00:00:00Z',1,?,?)")->execute([$user,$user,$user.'@example.invalid','Synthetic',$now,$now]);
+    }
+    $db->prepare('INSERT INTO shared_spaces(id,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?)')->execute([$librarySpace,'Synthetic',$libraryOwner,$now,$now]);
+    $db->prepare('INSERT INTO shared_projects(id,space_id,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?)')->execute([$libraryProject,$librarySpace,'Synthetic',$libraryOwner,$now,$now]);
+    foreach([$libraryOwner=>'owner',$owner=>'member',$recipient=>'member'] as $user=>$role){
+        $db->prepare('INSERT INTO shared_space_members(space_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$librarySpace,$user,$role,$now]);
+        $db->prepare('INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$libraryProject,$user,$role==='owner'?'owner':'viewer',$now]);
+    }
+    $db->prepare("INSERT INTO shared_templates(id,space_id,project_id,owner_id,title,kind,manifest_json,source_notices_json,project_count,task_count,created_at,updated_at)
+        VALUES(?,?,?,?,?,'task','{}','[]',1,0,?,?)")->execute([$templateId,$librarySpace,$libraryProject,$libraryOwner,'Synthetic',$now,$now]);
+    $db->prepare('INSERT INTO shared_template_sources(template_id,project_id) VALUES(?,?)')->execute([$templateId,$project]);
+    $db->prepare("INSERT INTO shared_audit_events(id,project_id,actor_id,action,object_id,created_at,details_json)
+        VALUES(?,?,?,'template.updated',?,?,'{}')")->execute([$eventId,$libraryProject,$libraryOwner,$templateId,$now]);
+    return [$libraryOwner,$librarySpace,$libraryProject,$recipient,$templateId,$eventId];
+}
 function atomicAuth(string $action,array $payload):array {global $scopeId,$personal;$scopeId=$personal;return storeCommand($action,$payload);}
-function atomicPlan(string $intent):array {
+function atomicPlan(string $intent,?array $op=null):array {
     global $db,$owner,$member,$space;
-    $op=['kind'=>'project-grants','spaceId'=>$space,'userId'=>$member,'allProjects'=>false,'grants'=>[]];
+    $op??=['kind'=>'project-grants','spaceId'=>$space,'userId'=>$member,'allProjects'=>false,'grants'=>[]];
     $db->beginTransaction();try{$snapshot=genesisMembershipOperationSnapshot($db,$owner,$space,$op);$effects=genesisMembershipOperationPlan($snapshot,$op);$fingerprint=genesisMembershipOperationFingerprint($snapshot,$op);}finally{$db->rollBack();}
     $anchors=[];foreach($effects['requiredScopes'] as $scope){$root=$scope['root'];$kind=str_starts_with($root['entityId'],'space:')?'space':'project';
         $anchors[]=['scopeId'=>$scope['scopeId'],'ownerId'=>$scope['ownerId'],'kind'=>$kind,'resourceId'=>substr($root['entityId'],strpos($root['entityId'],':')+1),
@@ -68,12 +91,16 @@ function atomicPage(array $value,string $phase,int $index,array $page):array {
 function atomicStage(array $value):array {
     global $owner;genesisMembershipAtomicBegin($owner,atomicBegin($value));
     foreach($value['pages'] as $index=>$page)genesisMembershipAtomicStagePage($owner,atomicPage($value,'plan',$index,$page));
-    $payload=['intentId'=>$value['plan']['intentId'],'planHash'=>$value['planHash'],'after'=>0];
+    return atomicPreview($value);
+}
+function atomicPreview(array $value,array $options=[]):array {
+    global $owner;
+    $payload=['intentId'=>$value['plan']['intentId'],'planHash'=>$value['planHash'],'after'=>0]+$options;
     return genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]);
 }
 function atomicSnapshot():array {
     global $db; $result=[];
-    foreach(['e2ee_scopes','e2ee_devices','e2ee_retired_manifests','e2ee_events','e2ee_product_entities','shared_space_members','shared_project_members','shared_member_project_grants','e2ee_membership_atomic_receipt_pages'] as $table)
+    foreach(['e2ee_scopes','e2ee_devices','e2ee_retired_manifests','e2ee_events','e2ee_product_entities','e2ee_template_audit_publications','shared_space_members','shared_project_members','shared_member_project_grants','e2ee_membership_atomic_receipt_pages'] as $table)
         $result[$table]=$db->query('SELECT * FROM "'.$table.'" ORDER BY 1,2')->fetchAll();
     return $result;
 }
@@ -254,4 +281,5 @@ storeReject(fn()=>genesisE2eeExecute($owner,storeCommand('enroll',$payload),$ses
 $payload['historyCapsules']=$history;$beforeEnrollment=(int)genesisE2eeScope($owner,$scopeId)['directory_revision'];
 $accepted=genesisE2eeExecute($owner,storeCommand('enroll',$payload),$session);
 storeCheck($accepted['directoryRevision']===$beforeEnrollment+1);
+require __DIR__.'/e2ee-membership-protected-publication-fixture.inc';
 echo 'PASS e2ee-membership-atomic '.($checks-$baseChecks).' assertions (signed staging/cancel/replay, complete owner closure, late-rotation rollback, ACL+epochs, immutable receipt, removed-member refusal)'.PHP_EOL;
