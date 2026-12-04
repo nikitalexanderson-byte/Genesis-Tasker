@@ -314,6 +314,9 @@ class NativePrivateProductHttpsTest {
                         .put("taskId", task.id).put("title", task.title)
                         .put("description", requireNotNull(app.repository.get(task.id)).description).toString()
                 )
+                if (args.getString("genesisArchiveRestore") == "true") {
+                    withContext(Dispatchers.IO) { exportPendingPersonalTask(accountScope, owner, task.id) }
+                }
                 return@runBlocking
             }
             coldUnlock()
@@ -467,7 +470,7 @@ class NativePrivateProductHttpsTest {
         }
     }
 
-    @Test fun cleanClientRecoversPrivateTaskWithSeparateSecret() = runBlocking {
+    @Test fun cleanClientRecoversPrivateTaskWithSeparateSecret(): Unit = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         val previous = installFixtureTrust(args)
         var auth: AuthController? = null
@@ -523,16 +526,94 @@ class NativePrivateProductHttpsTest {
                 assertTrue(task.done)
             }
             assertTask()
+            val restored = if (args.getString("genesisArchiveRestore") == "true") {
+                restorePendingPersonalTask(controller, scope, owner).also { assertTask() }
+            } else null
             controller.onTrialBackground()
             assertFalse(NativePrivateProducts.isOpen(scope))
             controller.onTrialForeground()
             controller.unlockPrivateVaultMaterial(null, null, false, false, controller.privateUiOwnerGuard(owner))
             assertTask()
+            restored?.let { (id, title) -> assertEquals(title, app.repository.get(id)?.title) }
         } finally {
             auth?.onTrialBackground()
             secret?.fill(0)
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
+    }
+
+    private fun exportPendingPersonalTask(scope: String, owner: String, originalId: String) {
+        val account = NativePrivateProducts.account(scope, owner)
+        val product = E2eePersonalProduct(account)
+        val snapshot = product.load()
+        val tasks = snapshot.getJSONArray("tasks")
+        val original = (0 until tasks.length()).map(tasks::getJSONObject).single { it.getString("id") == originalId }
+        val archivedId = UUID.randomUUID().toString()
+        val archivedTitle = "Synthetic task restored from archive"
+        tasks.put(JSONObject(original.toString()).put("id", archivedId).put("title", archivedTitle))
+        product.stageSnapshot(snapshot)
+        assertTrue(product.hasPendingChanges())
+
+        val payload = E2eeContentArchive(account).capture()
+        val sections = payload.getJSONArray("sections")
+        val workspace = (0 until sections.length()).map(sections::getJSONObject)
+            .single { it.getString("id") == "workspace" }.getJSONObject("data").getJSONArray("entries")
+        val pending = (0 until workspace.length()).map(workspace::getJSONObject)
+            .single { it.getString("objectId") == "personal-product-live-v1" }
+        assertTrue(pending.getBoolean("pending"))
+        val key = GenesisBackupContainer.newRecoveryKey()
+        File(app.filesDir, "qa-content-archive").writeText(GenesisBackupContainer.seal(payload, key))
+        File(app.filesDir, "qa-content-archive-reference").writeText(
+            JSONObject().put("key", key).put("id", archivedId).put("title", archivedTitle).toString()
+        )
+    }
+
+    private suspend fun restorePendingPersonalTask(auth: AuthController, scope: String, owner: String): Pair<String, String> {
+        val referenceFile = File(app.filesDir, "qa-content-archive-reference")
+        val reference = JSONObject(referenceFile.readText())
+        assertTrue(referenceFile.delete())
+        val id = reference.getString("id")
+        val title = reference.getString("title")
+        assertNull("Only the archive should contain the unsent task", app.repository.get(id))
+
+        val account = NativePrivateProducts.account(scope, owner)
+        val file = File(app.filesDir, "qa-content-archive")
+        val retained = withContext(Dispatchers.IO) {
+            val sealed = file.readText()
+            val wrongKey = GenesisBackupContainer.newRecoveryKey()
+            assertTrue(runCatching { GenesisBackupContainer.open(sealed, wrongKey) }.isFailure)
+            val recovered = GenesisBackupContainer.open(sealed, reference.getString("key"))
+            assertTrue(file.delete())
+            E2eeContentArchive(account).retain(E2eeContentArchive.contentOnlyInput(recovered))
+        }
+
+        val sections = retained.getJSONArray("sections")
+        val sectionIndex = (0 until sections.length()).single { sections.getJSONObject(it).getString("id") == "workspace" }
+        val entries = sections.getJSONObject(sectionIndex).getJSONObject("data").getJSONArray("entries")
+        val entryIndex = (0 until entries.length()).single { entries.getJSONObject(it).getString("objectId") == "personal-product-live-v1" }
+        val restore = E2eeNativePersonalContentRestore(app, account, auth.privateUiOwnerGuard(owner))
+        suspend fun execute(action: String, input: JSONObject): JSONObject =
+            withTimeout(120_000) { restore.execute(action, input).getJSONObject("state") }
+
+        val state = execute("create", JSONObject().put("payload", retained).put("sectionIndex", sectionIndex)
+            .put("entryIndex", entryIndex).put("versionId", "current"))
+        val intent = JSONObject().put("id", state.getString("intentId"))
+        val proposal = execute("preview", intent).getJSONObject("proposal")
+        assertEquals(1, proposal.getInt("added"))
+        assertTrue(proposal.getInt("skipped") >= 1)
+        val unconfirmed = runCatching { execute("apply", intent) }.exceptionOrNull()
+        assertTrue(unconfirmed?.message.orEmpty().contains("E2EE_RESTORE_REVIEW_REQUIRED"))
+        assertNull(app.repository.get(id))
+
+        execute("confirm", JSONObject(intent.toString()).put("fingerprint", proposal.getString("fingerprint")))
+        val visibleRevision = NativePrivateProducts.revision.value
+        assertTrue(execute("apply", intent).getBoolean("complete"))
+        assertTrue(execute("apply", intent).getBoolean("complete"))
+        assertTrue("The normal task list must refresh after restore", NativePrivateProducts.revision.value > visibleRevision)
+        val task = requireNotNull(app.repository.get(id))
+        assertEquals(title, task.title)
+        assertFalse(JSONObject(task.sourceFieldsJson).getBoolean("syncToGoogle"))
+        return id to title
     }
 
     private fun seedSharedMaps(spaceId: String, projectId: String, canary: String): List<Pair<MindmapDocument, MindmapDocument>> =

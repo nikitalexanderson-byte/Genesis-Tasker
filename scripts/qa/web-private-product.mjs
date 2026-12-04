@@ -719,20 +719,24 @@ try{
     await withRateRetry('reopen protected template project',reopenProject);
     await page.getByRole('button',{name:'Команда и приглашения',exact:true}).click();
     const access=page.locator('.shared-team-permissions').locator(`[data-project-access-user-id="${member.uid}"]`);
-    await access.locator(':scope > summary').click();
-    await access.getByRole('checkbox',{name:membershipCopy.allProjects,exact:true}).uncheck();
-    const rule=access.locator(`[data-access-project-id="${project.id}"]`).getByRole('combobox',{name:'Правило доступа',exact:true});
-    await rule.selectOption('none');
-    await access.getByRole('button',{name:'Предпросмотр изменений',exact:true}).click();
-    await access.getByRole('button',{name:'Применить доступ',exact:true}).click();
     const dialog=page.locator('.private-membership-dialog');
-    const waitForStep=async control=>{
-     const alert=dialog.getByRole('alert');
+    const waitForStep=async (control,region=dialog)=>{
+     const alert=region.getByRole('alert').first();
      await Promise.race([
       control.waitFor({timeout:1200000}),
       alert.waitFor({timeout:1200000}).then(async()=>{throw new Error('Protected membership review refused: '+await alert.innerText());}),
      ]);
     };
+    const allProjects=access.getByRole('checkbox',{name:membershipCopy.allProjects,exact:true});
+    await access.locator(':scope > summary').click();
+    await waitForStep(allProjects,access);
+    await allProjects.uncheck({timeout:1200000});
+    const rule=access.locator(`[data-access-project-id="${project.id}"]`).getByRole('combobox',{name:'Правило доступа',exact:true});
+    await rule.selectOption('none');
+    await access.getByRole('button',{name:'Предпросмотр изменений',exact:true}).click();
+    const applyAccess=access.getByRole('button',{name:'Применить доступ',exact:true});
+    await waitForStep(applyAccess,access);
+    await applyAccess.click({timeout:1200000});
     const action=(root,name)=>root.getByRole('button',{name,exact:true});
     const ack=(root,name=membershipCopy.ack)=>root.getByRole('checkbox',{name,exact:true});
     await waitForStep(ack(dialog,membershipCopy.planAck));
