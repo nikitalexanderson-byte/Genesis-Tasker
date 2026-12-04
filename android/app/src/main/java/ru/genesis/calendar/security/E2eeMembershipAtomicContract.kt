@@ -84,6 +84,7 @@ internal object E2eeMembershipAtomicContract {
         val after=if(action=="membership-atomic-preview")number(input.get("after"))else 0L
         val continuingTemplates=mode==true&&after>0
         val libraryPreview=mode=="library-scope"
+        val libraryOwner=libraryPreview&&input.has("libraryOwner")
         val extra=when(action){
             "membership-atomic-page"->setOf("phase","index","pageHash")
             "membership-atomic-status"->setOf("phase","after")
@@ -91,7 +92,8 @@ internal object E2eeMembershipAtomicContract {
             "membership-atomic-preview"->setOf("after")+
                 (if(templateReview)setOf("templateReview")else emptySet())+
                 (if(continuingTemplates||libraryPreview)setOf("rosterChangesHash")else emptySet())+
-                (if(libraryPreview)setOf("templateId")else emptySet())
+                (if(libraryPreview)setOf("templateId")else emptySet())+
+                (if(libraryOwner)setOf("libraryOwner","templateHash")else emptySet())
             else->emptySet()
         }
         E2eeKeys.exact(input,setOf("intentId","planHash")+extra);E2eeKeys.technical(input.getString("intentId"));E2eeEnvelope.decode(input.getString("planHash"),32)
@@ -104,6 +106,12 @@ internal object E2eeMembershipAtomicContract {
             if(after>(if(mode==true)10000 else 5001))invalid()
             if(continuingTemplates||libraryPreview)E2eeEnvelope.decode(input.getString("rosterChangesHash"),32)
             if(libraryPreview){if(after!=0L)invalid();E2eeKeys.technical(input.getString("templateId"))}
+            if(libraryOwner){
+                val recipient=input.getJSONObject("libraryOwner")
+                E2eeKeys.exact(recipient,setOf("ownerId","scopeId"))
+                E2eeKeys.technical(recipient.getString("ownerId"));E2eeKeys.technical(recipient.getString("scopeId"))
+                E2eeEnvelope.decode(input.getString("templateHash"),32)
+            }
         }
         return JSONObject(input.toString())
     }

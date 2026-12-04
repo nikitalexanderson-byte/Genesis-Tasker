@@ -7,7 +7,7 @@ import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState as State,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
-import {validateMembershipAtomicPlan,validateMembershipAtomicPage,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload,membershipAtomicBatchHash,MembershipAtomicPacketBindings,
+import {validateMembershipAtomicPlan,validateMembershipAtomicPage,membershipAtomicDigest,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload,membershipAtomicBatchHash,MembershipAtomicPacketBindings,
  type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicAnchor,type MembershipAtomicStagingAction,type MembershipAtomicTransport} from './membership-atomic-contract.ts';
 
 type Stored={value:unknown;serial:number};
@@ -136,6 +136,21 @@ export class MembershipAtomicStager{
    await this.#staging(intentId,state.planHash);
    const response=await this.ports.transport.membershipAtomicPreview({...payload,authorization});this.ports.current();
    return validateMembershipTemplateLibraryPreview(response,state.plan,template,rosterChangesHash);
+  });
+ }
+ /** A detached, recipient-scoped request for the owner's own library preview. */
+ exportTemplateLibraryRequest(intentId:string,input:TemplateRekeyPreview,rosterChangesHash:string){
+  const template=structuredClone(input),{templateId,libraryScopeId,directories}=template;
+  const library=directories.find(row=>row.scopeId===libraryScopeId);
+  if(!library||library.ownerId===this.ports.ownerId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  return this.#run(async()=>{
+   const {state}=await this.#load(intentId);
+   await this.#staging(intentId,state.planHash);
+   const payload={intentId,planHash:state.planHash,after:0,templateReview:'library-scope' as const,templateId,rosterChangesHash,
+    libraryOwner:{ownerId:library.ownerId,scopeId:libraryScopeId},templateHash:membershipAtomicDigest(template)};
+   const authorization=await this.#request('membership-atomic-preview',payload);
+   await this.#staging(intentId,state.planHash);
+   return {...payload,authorization};
   });
  }
  async #stagePlan(intentId:string){

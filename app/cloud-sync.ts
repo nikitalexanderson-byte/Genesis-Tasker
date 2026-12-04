@@ -4103,11 +4103,16 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
  const products:{scopeId:string;operation:import('./e2ee/product-contract').ProductMutation}[]=[];
  const repositories=new Map<string,import('./e2ee/shared-product').E2eeSharedProduct>();
  const otherLibraries=new Set<string>();
+ const libraryRequests:Awaited<ReturnType<typeof stager.exportTemplateLibraryRequest>>[]=[];
  for(const template of review.templatePlans){
   const {libraryScopeId,templateId}=template;
   const library=directories.get(libraryScopeId);
   if(!library)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
-  if(library.ownerId!==account.ownerId){otherLibraries.add(libraryScopeId);continue;}
+  if(library.ownerId!==account.ownerId){
+   await active();
+   libraryRequests.push(await stager.exportTemplateLibraryRequest(intentId,template,review.rosterChangesHash));current();
+   otherLibraries.add(libraryScopeId);continue;
+  }
   const {client}=account.shared(libraryScopeId,'project',library.resourceId);
   const {records}=await account.sharedRecords(libraryScopeId,'project',library.resourceId);current();
   repositories.set(libraryScopeId,records.product);
@@ -4150,7 +4155,7 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
    return product;
   });
  await active();
- return {...result,prepared:{files,products,otherLibraries:[...otherLibraries].sort(),ownerReview}};
+ return {...result,prepared:{files,products,otherLibraries:[...otherLibraries].sort(),libraryRequests,ownerReview}};
 }
 export async function currentPrivatePersonalRestore(action:'pending'|'inspect'|'preview'|'confirm'|'apply',id?:string,fingerprint?:string,guard:()=>void=()=>{}){
  const {account,current:baseCurrent}=await privateMembershipSession(),current=()=>{baseCurrent();guard();},{webPersonalContentRestore}=await import('./e2ee/personal-content-restore-web');current();const restore=webPersonalContentRestore(account,current);

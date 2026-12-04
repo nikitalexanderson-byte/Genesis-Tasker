@@ -71,8 +71,10 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
     $after=genesisMembershipAtomicInteger($input['after']??null);
     $continuingTemplates=$templateReview===true&&$after>0;
     $libraryPreview=$templateReview==='library-scope';
+    $delegatedLibrary=$libraryPreview&&array_key_exists('libraryOwner',$input);
     genesisE2eeExactFields($input,['intentId','planHash','after','authorization',...($hasTemplateMode?['templateReview']:[]),
-        ...($continuingTemplates||$libraryPreview?['rosterChangesHash']:[]),...($libraryPreview?['templateId']:[])]);
+        ...($continuingTemplates||$libraryPreview?['rosterChangesHash']:[]),...($libraryPreview?['templateId']:[]),
+        ...($delegatedLibrary?['libraryOwner','templateHash']:[])]);
     $intent=genesisE2eeIdentifier($input['intentId']);$hash=$input['planHash'];genesisE2eeDecode($hash,32);
     if($after>($templateReview===true?10000:5001)||$hasTemplateMode&&!in_array($templateReview,[true,'scope-plans','library-scope'],true)||
         $libraryPreview&&$after!==0)
@@ -82,16 +84,34 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
     $payload=['intentId'=>$intent,'planHash'=>$hash,'after'=>$after]+($hasTemplateMode?['templateReview'=>$templateReview]:[]);
     if($continuingTemplates||$libraryPreview)$payload['rosterChangesHash']=$rosterChangesHash;
     if($libraryPreview)$payload['templateId']=genesisE2eeIdentifier($input['templateId']);
+    $initiator=$actor;$libraryOwner=null;
+    if($delegatedLibrary){
+        // The initiator signed a read for one template and its existing library owner.
+        $libraryOwner=genesisE2eeExactFields($input['libraryOwner'],['ownerId','scopeId']);
+        genesisE2eeIdentifier($libraryOwner['scopeId']);
+        if(genesisE2eeIdentifier($libraryOwner['ownerId'])!==$actor)throw new DomainException('E2EE_OWNER_REQUIRED');
+        $authorization=genesisE2eeExactFields($input['authorization'],['command','signature']);
+        $initiator=genesisE2eeCommand($authorization['command'])['ownerId'];
+        $payload['libraryOwner']=$libraryOwner;
+        $payload['templateHash']=$input['templateHash'];
+        genesisE2eeDecode($payload['templateHash'],32);
+    }
     $db=genesisDb();genesisBeginWriteTransaction($db);
     try{
-        $authorized=genesisMembershipAtomicAuthorization($db,$actor,$input['authorization'],'membership-atomic-preview',$payload);
-        genesisMembershipAtomicNotCancelled($db,$actor,$intent);$stored=genesisMembershipAtomicStoredPlan($db,$actor,$intent,$hash,$authorized['scope']['scope_id']);
+        if($libraryOwner!==null){
+            $library=genesisE2eeScope($actor,$libraryOwner['scopeId']);
+            if($library['kind']!=='project'||$library['owner_id']!==$actor||!in_array($library['state'],['active','retirement'],true))
+                throw new DomainException('E2EE_OWNER_REQUIRED');
+        }
+        $authorized=genesisMembershipAtomicAuthorization($db,$initiator,$input['authorization'],'membership-atomic-preview',$payload);
+        genesisMembershipAtomicNotCancelled($db,$initiator,$intent);$stored=genesisMembershipAtomicStoredPlan($db,$initiator,$intent,$hash,$authorized['scope']['scope_id']);
         if($stored['state']!=='staged')throw new DomainException('E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED');$plan=genesisMembershipAtomicPlan(json_decode($stored['manifest_json'],true,64,JSON_THROW_ON_ERROR));
         if($templateReview!==true&&$after>count($plan['scopeIds']))throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
-        $prepared=genesisMembershipAtomicPreflight($db,$actor,$plan);
+        $prepared=genesisMembershipAtomicPreflight($db,$initiator,$plan);
         $header=['intentId'=>$intent,'planHash'=>$hash,'changeHash'=>genesisMembershipAtomicChangeHash($plan)];
         if($templateReview===true)return $header+genesisMembershipAtomicPreviewTemplates($db,$actor,$prepared['aclRows'],$after,$rosterChangesHash);
-        if($libraryPreview)return $header+genesisMembershipAtomicPreviewLibrary($db,$actor,$prepared['aclRows'],$payload['templateId'],$rosterChangesHash);
+        if($libraryPreview)return $header+genesisMembershipAtomicPreviewLibrary($db,$initiator,$prepared['aclRows'],$payload['templateId'],
+            $rosterChangesHash,$libraryOwner,$payload['templateHash']??null);
         $scopePage=static fn()=>genesisMembershipAtomicPreviewScopePage($db,$plan['scopeIds'],$prepared['scopes'],$after);
         if($templateReview==='scope-plans')return $header+genesisE2eeApplyAclRows($db,$prepared['aclRows'],$scopePage);
         genesisE2eeApplyAclRows($db,$prepared['aclRows']);
@@ -101,16 +121,28 @@ function genesisMembershipAtomicPreview(string $actor,array $input):array
 
 /** An extra library rotation sees the same proposed ACL and latest upload
  * manifest as a rotation in the original membership plan. */
-function genesisMembershipAtomicPreviewLibrary(PDO $db,string $actor,array $aclRows,string $templateId,string $expectedRosterChangesHash):array
+function genesisMembershipAtomicPreviewLibrary(PDO $db,string $actor,array $aclRows,string $templateId,string $expectedRosterChangesHash,
+    ?array $libraryOwner=null,?string $templateHash=null):array
 {
     [$changes,$rosterChangesHash]=genesisMembershipAtomicTemplateRosterSnapshot($db,$aclRows);
     if(!hash_equals($expectedRosterChangesHash,$rosterChangesHash)||!isset($changes[$templateId]))
         throw new DomainException('E2EE_MEMBERSHIP_STALE');
     $scopesByProject=[];
-    [$scope]=genesisMembershipAtomicTemplateDirectories($db,$actor,$templateId,$scopesByProject);
+    $template=null;
+    if($libraryOwner===null)[$scope]=genesisMembershipAtomicTemplateDirectories($db,$actor,$templateId,$scopesByProject);
+    else {
+        $auditIds=$db->prepare("SELECT id FROM shared_audit_events WHERE project_id=? AND object_id=? AND action GLOB 'template.*' ORDER BY id LIMIT 10001");
+        [$template,$scope]=genesisMembershipAtomicTemplatePlanRow($db,$actor,$templateId,$changes[$templateId],$scopesByProject,$auditIds);
+        if($scope['scope_id']!==$libraryOwner['scopeId']||$scope['owner_id']!==$libraryOwner['ownerId'])
+            throw new DomainException('E2EE_SCOPE_BINDING_MISMATCH');
+        genesisE2eeAuthorizedTemplateSources($db,$libraryOwner['ownerId'],$scope['resource_id'],[$templateId]);
+        if($templateHash===null||!hash_equals($templateHash,genesisMembershipAtomicDigest($template)))
+            throw new DomainException('E2EE_MEMBERSHIP_STALE');
+    }
     $id=$scope['scope_id'];
     $page=genesisE2eeApplyAclRows($db,$aclRows,static fn()=>genesisMembershipAtomicPreviewScopePage($db,[$id],[$id=>$scope],0));
-    return ['templateId'=>$templateId,'rosterChangesHash'=>$rosterChangesHash,'scopePlan'=>$page['scopePlans'][0]];
+    return ['templateId'=>$templateId,'rosterChangesHash'=>$rosterChangesHash,'scopePlan'=>$page['scopePlans'][0]]+
+        ($template===null?[]:['template'=>$template]);
 }
 
 function genesisMembershipAtomicPreviewScopePage(PDO $db,array $scopeIds,array $scopes,int $after):array

@@ -77,6 +77,14 @@ test('template preview signs its mode and cursor, retries the original and valid
  assert.deepEqual(await h.model().templateLibraryPreview(intentId,externalTemplate,rosterChangesHash),libraryScopePlan);
  assert.deepEqual(h.calls.at(-1).input.authorization.command.payload,
   {intentId,planHash,after:0,templateReview:'library-scope',templateId:row.templateId,rosterChangesHash});
+ const callsBeforeHandoff=h.calls.length;
+ const handoff=await h.model().exportTemplateLibraryRequest(intentId,externalTemplate,rosterChangesHash);
+ const {authorization,...unsigned}=handoff;
+ assert.deepEqual(unsigned,{intentId,planHash,after:0,templateReview:'library-scope',templateId:row.templateId,rosterChangesHash,
+  libraryOwner:{ownerId:libraryAnchor.ownerId,scopeId:libraryAnchor.scopeId},templateHash:membershipAtomicDigest(externalTemplate)});
+ assert.deepEqual(authorization.command.payload,unsigned);
+ assert.deepEqual(await h.model().exportTemplateLibraryRequest(intentId,externalTemplate,rosterChangesHash),handoff);
+ assert.equal(h.calls.length,callsBeforeHandoff);
  h.preview(()=>({...libraryResponse,scopePlan:{...libraryScopePlan,checkpointHash:alternateHash}}));
  await assert.rejects(h.model().templateLibraryPreview(intentId,externalTemplate,rosterChangesHash),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
  h.preview(({after})=>after===0?response([row],1):response([],null));

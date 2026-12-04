@@ -142,6 +142,25 @@ internal class E2eeMembershipAtomicStager(private val device:UnlockedE2eeDevice,
             E2eeMembershipAtomicPreview.templateLibrary(response,state.getJSONObject("plan"),template,rosterChangesHash)
         }}
     }
+    suspend fun exportTemplateLibraryRequest(intent:String,input:JSONObject,rosterChangesHash:String):JSONObject {
+        val template=JSONObject(input.toString())
+        val libraryScope=template.getString("libraryScopeId")
+        val directories=template.getJSONArray("directories")
+        val library=(0 until directories.length()).map{directories.getJSONObject(it)}.single{it.get("scopeId")==libraryScope}
+        return withContext(Dispatchers.IO){mutex.withLock{
+            val state=load(intent).value
+            val hash=state.getString("planHash")
+            check(library.get("ownerId")!=state.getJSONObject("plan").get("actorId")){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
+            staging(intent,hash)
+            val payload=JSONObject().put("intentId",intent).put("planHash",hash).put("after",0)
+                .put("templateReview","library-scope").put("templateId",template.get("templateId")).put("rosterChangesHash",rosterChangesHash)
+                .put("libraryOwner",JSONObject().put("ownerId",library.get("ownerId")).put("scopeId",libraryScope))
+                .put("templateHash",E2eeMembershipAtomicContract.digest(template))
+            val authorization=request("membership-atomic-preview",payload)
+            staging(intent,hash)
+            payload.put("authorization",authorization)
+        }}
+    }
     private fun stagePlanLocked(intent:String):JSONObject {
         val state=load(intent).value;val hash=state.getString("planHash");staging(intent,hash);val plan=state.getJSONObject("plan");val refs=plan.getJSONArray("pages")
         for(at in 0 until refs.length())page(state,at)

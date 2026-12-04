@@ -125,11 +125,16 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         val products=JSONArray()
         val repositories=mutableMapOf<String,E2eeSharedProduct>()
         val otherLibraries=mutableSetOf<String>()
+        val libraryRequests=JSONArray()
         for(template in rows(templates)){
             val scope=template.getString("libraryScopeId")
             val templateId=template.getString("templateId")
             val library=directories[scope]?:invalid()
-            if(library.ownerId!=account.ownerId){otherLibraries.add(scope);continue}
+            if(library.ownerId!=account.ownerId){
+                active()
+                libraryRequests.put(stager.exportTemplateLibraryRequest(intentId,template,review.getString("rosterChangesHash")));current()
+                otherLibraries.add(scope);continue
+            }
             val records=E2eeSharedRecords(context,account,scope,"project",library.resourceId)
             repositories[scope]=records.product
             val client=account.sharedScope(scope,"project",library.resourceId).client
@@ -178,7 +183,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         }
         active()
         return result.put("prepared",JSONObject().put("files",files).put("products",products)
-            .put("otherLibraries",JSONArray(otherLibraries.sorted())).put("ownerReview",ownerReview))
+            .put("otherLibraries",JSONArray(otherLibraries.sorted())).put("libraryRequests",libraryRequests).put("ownerReview",ownerReview))
     }
     private fun read(id:String):Stored? {
         current();val row=account.device.vault.read("outbox",id);if(row==null){current();return null}

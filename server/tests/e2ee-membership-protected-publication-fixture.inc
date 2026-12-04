@@ -118,6 +118,25 @@ unset($item);
 $value['changeHash']=genesisMembershipAtomicChangeHash($value['plan'],$binding['reviewFingerprint']);
 $sourcePlans=atomicPreview($value,['templateReview'=>'scope-plans'])['scopePlans'];
 $libraryPlan=atomicPreview($value,['templateReview'=>'library-scope','templateId'=>$templateId,'rosterChangesHash'=>$profile['rosterChangesHash']])['scopePlan'];
+$libraryOwnerPayload=[
+    'intentId'=>$binding['intentId'],'planHash'=>$binding['planHash'],'after'=>0,'templateReview'=>'library-scope',
+    'templateId'=>$templateId,'rosterChangesHash'=>$binding['rosterChangesHash'],
+    'libraryOwner'=>['ownerId'=>$libraryOwner,'scopeId'=>$libraryScope],
+    'templateHash'=>genesisMembershipAtomicDigest($plan),
+];
+$libraryOwnerRequest=$libraryOwnerPayload+['authorization'=>atomicAuth('membership-atomic-preview',$libraryOwnerPayload)];
+$beforeLibraryReview=atomicSnapshot();
+$libraryOwnerView=genesisMembershipAtomicPreview($libraryOwner,$libraryOwnerRequest);
+storeCheck($libraryOwnerView['scopePlan']===$libraryPlan && $libraryOwnerView['template']===$plan);
+storeCheck(genesisMembershipAtomicPreview($libraryOwner,$libraryOwnerRequest)===$libraryOwnerView);
+storeReject(fn()=>genesisMembershipAtomicPreview($recipient,$libraryOwnerRequest),'E2EE_OWNER_REQUIRED');
+$wrongRoster=array_replace($libraryOwnerRequest,['rosterChangesHash'=>storeB64(random_bytes(32))]);
+storeReject(fn()=>genesisMembershipAtomicPreview($libraryOwner,$wrongRoster),'E2EE_CONTEXT_MISMATCH');
+$differentScope=array_replace($libraryOwnerPayload,['libraryOwner'=>['ownerId'=>$libraryOwner,'scopeId'=>$sourceScope]]);
+storeReject(fn()=>genesisMembershipAtomicPreview($libraryOwner,$differentScope+['authorization'=>atomicAuth('membership-atomic-preview',$differentScope)]),'E2EE_OWNER_REQUIRED');
+$staleTemplate=array_replace($libraryOwnerPayload,['templateHash'=>storeB64(random_bytes(32))]);
+storeReject(fn()=>genesisMembershipAtomicPreview($libraryOwner,$staleTemplate+['authorization'=>atomicAuth('membership-atomic-preview',$staleTemplate)]),'E2EE_MEMBERSHIP_STALE');
+storeCheck(atomicSnapshot()===$beforeLibraryReview);
 $packets=['kind'=>'rotation-packets','items'=>[]];
 foreach([...$sourcePlans,$libraryPlan] as $row){
     $scopeId=$row['scopeId'];
