@@ -90,9 +90,9 @@ const continueMigration=async(dialog,button,label)=>{
  }
  throw new Error('Migration network retry budget exhausted');
 };
-const withRateRetry=async(label,operation,beforeRetry)=>{
+const withRateRetry=async(label,operation,beforeRetry,firstObservation=report.rateLimits.length)=>{
  for(let attempt=0;attempt<4;attempt++){
-  const previous=report.rateLimits.length;
+  const previous=attempt===0?firstObservation:report.rateLimits.length;
   try{return await operation();}catch(error){
    await page.waitForTimeout(100);
    const limited=report.rateLimits.at(-1);if(report.rateLimits.length===previous||!limited||attempt===3)throw error;
@@ -776,6 +776,7 @@ try{
      }
      await libraryReady.waitFor({timeout:660000});
     };
+    const ownerReadRateStart=report.rateLimits.length;
     await withRateRetry('reopen protected template project',reopenProject);
     await withRateRetry('owner reads initial protected publication',readLibrary);
     await closeLibrary.click();
@@ -802,10 +803,19 @@ try{
     await access.getByRole('button',{name:'Предпросмотр изменений',exact:true}).click();
     const applyAccess=access.getByRole('button',{name:'Применить доступ',exact:true});
     await waitForStep(applyAccess,access);
-    await applyAccess.click({timeout:1200000});
     const action=(root,name)=>root.getByRole('button',{name,exact:true});
     const ack=(root,name=membershipCopy.ack)=>root.getByRole('checkbox',{name,exact:true});
-    await waitForStep(ack(dialog,membershipCopy.planAck));
+    const enabledAck=(root,name)=>ack(root,name).and(page.locator('input:enabled'));
+    let proposalOpened=false;
+    await withRateRetry('read the saved protected membership proposal',async()=>{
+     if(!proposalOpened){
+      await applyAccess.click({timeout:1200000});
+      proposalOpened=true;
+     }else{
+      await action(dialog,membershipCopy.review).click();
+     }
+     await waitForStep(enabledAck(dialog,membershipCopy.planAck));
+    },undefined,ownerReadRateStart);
     await ack(dialog,membershipCopy.planAck).check();
 
     const templates=dialog.getByRole('region',{name:'Шаблоны',exact:true});
@@ -836,16 +846,17 @@ try{
     }
     report.protectedMembership.signedPlanPages=signedPlanPages;save();
     progress('protected-template-review-open');
+    await waitForStep(enabledAck(templates));
     await ack(templates).check();
     await action(templates,membershipCopy.prepare).click();
     const approval=templates.getByRole('region',{name:membershipCopy.owners,exact:true});
-    await waitForStep(ack(approval));
+    await waitForStep(enabledAck(approval));
     assert(await action(approval,membershipCopy.approve).isDisabled());
     await ack(approval).check();
     await action(approval,membershipCopy.approve).click();
 
     const rotations=templates.getByRole('region',{name:membershipCopy.finalReview,exact:true});
-    await waitForStep(ack(rotations));
+    await waitForStep(enabledAck(rotations));
     for(let index=0;index<4&&!await rotations.getByText(guestDeviceId,{exact:true}).isVisible();index++)
      await action(rotations,membershipCopy.next).click();
     await rotations.getByRole('listitem').filter({hasText:guestDeviceId}).getByText(membershipCopy.noAccess,{exact:true}).waitFor();
@@ -855,7 +866,7 @@ try{
     progress('protected-rotation-confirmed');
 
     const final=dialog.getByRole('region',{name:membershipCopy.apply,exact:true});
-    await waitForStep(ack(final,membershipCopy.finalAck));
+    await waitForStep(enabledAck(final,membershipCopy.finalAck));
     assert(await action(final,membershipCopy.apply).isDisabled());
     assert((await peerDirectory()).ok(),'Preparing packages must preserve the participant’s access');
     report.protectedMembership.accessRetainedUntilFinal=true;save();
