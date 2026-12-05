@@ -763,7 +763,16 @@ try{
      await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
      await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:60000});
     };
+    const readLibrary=async()=>{
+     if(!await library.isVisible())await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+     await library.getByRole('button').filter({has:page.getByText(template.title,{exact:true})}).click();
+     await library.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
+    };
     await withRateRetry('reopen protected template project',reopenProject);
+    await withRateRetry('owner reads initial protected publication',readLibrary);
+    await library.getByRole('button',{name:'Закрыть',exact:true}).click();
+    await library.waitFor({state:'hidden'});
+    report.protectedMembership.ownerReadBeforeRevocation=true;save();
     await page.getByRole('button',{name:'Команда и приглашения',exact:true}).click();
     const access=page.locator('.shared-team-permissions').locator(`[data-project-access-user-id="${member.uid}"]`);
     const dialog=page.locator('.private-membership-dialog');
@@ -843,9 +852,7 @@ try{
 
     await withRateRetry('verify the published template after cold entry',async()=>{
      await reopenProject();
-     await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
-     await library.getByRole('button').filter({has:page.getByText(template.title,{exact:true})}).click();
-     await library.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
+     await readLibrary();
     });
     report.protectedMembership.coldTemplateRead=true;save();
    }finally{await peerContext.close();}
