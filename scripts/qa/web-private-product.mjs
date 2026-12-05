@@ -807,15 +807,34 @@ try{
     const ack=(root,name=membershipCopy.ack)=>root.getByRole('checkbox',{name,exact:true});
     await waitForStep(ack(dialog,membershipCopy.planAck));
     await ack(dialog,membershipCopy.planAck).check();
-    await action(dialog,membershipCopy.confirm).click();
-    progress('membership-plan-confirmed');
 
     const templates=dialog.getByRole('region',{name:'Шаблоны',exact:true});
     const ordinaryReview=dialog.locator(':scope > section').filter({has:page.getByRole('heading',{name:membershipCopy.owners,exact:true})});
-    await Promise.race([
-     waitForStep(templates.getByText(template.id,{exact:true})),
-     ordinaryReview.waitFor({timeout:1200000}).then(()=>{throw new Error('Cross-project template revocation opened an ordinary membership review');}),
-    ]);
+    const signedPlanPages=[];
+    const observePlanPage=response=>{
+     if(new URL(response.url()).pathname!=='/api/e2ee/v1/membership-atomic-page')return;
+     const request=response.request(), packet=request.postDataJSON();
+     if(packet?.phase!=='plan')return;
+     signedPlanPages.push({index:packet.index,status:response.status(),at:Date.now(),
+      sha256:createHash('sha256').update(request.postDataBuffer()).digest('hex')});
+    };
+    page.on('response',observePlanPage);
+    try {
+     await withRateRetry('open the same protected membership plan',async()=>{
+      assert(await ack(dialog,membershipCopy.planAck).isChecked());
+      await action(dialog,membershipCopy.confirm).or(action(dialog,membershipCopy.prepare)).click();
+      progress('membership-plan-confirmed');
+      await Promise.race([
+       waitForStep(templates.getByText(template.id,{exact:true})),
+       ordinaryReview.waitFor({timeout:1200000}).then(()=>{throw new Error('Cross-project template revocation opened an ordinary membership review');}),
+      ]);
+     });
+    } finally { page.off('response',observePlanPage); }
+    for(const denied of signedPlanPages.filter(row=>row.status===429)){
+     assert(signedPlanPages.some(row=>row.index===denied.index&&row.at>=denied.at&&row.sha256===denied.sha256&&row.status===200),
+      'The refused plan page must be accepted later with identical signed bytes');
+    }
+    report.protectedMembership.signedPlanPages=signedPlanPages;save();
     progress('protected-template-review-open');
     await ack(templates).check();
     await action(templates,membershipCopy.prepare).click();
