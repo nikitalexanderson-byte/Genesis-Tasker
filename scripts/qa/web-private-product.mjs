@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {openBackup} from '../../app/backup-format.ts';
 import {checkPrivateDeviceAccess} from './web-private-device-access.mjs';
-import {enrollProtectedTemplatePeer} from './web-protected-template-peer.mjs';
+import {templateCutoverPeer} from './web-protected-template-peer.mjs';
 import {seedSharedRecords,readSharedRecords,seedProjectImportHistory,readProjectImportHistory,readProjectActivity} from './web-private-shared-records.mjs';
 
 const baseURL=process.env.GENESIS_QA_WEB_ORIGIN;
@@ -43,7 +43,7 @@ const sharedCopy=JSON.parse(readFileSync('contracts/e2ee/shared-security-copy-v1
 const sharedMigration=JSON.parse(readFileSync('contracts/e2ee/shared-migration-copy-v1.json','utf8')).ru;
 const canary='PRIVATE-PRODUCT-'+crypto.randomUUID();
 const cacheCanary='PRIVATE-CACHE-'+crypto.randomUUID();
-let sharedFixture,activeCheck='';
+let sharedFixture,protectedPeer,activeCheck='';
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
@@ -638,9 +638,31 @@ try{
      dialog=await reconfirm(dialog,kind,resource);
     }else await identityConfirmation(true);
     await debug.send('Debugger.setPauseOnExceptions',{state:diagnostics?'all':'none'});
-    await withRateRetry(kind+' transfer',async()=>{
+    const stagedLibrary=protectedMembershipJourney&&resource.id===sharedFixture.template.libraryProjectId;
+    const bootstrapRoute='**/api/e2ee/v1/bootstrap';
+    const libraryScopeId='project:'+resource.id;
+    let fixtureFailure;
+    const prepareRecipients=async route=>{
+     const command=route.request().postDataJSON().command;
+     if(command.scopeId!==libraryScopeId||protectedPeer)return route.continue();
+     const response=await route.fetch();
+     if(!response.ok())return route.fulfill({response});
+     try{
+      const peerContext=await browser.newContext({baseURL});
+      const peer=await templateCutoverPeer({context:peerContext,baseURL,peerId:sharedFixture.member.uid,ownerId:fixtureOwnerId,kit,secret});
+      await peer.enroll('project:'+sharedFixture.project.id,'active');
+      await peer.enroll(libraryScopeId,'preparing');
+      protectedPeer={peer,context:peerContext};
+      report.protectedEnrollment='Existing synthetic member enrolled through signed recovery approval before library cutover';
+      save();
+      await route.fulfill({response});
+     }catch(error){fixtureFailure=error;await route.abort();}
+    };
+    if(stagedLibrary)await page.route(bootstrapRoute,prepareRecipients);
+    try{await withRateRetry(kind+' transfer',async()=>{
      for(let reauth=0;reauth<2;reauth++){
       const outcome=await continueMigration(dialog,migration.resume,kind);
+      if(fixtureFailure)throw fixtureFailure;
       if(outcome==='active')return;
       const alert=dialog.getByRole('alert');
       if(await alert.filter({hasText:migration.reauthRequired}).isVisible()){
@@ -651,7 +673,8 @@ try{
       throw new Error(kind+' migration refused: '+report.caughtCodes.join(', ')+'; '+await alert.innerText());
      }
      throw new Error('Owned provider reconfirmation did not admit the transfer');
-    },async()=>{await restoreOnlineAccount();dialog=await openTransfer(kind,resource);});
+    },async()=>{await restoreOnlineAccount();dialog=await openTransfer(kind,resource);});}
+    finally{if(stagedLibrary)await page.unroute(bootstrapRoute,prepareRecipients);}
     await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
     const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.some(scope=>scope.kind===kind&&scope.resourceId===resource.id&&scope.state==='active'));
     report.transferredScopes.push({kind,state:'active'});save();
@@ -696,26 +719,19 @@ try{
    assert.equal(legacy.status(),409);
    assert.equal((await legacy.json()).error,'E2EE_UPGRADE_REQUIRED');
 
-   // Each browser keeps its own foreground page and normal vault lifecycle.
-   const peerBrowser=await chromium.launch({headless:true});
+   assert(protectedPeer,'The existing participant must be enrolled before the template is activated');
+   const {peer,context:peerContext}=protectedPeer;
    try{
-    const peer=await peerBrowser.newContext({baseURL,locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true});
-    await peer.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
-    const login=await peer.request.get('/api/qa/login?tier=premium4life');assert(login.ok());
-    const session=await (await peer.request.get('/api/session')).json();
-    assert.equal(session.user.uid,member.uid);
-    const peerPage=await peer.newPage();
     const progress=step=>{(report.protectedEnrollmentSteps??=[]).push(step);save();};
-    const guestDeviceId=await enrollProtectedTemplatePeer({ownerPage:page,peerPage,
-     projectIds:[project.id,template.libraryProjectId],peerId:member.uid,progress});
-    const peerDirectory=(target=scopeId)=>peer.request.post('/api/e2ee/v1/directory',{
-     headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{scopeId:target},
-    });
+    const guestDeviceId=peer.deviceId;
+    const peerDirectory=(target=scopeId)=>peer.directory(target);
     assert((await peerDirectory()).ok(),'Enrolled participant must have current directory access');
     const libraryScopeId='project:'+template.libraryProjectId;
     assert((await peerDirectory(libraryScopeId)).ok(),'The same participant must also have library access');
-    await peerPage.close();
-    report.protectedMembership={verifiedPeerDevice:true,verifiedSourceAndLibrary:true};save();
+    const allowedTemplate=await peer.templateSources(libraryScopeId,template.id);
+    assert(allowedTemplate.ok(),'Enrolled participant must have source access before revocation');
+    assert((await allowedTemplate.json()).templateSources.sourceProjectIds.includes(project.id));
+    report.protectedMembership={verifiedPeerDevice:true,verifiedSourceAndLibrary:true,preRevocationTemplateStatus:allowedTemplate.status()};save();
 
     const reopenProject=async()=>{
      await page.goto(projectUrl);await page.reload();
@@ -787,6 +803,10 @@ try{
     const refused=await peerDirectory();
     assert([403,404].includes(refused.status()),`Revoked directory access returned ${refused.status()}`);
     report.protectedMembership.revokedStatus=refused.status();save();
+    assert((await peerDirectory(libraryScopeId)).ok(),'The participant keeps its unchanged library membership');
+    const refusedTemplate=await peer.templateSources(libraryScopeId,template.id);
+    assert([403,404].includes(refusedTemplate.status()),`Revoked template source access returned ${refusedTemplate.status()}`);
+    report.protectedMembership.revokedTemplateStatus=refusedTemplate.status();save();
 
     await withRateRetry('verify the published template after cold entry',async()=>{
      await reopenProject();
@@ -795,7 +815,7 @@ try{
      await library.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
     });
     report.protectedMembership.coldTemplateRead=true;save();
-   }finally{await peerBrowser.close();}
+   }finally{await peerContext.close();}
   });
   if(membershipJourney)await check('normal team role change requires explicit full owner review and survives cold readback',async()=>{
    // Phase logpoints and visible refusal surfaces observe this journey without
