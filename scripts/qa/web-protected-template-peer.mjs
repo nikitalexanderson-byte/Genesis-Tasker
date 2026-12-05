@@ -11,11 +11,15 @@ import {forwardRoot,generateDeviceKeys,publicDeviceKeys,recoverAuthority} from '
 export async function templateCutoverPeer({context,baseURL,peerId,ownerId,kit,secret}){
  assert.equal(process.env.GENESIS_QA_PHASE,'isolated');
  assert.match(baseURL,/^http:\/\/127\.0\.0\.1:\d+$/);
- const response=await context.request.get('/api/qa/login?tier=premium4life');
- assert(response.ok()&&(await response.json()).synthetic===true);
- const session=await (await context.request.get('/api/session')).json();
- assert.equal(session.user.uid,peerId);
- const headers={Origin:baseURL,'X-CSRF-Token':session.csrf};
+ const headers={Origin:baseURL};
+ const reauthenticate=async()=>{
+  const response=await context.request.get('/api/qa/login?tier=premium4life');
+  assert(response.ok()&&(await response.json()).synthetic===true);
+  const session=await (await context.request.get('/api/session')).json();
+  assert.equal(session.user.uid,peerId);
+  headers['X-CSRF-Token']=session.csrf;
+ };
+ await reauthenticate();
  const post=(path,data)=>context.request.post('/api/e2ee/v1/'+path,{headers,data});
  const recovery=decodeE2eeBytes(secret,32),deviceId=crypto.randomUUID(),device=await generateDeviceKeys();
  let authority;
@@ -31,7 +35,7 @@ export async function templateCutoverPeer({context,baseURL,peerId,ownerId,kit,se
   deviceId:signerId,action,expectedRevision:frame.checkpoint.revision,checkpointHash:frame.checkpoint.hash,
   securityEpoch:frame.securityEpoch,operationId:crypto.randomUUID(),payload},key);
  return{
-  deviceId,directory,
+  deviceId,directory,reauthenticate,
   async enroll(scopeId,expectedState){
    const frame=await open(scopeId);
    assert.equal(frame.state,expectedState);

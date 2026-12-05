@@ -921,6 +921,10 @@ try{
      ]);
     });
     save();
+    const previousSession=await peerDirectory();
+    report.protectedMembership.previousSessionStatus=previousSession.status();save();
+    assert([401,403,404].includes(previousSession.status()),'The previous participant session must lose access');
+    await peer.reauthenticate();
     const refused=await peerDirectory();
     assert([403,404].includes(refused.status()),`Revoked directory access returned ${refused.status()}`);
     report.protectedMembership.revokedStatus=refused.status();save();
