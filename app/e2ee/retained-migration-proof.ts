@@ -49,7 +49,10 @@ export async function authenticateRetainedMigrationControls(state:MigrationState
     ||envelope.context.ownerId!==frame.ownerId||envelope.context.scopeId!==frame.scopeId||envelope.context.deviceId!==deviceId
     ||envelope.context.domain!==item.domain||envelope.context.objectId!==item.objectId||await envelopePayloadHash(envelope)!==item.hash)invalid();current();
   }else if(command.action==='migration-verify'||command.action==='migration-commit'){
-   exactKeys(payload,['migrationId','fence','manifestHash','objectCount','verifiedCheckpoint',...(command.action==='migration-commit'?['generation']:[])]);
+   const reviewed=command.action==='migration-commit'&&Object.hasOwn(payload,'reviewedSourceHash');
+   exactKeys(payload,['migrationId','fence','manifestHash','objectCount','verifiedCheckpoint',
+    ...(command.action==='migration-commit'?['generation']:[]),...(reviewed?['reviewedSourceHash']:[])]);
+   if(reviewed&&(state.protocol!==5||frame.kind!=='project'||payload.reviewedSourceHash!==state.sourceHash))invalid();
    if(!state.lease||payload.fence!==state.lease.fence||payload.manifestHash!==state.manifestHash||payload.objectCount!==state.plan.length
     ||!state.verifiedCheckpoint||payload.verifiedCheckpoint!==state.verifiedCheckpoint||command.action==='migration-commit'&&payload.generation!==state.lease.generation)invalid();
   }else invalid();

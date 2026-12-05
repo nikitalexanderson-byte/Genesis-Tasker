@@ -44,7 +44,7 @@ class E2eeMigrationTest {
         val resumeBefore: Boolean = false, val resumeAfter: Boolean = false, val registry: String? = null,
         val missing: String? = null, val incomplete: Boolean = false, val truncated: Boolean = false,
         val badRecovery: Boolean = false, val poisonedCheckpoint: Boolean = false,val localOnly:Boolean=false,val withLocal:Boolean=false,
-        val localBytes:ByteArray?=null) { var changedSource = false }
+        val localBytes:ByteArray?=null, val requireTemplateReview:Boolean=false) { var changedSource = false }
     private fun staged(f:Fixture,producer:(suspend (String,OutputStream)->Unit)?=null)=E2eeStagedMigrationCapture(E2eeSourceStage.Target("owner",f.scope,f.kind),f.sources.requiredCoverage){id,out->
         if(producer!=null)producer(id,out)else{yield();out.write("STAGED ORIGINAL $id".toByteArray());yield()}
     }
@@ -358,6 +358,7 @@ class E2eeMigrationTest {
                     state = "verified"; JSONObject().put("state",state).put("manifestHash",payload.get("manifestHash"))
                 }
                 "migration-commit" -> {
+                    check(!options.requireTemplateReview) { "E2EE_TEMPLATE_REKEY_REQUIRED" }
                     assertEquals("verified",state); state = "active"; events.put(packet); verifyDirectory()
                     val checkpoint = E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest("${command.getString("checkpointHash")}\u0000$identity".toByteArray()))
                     JSONObject().put("state",state).put("directoryRevision",command.getLong("expectedRevision")+1)
@@ -488,6 +489,21 @@ class E2eeMigrationTest {
         assertNotEquals(first,f.make().status()!!.migrationId); assertEquals(1,f.make().status()!!.ancestors.size)
         options.changedSource = false; assertEquals("active",f.make().run()); assertEquals(2L,f.generation); assertEquals(count+4,f.objects.size)
         assertEquals(listOf("LOCAL DRAFT + OUTBOX + TOMBSTONES"),f.previousSnapshots)
+    }
+    @Test fun refusedTemplateCutoverCanBeCancelledAndItsRequestIsRetained() = runBlocking {
+        val f=Fixture(Options(registry="project",requireTemplateReview=true))
+        f.make().prepare()
+        reject("E2EE_TEMPLATE_REKEY_REQUIRED") { f.make().run() }
+        val before=requireNotNull(f.make().status())
+        val retained=f.storage.rows.keys.toSet()
+        f.make().cancel()
+        val after=requireNotNull(f.make().status())
+        assertEquals("cancelled",after.phase)
+        assertEquals(before.migrationId,after.migrationId)
+        assertTrue(f.journal().isNull("pending"))
+        assertEquals("legacy",f.state)
+        assertTrue(f.storage.rows.keys.containsAll(retained))
+        assertTrue(f.storage.rows.keys.any{it.contains(":cancel:")})
     }
     @Test fun fullStorageMissingKeysIncompleteDataAndBadRecoveryPreserveLegacyData() = runBlocking {
         val full = Fixture(); full.storage.full = true; reject("SYNTHETIC_DISK_FULL") { full.make().prepare() }; assertEquals(0,full.calls)

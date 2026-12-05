@@ -17,6 +17,7 @@ import {authenticateRemoteOriginalRegistration,describeRemoteOriginal,listRemote
 import {withOwnedMigrationPlanning,type MigrationPlanningSession} from './migration-session.ts';
 import {UnlockedWebDevice} from './device-vault.ts';
 import {requiredPrivatePaths} from './private-paths.ts';
+import {TEMPLATE_MIGRATION_PUBLICATION_PREFIX} from './protected-template-migration.ts';
 import {openMigrationOwnershipCatalogue} from './migration-ownership-catalogue.ts';
 import {openRetainedSourceHistory,sameRetainedSources,type RetainedSourceScope} from './retained-source-history.ts';
 import {measureE2eeDeviceStorage} from './storage-admission.ts';
@@ -928,8 +929,12 @@ export class E2eeMigration {
     }
     if(state.phase==='verified') {
       if(!state.manifestHash||!state.verifiedCheckpoint)throw new Error('E2EE_MIGRATION_UNVERIFIED');
+      const reviewed=state.protocol===5&&this.#directory.kind==='project'&&
+        state.plan.some(item=>item.domain==='shared-project'&&item.objectId.startsWith(TEMPLATE_MIGRATION_PUBLICATION_PREFIX));
+      if(reviewed&&!state.sourceHash)throw new Error('E2EE_CORRUPT_MIGRATION');
       ({state,serial}=await this.#send(state,serial,await this.#packet(state,'migration-commit',{migrationId:state.migrationId,fence:this.#lease(state).fence,
-        manifestHash:state.manifestHash,verifiedCheckpoint:state.verifiedCheckpoint,generation:this.#lease(state).generation,objectCount:state.plan.length}),current));
+        manifestHash:state.manifestHash,verifiedCheckpoint:state.verifiedCheckpoint,generation:this.#lease(state).generation,objectCount:state.plan.length,
+        ...(reviewed?{reviewedSourceHash:state.sourceHash}:{})}),current));
     }
     return state.phase;
   }
@@ -1025,8 +1030,13 @@ export class E2eeMigration {
     if(state.resuming)try{({state,serial}=await this.#resume(state,serial,current));}catch(error){
       if(!(error instanceof Error)||error.message!=='E2EE_SOURCE_CHANGED')throw error;
     }
-    if(state.pending&&['migration-start','migration-commit'].includes(state.pending.command.action))try{({state,serial}=await this.#replay(state,serial,current));}catch(error){
-      if(!(error instanceof Error)||!['E2EE_SOURCE_CHANGED','E2EE_MIGRATION_FENCED'].includes(error.message))throw error;
+    const pendingAction=state.pending?.command.action;
+    if(pendingAction==='migration-start'||pendingAction==='migration-commit')try{({state,serial}=await this.#replay(state,serial,current));}catch(error){
+      current();
+      if(!(error instanceof Error))throw error;
+      const refusedTemplateCutover=pendingAction==='migration-commit'&&this.#directory.kind==='project'&&
+        state.phase==='verified'&&error.message==='E2EE_TEMPLATE_REKEY_REQUIRED';
+      if(!refusedTemplateCutover&&!['E2EE_SOURCE_CHANGED','E2EE_MIGRATION_FENCED'].includes(error.message))throw error;
     }
     if(state.phase==='active')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
     // Preserve the abandoned pending/renewal request before creating the cancel.

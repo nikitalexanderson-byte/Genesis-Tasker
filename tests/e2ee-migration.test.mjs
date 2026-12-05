@@ -73,6 +73,7 @@ async function fixture(options={}){
           objectId:envelope.context.objectId,revision:1,payloadHash:await envelopePayloadHash(envelope)})))));
         assert.equal(payload.objectCount,currentObjects().length);server.state='verified';result={state:'verified',manifestHash:payload.manifestHash};
       }else if(command.action==='migration-commit'){
+        if(options.requireTemplateReview)throw new Error('E2EE_TEMPLATE_REKEY_REQUIRED');
         assert.equal(server.state,'verified');server.state='active';
         events.push(packet);directory=await verifyDeviceDirectory('owner',scopeId,recovery.kit.authority,events);
         const hash=encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(`${command.checkpointHash}\0${await e2eeCommandHash(command)}`))));
@@ -778,6 +779,21 @@ test('changed source can cancel/restart without dropping the old snapshot or mix
 test('unsigned or inconsistent commit checkpoint cannot become a locally trusted active state',async()=>{
   const f=await fixture({poisonCheckpoint:true});await f.make().prepare();await assert.rejects(f.make().run(),/INVALID_RECEIPT/);
   const state=await f.make().status();assert.equal(state.phase,'verified');assert.equal(state.pending.command.action,'migration-commit');
+});
+test('a refused template cutover can be cancelled with its pending request retained for recovery',async()=>{
+  const f=await fixture({registryKind:'project',requireTemplateReview:true});
+  await f.make().prepare();
+  await assert.rejects(f.make().run(),/E2EE_TEMPLATE_REKEY_REQUIRED/);
+  const before=await f.make().status();
+  const retained=[...f.storage.rows.keys()];
+  await f.make().cancel();
+  const after=await f.make().status();
+  assert.equal(after.phase,'cancelled');
+  assert.equal(after.pending,null);
+  assert.equal(after.migrationId,before.migrationId);
+  assert.equal(f.server.state,'legacy');
+  assert.ok(retained.every(key=>f.storage.rows.has(key)));
+  assert.ok([...f.storage.rows.keys()].some(key=>key.includes(':cancel:')));
 });
 for(const position of ['crashBefore','crashAfter'])for(let index=0;index<7;index++)test(`${position} operation ${index}: restart retries durable journal without loss`,async()=>{
   const f=await fixture({[position]:index});await f.make().prepare();

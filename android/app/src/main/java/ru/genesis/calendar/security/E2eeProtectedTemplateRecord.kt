@@ -14,6 +14,7 @@ internal object E2eeProtectedTemplateRecord {
     private const val FORMAT = "genesis-protected-shared-template-v1"
     private const val REFERENCE = "genesis-protected-shared-template-ref-v1"
     private const val REKEYED_REFERENCE = "genesis-protected-shared-template-ref-v2"
+    const val MIGRATION_PUBLICATION_PREFIX = "protected-template:migration:"
 
     fun isReference(value:Any?):Boolean =
         value is JSONObject && value.opt("format") in setOf(REFERENCE, REKEYED_REFERENCE)
@@ -58,6 +59,7 @@ internal object E2eeProtectedTemplateRecord {
         device: E2eeScopeDevice,
         eventId: String? = null,
         requireCurrent: () -> Unit,
+        migration: E2eeMigrationSourceContext? = null,
     ): Sealed {
         requireCurrent()
         val recipients = recipients(lineage, library, sources)
@@ -91,7 +93,17 @@ internal object E2eeProtectedTemplateRecord {
                 .toString().toByteArray(Charsets.UTF_8)
             try {
                 requireCurrent()
-                return Sealed(fileReference("protected-template:" + UUID.randomUUID(),epoch,bytes), bytes)
+                val publicationId=if(migration==null) "protected-template:" + UUID.randomUUID() else {
+                    check(migration.scopeId==library.scopeId&&migration.ownerId==library.ownerId&&
+                        migration.generation==context.getLong("dataGeneration")&&epoch==1L){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+                    val slot=JSONObject().put("format","genesis-template-migration-publication-v1")
+                        .put("scopeId",migration.scopeId).put("migrationId",migration.migrationId)
+                        .put("generation",migration.generation).put("sourceHash",migration.sourceHash)
+                        .put("templateId",templateId).put("eventId",eventId?:JSONObject.NULL)
+                        .put("rosterHash",rosterFingerprint(templateId,library.scopeId,rosterDevices(recipients)))
+                    MIGRATION_PUBLICATION_PREFIX+E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(slot)))
+                }
+                return Sealed(fileReference(publicationId,epoch,bytes), bytes)
             } catch (error: Throwable) {
                 bytes.fill(0)
                 throw error

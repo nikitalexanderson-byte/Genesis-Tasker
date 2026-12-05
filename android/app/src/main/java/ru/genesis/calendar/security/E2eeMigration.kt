@@ -832,9 +832,14 @@ class E2eeMigration(
         }
         if (state.get("phase") == "verified") {
             check(!state.isNull("manifestHash") && !state.isNull("verifiedCheckpoint")) { "E2EE_MIGRATION_UNVERIFIED" }
-            send(loaded,packet(state,"migration-commit",JSONObject().put("migrationId",state.get("migrationId")).put("fence",lease(state).get("fence"))
+            val payload=JSONObject().put("migrationId",state.get("migrationId")).put("fence",lease(state).get("fence"))
                 .put("manifestHash",state.get("manifestHash")).put("verifiedCheckpoint",state.get("verifiedCheckpoint"))
-                .put("generation",lease(state).get("generation")).put("objectCount",plan.length())),current)
+                .put("generation",lease(state).get("generation")).put("objectCount",plan.length())
+            if(number(state,"protocol")==5L&&kind=="project"&&(0 until plan.length()).any { index ->
+                val item=plan.getJSONObject(index)
+                item.get("domain")=="shared-project"&&item.getString("objectId").startsWith(E2eeProtectedTemplateRecord.MIGRATION_PUBLICATION_PREFIX)
+            }) payload.put("reviewedSourceHash",state.getString("sourceHash"))
+            send(loaded,packet(state,"migration-commit",payload),current)
         }
         return state.getString("phase")
     }
@@ -918,8 +923,14 @@ class E2eeMigration(
         if (state.get("phase") == "cancelled") {check(state.isNull("pending")&&state.isNull("resuming")){"E2EE_MIGRATION_CANCELLATION_PENDING"};return}
         check(number(state,"protocol")!=4L){"E2EE_STREAMED_PLANNER_REQUIRED"}
         if (!state.isNull("resuming")) try { resume(loaded,current) } catch (error: Exception) { if (error.message != "E2EE_SOURCE_CHANGED") throw error }
-        if (nullable(state,"pending")?.getJSONObject("command")?.get("action") in setOf("migration-start","migration-commit")) try { replay(loaded,current) }
-        catch (error: Exception) { if (error.message !in setOf("E2EE_SOURCE_CHANGED","E2EE_MIGRATION_FENCED")) throw error }
+        val pendingAction=nullable(state,"pending")?.getJSONObject("command")?.get("action")
+        if (pendingAction in setOf("migration-start","migration-commit")) try { replay(loaded,current) }
+        catch (error: Exception) {
+            current()
+            val refusedTemplateCutover=pendingAction=="migration-commit"&&kind=="project"&&
+                state.get("phase")=="verified"&&error.message=="E2EE_TEMPLATE_REKEY_REQUIRED"
+            if (!refusedTemplateCutover&&error.message !in setOf("E2EE_SOURCE_CHANGED","E2EE_MIGRATION_FENCED")) throw error
+        }
         check(state.get("phase") != "active") { "E2EE_DOWNGRADE_FORBIDDEN" }
         val bytes = encoded(state)
         try { save(loaded,listOf(UnlockedE2eeVault.Write("local-snapshot","${state.getString("migrationId")}:cancel:${UUID.randomUUID()}",bytes,null)),current) }

@@ -96,10 +96,51 @@ $finish=['migrationId'=>$lease['migrationId'],'fence'=>$resume['fence'],
     'verifiedCheckpoint'=>storeB64(random_bytes(32))]+genesisE2eeManifest($db,genesisE2eeScope($owner,$scopeId));
 storeCheck($execute('migration-verify',$finish)['state']==='verified');
 storeReject(fn()=>$execute('migration-commit',$finish+['generation'=>$lease['generation']]),'E2EE_TEMPLATE_REKEY_REQUIRED');
+storeReject(fn()=>$execute('migration-commit',$finish+['generation'=>$lease['generation'],'reviewedSourceHash'=>$start['sourceHash']]),
+    'E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH');
+storeCheck(genesisE2eeScope($owner,$scopeId)['state']==='verified');
 storeCheck($execute('migration-cancel',['migrationId'=>$lease['migrationId'],'fence'=>$resume['fence']])['state']==='preparing');
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('get',$shadow),$session),'E2EE_MIGRATION_FENCED');
 $db->prepare('UPDATE shared_templates SET title=? WHERE id=?')->execute(['Synthetic title after cancellation',$template]);
 echo "PASS reviewed template source, signed staging lease, stale directory and device refusal, resume, cutover fence, cancellation.\n";
+
+// Keep the later independent membership fixture at its original generation.
+$secondStart=array_replace($start,['migrationId'=>'reviewed-template-publications','sourceHash'=>$readSource()]);
+genesisBeginWriteTransaction($db);
+try {
+    $transactionContext=storeB64(random_bytes(32));
+    $apply=fn(array $packet)=>genesisE2eeExecuteLocked($owner,$packet,$session,$transactionContext);
+    $staged=$apply(storeCommand('migration-start',$secondStart));
+    $current=genesisE2eeScope($owner,$libraryScope);
+    $reviewedLease=genesisE2eeMigrationLease($db,$libraryScope);
+    $roster=genesisE2eeTemplateRosterFingerprint($template,$libraryScope,[['deviceId'=>'device-a','userId'=>$owner,
+        'signingKey'=>$device['signingKey'],'receivingKey'=>$device['receivingKey']]]);
+    $ids=[];
+    foreach([null,'reviewed-template-audit'] as $eventId) {
+        $id=genesisE2eeTemplateMigrationObjectId($current,$reviewedLease,$template,$eventId,$roster);
+        $ids[]=$id;
+        $apply(storePut($id,0,$staged,'shared-project'));
+    }
+    storeCheck(count(array_unique($ids))===2);
+    $readback=['migrationId'=>$staged['migrationId'],'fence'=>$staged['fence'],'verifiedCheckpoint'=>storeB64(random_bytes(32))]
+        +genesisE2eeManifest($db,$current);
+    $apply(storeCommand('migration-verify',$readback));
+    $commit=$readback+['generation'=>$staged['generation'],'reviewedSourceHash'=>$secondStart['sourceHash']];
+    storeReject(fn()=>$apply(storeCommand('migration-commit',array_replace($commit,['reviewedSourceHash'=>$start['sourceHash']]))),
+        'E2EE_SOURCE_CHANGED');
+    $heads=genesisE2eeObjectHeads($db,$current);
+    storeReject(fn()=>genesisE2eeVerifyTemplateMigrationPublications($db,$current,$reviewedLease,$secondStart['sourceHash'],
+        [...$heads,['domain'=>'shared-project','objectId'=>'protected-template:unexpected','revision'=>1]]),
+        'E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH');
+    $packet=storeCommand('migration-commit',$commit);
+    $result=$apply($packet);
+    storeCheck($result['state']==='active' && $apply($packet)===$result);
+    storeCheck((int)$result['directoryRevision']===(int)$current['directory_revision']+1);
+    storeCheck(genesisE2eeScope($owner,$scopeId)['state']==='active');
+} finally {
+    $db->rollBack();
+}
+echo "PASS reviewed cutover binds the exact template and audit publications and replays one receipt.\n";
 
 // Model an active protected library to exercise membership after a future cutover.
 require_once dirname(__DIR__).'/src/e2ee-membership.php';

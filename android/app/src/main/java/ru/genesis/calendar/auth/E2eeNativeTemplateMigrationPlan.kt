@@ -153,7 +153,7 @@ internal class E2eeNativeTemplateMigrationPlan(
                     .put("keyId", UUID.randomUUID().toString()).put("deviceId", device.deviceId)
                     .put("operationId", UUID.randomUUID().toString()))
                 val sealed = E2eeProtectedTemplateRecord.seal(content, lineage, context, library, directories,
-                    device, eventId, requireCurrent)
+                    device, eventId, requireCurrent, migration)
                 files.add(E2eeMigrationContent("shared-project", sealed.reference.getString("objectId"), sealed.bytes))
                 totalBytes += sealed.bytes.size
                 check(files.size <= 10000 && totalBytes <= E2eeMigrationSources.BYTE_BUDGET) { "E2EE_SOURCE_TOO_LARGE" }

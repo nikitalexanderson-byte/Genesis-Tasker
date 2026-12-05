@@ -1,13 +1,15 @@
-import { decodeE2eeBytes, E2EE_SUITE, type E2eeContext } from './envelope.ts';
+import { canonicalE2eeValue } from './commands.ts';
+import { decodeE2eeBytes, encodeE2eeBytes, E2EE_SUITE, type E2eeContext } from './envelope.ts';
 import type { VerifiedDirectory } from './directory.ts';
 import type { MigrationContent, MigrationSourceContext } from './migration.ts';
 import { parseLegacyMigrationJson } from './legacy-json.ts';
 import { encodeProtectedTemplatePayload, protectedTemplateLineage, protectedTemplateObjectId, sealProtectedTemplateAudit,
-  sealProtectedTemplateRecord, validateProtectedTemplateContent,
+  sealProtectedTemplateRecord, validateProtectedTemplateContent, protectedTemplateRosterFingerprint,
   type ProtectedTemplateLineage } from './protected-template-record.ts';
 import { validateSharedTemplateManifest } from './shared-domain-values.ts';
 
 type Row = Record<string, unknown>;
+export const TEMPLATE_MIGRATION_PUBLICATION_PREFIX='protected-template:migration:';
 type Binding = {
   library: VerifiedDirectory;
   deviceId: string;
@@ -106,8 +108,16 @@ function migrationSealInput(input:LegacyTemplateSource,eventId?:string){
   return{lineage,context,libraryDirectory:library,sourceDirectories,signingKey,requireCurrent};
 }
 
-async function prepareMigrationPayload(protectedRecord:Awaited<ReturnType<typeof sealProtectedTemplateRecord>>,requireCurrent:()=>void){
-  const { reference, bytes } = await encodeProtectedTemplatePayload(protectedRecord, 'protected-template:' + crypto.randomUUID());
+async function prepareMigrationPayload(protectedRecord:Awaited<ReturnType<typeof sealProtectedTemplateRecord>>,
+  {migration,lineage,binding,sourceDirectories}:LegacyTemplateSource,eventId:string|null){
+  const {requireCurrent,library}=binding;
+  const rosterHash=await protectedTemplateRosterFingerprint(lineage.templateId,library,sourceDirectories);
+  const slot=canonicalE2eeValue({format:'genesis-template-migration-publication-v1',scopeId:migration.scopeId,
+    migrationId:migration.migrationId,generation:migration.generation,sourceHash:migration.sourceHash,
+    templateId:lineage.templateId,eventId,rosterHash});
+  const objectId=TEMPLATE_MIGRATION_PUBLICATION_PREFIX+encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',slot)));
+  requireCurrent();
+  const { reference, bytes } = await encodeProtectedTemplatePayload(protectedRecord,objectId);
   try {
     requireCurrent();
     const payload:MigrationContent&{filename:string;mediaType:string}={
@@ -131,7 +141,7 @@ export async function protectLegacyTemplateRow(input:LegacyTemplateSource) {
   const content=validateProtectedTemplateContent({title:row.title,manifest,notices});
   if(row.kind!==manifest.kind||row.project_count!==manifest.projects.length||row.task_count!==manifest.tasks.length)
     throw new Error('E2EE_PROTECTED_TEMPLATE_INVALID');
-  const {reference,payload}=await prepareMigrationPayload(await sealProtectedTemplateRecord({...seal,content}),seal.requireCurrent);
+  const {reference,payload}=await prepareMigrationPayload(await sealProtectedTemplateRecord({...seal,content}),input,null);
   return{row:{...row,title:'',manifest_json:JSON.stringify(reference),source_notices_json:'[]'},payload};
 }
 
@@ -141,6 +151,6 @@ export async function protectLegacyTemplateAudit(input:LegacyTemplateSource) {
      typeof row.action!=='string'||!row.action.startsWith('template.'))throw new Error('E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH');
   const seal=migrationSealInput(input,eventId);
   const details=parseLegacyMigrationJson(row.details_json,'E2EE_PROTECTED_TEMPLATE_INVALID');
-  const {reference,payload}=await prepareMigrationPayload(await sealProtectedTemplateAudit({...seal,eventId,details}),seal.requireCurrent);
+  const {reference,payload}=await prepareMigrationPayload(await sealProtectedTemplateAudit({...seal,eventId,details}),input,eventId);
   return{row:{...row,details_json:JSON.stringify(reference)},payload};
 }

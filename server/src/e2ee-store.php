@@ -566,11 +566,19 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         $db->prepare("UPDATE e2ee_scopes SET state='verified' WHERE scope_id=?")->execute([$scope['scope_id']]);
         $result=['state'=>'verified','manifestHash'=>$p['manifestHash']];
     } elseif ($c['action']==='migration-commit') {
-        genesisE2eeExactFields($p,['migrationId','fence','manifestHash','verifiedCheckpoint','generation','objectCount']);
-        if($lease['review_hash']!==null)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
+        $reviewed=array_key_exists('reviewedSourceHash',$p);
+        $fields=['migrationId','fence','manifestHash','verifiedCheckpoint','generation','objectCount'];
+        genesisE2eeExactFields($p,$reviewed?[...$fields,'reviewedSourceHash']:$fields);
+        if($lease['review_hash']!==null && !$reviewed)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
+        if($lease['review_hash']===null && $reviewed)throw new DomainException('E2EE_CONTEXT_MISMATCH');
         $heads=genesisE2eeObjectHeads($db,$scope);genesisE2eeInteger($p['objectCount']);
         if ($scope['state']!=='verified' || $p['manifestHash']!==$lease['manifest_hash'] || $p['verifiedCheckpoint']!==$lease['verified_checkpoint']
-            || $p['objectCount']!==count($heads) || $p['generation']!==(int)$scope['generation'] || !hash_equals($lease['source_hash'],genesisE2eeSourceHash($db,$scope))) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
+            || $p['objectCount']!==count($heads) || $p['generation']!==(int)$scope['generation']) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
+        if ($reviewed) {
+            $manifestHash=rtrim(strtr(base64_encode(hash('sha256',genesisE2eeCanonical($heads),true)),'+/','-_'),'=');
+            if (!hash_equals($manifestHash,$p['manifestHash'])) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
+            genesisE2eeVerifyTemplateMigrationPublications($db,$scope,$lease,$p['reviewedSourceHash'],$heads);
+        } elseif (!hash_equals($lease['source_hash'],genesisE2eeSourceHash($db,$scope))) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
         $db->prepare('INSERT INTO e2ee_retired_manifests VALUES(?,0,?,?,?)')->execute([$scope['scope_id'],$scope['generation'],$p['manifestHash'],genesisE2eeJson($heads)]);
         $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$scope['scope_id']]);
         genesisE2eeCheckpointEvent($db,$scope,$packet);

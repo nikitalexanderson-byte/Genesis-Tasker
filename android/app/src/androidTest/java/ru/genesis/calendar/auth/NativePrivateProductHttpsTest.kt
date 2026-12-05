@@ -207,6 +207,7 @@ class NativePrivateProductHttpsTest {
             val owner = signInFixtureAccount()
             val canary="NATIVE PRIVATE ${UUID.randomUUID()}"
             val verifySharedRecords = args.getString("genesisVerifyRetainedSharedRecords") == "true"
+            val verifyProtectedTemplate = args.getString("genesisVerifyProtectedTemplate") == "true"
             val fixtureFile = if (verifySharedRecords) ByteArray(1300 * 1024) { (32 + it % 90).toByte() } else null
             val fixtureImage = if (verifySharedRecords) Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6lWQAAAAASUVORK5CYII="
@@ -224,13 +225,30 @@ class NativePrivateProductHttpsTest {
             }
             val sharedTask = request("/api/shared/projects/${project.getString("id")}/tasks", "POST", taskInput,
                 expected = 201).getJSONObject("task")
+            val spaceId=space.getString("id")
+            val projectId=project.getString("id")
+            val templateTitle="TEMPLATE $canary"
+            val library=if(verifyProtectedTemplate)request("/api/shared/spaces/$spaceId/projects","POST",
+                JSONObject().put("title","LIBRARY $canary").put("layout","board"),expected=201).getJSONObject("project")else null
+            val templateId=library?.let { libraryProject ->
+                val capture=JSONObject().put("calendarMode","profane").put("anchorDate","2026-01-15")
+                    .put("calendarContext",JSONObject().put("version",2).put("timeZone","Europe/Moscow").put("gregorianYearStart","january"))
+                val created=request("/api/shared/spaces/$spaceId/templates","POST",JSONObject()
+                    .put("operationId",UUID.randomUUID().toString()).put("title",templateTitle)
+                    .put("projectId",libraryProject.getString("id")).put("sourceProjectId",projectId)
+                    .put("sourceTaskId",sharedTask.getString("id")).put("capture",capture),expected=201)
+                created.getString("id").also { id ->
+                    val original=request("/api/shared/templates/$id?language=en").getJSONObject("template")
+                    assertEquals(libraryProject.getString("id"),original.getString("projectId"))
+                    assertEquals(templateTitle,original.getString("title"))
+                    assertEquals(sharedTask.getString("title"),original.getJSONObject("manifest").getJSONArray("tasks").getJSONObject(0).getString("title"))
+                }
+            }
             val fixtureMaps = if (verifySharedRecords) seedSharedMaps(space.getString("id"), project.getString("id"), canary)
                 else emptyList()
             val auth=AuthController.get(app);controller=auth;auth.onTrialForeground();auth.checkSession()
             withTimeout(120000){auth.state.first{it.user?.uid==owner&&it.ready&&!it.busy&&!it.requiresSignIn}}
             val accountScope=CloudAccountSnapshot.scopeFor(owner);assertEquals(accountScope,app.workspaceScope)
-            val projectId = project.getString("id")
-            val spaceId = space.getString("id")
             val savedDrafts = if (args.getString("genesisVerifySharedDraftArchive") == "true") {
                 val workflow = WorkflowLifecycle.newEdit(auth.sharedWorkflow(projectId))
                 workflow.getJSONObject("draft").getJSONArray("statuses").getJSONObject(0).put("wipLimit", 7)
@@ -392,7 +410,12 @@ class NativePrivateProductHttpsTest {
             assertEquals(retainedUiOriginal,uiPreferences.backupRaw().toString())
             withTimeout(120000){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
             if (args.getString("genesisPersonalTasksOnly") == "true") return@runBlocking
-            for((kind,resource)in listOf("project" to project,"space" to space)){
+            val sharedScopes=buildList {
+                add("project" to project)
+                if(library!=null)add("project" to library)
+                add("space" to space)
+            }
+            for((kind,resource)in sharedScopes){
                 // Only provider delivery is synthetic. Refresh its confirmation
                 // before each new scope; the real five-minute server guard,
                 // signed bootstrap, keys, source adapters and storage remain live.
@@ -403,18 +426,18 @@ class NativePrivateProductHttpsTest {
                 val bound={check(NativeMigrationUiState.state.value?.id==transfer.id){"E2EE_SOURCE_CAPTURE_CHANGED"};sharedOwnerGuard()}
                 val shared=auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound)
                 // The retained fixture also migrates and verifies each chunk of a 1.3 MiB attachment.
-                val sharedTimeout = if (verifySharedRecords) 45 * 60_000L else 20 * 60_000L
+                val sharedTimeout = if (verifySharedRecords || verifyProtectedTemplate) 45 * 60_000L else 20 * 60_000L
                 try{withTimeout(sharedTimeout){shared.run(material.secret,material.kit,::progress)}}
                 catch(error:AuthFailure){throw AssertionError("Shared controller HTTP refusal: kind=${error.kind}, status=${error.httpStatus}, retryAfterSeconds=${error.retryAfterSeconds}",error)}
                 finally{auth.closePrivateMigration(shared)}
                 auth.finishSharedPrivateMigration(target);NativeMigrationUiState.close(transfer.id)
             }
             val statusResponse=auth.privateMigrationStatus().getJSONArray("scopes")
-            assertEquals(3,(0 until statusResponse.length()).count{statusResponse.getJSONObject(it).getString("state")=="active"})
+            assertEquals(1+sharedScopes.size,(0 until statusResponse.length()).count{statusResponse.getJSONObject(it).getString("state")=="active"})
             assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/shared/projects/${project.getString("id")}",expected=409).getString("error"))
             val opened=withContext(Dispatchers.IO){auth.sharedProject(project.getString("id"))}.getJSONArray("tasks")
             assertTrue((0 until opened.length()).any{opened.getJSONObject(it).getString("id")==sharedTask.getString("id")&&opened.getJSONObject(it).getString("title")==sharedTask.getString("title")})
-            if (savedDrafts.isNotEmpty() || verifySharedRecords) {
+            if (savedDrafts.isNotEmpty() || verifySharedRecords || verifyProtectedTemplate) {
                 auth.onTrialBackground()
                 assertFalse(NativePrivateProducts.isOpen(accountScope))
                 auth.onTrialForeground()
@@ -424,6 +447,18 @@ class NativePrivateProductHttpsTest {
                     assertTrue((0 until spaces.length()).any { spaces.getJSONObject(it).getString("id") == spaceId })
                     val snapshot = auth.sharedProject(projectId)
                     assertEquals(projectId, snapshot.getJSONObject("project").getString("id"))
+                    if(templateId!=null&&library!=null){
+                        assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/shared/templates/$templateId?language=en",expected=409).getString("error"))
+                        val template=auth.sharedTemplate(spaceId,templateId,"en",false)
+                        assertEquals(templateTitle,template.getString("title"))
+                        assertEquals(sharedTask.getString("title"),template.getJSONObject("manifest").getJSONArray("tasks").getJSONObject(0).getString("title"))
+                        val libraryId=library.getString("id")
+                        val events=NativePrivateProducts.sharedRequest(accountScope,"GET","/shared/projects/$libraryId/activity",null).getJSONArray("events")
+                        val created=(0 until events.length()).map(events::getJSONObject).single{event->
+                            event.getString("action")=="template.created"&&event.getString("objectId")==templateId
+                        }
+                        assertEquals(templateTitle,created.getJSONObject("details").getString("objectTitle"))
+                    }
                     if (savedDrafts.isNotEmpty()) {
                         val archive = E2eeContentArchive(NativePrivateProducts.account(accountScope, owner)).capture()
                         val recoveryKey = GenesisBackupContainer.newRecoveryKey()
