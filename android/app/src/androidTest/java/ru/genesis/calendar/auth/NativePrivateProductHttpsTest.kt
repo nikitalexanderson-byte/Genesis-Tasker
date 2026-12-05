@@ -208,6 +208,7 @@ class NativePrivateProductHttpsTest {
             val canary="NATIVE PRIVATE ${UUID.randomUUID()}"
             val verifySharedRecords = args.getString("genesisVerifyRetainedSharedRecords") == "true"
             val verifyProtectedTemplate = args.getString("genesisVerifyProtectedTemplate") == "true"
+            val verifyAutomation = args.getString("genesisVerifyRetainedAutomation") == "true"
             val fixtureFile = if (verifySharedRecords) ByteArray(1300 * 1024) { (32 + it % 90).toByte() } else null
             val fixtureImage = if (verifySharedRecords) Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6lWQAAAAASUVORK5CYII="
@@ -227,6 +228,7 @@ class NativePrivateProductHttpsTest {
                 expected = 201).getJSONObject("task")
             val spaceId=space.getString("id")
             val projectId=project.getString("id")
+            val automation = if (verifyAutomation) seedSharedAutomationRun(projectId, status.getString("id"), canary) else null
             val templateTitle="TEMPLATE $canary"
             val library=if(verifyProtectedTemplate)request("/api/shared/spaces/$spaceId/projects","POST",
                 JSONObject().put("title","LIBRARY $canary").put("layout","board"),expected=201).getJSONObject("project")else null
@@ -355,7 +357,7 @@ class NativePrivateProductHttpsTest {
                     val sharedOwnerGuard=auth.privateUiOwnerGuard(owner)
                     val bound={check(NativeMigrationUiState.state.value?.id==transfer.id){"E2EE_SOURCE_CAPTURE_CHANGED"};sharedOwnerGuard()}
                     val shared=auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound)
-                    val sharedTimeout = if (verifySharedRecords || verifyProtectedTemplate) 45 * 60_000L else 20 * 60_000L
+                    val sharedTimeout = if (verifySharedRecords || verifyProtectedTemplate || verifyAutomation) 45 * 60_000L else 20 * 60_000L
                     try{withTimeout(sharedTimeout){shared.run(material.secret,material.kit,::progress)}}
                     catch(error:AuthFailure){throw AssertionError("Shared controller HTTP refusal: kind=${error.kind}, status=${error.httpStatus}, retryAfterSeconds=${error.retryAfterSeconds}",error)}
                     finally{auth.closePrivateMigration(shared)}
@@ -450,7 +452,7 @@ class NativePrivateProductHttpsTest {
             assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/shared/projects/${project.getString("id")}",expected=409).getString("error"))
             val opened=withContext(Dispatchers.IO){auth.sharedProject(project.getString("id"))}.getJSONArray("tasks")
             assertTrue((0 until opened.length()).any{opened.getJSONObject(it).getString("id")==sharedTask.getString("id")&&opened.getJSONObject(it).getString("title")==sharedTask.getString("title")})
-            if (savedDrafts.isNotEmpty() || verifySharedRecords || verifyProtectedTemplate) {
+            if (savedDrafts.isNotEmpty() || verifySharedRecords || verifyProtectedTemplate || automation != null) {
                 auth.onTrialBackground()
                 assertFalse(NativePrivateProducts.isOpen(accountScope))
                 auth.onTrialForeground()
@@ -493,6 +495,9 @@ class NativePrivateProductHttpsTest {
                         verifySharedMaps(auth, accountScope, owner, spaceId, fixtureMaps)
                         val created = auth.createSharedTask(projectId, JSONObject().put("title", "NEW $canary").put("statusId", ""))
                         assertEquals("chaos-open:$projectId", created.getJSONObject("task").getString("statusId"))
+                    }
+                    if (automation != null) {
+                        verifySharedAutomationRun(auth, accountScope, projectId, automation, canary)
                     }
                 }
             }
@@ -924,6 +929,60 @@ class NativePrivateProductHttpsTest {
         } finally {
             resolver.delete(uri, null, null)
         }
+    }
+
+    private fun seedSharedAutomationRun(projectId: String, statusId: String, canary: String): Triple<String, String, String> {
+        val path = "/api/shared/projects/$projectId/automations"
+        val calendar = JSONObject().put("version", 2).put("timeZone", "UTC").put("gregorianYearStart", "march")
+        val definition = JSONObject().put("schemaVersion", 1).put("trigger", JSONObject().put("type", "created"))
+            .put("conditions", JSONArray()).put("actions", JSONArray().put(JSONObject().put("type", "priority").put("value", 2)))
+            .put("calendarMode", "profane").put("calendarContext", calendar)
+        val rule = request(path, "POST", JSONObject().put("title", "RULE $canary").put("enabled", true)
+            .put("operationId", UUID.randomUUID().toString()).put("definition", definition), expected = 201).getJSONObject("rule")
+        val task = request("/api/shared/projects/$projectId/tasks", "POST", JSONObject().put("title", "HISTORIC RUN TASK $canary")
+            .put("statusId", statusId).put("requestId", UUID.randomUUID().toString()), expected = 201).getJSONObject("task")
+        val ruleId = rule.getString("id")
+        val runs = request("$path/$ruleId/runs").getJSONArray("runs")
+        assertEquals(1, runs.length())
+        val run = runs.getJSONObject(0)
+        assertEquals(task.getString("id"), run.getString("taskId"))
+        assertEquals("pending", run.getString("state"))
+        assertTrue(rule.getBoolean("enabled"))
+        return Triple(ruleId, run.getString("id"), task.getString("id"))
+    }
+
+    private suspend fun verifySharedAutomationRun(
+        auth: AuthController,
+        accountScope: String,
+        projectId: String,
+        automation: Triple<String, String, String>,
+        canary: String,
+    ) {
+        val (ruleId, runId, historicalTaskId) = automation
+        suspend fun priority(taskId: String): Int =
+            NativePrivateProducts.sharedRequest(accountScope, "GET", "/shared/projects/$projectId/tasks/$taskId", null)
+                .getJSONObject("task").getInt("priority")
+
+        auth.flushSharedOfflineTasks()
+        val prior = auth.sharedAutomationRuns(projectId, ruleId, null).getJSONArray("runs")
+        assertEquals(1, prior.length())
+        val archived = prior.getJSONObject(0)
+        assertEquals(runId, archived.getString("id"))
+        assertEquals("pending", archived.getString("state"))
+        assertTrue(archived.getBoolean("historyOnly"))
+        assertEquals(0, priority(historicalTaskId))
+
+        val task = auth.createSharedTask(projectId, JSONObject().put("title", "NEW $canary").put("statusId", "")).getJSONObject("task")
+        val taskId = task.getString("id")
+        delay(31_000)
+        auth.flushSharedOfflineTasks()
+        assertEquals(2, priority(taskId))
+        val updated = auth.sharedAutomationRuns(projectId, ruleId, null).getJSONArray("runs")
+        assertEquals(2, updated.length())
+        val runs = (0 until updated.length()).map(updated::getJSONObject)
+        assertEquals("succeeded", runs.single { it.getString("taskId") == taskId }.getString("state"))
+        assertEquals("pending", runs.single { it.getString("id") == runId }.getString("state"))
+        assertEquals(0, priority(historicalTaskId))
     }
 
     private fun seedSharedMaps(spaceId: String, projectId: String, canary: String): List<Pair<MindmapDocument, MindmapDocument>> =
