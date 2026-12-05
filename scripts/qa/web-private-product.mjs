@@ -104,6 +104,30 @@ const withRateRetry=async(label,operation,beforeRetry)=>{
   }
  }
 };
+const proveSignedMembershipRetry=async(label,apply)=>{
+ const url=baseURL+'/api/e2ee/v1/membership-atomic-commit',commits=[];
+ const retryAfterSeconds=2,limitStart=report.rateLimits.length;
+ const rateLimitFirstCommit=async route=>{
+  const request=route.request(),body=request.postDataBuffer(),packet=request.postDataJSON();
+  assert.equal(request.method(),'POST');
+  assert.equal(packet?.authorization?.command?.action,'membership-atomic-commit');
+  assert(body?.length);
+  commits.push({at:Date.now(),sha256:createHash('sha256').update(body).digest('hex')});
+  if(commits.length===1){
+   await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':String(retryAfterSeconds)},
+    body:JSON.stringify({error:'API_RATE_LIMIT'})});
+  }else await route.continue();
+ };
+ await page.route(url,rateLimitFirstCommit);
+ try{await withRateRetry(label,apply);}
+ finally{await page.unroute(url,rateLimitFirstCommit);}
+ assert(commits.length>=2,'The client must submit again after the rate refusal');
+ assert(commits[1].at-commits[0].at>=retryAfterSeconds*1000,'Respect the received Retry-After');
+ assert.equal(new Set(commits.map(commit=>commit.sha256)).size,1,'Every POST must retain the exact signed bytes');
+ assert(report.rateLimits.slice(limitStart).some(rate=>rate.path===new URL(url).pathname&&rate.retryAfterSeconds===retryAfterSeconds));
+ assert.equal(report.transportCounts[new URL(url).pathname+':directory-or-status:200'],1);
+ return{firstResponse:'synthetic 429 before forwarding to PHP',retryAfterSeconds,commits,successfulServerResponses:1};
+};
 try{
  await login(context);page=await context.newPage();page.setDefaultTimeout(20000);
  const debug=await context.newCDPSession(page);await debug.send('Debugger.enable');
@@ -756,6 +780,8 @@ try{
     await allProjects.uncheck({timeout:1200000});
     const rule=access.locator(`[data-access-project-id="${project.id}"]`).getByRole('combobox',{name:'Правило доступа',exact:true});
     await rule.selectOption('none');
+    const libraryRule=access.locator(`[data-access-project-id="${template.libraryProjectId}"]`).getByRole('combobox',{name:'Правило доступа',exact:true});
+    await libraryRule.selectOption('member');
     await access.getByRole('button',{name:'Предпросмотр изменений',exact:true}).click();
     const applyAccess=access.getByRole('button',{name:'Применить доступ',exact:true});
     await waitForStep(applyAccess,access);
@@ -798,8 +824,15 @@ try{
     assert((await peerDirectory()).ok(),'Preparing packages must preserve the participant’s access');
     report.protectedMembership.accessRetainedUntilFinal=true;save();
     await ack(final,membershipCopy.finalAck).check();
-    await action(final,membershipCopy.apply).click();
-    await dialog.waitFor({state:'hidden',timeout:1200000});
+    report.protectedMembership.signedRetry=await proveSignedMembershipRetry('protected template membership commit',async()=>{
+     await action(final,membershipCopy.apply).click();
+     const alert=dialog.getByRole('alert').first();
+     await Promise.race([
+      dialog.waitFor({state:'hidden',timeout:1200000}),
+      alert.waitFor({timeout:1200000}).then(async()=>{throw new Error('Protected membership apply refused: '+await alert.innerText());}),
+     ]);
+    });
+    save();
     const refused=await peerDirectory();
     assert([403,404].includes(refused.status()),`Revoked directory access returned ${refused.status()}`);
     report.protectedMembership.revokedStatus=refused.status();save();
@@ -879,29 +912,7 @@ try{
     await waitForMembership(dialog,'applied',{state:'hidden'});
    };
    if(membershipRetryJourney){
-    const url=baseURL+'/api/e2ee/v1/membership-atomic-commit',commits=[];
-    const retryAfterSeconds=2;
-    const rateLimitFirstCommit=async route=>{
-     const request=route.request(),body=request.postDataBuffer(),packet=request.postDataJSON();
-     assert.equal(request.method(),'POST');
-     assert.equal(packet?.authorization?.command?.action,'membership-atomic-commit');
-     assert(body?.length);
-     commits.push({at:Date.now(),sha256:createHash('sha256').update(body).digest('hex')});
-     if(commits.length===1){
-      await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':String(retryAfterSeconds)},
-       body:JSON.stringify({error:'API_RATE_LIMIT'})});
-     }else await route.continue();
-    };
-    const limitStart=report.rateLimits.length;
-    await page.route(url,rateLimitFirstCommit);
-    try{await withRateRetry('signed membership commit',apply);}
-    finally{await page.unroute(url,rateLimitFirstCommit);}
-    assert(commits.length>=2,'The client must submit again after the rate refusal');
-    assert(commits[1].at-commits[0].at>=retryAfterSeconds*1000,'Respect the received Retry-After');
-    assert.equal(new Set(commits.map(commit=>commit.sha256)).size,1,'Every POST must retain the exact signed bytes');
-    assert(report.rateLimits.slice(limitStart).some(rate=>rate.path===new URL(url).pathname&&rate.retryAfterSeconds===retryAfterSeconds));
-    assert.equal(report.transportCounts[new URL(url).pathname+':directory-or-status:200'],1);
-    report.membershipCommitRetry={firstResponse:'synthetic 429 before forwarding to PHP',retryAfterSeconds,commits,successfulServerResponses:1};
+    report.membershipCommitRetry=await proveSignedMembershipRetry('signed membership commit',apply);
     save();
    }else await apply();
    await withRateRetry('cold membership readback',async()=>{
