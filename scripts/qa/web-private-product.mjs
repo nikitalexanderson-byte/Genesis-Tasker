@@ -260,15 +260,18 @@ try{
   sharedFixture={space,project,task,file,image,member,inbox};
   if(protectedTemplatesJourney){
    const title='PRIVATE TEMPLATE '+canary;
+   const libraryProjectId=protectedMembershipJourney?inbox.id:project.id;
+   if(protectedMembershipJourney)assert.notEqual(libraryProjectId,project.id,'Protected rotation requires a distinct source project');
    const template=await post(`shared/spaces/${space.id}/templates`,{
-    operationId:crypto.randomUUID(),title,projectId:project.id,sourceProjectId:project.id,sourceTaskId:task.id,
+    operationId:crypto.randomUUID(),title,projectId:libraryProjectId,sourceProjectId:project.id,sourceTaskId:task.id,
     capture:{calendarMode:'profane',calendarContext:{version:2,timeZone:'Europe/Moscow',gregorianYearStart:'january'},anchorDate:'2026-01-15'},
    });
    const original=await context.request.get(`/api/shared/templates/${template.id}?language=ru`);
    assert(original.ok(),'Legacy template capture must open before migration');
-   const {manifest}=(await original.json()).template;
+   const {manifest,projectId:storedLibraryId}=(await original.json()).template;
+   assert.equal(storedLibraryId,libraryProjectId);
    assert.deepEqual(manifest.tasks.map(row=>row.title),[task.title]);
-   sharedFixture.template={id:template.id,title};
+   sharedFixture.template={id:template.id,title,libraryProjectId};
   }
   if(activityJourney){
    const response=await context.request.get(`/api/shared/projects/${project.id}/activity?taskId=${task.id}`);
@@ -703,12 +706,16 @@ try{
     assert.equal(session.user.uid,member.uid);
     const peerPage=await peer.newPage();
     const progress=step=>{(report.protectedEnrollmentSteps??=[]).push(step);save();};
-    const guestDeviceId=await enrollProtectedTemplatePeer({ownerPage:page,peerPage,projectId:project.id,peerId:member.uid,progress});
-    const peerDirectory=()=>peer.request.post('/api/e2ee/v1/directory',{
-     headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{scopeId},
+    const guestDeviceId=await enrollProtectedTemplatePeer({ownerPage:page,peerPage,
+     projectIds:[project.id,template.libraryProjectId],peerId:member.uid,progress});
+    const peerDirectory=(target=scopeId)=>peer.request.post('/api/e2ee/v1/directory',{
+     headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{scopeId:target},
     });
     assert((await peerDirectory()).ok(),'Enrolled participant must have current directory access');
-    report.protectedMembership={verifiedPeerDevice:true};save();
+    const libraryScopeId='project:'+template.libraryProjectId;
+    assert((await peerDirectory(libraryScopeId)).ok(),'The same participant must also have library access');
+    await peerPage.close();
+    report.protectedMembership={verifiedPeerDevice:true,verifiedSourceAndLibrary:true};save();
 
     const reopenProject=async()=>{
      await page.goto(projectUrl);await page.reload();
@@ -742,9 +749,15 @@ try{
     await waitForStep(ack(dialog,membershipCopy.planAck));
     await ack(dialog,membershipCopy.planAck).check();
     await action(dialog,membershipCopy.confirm).click();
+    progress('membership-plan-confirmed');
 
     const templates=dialog.getByRole('region',{name:'Шаблоны',exact:true});
-    await waitForStep(templates.getByText(template.id,{exact:true}));
+    const ordinaryReview=dialog.locator(':scope > section').filter({has:page.getByRole('heading',{name:membershipCopy.owners,exact:true})});
+    await Promise.race([
+     waitForStep(templates.getByText(template.id,{exact:true})),
+     ordinaryReview.waitFor({timeout:1200000}).then(()=>{throw new Error('Cross-project template revocation opened an ordinary membership review');}),
+    ]);
+    progress('protected-template-review-open');
     await ack(templates).check();
     await action(templates,membershipCopy.prepare).click();
     const approval=templates.getByRole('region',{name:membershipCopy.owners,exact:true});
@@ -761,6 +774,7 @@ try{
     assert(await action(rotations,membershipCopy.prepare).isDisabled());
     await ack(rotations).check();
     await action(rotations,membershipCopy.prepare).click();
+    progress('protected-rotation-confirmed');
 
     const final=dialog.getByRole('region',{name:membershipCopy.apply,exact:true});
     await waitForStep(ack(final,membershipCopy.finalAck));

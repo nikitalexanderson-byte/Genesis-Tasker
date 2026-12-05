@@ -57,17 +57,28 @@ async function selectedFingerprint(page,scopeId){
 }
 
 // Separate authenticated browser and vault. Only sign-in delivery is synthetic.
-export async function enrollProtectedTemplatePeer({ownerPage,peerPage,projectId,peerId,progress}){
- const scopeId='project:'+projectId;
+export async function enrollProtectedTemplatePeer({ownerPage,peerPage,projectIds,peerId,progress}){
  await openIndependentVault(peerPage);
  const peerStatus=await (await peerPage.request.get('/api/e2ee/v1/status')).json();
  assert(peerStatus.scopes.some(row=>row.kind==='personal'&&row.state==='active'));
  progress('personal-vault-active');
 
+ let deviceId;
+ for(const projectId of projectIds){
+  const enrolled=await enrollProjectDevice({ownerPage,peerPage,projectId,peerId,progress});
+  if(deviceId===undefined)deviceId=enrolled;
+  else assert.equal(enrolled,deviceId,'Both template scopes must trust the same recipient device');
+ }
+ assert(deviceId,'At least one project must approve the synthetic participant');
+ return deviceId;
+}
+
+async function enrollProjectDevice({ownerPage,peerPage,projectId,peerId,progress}){
+ const scopeId='project:'+projectId;
  await ownerPage.bringToFront();
- await account(ownerPage);
+ if(!await ownerPage.locator('.private-shared-security').isVisible())await account(ownerPage);
  const owner=await selectedFingerprint(ownerPage,scopeId);
- progress('owner-fingerprint-read');
+ progress('owner-fingerprint-read:'+scopeId);
  await peerPage.bringToFront();
  if(!await peerPage.locator('.private-shared-security').isVisible())await account(peerPage);
  const peer=await selectedFingerprint(peerPage,scopeId);
@@ -76,7 +87,7 @@ export async function enrollProtectedTemplatePeer({ownerPage,peerPage,projectId,
  await box(peer.panel,shared.compare).fill(owner.fingerprint);
  await button(peer.panel,shared.accept).click();
  await peer.panel.getByRole('status').filter({hasText:shared.saved}).waitFor({timeout:readTimeout});
- progress('peer-fingerprint-pinned');
+ progress('peer-fingerprint-pinned:'+scopeId);
 
  const peerAccess=peer.panel.getByRole('heading',{name:device.title,exact:true}).locator('xpath=..');
  await button(peerAccess,shared.load).first().click();
@@ -103,6 +114,7 @@ export async function enrollProtectedTemplatePeer({ownerPage,peerPage,projectId,
  await box(peerAccess,device.approval).fill(approval);
  await button(peerAccess,device.submit).click();
  await peerAccess.getByRole('status').filter({hasText:device.saved}).waitFor({timeout:60000});
+ progress('peer-device-approved:'+scopeId);
  await ownerPage.bringToFront();
  return guestDeviceId;
 }
