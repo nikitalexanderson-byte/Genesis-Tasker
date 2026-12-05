@@ -259,18 +259,22 @@ function genesisE2eeProjectImportVisibleSql(): string
 
 function genesisE2eeHasCrossProjectTemplate(PDO $db, string $projectId): bool
 {
-    return genesisE2eeRow($db, '
+    $query = $db->prepare('
         SELECT 1
         FROM shared_templates t
         JOIN shared_template_sources s ON s.template_id = t.id
         WHERE t.project_id = ? AND s.project_id <> t.project_id
-        LIMIT 1', [$projectId]) !== false;
+        LIMIT 1');
+    $query->execute([$projectId]);
+    $found = $query->fetchColumn() !== false;
+    $query->closeCursor();
+    return $found;
 }
 
 /** Template events from other libraries and events without verifiable origins need independent review. */
 function genesisE2eeHasUnboundTemplateAudit(PDO $db, string $projectId): bool
 {
-    return genesisE2eeRow($db, <<<'SQL'
+    $query = $db->prepare(<<<'SQL'
         SELECT 1
         FROM shared_audit_events a
         LEFT JOIN shared_templates t ON t.id = a.object_id
@@ -279,7 +283,11 @@ function genesisE2eeHasUnboundTemplateAudit(PDO $db, string $projectId): bool
             ('system:event','system:publication','system:launch','system:control'))
           AND (t.id IS NULL OR t.project_id <> a.project_id)
         LIMIT 1
-        SQL, [$projectId]) !== false;
+        SQL);
+    $query->execute([$projectId]);
+    $found = $query->fetchColumn() !== false;
+    $query->closeCursor();
+    return $found;
 }
 
 /** A project key cannot encode the intersection of independent source ACLs. */
