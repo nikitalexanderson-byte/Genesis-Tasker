@@ -476,7 +476,10 @@ class NativePrivateProductHttpsTest {
                         val archive = E2eeContentArchive(NativePrivateProducts.account(accountScope, owner)).capture()
                         val recoveryKey = GenesisBackupContainer.newRecoveryKey()
                         val reopened = GenesisBackupContainer.open(GenesisBackupContainer.seal(archive, recoveryKey), recoveryKey)
-                        assertRetainedDrafts(reopened, owner, mapOf("project" to projectId, "space" to spaceId), savedDrafts)
+                        assertRetainedDrafts(
+                            reopened, owner, mapOf("project" to projectId, "space" to spaceId), savedDrafts,
+                            library?.getString("id"),
+                        )
                     }
                     if (fixtureFile != null && fixtureImage != null) {
                         val tasks = snapshot.getJSONArray("tasks")
@@ -1030,6 +1033,7 @@ class NativePrivateProductHttpsTest {
         owner: String,
         resources: Map<String, String>,
         savedDrafts: Map<String, JSONObject>,
+        templateLibraryId: String?,
     ) {
         fun rows(array: JSONArray) = (0 until array.length()).map(array::getJSONObject)
         val section = rows(archive.getJSONArray("sections")).single { it.getString("id") == "shared-drafts" }
@@ -1049,13 +1053,20 @@ class NativePrivateProductHttpsTest {
                 val kind = path.substringBefore('.')
                 assertEquals(owner, scope.getString("ownerId"))
                 assertEquals(kind, scope.getString("kind"))
-                assertEquals(resources.getValue(kind), scope.getString("resourceId"))
+                val resourceId = scope.getString("resourceId")
+                assertTrue(
+                    "Each archived draft must belong to a migrated scope",
+                    resourceId == resources.getValue(kind) || kind == "project" && resourceId == templateLibraryId,
+                )
                 for (row in rows(document.getJSONArray("entries"))) {
                     val value = row.getJSONObject("content")
                     assertEquals("history-only", value.getString("execution"))
                     val record = org.json.JSONTokener(value.getString("rawDocument")).nextValue() as? JSONObject ?: continue
                     for ((expectedPath, expectedRecord) in savedDrafts) {
-                        if (E2eeProductJson.same(expectedRecord, record)) appearances.add(expectedPath to path)
+                        if (E2eeProductJson.same(expectedRecord, record)) {
+                            assertEquals(resources.getValue(expectedPath.substringBefore('.')), resourceId)
+                            appearances.add(expectedPath to path)
+                        }
                     }
                 }
             } finally {
