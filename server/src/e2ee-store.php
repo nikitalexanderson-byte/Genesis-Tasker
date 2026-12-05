@@ -191,6 +191,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
     $db = genesisDb();$owns=!$db->inTransaction();if(($membershipHash!==null)===$owns)throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
     if($c['action']==='rotate-membership'&&$membershipHash===null)throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
     if($c['action']==='product-commit-bound'&&($membershipHash===null||($c['payload']['membershipHash']??null)!==$membershipHash))throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
+    if($c['action']==='membership-template-publication')throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
     if($owns)genesisBeginWriteTransaction($db);
     try {
         $scope = genesisE2eeScope($actor, $c['scopeId']);
@@ -210,6 +211,11 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
         if ($c['securityEpoch'] !== (int)$scope['security_epoch']) throw new DomainException('E2EE_STALE_EPOCH');
         if ($c['expectedRevision'] !== (int)$scope['directory_revision']) throw new DomainException('E2EE_DIRECTORY_CONFLICT');
         if (!hash_equals($scope['checkpoint_hash'],$c['checkpointHash'])) throw new DomainException('E2EE_CHECKPOINT_MISMATCH');
+        $templateRosters=[];
+        if($scope['kind']==='project' && in_array($c['action'],['enroll','rotate','rotate-membership'],true)){
+            require_once __DIR__.'/e2ee-template-membership.php';
+            $templateRosters=genesisE2eeTemplateRostersForResources($db,[$scope['resource_id']],[]);
+        }
         $p = $c['payload'];
         if ($c['action'] === 'enroll') {
             // The submitter is the candidate session; approval may be signed by a different trusted device.
@@ -341,6 +347,10 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             $expected=genesisE2eeInteger($p['expectedObjectRevision']); $envelope=genesisE2eeValidateEnvelope($p['envelope']); $ctx=$envelope['context'];
             if($ctx['domain']==='aurora'&&str_starts_with($ctx['objectId'],'aurora-result-live:')&&$expected!==0)throw new DomainException('AURORA_RESULT_IMMUTABLE');
             if(str_starts_with($ctx['objectId'],'product-version:')&&$expected!==0)throw new DomainException('E2EE_PRODUCT_VERSION_IMMUTABLE');
+            if($expected!==0&&$ctx['domain']==='shared-project'&&str_starts_with($ctx['objectId'],'protected-template:'))
+                throw new DomainException('E2EE_PROTECTED_TEMPLATE_IMMUTABLE');
+            if($expected!==0&&$ctx['domain']==='attachment'&&preg_match('/\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9]{6}\z/D',$ctx['objectId'])===1)
+                throw new DomainException('E2EE_ATTACHMENT_CHUNK_IMMUTABLE');
             if($ctx['domain']==='stoicheion'&&str_starts_with($ctx['objectId'],'stoicheion-live:')&&$expected!==0)throw new DomainException('E2EE_STOICHEION_IMMUTABLE');
             if($ctx['domain']==='workspace'&&str_starts_with($ctx['objectId'],'advice-live:')&&$expected!==0)throw new DomainException('E2EE_ADVICE_IMMUTABLE');
             if($expected!==0&&(str_starts_with($ctx['objectId'],'private-table:')||str_starts_with($ctx['objectId'],'private-path:')||str_starts_with($ctx['objectId'],'private-file:')))throw new DomainException('E2EE_MIGRATED_ORIGINAL_IMMUTABLE');
@@ -375,18 +385,33 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             genesisE2eeAccess($actor,$scope['kind'],$scope['resource_id'],'manage');
             $result=genesisE2eeMigrationCommand($db,$scope,$c,$packet);
         } else throw new InvalidArgumentException('E2EE_UNKNOWN_ACTION');
+        if($templateRosters && $templateRosters!==genesisE2eeTemplateRostersForResources($db,[$scope['resource_id']],[]))
+            throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
         $db->prepare('INSERT INTO e2ee_receipts VALUES(?,?,?,?)')->execute([$c['scopeId'],$c['operationId'],$fingerprint,genesisE2eeJson($result)]);
         if($owns)$db->commit(); return $result;
     } catch (Throwable $error) { if ($owns&&$db->inTransaction()) $db->rollBack(); throw $error; }
 }
 
+function genesisE2eeMigrationLease(PDO $db, string $scopeId): array|false
+{
+    return genesisE2eeRow($db, 'SELECT m.*, r.review_hash, r.checkpoint_hash AS review_checkpoint_hash,
+        r.directory_revision AS review_directory_revision, r.sources_json AS review_sources FROM e2ee_migrations m
+        LEFT JOIN e2ee_reviewed_template_leases r ON r.scope_id=m.scope_id AND r.migration_id=m.migration_id
+        WHERE m.scope_id=?', [$scopeId]);
+}
+
 function genesisE2eeRequireLease(PDO $db,array $scope,string $device): array
 {
-    $lease=genesisE2eeRow($db,'SELECT * FROM e2ee_migrations WHERE scope_id=?',[$scope['scope_id']]);
+    $lease=genesisE2eeMigrationLease($db,$scope['scope_id']);
     if (!$lease || (int)$lease['lease_until']<time() || $lease['device_id']!==$device
         ||(int)$lease['target_generation']!==(int)$scope['generation']) throw new DomainException('E2EE_MIGRATION_FENCED');
     if(genesisE2eeRow($db,'SELECT 1 FROM e2ee_migration_cancellations WHERE scope_id=? AND migration_id=?',[$scope['scope_id'],$lease['migration_id']]))
         throw new DomainException('E2EE_MIGRATION_CANCELLED');
+    if ($lease['review_hash'] === null) genesisE2eeRequireTemplateMigrationBoundary($db, $scope);
+    else {
+        require_once __DIR__.'/e2ee-reviewed-template-lease.php';
+        genesisE2eeRequireTemplateLeaseAnchors($db, $scope, $lease);
+    }
     if($scope['kind']==='personal') {
         $legacy=genesisE2eeRow($db,'SELECT data_generation FROM users WHERE id=?',[$scope['resource_id']]);
         if(!$legacy||(int)$scope['generation']<=(int)$legacy['data_generation'])throw new DomainException('E2EE_STALE_GENERATION');
@@ -404,6 +429,16 @@ function genesisE2eeObjectHeads(PDO $db,array $scope): array
     $q->execute([$scope['scope_id'],$scope['generation']]); $objects=$q->fetchAll(); $q->closeCursor();
     if(count($objects)>10000)throw new GenesisResourceLimitException(413,'E2EE_SCOPE_OBJECT_LIMIT');return $objects;
 }
+function genesisE2eeMigrationStartPayload(mixed $value): array
+{
+    $fields=['migrationId','sourceHash'];
+    if(is_array($value)&&array_key_exists('templateReviewHash',$value))$fields[]='templateReviewHash';
+    $p=genesisE2eeExactFields($value,$fields);
+    genesisE2eeIdentifier($p['migrationId']);genesisE2eeDecode($p['sourceHash'],32);
+    if(count($fields)===3)genesisE2eeDecode($p['templateReviewHash'],32);
+    return $p;
+}
+
 function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packet): array
 {
     $p=$c['payload'];
@@ -419,7 +454,7 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
             throw new DomainException('E2EE_CONTEXT_MISMATCH');
         $device=genesisE2eeRow($db,'SELECT signing_key FROM e2ee_devices WHERE scope_id=? AND device_id=?',[$scope['scope_id'],$c['deviceId']]);
         if(!$device)throw new DomainException('E2EE_REVOKED_DEVICE');genesisE2eeVerifyCommand($original,$device['signing_key']);
-        $source=genesisE2eeExactFields($old['payload'],['migrationId','sourceHash']);genesisE2eeIdentifier($source['migrationId']);genesisE2eeDecode($source['sourceHash'],32);
+        $source=genesisE2eeMigrationStartPayload($old['payload']);
         $oldHash=genesisE2eeCommandHash($old);
         $receipt=genesisE2eeRow($db,'SELECT * FROM e2ee_receipts WHERE scope_id=? AND operation_id=?',[$scope['scope_id'],$old['operationId']]);
         if($receipt&&!hash_equals($receipt['payload_hash'],$oldHash))throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');
@@ -445,10 +480,16 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
     if($c['action']==='migration-resume') {
         genesisE2eeExactFields($p,['migrationId','fence','sourceHash','pendingOperationId','pendingHash']);
         genesisE2eeIdentifier($p['migrationId']);genesisE2eeInteger($p['fence'],1);genesisE2eeDecode($p['sourceHash'],32);
-        $lease=genesisE2eeRow($db,'SELECT * FROM e2ee_migrations WHERE scope_id=?',[$scope['scope_id']]);
+        $lease=genesisE2eeMigrationLease($db,$scope['scope_id']);
         if(!$lease || $lease['migration_id']!==$p['migrationId'] || $lease['device_id']!==$c['deviceId']
           || (int)$lease['fence']!==$p['fence'])throw new DomainException('E2EE_MIGRATION_FENCED');
-        if(!hash_equals($lease['source_hash'],$p['sourceHash']) || !hash_equals($lease['source_hash'],genesisE2eeSourceHash($db,$scope)))
+        if(!hash_equals($lease['source_hash'],$p['sourceHash']))throw new DomainException('E2EE_SOURCE_CHANGED');
+        if($lease['review_hash']===null)$source=genesisE2eeSourceHash($db,$scope);
+        else{
+            require_once __DIR__.'/e2ee-reviewed-template-lease.php';
+            $source=genesisE2eeReviewedTemplateLeaseSource($db,$scope,$c['deviceId'],$lease['review_hash'])['sourceHash'];
+        }
+        if(!hash_equals($lease['source_hash'],$source))
             throw new DomainException('E2EE_SOURCE_CHANGED');
         $receipt=null;
         if($p['pendingOperationId']!==null) {
@@ -466,11 +507,17 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         return ['fence'=>$fence,'leaseUntil'=>$until,'generation'=>(int)$scope['generation'],'pendingReceipt'=>$receipt];
     }
     if ($c['action']==='migration-start') {
-        genesisE2eeExactFields($p,['migrationId','sourceHash']); genesisE2eeIdentifier($p['migrationId']); genesisE2eeDecode($p['sourceHash'],32);
+        $p=genesisE2eeMigrationStartPayload($p);
         $previous=genesisE2eeRow($db,'SELECT * FROM e2ee_migrations WHERE scope_id=?',[$scope['scope_id']]);
         if ($previous && (int)$previous['lease_until']>=time() && ($previous['device_id']!==$c['deviceId'] || $previous['migration_id']!==$p['migrationId']))
             throw new DomainException('E2EE_MIGRATION_BUSY');
-        $source=genesisE2eeSourceHash($db,$scope);
+        $reviewHash=$p['templateReviewHash']??null;
+        if($reviewHash===null)$source=genesisE2eeSourceHash($db,$scope);
+        else{
+            require_once __DIR__.'/e2ee-reviewed-template-lease.php';
+            $reviewed=genesisE2eeReviewedTemplateLeaseSource($db,$scope,$c['deviceId'],$reviewHash);
+            $source=$reviewed['sourceHash'];
+        }
         if (!hash_equals($source,$p['sourceHash'])) throw new DomainException('E2EE_SOURCE_CHANGED');
         if($previous && $previous['migration_id']===$p['migrationId'] && !hash_equals($previous['source_hash'],$source))throw new DomainException('E2EE_SOURCE_CHANGED');
         $fence=$previous?(int)$previous['fence']+1:1; $until=time()+900;
@@ -494,6 +541,14 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         }
         $db->prepare('INSERT INTO e2ee_migrations VALUES(?,?,?,?,?,?,?,NULL,NULL) ON CONFLICT(scope_id) DO UPDATE SET migration_id=excluded.migration_id,device_id=excluded.device_id,source_hash=excluded.source_hash,target_generation=excluded.target_generation,fence=excluded.fence,lease_until=excluded.lease_until,manifest_hash=NULL,verified_checkpoint=NULL')
             ->execute([$scope['scope_id'],$p['migrationId'],$c['deviceId'],$source,$scope['generation'],$fence,$until]);
+        if($reviewHash===null && $previous)
+            $db->prepare('DELETE FROM e2ee_reviewed_template_leases WHERE scope_id=?')->execute([$scope['scope_id']]);
+        if($reviewHash!==null)
+            $db->prepare('INSERT INTO e2ee_reviewed_template_leases VALUES(?,?,?,?,?,?)
+                ON CONFLICT(scope_id) DO UPDATE SET migration_id=excluded.migration_id, review_hash=excluded.review_hash,
+                    checkpoint_hash=excluded.checkpoint_hash, directory_revision=excluded.directory_revision, sources_json=excluded.sources_json')
+                ->execute([$scope['scope_id'],$p['migrationId'],$reviewHash,$scope['checkpoint_hash'],
+                    $scope['directory_revision'],genesisE2eeJson($reviewed['sources'])]);
         $db->prepare("UPDATE e2ee_scopes SET state='uploading' WHERE scope_id=?")->execute([$scope['scope_id']]);
         return ['migrationId'=>$p['migrationId'],'fence'=>$fence,'leaseUntil'=>$until,'generation'=>(int)$scope['generation']];
     }
@@ -511,10 +566,19 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         $db->prepare("UPDATE e2ee_scopes SET state='verified' WHERE scope_id=?")->execute([$scope['scope_id']]);
         $result=['state'=>'verified','manifestHash'=>$p['manifestHash']];
     } elseif ($c['action']==='migration-commit') {
-        genesisE2eeExactFields($p,['migrationId','fence','manifestHash','verifiedCheckpoint','generation','objectCount']);
+        $reviewed=array_key_exists('reviewedSourceHash',$p);
+        $fields=['migrationId','fence','manifestHash','verifiedCheckpoint','generation','objectCount'];
+        genesisE2eeExactFields($p,$reviewed?[...$fields,'reviewedSourceHash']:$fields);
+        if($lease['review_hash']!==null && !$reviewed)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
+        if($lease['review_hash']===null && $reviewed)throw new DomainException('E2EE_CONTEXT_MISMATCH');
         $heads=genesisE2eeObjectHeads($db,$scope);genesisE2eeInteger($p['objectCount']);
         if ($scope['state']!=='verified' || $p['manifestHash']!==$lease['manifest_hash'] || $p['verifiedCheckpoint']!==$lease['verified_checkpoint']
-            || $p['objectCount']!==count($heads) || $p['generation']!==(int)$scope['generation'] || !hash_equals($lease['source_hash'],genesisE2eeSourceHash($db,$scope))) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
+            || $p['objectCount']!==count($heads) || $p['generation']!==(int)$scope['generation']) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
+        if ($reviewed) {
+            $manifestHash=rtrim(strtr(base64_encode(hash('sha256',genesisE2eeCanonical($heads),true)),'+/','-_'),'=');
+            if (!hash_equals($manifestHash,$p['manifestHash'])) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
+            genesisE2eeVerifyTemplateMigrationPublications($db,$scope,$lease,$p['reviewedSourceHash'],$heads);
+        } elseif (!hash_equals($lease['source_hash'],genesisE2eeSourceHash($db,$scope))) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
         $db->prepare('INSERT INTO e2ee_retired_manifests VALUES(?,0,?,?,?)')->execute([$scope['scope_id'],$scope['generation'],$p['manifestHash'],genesisE2eeJson($heads)]);
         $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$scope['scope_id']]);
         genesisE2eeCheckpointEvent($db,$scope,$packet);
@@ -563,7 +627,7 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
 {
     // Read identities are signed but do not create command receipts or change data.
     $c=genesisE2eeCommand($packet['command']??null);$scope=genesisE2eeScope($actor,$c['scopeId']);
-    if (!in_array($c['action'],['read','get','receipt','sealed-heads','active-heads','content-heads','shared-read-history','resource-transition-candidates','project-create-preview','shared-invitation-state','shared-invitations-page','shared-invitation-response-state','shared-invitation-pending','stoicheion-state','advice-policy','product-index','product-history','product-context','product-bootstrap-state','legacy-workspace','legacy-aurora','legacy-stoicheion','legacy-advice','legacy-tasks','legacy-diary','legacy-mindmaps','legacy-physis','legacy-reminders','legacy-archives','legacy-shared-mindmaps','legacy-private-path'],true) || $c['ownerId']!==$scope['owner_id'] || $c['securityEpoch']!==(int)$scope['security_epoch']
+    if (!in_array($c['action'],['read','get','receipt','sealed-heads','active-heads','content-heads','shared-read-history','resource-transition-candidates','project-create-preview','shared-invitation-state','shared-invitations-page','shared-invitation-response-state','shared-invitation-pending','stoicheion-state','advice-policy','product-index','product-history','template-audit-publications','product-context','product-bootstrap-state','legacy-workspace','legacy-aurora','legacy-stoicheion','legacy-advice','legacy-tasks','legacy-diary','legacy-mindmaps','legacy-physis','legacy-reminders','legacy-archives','legacy-shared-mindmaps','legacy-private-path'],true) || $c['ownerId']!==$scope['owner_id'] || $c['securityEpoch']!==(int)$scope['security_epoch']
         || $c['expectedRevision']!==(int)$scope['directory_revision'] || !hash_equals($scope['checkpoint_hash'],$c['checkpointHash'])) throw new DomainException('E2EE_STALE_EPOCH');
     $device=genesisE2eeRow(genesisDb(),'SELECT * FROM e2ee_devices WHERE scope_id=? AND device_id=?',[$c['scopeId'],$c['deviceId']]);
     if (!$device || $device['revoked'] || $device['user_id']!==$actor) throw new DomainException('E2EE_REVOKED_DEVICE');
@@ -595,7 +659,43 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
         return ['history'=>['ownerId'=>$actor,'readFlags'=>(object)$flags,'watching'=>(object)$watch],'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     if($c['action']==='product-context'){
-        genesisE2eeReadPayload($c['payload']);require_once __DIR__.'/e2ee-product.php';
+        require_once __DIR__.'/e2ee-product.php';
+        if(($c['payload']['protocol']??null)===2){
+            genesisE2eeExactFields($c['payload'],['protocol']);
+            return ['templateAccess'=>genesisE2eeProductTemplateAccess(genesisDb(),$actor,$scope),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        }
+        if(($c['payload']['protocol']??null)===3){
+            $payload=genesisE2eeExactFields($c['payload'],['protocol','templateId']);
+            $templateId=genesisE2eeIdentifier($payload['templateId']);
+            return ['templateSources'=>genesisE2eeProductTemplateSources(genesisDb(),$actor,$scope,$templateId),
+                'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        }
+        if(($c['payload']['protocol']??null)===4){
+            $payload=genesisE2eeExactFields($c['payload'],['protocol','templateIds']);
+            return ['templateSources'=>genesisE2eeProductTemplateSourcesBatch(genesisDb(),$actor,$scope,$payload['templateIds']),
+                'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        }
+        if(in_array($c['payload']['protocol']??null,[5,6],true)){
+            $payload=genesisE2eeExactFields($c['payload'],['protocol','after']);
+            $after=$payload['after']===''?'':genesisE2eeIdentifier($payload['after']);
+            genesisE2eeRequireDirectoryAuthority($scope,$device,false);
+            $preview=genesisE2eeTemplateMigrationPreview(genesisDb(),$actor,$scope,$after);
+            if($payload['protocol']===6) $preview['sourceCheckpoints']=genesisE2eeTemplateMigrationCheckpoints(genesisDb(),$preview,$device);
+            return ['templateMigrationPreview'=>$preview,
+                'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        }
+        if(in_array($c['payload']['protocol']??null,[7,8],true)){
+            $payload=genesisE2eeExactFields($c['payload'],['protocol','reviewHash']);
+            genesisE2eeDecode($payload['reviewHash'],32);
+            genesisE2eeRequireDirectoryAuthority($scope,$device,false);
+            $review=genesisE2eeTemplateMigrationReview(genesisDb(),$actor,$scope,$device)['reviewHash'];
+            if(!hash_equals($review,$payload['reviewHash']))throw new DomainException('E2EE_SOURCE_CHANGED');
+            $result=['templateMigrationReviewHash'=>$review,'checkpointHash'=>$scope['checkpoint_hash'],
+                'directoryRevision'=>(int)$scope['directory_revision']];
+            if($payload['protocol']===8)$result['reviewedSourceHash']=genesisE2eeReviewedTemplateSourceHash(genesisDb(),$scope,$review);
+            return $result;
+        }
+        genesisE2eeReadPayload($c['payload']);
         return ['context'=>genesisE2eeProductContext(genesisDb(),$actor,$scope),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     if($c['action']==='product-bootstrap-state'){
@@ -629,6 +729,10 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
     if($c['action']==='product-history'){
         if(!in_array($scope['kind'],['project','space'],true)||$scope['state']!=='active')throw new DomainException('E2EE_NOT_ACTIVE');
         require_once __DIR__.'/e2ee-product.php';return genesisE2eeProductHistory(genesisDb(),$scope,$c['payload']);
+    }
+    if($c['action']==='template-audit-publications'){
+        require_once __DIR__.'/e2ee-template-audit-publications.php';
+        return genesisE2eeReadTemplateAuditPublications(genesisDb(),$actor,$scope,$c['payload']);
     }
     if($c['action']==='legacy-private-path') {
         require_once __DIR__.'/e2ee-legacy-private-path.php';
@@ -692,6 +796,12 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
             'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     genesisE2eeExactFields($c['payload'],$c['action']==='get'?['domain','objectId']:['domain','after','limit']);
+    if (!in_array($scope['state'], ['active','retirement'], true)) {
+        $db=genesisDb();
+        $lease=$scope['kind']==='project'?genesisE2eeMigrationLease($db,$scope['scope_id']):false;
+        if($lease&&$lease['review_hash']!==null)genesisE2eeRequireLease($db,$scope,$c['deviceId']);
+        else genesisE2eeRequireTemplateMigrationBoundary($db, $scope);
+    }
     if (!in_array($c['payload']['domain'],GENESIS_E2EE_DOMAINS,true)) genesisE2eeInvalid();
     $single=$c['action']==='get';$after=$single?genesisE2eeIdentifier($c['payload']['objectId']):$c['payload']['after']; if ($after!=='') genesisE2eeIdentifier($after);
     $limit=$single?1:genesisE2eeInteger($c['payload']['limit'],1); if ($limit>50) genesisE2eeInvalid();

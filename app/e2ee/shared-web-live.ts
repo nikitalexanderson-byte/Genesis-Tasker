@@ -63,11 +63,29 @@ class WebSharedLive{
     if(candidates.length===0)return null;
     if(candidates.length!==1)throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');
     const {scopeId,authority,ownerId}=candidates[0];
-    await account.openScope({scopeId,kind:'space',resourceId:spaceId,state:'active'},authority,ownerId);account.requireOpen();
+    try {
+     await account.openScope({scopeId,kind:'space',resourceId:spaceId,state:'active'},authority,ownerId);
+    } catch(error) {
+     account.requireOpen();
+     // Project access and device enrollment in its containing space are independent.
+     if(!(error instanceof Error)||error.message!=='E2EE_REVOKED_DEVICE')throw error;
+     return null;
+    }
+    account.requireOpen();
     const {records:workspace}=await account.sharedRecords(scopeId,'space',spaceId);
     const versions=await workspace.product.versionsOfKind('custom-field',account.mode==='offline');account.requireOpen();
     return{binding:workspace.binding,versions};
    }:undefined,
+   templateAccess:async()=>{
+    const response=await account.shared(binding.scopeId,binding.kind,binding.resourceId).client.readProductTemplateAccess();account.requireOpen();
+    exactKeys(response,['templateAccess','checkpointHash','directoryRevision']);return response.templateAccess;
+   },
+   openProtectedTemplates:async (entries,spaceId)=>{
+    const {client}=account.shared(binding.scopeId,binding.kind,binding.resourceId);
+    const opened=await client.openProductProtectedTemplates(entries,binding.resourceId,spaceId);
+    account.requireOpen();
+    return opened;
+   },
    localVersions:()=>records.product.localVersions(),
    history:(entityId,before)=>records.product.history(entityId,before),
    sourceTable:table=>records.sourceTable(table),
@@ -134,6 +152,9 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
   if(method==='GET'&&segments.length===2){const invitations=await recipient.list();account.requireOpen();init.signal?.throwIfAborted();return{invitations};}
   if(method==='POST'&&segments.length===3){if(segments[2]==='accept'){exactKeys(body,['id']);assertTechnical(body.id);return recipient.respond(body.id,true);}exactKeys(body,[]);return recipient.respond(segments[2],false);}
   throw new Error('E2EE_SHARED_OPERATION_REVIEW_REQUIRED');
+ }
+ if(method==='GET'&&(segments[1]==='spaces'&&segments.length===4&&segments[3]==='templates'||segments[1]==='templates'&&segments.length===3)){
+  const result=await aggregate(ownerId).request(method,path,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  }
  if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2])||['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4)){
   const result=await aggregate(ownerId).request(method,path,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;

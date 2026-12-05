@@ -3,14 +3,15 @@ package ru.genesis.calendar.security
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Foreground staging/review only. Product packets are already immutable in
- * normal scope outboxes; no rotation or final consent happens here. */
+/** Defer product signatures until the ordinary preview confirms that the
+ * operation can use the normal membership change hash. */
 internal object E2eeNativeMembershipAtomicReview {
-    suspend fun prepare(stager:E2eeMembershipAtomicStager,owners:E2eeMembershipAtomicOwnerReviews,intent:String,rawPackets:JSONArray,current:()->Unit,createdAt:String):JSONObject {
-        current();val packets=JSONArray(rawPackets.toString());val state=stager.inspect(intent);current()
+    suspend fun prepare(stager:E2eeMembershipAtomicStager,owners:E2eeMembershipAtomicOwnerReviews,intent:String,packets:suspend ()->JSONArray,current:()->Unit,createdAt:String):JSONObject {
+        current();val state=stager.inspect(intent);current()
         check(state.getBoolean("ready")&&!state.getBoolean("cancelRequested")){"E2EE_MEMBERSHIP_REVIEW_REQUIRED"}
-        val products=E2eeMembershipAtomicContract.pages("product-packets",packets);val previews=JSONArray();val refs=JSONArray();var after=0
+        val previews=JSONArray();val refs=JSONArray();var after=0
         while(true){val page=stager.previewPage(intent,after);current();refs.put(E2eeMembershipAtomicReview.previewRef(previews.length(),page,after));previews.put(page);if(page.isNull("next"))break;after=E2eeCommands.integer(page.get("next")).toInt()}
+        val products=E2eeMembershipAtomicContract.pages("product-packets",packets());current()
         val productRefs=JSONArray();for(index in 0 until products.length())productRefs.put(E2eeMembershipAtomicContract.pageRef(index,products.getJSONObject(index)))
         val authorization=stager.reviewAuthorization(intent);current()
         val request=E2eeMembershipAtomicReview.request(JSONObject().put("format","genesis-membership-atomic-review-v2").put("plan",state.get("plan")).put("previewPages",refs).put("productPages",productRefs).put("authorization",authorization).put("createdAt",createdAt))

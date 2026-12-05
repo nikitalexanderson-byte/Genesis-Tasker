@@ -116,6 +116,16 @@ test('wide atomic manifests bind the complete paged grants, ACL and anchors iden
  assert.equal(value.pages.filter(p=>p.kind==='operation-grants').length,2);assert.equal(value.pages.filter(p=>p.kind==='operation-grants').reduce((n,p)=>n+p.items.length,0),208);
  assert.equal(value.pages.filter(p=>p.kind==='anchors').reduce((n,p)=>n+p.items.length,0),210);
 });
+test('a rotation commitment for a protected template review matches PHP and binds the exact review',()=>{
+ const {plan,pages}=atomic();
+ const fingerprint='A'.repeat(43),alternate='B'.repeat(42)+'A';
+ const templateChange=membershipAtomicChangeHash(plan,fingerprint);
+ const remote=phpInput({kind:'atomic',plan,pages,templateReviewFingerprint:fingerprint});
+ assert(remote.ok,remote.error);
+ assert.equal(remote.changeHash,templateChange);
+ assert.notEqual(templateChange,membershipAtomicChangeHash(plan));
+ assert.notEqual(templateChange,membershipAtomicChangeHash(plan,alternate));
+});
 test('atomic parsers refuse skipped or duplicate page indices, unknown plan fields and unsorted scope closure',()=>{
  for(const damage of [v=>{v.plan.pages[0].index=1;},v=>v.plan.pages.push(structuredClone(v.plan.pages[0])),v=>{v.plan.implicitOwnerApproval=true;},v=>v.plan.scopeIds.reverse()]){
   const value=atomic();damage(value);assert.throws(()=>validateMembershipAtomicPlan(value.plan),/E2EE_/);assert.equal(phpInput({kind:'atomic',plan:value.plan,pages:value.pages}).ok,false);

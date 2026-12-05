@@ -21,9 +21,6 @@ const id = args['run-id'] ?? `web-${Date.now()}-${randomBytes(3).toString('hex')
 if (!/^[a-zA-Z0-9-]{6,80}$/.test(id)) throw new Error('Invalid run ID');
 const output = path.resolve(root, args.output ?? `output/playwright/full-qa/${id}`);
 if (existsSync(output)) throw new Error('Fresh run output required');
-mkdirSync(output, { recursive: true });
-const runtime = path.join(output, 'runtime');
-const php = await resolveBackendPhp(args.php);
 const bundleDirectory = path.resolve(root, args.bundle ?? 'dist-web/public_html');
 const bundleIdentity = () => {
   const files = filesBelow(bundleDirectory).sort().map(file => ({ path: path.relative(bundleDirectory, file).replaceAll('\\', '/'), sha256: hash(readFileSync(file)) }));
@@ -31,6 +28,13 @@ const bundleIdentity = () => {
   return { sha256: hash(JSON.stringify(files)), files };
 };
 const build = bundleIdentity();
+if(suite==='private-product'&&args.focus==='shared-records'&&
+  !build.files.some(file=>file.path.startsWith('assets/')&&file.path.endsWith('.js')&&
+    readFileSync(path.join(bundleDirectory,file.path),'utf8').includes('shared-mindmaps-open')))
+  throw new Error('Shared-record acceptance requires the website bundle built with GENESIS_MINDMAPS=true');
+mkdirSync(output, { recursive: true });
+const runtime = path.join(output, 'runtime');
+const php = await resolveBackendPhp(args.php);
 async function freePort() {
   const socket = createServer();
   await new Promise((resolve, reject) => { socket.once('error', reject); socket.listen(0, '127.0.0.1', resolve); });
@@ -44,7 +48,9 @@ function assertRetainedOwnership(owner,client,clientState){
   if(owner.synthetic!==true||owner.directory!==runtime.replaceAll('\\','/')||owner.origin!==origin||owner.configSha256!==hash(readFileSync(path.join(runtime,'config.php')))
     ||client.synthetic!==true||client.directory!==clientState.replaceAll('\\','/')||client.origin!==origin)throw new Error('Synthetic retention ownership check failed');
 }
-const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...(suite === 'private-product' ? ['--e2ee'] : [])], { cwd: root, encoding: 'utf8', windowsHide: true });
+const privateFixture = suite === 'private-product' ? ['--e2ee'] : [];
+if (suite === 'private-product' && args.focus === 'protected-membership') privateFixture.push('--e2ee-peer');
+const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...privateFixture], { cwd: root, encoding: 'utf8', windowsHide: true });
 if (prepared.status !== 0) throw new Error('Synthetic fixture preparation failed: ' + (prepared.stderr || prepared.error?.message));
 const apiLog = createWriteStream(path.join(output, 'local-api.log'));
 const api = spawn(php, ['-d', 'disable_functions=curl_exec,mail', '-S', `127.0.0.1:${apiPort}`, 'scripts/qa/backend-router.php'], { cwd: root, windowsHide: true, env: { ...process.env, GENESIS_FULL_QA: 'isolated', GENESIS_FULL_QA_DIR: runtime.replaceAll('\\', '/') }, stdio: ['ignore', 'pipe', 'pipe'] });

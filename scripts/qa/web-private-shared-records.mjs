@@ -74,6 +74,76 @@ export async function readProjectActivity({page,context,fixture,output,withRateR
  return{legacyRefusal:true,coldTaskCreationEvent:true};
 }
 
+export async function checkProjectAutomation({page,fixture,output,withRateRetry}){
+ const {automation}=fixture;
+ const retained=page.locator(`[data-shared-task-id="${fixture.task.id}"]`).first();
+ const dialog=page.locator('.shared-automations-dialog');
+ const rule=dialog.getByRole('button').filter({hasText:automation.title});
+ const history=dialog.locator('.automation-history');
+ const legacy=history.getByRole('listitem').filter({has:page.getByRole('button',{name:automation.legacyTaskTitle,exact:true})});
+ const ruleSwitch=name=>dialog.getByRole('button',{name,exact:true});
+ const openRule=()=>withRateRetry('read project automation',async()=>{
+  if(!await dialog.isVisible())await page.locator('[data-automation-trigger]').click();
+  await rule.click({timeout:1200000});
+  await history.waitFor({timeout:1200000});
+ });
+ const closeRule=async()=>{
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await dialog.waitFor({state:'hidden',timeout:1200000});
+ };
+ const switchRule=async(before,after)=>{
+  await ruleSwitch(before).click();
+  await ruleSwitch(after).and(dialog.locator('button:enabled')).waitFor({timeout:1200000});
+ };
+ const createTask=async title=>{
+  await page.locator('button.shared-projects-open-modal[aria-label="Создать задачу"]').first().click();
+  const composer=page.locator('form.shared-task-composer');
+  await composer.getByRole('textbox',{name:'Название',exact:true}).fill(title);
+  await composer.getByRole('button',{name:'Создать задачу',exact:true}).click({timeout:1200000});
+  await composer.waitFor({state:'hidden',timeout:1200000});
+  const task=page.locator('[data-shared-task-id]').filter({has:page.getByText(title,{exact:true})}).first();
+  await task.waitFor({timeout:1200000});
+  return task;
+ };
+
+ await openRule();
+ await legacy.getByText('Ожидает',{exact:true}).waitFor();
+ assert.equal(await legacy.getByRole('button',{name:'Повторить запуск',exact:true}).count(),0);
+ await ruleSwitch('Выключить правило').waitFor();
+ await closeRule();
+ await page.waitForTimeout(35000);
+ const historicalTask=page.locator(`[data-shared-task-id="${automation.legacyTaskId}"]`).first();
+ await historicalTask.waitFor({timeout:1200000});
+ await retained.waitFor({timeout:1200000});
+ assert.equal(await historicalTask.locator('.shared-priority').count(),0);
+ await openRule();
+ assert.equal(await history.getByRole('listitem').count(),1);
+ await switchRule('Выключить правило','Включить правило');
+ await switchRule('Включить правило','Выключить правило');
+ await closeRule();
+ const triggered=await createTask(automation.triggeredTitle);
+ await triggered.getByText('Средний приоритет',{exact:true}).waitFor({timeout:1200000});
+ await openRule();
+ const launch=history.getByRole('listitem').filter({has:page.getByRole('button',{name:automation.triggeredTitle,exact:true})});
+ await launch.getByText('Выполнено',{exact:true}).waitFor({timeout:1200000});
+ assert.equal(await launch.count(),1);
+ assert.equal(await retained.locator('.shared-priority').count(),0);
+ await dialog.screenshot({path:`${output}/shared-automation-success.png`,animations:'disabled'});
+ await switchRule('Выключить правило','Включить правило');
+ await closeRule();
+ const untriggered=await createTask(automation.disabledTitle);
+ // Give the normal 30-second foreground execution pump another tick.
+ await page.waitForTimeout(35000);
+ await openRule();
+ await ruleSwitch('Включить правило').waitFor({timeout:1200000});
+ assert.equal(await untriggered.locator('.shared-priority').count(),0);
+ assert.equal(await history.getByRole('listitem').count(),2);
+ await legacy.getByText('Ожидает',{exact:true}).waitFor();
+ assert.equal(await historicalTask.locator('.shared-priority').count(),0);
+ assert.equal(await launch.count(),1);
+ return{executedOnce:true,changedPriority:true,retainedTaskUnchanged:true,disabledBeforeNextTask:true,historyRetained:true,legacyRunRemainedInert:true};
+}
+
 // Populate the ordinary legacy APIs before the mounted migration. These are
 // disabled rules and synthetic content, with no external jobs or authority seed.
 export async function seedSharedRecords({context,baseURL,space,project,task,canary}){

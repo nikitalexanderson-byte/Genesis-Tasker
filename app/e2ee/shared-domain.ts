@@ -8,13 +8,22 @@ import type {ProductVersion} from './shared-product.ts';
 import {validateMindmap} from '../mindmaps-model.ts';
 import {isCivilDate,calendarContext} from '../calendar-context.ts';
 import {validateSharedAutomation,validateSharedTemplateManifest,validateSharedReviewPolicy,validateSharedSavedDefinition} from './shared-domain-values.ts';
+import {isProtectedTemplateRecord,protectedTemplateReference} from './protected-template-record.ts';
 
 type RecordValue=string|number|null;
 export type SharedContentRecord=Record<string,RecordValue|{objectId:string;size:number;filename:string;mediaType:string}>;
 export type SharedRecordBody={format:'genesis-shared-record-v1';kind:ProductKind;scopeId:string;scopeKind:'project'|'space';resourceId:string;table:string;record:SharedContentRecord;
  related:Record<string,SharedContentRecord[]>;execution:'live'|'history-only'};
 export type SharedDomainBinding={scopeId:string;kind:'project'|'space';resourceId:string};
-export function sharedRestoreContentAllowed(body:SharedRecordBody){return ['task','comment','project-comment','status','category','label','mindmap','sprint','template','custom-field','view','automation','series'].includes(body.kind)&&body.table!=='shared_member_categories';}
+export function protectedSharedTemplateReference(body:SharedRecordBody){
+ if(body.kind!=='template')return null;
+ const manifest=json(body.record.manifest_json);
+ return isProtectedTemplateRecord(manifest)?protectedTemplateReference(manifest):null;
+}
+export function sharedRestoreContentAllowed(body:SharedRecordBody){
+ if(protectedSharedTemplateReference(body))return false;
+ return ['task','comment','project-comment','status','category','label','mindmap','sprint','template','custom-field','view','automation','series'].includes(body.kind)&&body.table!=='shared_member_categories';
+}
 const decoder=new TextDecoder('utf-8',{fatal:true});
 function invalid():never{throw new Error('E2EE_SHARED_DOMAIN_INVALID');}
 function object(value:unknown):asserts value is Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value))invalid();}
@@ -27,7 +36,7 @@ export function sharedRecordKey(kind:ProductKind,row:SharedContentRecord){
  if(kind==='trash')return sharedEntityId(kind,`${row.kind}:${row.object_id}`);
  const raw=row.id??row.project_id??row.task_id;if(typeof raw!=='string'&&typeof raw!=='number')invalid();return sharedEntityId(kind,raw);
 }
-function record(table:string,input:unknown,binding:SharedDomainBinding):SharedContentRecord{
+function record(table:string,input:unknown,binding:SharedDomainBinding,productRevision?:number):SharedContentRecord{
  object(input);const spec=catalogue.tables.find(row=>row.table===table);if(!spec)invalid();
  const file=['shared_task_attachments','shared_task_images'].includes(table),fields=file?[...spec.columns.filter(name=>!['ciphertext','filename_ciphertext'].includes(name)),'file']:spec.columns;
  exactKeys(input,fields);
@@ -75,7 +84,17 @@ function record(table:string,input:unknown,binding:SharedDomainBinding):SharedCo
  if(table==='shared_automation_rules'){if(![0,1].includes(Number(input.enabled))||typeof input.title!=='string'||!input.title.trim()||input.title.length>2000)invalid();validateSharedAutomation(json(input.definition_json));}
  if(table==='shared_automation_runs'){const payload=json(input.payload_json);object(payload);assertTechnical(payload.executedBy);if(!['pending','succeeded','skipped','cancelled','failed'].includes(String(input.state))||!Number.isSafeInteger(input.rule_revision)||Number(input.rule_revision)<1||!Number.isSafeInteger(input.attempts)||Number(input.attempts)<0||!Number.isSafeInteger(input.retry_count)||Number(input.retry_count)<0)invalid();}
  if(table==='shared_series_instances'&&(!['created','skipped'].includes(String(input.state))||!Number.isSafeInteger(input.ordinal)||Number(input.ordinal)<1||typeof input.original_date!=='string'||!isCivilDate(input.original_date)))invalid();
- if(table==='shared_templates'){const manifest=validateSharedTemplateManifest(json(input.manifest_json));if(manifest.kind!==input.kind||typeof input.title!=='string'||!input.title.trim()||manifest.projects.length!==input.project_count||manifest.tasks.length!==input.task_count)invalid();}
+ if(table==='shared_templates'){
+  const stored=json(input.manifest_json);
+  if(isProtectedTemplateRecord(stored)){
+   const reference=protectedTemplateReference(stored);
+   if(productRevision!==undefined&&(reference.revision??1)!==productRevision)throw new Error('E2EE_SHARED_HEADER_MISMATCH');
+   if(input.title!==''||input.source_notices_json!=='[]'||!['task','project'].includes(String(input.kind)))invalid();
+  }else{
+   const manifest=validateSharedTemplateManifest(stored);
+   if(manifest.kind!==input.kind||typeof input.title!=='string'||!input.title.trim()||manifest.projects.length!==input.project_count||manifest.tasks.length!==input.task_count)invalid();
+  }
+ }
  if(table==='shared_project_review_policies')validateSharedReviewPolicy(json(input.policy_json));
  if(table==='shared_saved_views'){if(!['personal','shared'].includes(String(input.visibility)))invalid();validateSharedSavedDefinition(json(input.payload));}
  if(table==='shared_sprints'){if(!['planning','active','completed'].includes(String(input.state))||!['points','hours',null].includes(input.estimate_unit as string|null))invalid();const data=json(input.content_json);object(data);if(data.calendarContext!==undefined)calendarContext(data.calendarContext as Parameters<typeof calendarContext>[0]);if(String(input.start_date)>String(input.end_date))invalid();}
@@ -119,7 +138,7 @@ export function validateSharedRecordBody(binding:SharedDomainBinding,kind:Produc
  if(input.format!=='genesis-shared-record-v1'||input.kind!==kind||input.scopeId!==binding.scopeId||input.scopeKind!==binding.kind||input.resourceId!==binding.resourceId||!['live','history-only'].includes(String(input.execution)))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
  const roots=contract.roots[kind],related=contract.related[kind];if(contract.protocol!==1||!roots||!related||!roots.includes(input.table as never)||contract.historyOnlyKinds.includes(kind)&&input.execution!=='history-only')invalid();
  const source=catalogue.paths.filter(path=>path.scope===binding.kind).flatMap(path=>path.server);if(!source.includes(input.table as string))invalid();
- const row=record(input.table as string,input.record,binding);object(input.related);if(Object.keys(input.related).some(name=>!related.includes(name as never)))invalid();
+ const row=record(input.table as string,input.record,binding,header?.revision);object(input.related);if(Object.keys(input.related).some(name=>!related.includes(name as never)))invalid();
  const children:Record<string,SharedContentRecord[]>={};for(const [table,values]of Object.entries(input.related)){if(!Array.isArray(values)||values.length>10000)invalid();children[table]=values.map(value=>{
   const child=record(table,value,binding),key=kind==='comment'?'comment_id':kind==='project'?'project_id':'task_id';if(child[key]!==row.id)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');return child;});}
  const body={...input,record:row,related:children} as SharedRecordBody;

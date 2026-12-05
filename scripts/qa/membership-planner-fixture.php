@@ -15,7 +15,7 @@ try{
         $plan=genesisMembershipAtomicPlan($input['plan']);$refs=[];
         foreach($input['pages'] as $index=>$page)$refs[]=genesisMembershipAtomicPageRef($index,$page);
         echo json_encode(['ok'=>true,'planHash'=>genesisMembershipAtomicDigest($plan),
-            'changeHash'=>genesisMembershipAtomicChangeHash($plan),'refs'=>$refs],JSON_THROW_ON_ERROR);
+            'changeHash'=>genesisMembershipAtomicChangeHash($plan,$input['templateReviewFingerprint']??null),'refs'=>$refs],JSON_THROW_ON_ERROR);
         exit;
     }
     $plan=genesisMembershipOperationPlan($input['snapshot'],$input['operation']);

@@ -16,7 +16,9 @@ function genesisE2eeLegacySharedContext(PDO $db,string $actor,array $scope,array
     $lease=genesisE2eeRequireLease($db,$scope,$c['deviceId']);
     if($p['migrationId']!==$lease['migration_id']||$p['fence']!==(int)$lease['fence']
         ||!hash_equals($lease['source_hash'],$p['sourceHash']))throw new DomainException('E2EE_MIGRATION_FENCED');
-    if(!hash_equals($lease['source_hash'],genesisE2eeSourceHash($db,$scope)))throw new DomainException('E2EE_SOURCE_CHANGED');
+    $currentSource=$lease['review_hash']===null?genesisE2eeSourceHash($db,$scope):
+        genesisE2eeReviewedTemplateSourceHash($db,$scope,$lease['review_hash']);
+    if(!hash_equals($lease['source_hash'],$currentSource))throw new DomainException('E2EE_SOURCE_CHANGED');
     $space=$scope['kind']==='space'?$scope['resource_id']:
         genesisE2eeRow($db,'SELECT space_id FROM shared_projects WHERE id=?',[$scope['resource_id']])['space_id'];
     return ['lease'=>$lease,'spaceId'=>$space];

@@ -32,7 +32,139 @@ storeReject(fn()=>genesisE2eeRead($owner,storeCommand('legacy-stoicheion',['migr
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('legacy-advice',['migrationId'=>'group-read','fence'=>1,'sourceHash'=>storeB64(random_bytes(32))]),$session),'E2EE_SCOPE_FORBIDDEN');
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('legacy-tasks',['migrationId'=>'group-read','fence'=>1,'sourceHash'=>storeB64(random_bytes(32))]),$session),'E2EE_SCOPE_FORBIDDEN');
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('legacy-archives',['migrationId'=>'group-read','fence'=>1,'sourceHash'=>storeB64(random_bytes(32)),'table'=>'stages','offset'=>0]),$session),'E2EE_SCOPE_FORBIDDEN');
-$scope=genesisE2eeScope($owner,$scopeId);$source=genesisE2eeSourceHash($db,$scope);
+$scope=genesisE2eeScope($owner,$scopeId);
+$template='migration-template';
+$foreignProject='synthetic-template-source';
+$db->prepare('INSERT INTO shared_projects(id,space_id,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+    ->execute([$foreignProject,$space,'Synthetic template source',$owner,$now,$now]);
+$db->prepare('INSERT INTO shared_templates(id,space_id,project_id,owner_id,title,kind,manifest_json,source_notices_json,project_count,task_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    ->execute([$template,$space,$project,$owner,'Synthetic template','task','{}','[]',1,0,$now,$now]);
+$addTemplateSource=$db->prepare('INSERT INTO shared_template_sources(template_id,project_id) VALUES(?,?)');
+$addTemplateSource->execute([$template,$project]);
+$source=genesisE2eeSourceHash($db,$scope);
+$addTemplateSource->execute([$template,$foreignProject]);
+$db->prepare('UPDATE shared_templates SET deleted_at=? WHERE id=?')->execute([$now,$template]);
+$templatePreview=fn(string $after='')=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>5,'after'=>$after]),$session);
+storeReject(fn()=>$templatePreview(),'TEMPLATE_SOURCE_SCOPE_UNAVAILABLE');
+$db->prepare('INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,?,?)')
+    ->execute([$foreignProject,$owner,'owner',$now]);
+$preview=$templatePreview();
+storeCheck($preview['templateMigrationPreview']===['projectId'=>$project,'spaceId'=>$space,
+    'templates'=>[['projectId'=>$project,'spaceId'=>$space,'templateId'=>$template,'sourceProjectIds'=>[$project,$foreignProject]]],
+    'nextAfter'=>null] && $preview['checkpointHash']===$scope['checkpoint_hash']);
+storeCheck($templatePreview($template)['templateMigrationPreview']['templates']===[]);
+$review=fn(string $after='')=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>6,'after'=>$after]),$session);
+storeReject(fn()=>$review(),'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+$foreignScope='project:'.$foreignProject;
+$foreignBootstrap=$c;
+$foreignBootstrap['scopeId']=$foreignScope;
+$foreignBootstrap['operationId']='template-source-bootstrap';
+$foreignBootstrap['payload']['resourceId']=$foreignProject;
+$foreignBootstrap['payload']['keyId']='fresh-template-source-root';
+unset($foreignBootstrap['payload']['selfProof']);
+$foreignBootstrap['payload']['selfProof']=storeSign(genesisE2eeCommandBytes($foreignBootstrap),$device['private']);
+genesisE2eeBootstrap($owner,['command'=>$foreignBootstrap,'signature'=>storeSign(genesisE2eeCommandBytes($foreignBootstrap),$authority['private'])]);
+storeReject(fn()=>$review(),'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+$reviewLocked=fn(string $after='')=>genesisE2eeReadLocked($owner,storeCommand('product-context',['protocol'=>6,'after'=>$after]),$session);
+genesisBeginWriteTransaction($db);
+try {
+    $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$foreignScope]);
+    $foreignDirectory=genesisE2eeScope($owner,$foreignScope);
+    $boundPage=$preview['templateMigrationPreview']+['sourceCheckpoints'=>[
+        ['projectId'=>$foreignProject,'scopeId'=>$foreignScope,'directoryRevision'=>(int)$foreignDirectory['directory_revision'],
+            'checkpointHash'=>$foreignDirectory['checkpoint_hash']]
+    ]];
+    storeCheck($reviewLocked()['templateMigrationPreview']===$boundPage);
+    $header=genesisE2eeCanonical(['format'=>'genesis-template-migration-review-v1','scopeId'=>$scopeId,
+        'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision'],'deviceId'=>'device-a']);
+    $pageBytes=genesisE2eeCanonical($boundPage);
+    $reviewHash=storeB64(hash('sha256',pack('N',strlen($header)).$header.pack('N',strlen($pageBytes)).$pageBytes,true));
+    $validateReview=fn()=>genesisE2eeReadLocked($owner,storeCommand('product-context',['protocol'=>7,'reviewHash'=>$reviewHash]),$session);
+    $readReviewedSource=fn()=>genesisE2eeReadLocked($owner,storeCommand('product-context',['protocol'=>8,'reviewHash'=>$reviewHash]),$session);
+    storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
+    $reviewedSource=$readReviewedSource()['reviewedSourceHash'];
+    genesisE2eeDecode($reviewedSource,32);
+    storeCheck($readReviewedSource()['reviewedSourceHash']===$reviewedSource);
+    $db->prepare('UPDATE shared_templates SET title=? WHERE id=?')->execute(['Changed synthetic title',$template]);
+    storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
+    storeCheck($readReviewedSource()['reviewedSourceHash']!==$reviewedSource);
+    $setCheckpoint=$db->prepare('UPDATE e2ee_scopes SET checkpoint_hash=? WHERE scope_id=?');
+    $setCheckpoint->execute([storeB64(random_bytes(32)),$foreignScope]);
+    storeReject(fn()=>$validateReview(),'E2EE_SOURCE_CHANGED');
+    storeReject(fn()=>$readReviewedSource(),'E2EE_SOURCE_CHANGED');
+    $setCheckpoint->execute([$foreignDirectory['checkpoint_hash'],$foreignScope]);
+    storeCheck($validateReview()['templateMigrationReviewHash']===$reviewHash);
+    storeCheck($reviewLocked($template)['templateMigrationPreview']['sourceCheckpoints']===[]);
+    $foreignDevice=genesisE2eeRow($db,'SELECT receiving_key FROM e2ee_devices WHERE scope_id=?',[$foreignScope]);
+    $receivingKey=$db->prepare('UPDATE e2ee_devices SET receiving_key=? WHERE scope_id=?');
+    $receivingKey->execute([$public($authority)['receivingKey'],$foreignScope]);
+    storeReject(fn()=>$reviewLocked(),'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+    $receivingKey->execute([$foreignDevice['receiving_key'],$foreignScope]);
+    $db->prepare('UPDATE e2ee_devices SET revoked=1 WHERE scope_id=?')->execute([$foreignScope]);
+    storeReject(fn()=>$reviewLocked(),'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+} finally {
+    $db->rollBack();
+}
+genesisBeginWriteTransaction($db);
+try {
+    $appendTemplate=$db->prepare('INSERT INTO shared_templates(id,space_id,project_id,owner_id,title,kind,manifest_json,source_notices_json,project_count,task_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)');
+    for($index=0;$index<50;$index++) {
+        $id=sprintf('zz-template-%03d',$index);
+        $appendTemplate->execute([$id,$space,$project,$owner,'Synthetic template page','task','{}','[]',1,0,$now,$now]);
+        $addTemplateSource->execute([$id,$foreignProject]);
+    }
+    $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$foreignScope]);
+    $first=$reviewLocked()['templateMigrationPreview'];
+    $last=$reviewLocked($first['nextAfter'])['templateMigrationPreview'];
+    storeCheck(count($first['templates'])===50 && $first['nextAfter']==='zz-template-048');
+    storeCheck(count($last['templates'])===1 && $last['nextAfter']===null);
+    $frame=static function(array $page):string {
+        $data=genesisE2eeCanonical($page);
+        return pack('N',strlen($data)).$data;
+    };
+    $prefix=pack('N',strlen($header)).$header.$frame($first);
+    $matchReview=fn(string $hash)=>genesisE2eeReadLocked($owner,storeCommand('product-context',[
+        'protocol'=>7,'reviewHash'=>$hash]),$session);
+    storeReject(fn()=>$matchReview(storeB64(hash('sha256',$prefix,true))),'E2EE_SOURCE_CHANGED');
+    $fullHash=storeB64(hash('sha256',$prefix.$frame($last),true));
+    storeCheck($matchReview($fullHash)['templateMigrationReviewHash']===$fullHash);
+    storeCheck(genesisE2eeRow($db,'SELECT 1 FROM e2ee_migrations WHERE scope_id=?',[$scopeId])===false);
+} finally {
+    $db->rollBack();
+}
+storeReject(fn()=>genesisE2eeSourceHash($db,$scope),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeReject(fn()=>genesisE2eeExecute($owner,storeCommand('migration-start',[
+    'migrationId'=>'blocked-template-migration','sourceHash'=>$source]),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeCheck(genesisE2eeScope($owner,$scopeId)['state']===$scope['state']);
+storeCheck(genesisE2eeRow($db,'SELECT 1 FROM e2ee_migrations WHERE scope_id=?',[$scopeId])===false);
+storeCheck(genesisE2eeRow($db,'SELECT deleted_at FROM shared_templates WHERE id=?',[$template])['deleted_at']===$now);
+storeCheck(genesisE2eeRow($db,'SELECT 1 FROM shared_template_sources WHERE template_id=? AND project_id=?',[$template,$foreignProject])!==false);
+$db->prepare('INSERT INTO e2ee_migrations(scope_id,migration_id,device_id,source_hash,target_generation,fence,lease_until) VALUES(?,?,?,?,?,?,?)')
+    ->execute([$scopeId,'earlier-template-migration','device-a',$source,$scope['generation'],1,time()+60]);
+$db->prepare("UPDATE e2ee_scopes SET state='uploading' WHERE scope_id=?")->execute([$scopeId]);
+storeReject(fn()=>genesisE2eeExecute($owner,storePut('template-migration-shadow',0,[
+    'migrationId'=>'earlier-template-migration','fence'=>1],'shared-project'),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('get',[
+    'domain'=>'shared-project','objectId'=>'template-migration-shadow']),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('read',[
+    'domain'=>'shared-project','after'=>'','limit'=>1]),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeCheck(genesisE2eeRow($db,'SELECT 1 FROM e2ee_objects WHERE scope_id=?',[$scopeId])===false);
+genesisE2eeExecute($owner,storeCommand('migration-cancel',['migrationId'=>'earlier-template-migration','fence'=>1]),$session);
+storeCheck(genesisE2eeScope($owner,$scopeId)['state']==='preparing');
+$db->prepare('DELETE FROM e2ee_migrations WHERE scope_id=?')->execute([$scopeId]);
+$db->prepare('DELETE FROM shared_template_sources WHERE template_id=? AND project_id=?')->execute([$template,$foreignProject]);
+$db->prepare('UPDATE shared_templates SET deleted_at=NULL WHERE id=?')->execute([$template]);
+$db->prepare('INSERT INTO shared_templates(id,space_id,project_id,owner_id,title,kind,manifest_json,source_notices_json,project_count,task_count,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+    ->execute(['foreign-template',$space,$foreignProject,$owner,'Synthetic external template','task','{}','[]',1,0,$now,$now]);
+$audit=$db->prepare('INSERT INTO shared_audit_events(id,project_id,actor_id,action,object_id,created_at,details_json) VALUES(?,?,?,?,?,?,?)');
+$audit->execute(['system-template-audit',$project,$owner,'template.applied','system:event',$now,'{}']);
+$source=genesisE2eeSourceHash($db,$scope);
+$audit->execute(['foreign-template-audit',$project,$owner,'template.applied','foreign-template',$now,'{}']);
+storeReject(fn()=>genesisE2eeExecute($owner,storeCommand('migration-start',[
+    'migrationId'=>'foreign-template-audit-attempt','sourceHash'=>$source]),$session),'E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED');
+storeCheck(genesisE2eeRow($db,'SELECT 1 FROM e2ee_migrations WHERE scope_id=?',[$scopeId])===false);
+$db->prepare('DELETE FROM shared_audit_events WHERE id=?')->execute(['foreign-template-audit']);
+$source=genesisE2eeSourceHash($db,$scope);
 $db->prepare('UPDATE shared_task_series SET checked_at=? WHERE id=?')->execute(['before-lease','series-e2ee']);
 storeCheck(genesisE2eeSourceHash($db,$scope)!==$source);$source=genesisE2eeSourceHash($db,$scope);
 $start=storeCommand('migration-start',['migrationId'=>'group-attempt-one','sourceHash'=>$source]);$lease=genesisE2eeExecute($owner,$start,$session);
@@ -61,7 +193,17 @@ storeCheck($receipt['receipt']['result']===$saved);
 $manifest=genesisE2eeManifest($db,genesisE2eeScope($owner,$scopeId));$checkpoint=storeB64(random_bytes(32));
 genesisE2eeExecute($owner,storeCommand('migration-verify',['migrationId'=>'group-attempt-two','fence'=>3]+$manifest+['verifiedCheckpoint'=>$checkpoint]),$session);
 genesisE2eeExecute($owner,storeCommand('migration-commit',['migrationId'=>'group-attempt-two','fence'=>3,'manifestHash'=>$manifest['manifestHash'],'verifiedCheckpoint'=>$checkpoint,'generation'=>2,'objectCount'=>$manifest['objectCount']]),$session);
+storeCheck(genesisE2eeRow($db,'SELECT 1 FROM shared_template_sources WHERE template_id=? AND project_id=?',[$template,$project])!==false);
 $contextRead=genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>1]),$session);storeCheck(isset($contextRead['context']));
+storeReject(fn()=>$templatePreview(),'E2EE_SCOPE_FORBIDDEN');
+$sources=genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>3,'templateId'=>$template]),$session);
+storeCheck($sources['templateSources']===['projectId'=>$project,'spaceId'=>$space,'templateId'=>$template,'sourceProjectIds'=>[$project]]);
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>3,'templateId'=>'different-template']),$session),'E2EE_PRODUCT_ENTITY_MISSING');
+$sourcesBatch=genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>4,'templateIds'=>[$template]]),$session);
+storeCheck($sourcesBatch['templateSources']===[$sources['templateSources']] &&
+    $sourcesBatch['checkpointHash']===$sources['checkpointHash'] && $sourcesBatch['directoryRevision']===$sources['directoryRevision']);
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>4,'templateIds'=>[$template,'different-template']]),$session),'E2EE_PRODUCT_ENTITY_MISSING');
+storeReject(fn()=>genesisE2eeRead($owner,storeCommand('product-context',['protocol'=>4,'templateIds'=>[$template,$template]]),$session),'E2EE_PRODUCT_METADATA_INVALID');
 $initialBootstrap=genesisE2eeRead($owner,storeCommand('product-bootstrap-state',['afterPart'=>null]),$session);storeCheck($initialBootstrap['bootstrap']===null&&$initialBootstrap['part']===null);
 $lastBootstrap=genesisE2eeRead($owner,storeCommand('product-bootstrap-state',['afterPart'=>4095]),$session);storeCheck($lastBootstrap['bootstrap']===null&&$lastBootstrap['part']===null);
 storeReject(fn()=>genesisE2eeRead($owner,storeCommand('product-bootstrap-state',['afterPart'=>4096]),$session),'E2EE_INVALID_ENVELOPE');

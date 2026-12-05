@@ -22,12 +22,14 @@ interface E2eeMigrationFence {
 }
 interface E2eeMigrationTransport {
     suspend fun sourceHash(): String
+    suspend fun startSource(): E2eeMigrationStartSource = E2eeMigrationStartSource(sourceHash())
     suspend fun command(packet: JSONObject): JSONObject
     suspend fun readAll(): List<E2eeEnvelope.Envelope>
     /** Explicit bounded ports; never fall back to collecting readAll(). */
     suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int = error("E2EE_STREAMED_READBACK_REQUIRED")
     suspend fun getEnvelope(domain:String,objectId:String):E2eeEnvelope.Envelope? = error("E2EE_STREAMED_READBACK_REQUIRED")
 }
+data class E2eeMigrationStartSource(val sourceHash: String, val templateReviewHash: String? = null)
 /** Explicit capability for streamed shadow verification. The aggregate
  * transport's fail-closed default methods do not grant this capability. */
 interface E2eeBoundedMigrationReadback {
@@ -261,7 +263,8 @@ class E2eeMigration(
                 val fence=number(payload,"fence",1);val active=number(lease(state),"fence",1)
                 check(fence<=active&&fence>=active-(if(name=="cancelReceipt")1 else 0)){"E2EE_CORRUPT_STREAMED_OWNERSHIP"}
             }else if(name=="pending"){
-                E2eeKeys.exact(payload,setOf("migrationId","sourceHash"));check(command.get("action")=="migration-start"&&state.isNull("lease")&&payload.get("sourceHash")==state.get("sourceHash")){"E2EE_CORRUPT_STREAMED_OWNERSHIP"}
+                E2eeMigrationStartCancellation.validateSourcePayload(payload,kind)
+                check(command.get("action")=="migration-start"&&state.isNull("lease")&&payload.get("sourceHash")==state.get("sourceHash")){"E2EE_CORRUPT_STREAMED_OWNERSHIP"}
             }else{
                 E2eeKeys.exact(payload,setOf("migrationId","fence","sourceHash","pendingOperationId","pendingHash"))
                 check(command.get("action")=="migration-resume"&&!state.isNull("lease")&&number(payload,"fence",1)==number(lease(state),"fence",1)
@@ -372,8 +375,7 @@ class E2eeMigration(
             if(!state.isNull("resuming"))resume(loaded,current);current()
             if(!state.isNull("pending"))replay(loaded,current);current()
             if(state.isNull("lease")){
-                val source=transport.sourceHash();current();E2eeEnvelope.decode(source,32);state.put("sourceHash",source)
-                val request=packet(state,"migration-start",JSONObject().put("migrationId",state.get("migrationId")).put("sourceHash",source));current()
+                val request=startPacket(state,current);current()
                 E2eeCommands.verify(request,publicKey);current();send(loaded,request,current);current()
             }
             check(!state.isNull("sourceHash")&&!state.isNull("lease")){"E2EE_CORRUPT_STREAMED_OWNERSHIP"}
@@ -636,6 +638,16 @@ class E2eeMigration(
             }finally{guard.bytes.fill(0);bytes.fill(0)}
         }
     }
+    private suspend fun startPacket(state:JSONObject, current:()->Unit):JSONObject {
+        val source=transport.startSource()
+        current()
+        val payload=JSONObject().put("migrationId",state.get("migrationId")).put("sourceHash",source.sourceHash)
+        source.templateReviewHash?.let{payload.put("templateReviewHash",it)}
+        E2eeMigrationStartCancellation.validateSourcePayload(payload,kind)
+        state.put("sourceHash",source.sourceHash)
+        return packet(state,"migration-start",payload)
+    }
+
     private fun packet(state: JSONObject, action: String, payload: JSONObject, operationId: String = UUID.randomUUID().toString()): JSONObject =
         E2eeCommands.sign(JSONObject().put("protocol",1).put("ownerId",ownerId).put("scopeId",scopeId).put("deviceId",deviceId)
             .put("action",action).put("expectedRevision",number(state,"directoryRevision")).put("checkpointHash",state.get("checkpointHash"))
@@ -768,8 +780,8 @@ class E2eeMigration(
         if (!state.isNull("pending")) replay(loaded,current)
         if (state.get("phase") in setOf("active","cancelled")) return state.getString("phase")
         if (state.get("phase") == "preparing") {
-            vault.requireOpen(); val source = transport.sourceHash(); vault.requireOpen(); E2eeEnvelope.decode(source,32); state.put("sourceHash",source)
-            send(loaded,packet(state,"migration-start",JSONObject().put("migrationId",state.get("migrationId")).put("sourceHash",source)))
+            vault.requireOpen()
+            send(loaded,startPacket(state,vault::requireOpen))
         }
         if (number(lease(state),"leaseUntil",1) <= System.currentTimeMillis()/1000+30) resume(loaded,current)
         if (state.get("phase") == "uploading" && (if(number(state,"protocol")==1L)state.getJSONArray("plan").length()==0 else !state.getBoolean("planned"))) plan(loaded)
@@ -820,9 +832,14 @@ class E2eeMigration(
         }
         if (state.get("phase") == "verified") {
             check(!state.isNull("manifestHash") && !state.isNull("verifiedCheckpoint")) { "E2EE_MIGRATION_UNVERIFIED" }
-            send(loaded,packet(state,"migration-commit",JSONObject().put("migrationId",state.get("migrationId")).put("fence",lease(state).get("fence"))
+            val payload=JSONObject().put("migrationId",state.get("migrationId")).put("fence",lease(state).get("fence"))
                 .put("manifestHash",state.get("manifestHash")).put("verifiedCheckpoint",state.get("verifiedCheckpoint"))
-                .put("generation",lease(state).get("generation")).put("objectCount",plan.length())),current)
+                .put("generation",lease(state).get("generation")).put("objectCount",plan.length())
+            if(number(state,"protocol")==5L&&kind=="project"&&(0 until plan.length()).any { index ->
+                val item=plan.getJSONObject(index)
+                item.get("domain")=="shared-project"&&item.getString("objectId").startsWith(E2eeProtectedTemplateRecord.MIGRATION_PUBLICATION_PREFIX)
+            }) payload.put("reviewedSourceHash",state.getString("sourceHash"))
+            send(loaded,packet(state,"migration-commit",payload),current)
         }
         return state.getString("phase")
     }
@@ -906,8 +923,14 @@ class E2eeMigration(
         if (state.get("phase") == "cancelled") {check(state.isNull("pending")&&state.isNull("resuming")){"E2EE_MIGRATION_CANCELLATION_PENDING"};return}
         check(number(state,"protocol")!=4L){"E2EE_STREAMED_PLANNER_REQUIRED"}
         if (!state.isNull("resuming")) try { resume(loaded,current) } catch (error: Exception) { if (error.message != "E2EE_SOURCE_CHANGED") throw error }
-        if (nullable(state,"pending")?.getJSONObject("command")?.get("action") in setOf("migration-start","migration-commit")) try { replay(loaded,current) }
-        catch (error: Exception) { if (error.message !in setOf("E2EE_SOURCE_CHANGED","E2EE_MIGRATION_FENCED")) throw error }
+        val pendingAction=nullable(state,"pending")?.getJSONObject("command")?.get("action")
+        if (pendingAction in setOf("migration-start","migration-commit")) try { replay(loaded,current) }
+        catch (error: Exception) {
+            current()
+            val refusedTemplateCutover=pendingAction=="migration-commit"&&kind=="project"&&
+                state.get("phase")=="verified"&&error.message in setOf("E2EE_TEMPLATE_REKEY_REQUIRED","E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH")
+            if (!refusedTemplateCutover&&error.message !in setOf("E2EE_SOURCE_CHANGED","E2EE_MIGRATION_FENCED")) throw error
+        }
         check(state.get("phase") != "active") { "E2EE_DOWNGRADE_FORBIDDEN" }
         val bytes = encoded(state)
         try { save(loaded,listOf(UnlockedE2eeVault.Write("local-snapshot","${state.getString("migrationId")}:cancel:${UUID.randomUUID()}",bytes,null)),current) }

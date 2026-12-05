@@ -24,6 +24,190 @@ function genesisE2eeProductContext(PDO $db,string $actor,array $scope):array
     }
     return ['ownerId'=>$scope['owner_id'],'spaceId'=>$spaceId,'role'=>$project?$project['member_role']:$space['member_role'],'spaceRole'=>$space['member_role'],'permissions'=>$permissions,'members'=>$members,'invitations'=>$invitations];
 }
+
+/** The private catalogue uses these technical denials to retain source-project ACLs. */
+function genesisE2eeProductTemplateAccess(PDO $db,string $actor,array $scope):array
+{
+    genesisSharedRequireEnabled($actor);
+    if($scope['kind']!=='project'||$scope['state']!=='active')throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    $project=genesisSharedProjectAccess($scope['resource_id'],$actor,'read',true);
+    $query=$db->prepare("SELECT DISTINCT t.id
+        FROM shared_templates t JOIN shared_template_sources r ON r.template_id=t.id
+        WHERE t.project_id=? AND t.space_id=? AND NOT EXISTS(
+            SELECT 1 FROM shared_projects p
+            JOIN shared_project_members pm ON pm.project_id=p.id AND pm.user_id=?
+            JOIN shared_space_members sm ON sm.space_id=p.space_id AND sm.user_id=pm.user_id
+            WHERE p.id=r.project_id AND NOT EXISTS(
+                SELECT 1 FROM shared_trash tr WHERE tr.kind='project' AND tr.object_id=p.id)
+        ) ORDER BY t.id LIMIT 10001");
+    $query->execute([$scope['resource_id'],$project['space_id'],$actor]);
+    $blocked=$query->fetchAll(PDO::FETCH_COLUMN);
+    if(count($blocked)>10000)throw new GenesisResourceLimitException(413,'E2EE_PRODUCT_CONTEXT_TOO_LARGE');
+    return ['spaceId'=>$project['space_id'],'blockedTemplateIds'=>$blocked];
+}
+
+/** A signed template read binds the exact authorized sources without returning the template body. */
+function genesisE2eeProductTemplateSources(PDO $db,string $actor,array $scope,string $templateId):array
+{
+    if ($scope['kind'] !== 'project') throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    require_once __DIR__.'/shared-templates.php';
+    require_once __DIR__.'/e2ee-commands.php';
+    $libraryId=$scope['resource_id'];
+    $query=$db->prepare('SELECT id FROM shared_templates WHERE id=? AND project_id=?');
+    $query->execute([$templateId,$libraryId]);
+    $exists=$query->fetchColumn()!==false;
+    $query->closeCursor();
+    if (!$exists) throw new DomainException('E2EE_PRODUCT_ENTITY_MISSING');
+
+    $authorized=genesisSharedTemplateAccess($actor,$templateId,false,true);
+    $sourceProjects=genesisE2eeProductIds($authorized['source_project_ids'],50);
+    return ['projectId'=>$libraryId,'spaceId'=>$authorized['space_id'],'templateId'=>$templateId,
+        'sourceProjectIds'=>$sourceProjects];
+}
+
+/** Read the catalogue provenance in one ACL snapshot, without loading legacy template content. */
+function genesisE2eeProductTemplateSourcesBatch(PDO $db, string $actor, array $scope, mixed $templateIds): array
+{
+    if ($scope['kind'] !== 'project' || $scope['state'] !== 'active') throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    return genesisE2eeAuthorizedTemplateSources($db, $actor, $scope['resource_id'], $templateIds);
+}
+
+function genesisE2eeAuthorizedTemplateSources(PDO $db, string $actor, string $projectId, mixed $templateIds): array
+{
+    require_once __DIR__.'/e2ee-commands.php';
+    $ids = genesisE2eeProductIds($templateIds, 500);
+    if (!$ids) throw new InvalidArgumentException('E2EE_PRODUCT_METADATA_INVALID');
+    genesisSharedRequireEnabled($actor);
+    $project = genesisSharedProjectAccess($projectId, $actor, 'read', true);
+    $spaceId = $project['space_id'];
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $query = $db->prepare("SELECT t.id, s.project_id, sm.user_id AS source_member
+        FROM shared_templates t
+        LEFT JOIN shared_template_sources s ON s.template_id = t.id
+        LEFT JOIN shared_projects p ON p.id = s.project_id AND NOT EXISTS (
+            SELECT 1 FROM shared_trash tr WHERE tr.kind = 'project' AND tr.object_id = p.id)
+        LEFT JOIN shared_project_members pm ON pm.project_id = p.id AND pm.user_id = ?
+        LEFT JOIN shared_space_members sm ON sm.space_id = p.space_id AND sm.user_id = pm.user_id
+        WHERE t.project_id = ? AND t.space_id = ? AND t.id IN ($placeholders)
+        ORDER BY t.id, s.project_id");
+    $query->execute([$actor, $projectId, $spaceId, ...$ids]);
+    $sources = [];
+    try {
+        while ($row = $query->fetch()) {
+            $id = $row['id'];
+            $sources[$id] ??= [];
+            if ($row['project_id'] === null) continue;
+            if ($row['source_member'] !== $actor) throw new GenesisSharedAccessException('TEMPLATE_SOURCE_SCOPE_UNAVAILABLE', 403);
+            if (count($sources[$id]) >= 50) throw new InvalidArgumentException('E2EE_PRODUCT_METADATA_INVALID');
+            $sources[$id][] = genesisE2eeIdentifier($row['project_id']);
+        }
+    } finally {
+        $query->closeCursor();
+    }
+    $result = [];
+    foreach ($ids as $id) {
+        if (!array_key_exists($id, $sources)) throw new DomainException('E2EE_PRODUCT_ENTITY_MISSING');
+        $result[] = ['projectId' => $projectId, 'spaceId' => $spaceId, 'templateId' => $id,
+            'sourceProjectIds' => $sources[$id]];
+    }
+    return $result;
+}
+
+/** Owner review of source requirements. This read grants no migration lease and returns no template content. */
+function genesisE2eeTemplateMigrationPreview(PDO $db, string $actor, array $scope, string $after): array
+{
+    if ($scope['kind'] !== 'project' || !in_array($scope['state'], ['preparing', 'uploading', 'verified'], true))
+        throw new DomainException('E2EE_SCOPE_FORBIDDEN');
+    genesisSharedRequireEnabled($actor);
+    $projectId = $scope['resource_id'];
+    $project = genesisSharedProjectAccess($projectId, $actor, 'owner', true);
+    $query = $db->prepare('SELECT t.id FROM shared_templates t
+        WHERE t.project_id = ? AND t.space_id = ? AND t.id > ? AND EXISTS (
+            SELECT 1 FROM shared_template_sources s WHERE s.template_id = t.id AND s.project_id <> t.project_id)
+        ORDER BY t.id LIMIT 51');
+    $query->execute([$projectId, $project['space_id'], $after]);
+    $ids = $query->fetchAll(PDO::FETCH_COLUMN);
+    $query->closeCursor();
+    $hasMore = count($ids) > 50;
+    if ($hasMore) array_pop($ids);
+    return ['projectId' => $projectId, 'spaceId' => $project['space_id'],
+        'templates' => $ids ? genesisE2eeAuthorizedTemplateSources($db, $actor, $projectId, $ids) : [],
+        'nextAfter' => $hasMore ? $ids[array_key_last($ids)] : null];
+}
+
+/** Pin each external project needed by this page to the current signed directory. */
+function genesisE2eeTemplateMigrationCheckpoints(PDO $db, array $preview, array $device): array
+{
+    $sources = [];
+    foreach ($preview['templates'] as $template) {
+        foreach ($template['sourceProjectIds'] as $id) {
+            if ($id !== $preview['projectId']) $sources[$id] = $id;
+        }
+    }
+    ksort($sources, SORT_STRING);
+    $checkpoints = [];
+    foreach (array_chunk($sources, 200) as $ids) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $query = $db->prepare("SELECT s.resource_id AS projectId, s.scope_id AS scopeId,
+            s.directory_revision AS directoryRevision, s.checkpoint_hash AS checkpointHash
+            FROM e2ee_scopes s JOIN e2ee_devices d ON d.scope_id = s.scope_id
+            WHERE s.kind = 'project' AND s.state = 'active' AND d.device_id = ? AND d.user_id = ?
+                AND d.revoked = 0 AND d.signing_key = ? AND d.receiving_key = ?
+                AND s.resource_id IN ($placeholders) ORDER BY s.resource_id");
+        $query->execute([$device['device_id'], $device['user_id'], $device['signing_key'], $device['receiving_key'], ...$ids]);
+        $rows = $query->fetchAll();
+        $query->closeCursor();
+        if (count($rows) !== count($ids)) {
+            throw new GenesisResourceLimitException(409, 'E2EE_TEMPLATE_KEY_UNAVAILABLE');
+        }
+        foreach ($rows as $row) {
+            $row['directoryRevision'] = (int)$row['directoryRevision'];
+            $checkpoints[] = $row;
+        }
+    }
+    return $checkpoints;
+}
+
+/** Bind the reviewed pages to one library directory and one device in a single database snapshot. */
+function genesisE2eeTemplateMigrationReview(PDO $db, string $actor, array $scope, array $device): array
+{
+    if (!$db->inTransaction()) throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
+    $digest = hash_init('sha256');
+    $append = static function (array $value) use ($digest): void {
+        $bytes = genesisE2eeCanonical($value);
+        hash_update($digest, pack('N', strlen($bytes)) . $bytes);
+    };
+    $append(['format' => 'genesis-template-migration-review-v1', 'scopeId' => $scope['scope_id'],
+        'checkpointHash' => $scope['checkpoint_hash'], 'directoryRevision' => (int)$scope['directory_revision'],
+        'deviceId' => $device['device_id']]);
+    $after = '';
+    $count = 0;
+    $sources = [];
+    do {
+        $page = genesisE2eeTemplateMigrationPreview($db, $actor, $scope, $after);
+        $count += count($page['templates']);
+        if ($count > 10000) throw new GenesisResourceLimitException(413, 'E2EE_PRODUCT_CONTEXT_TOO_LARGE');
+        $page['sourceCheckpoints'] = genesisE2eeTemplateMigrationCheckpoints($db, $page, $device);
+        foreach ($page['sourceCheckpoints'] as $entry) $sources[$entry['scopeId']] = $entry;
+        $append($page);
+        $after = $page['nextAfter'];
+    } while ($after !== null);
+    ksort($sources, SORT_STRING);
+    return ['reviewHash' => rtrim(strtr(base64_encode(hash_final($digest, true)), '+/', '-_'), '='),
+        'sources' => array_values($sources)];
+}
+
+/** An opaque source revision for an already verified review in the same writer transaction. */
+function genesisE2eeReviewedTemplateSourceHash(PDO $db, array $scope, string $reviewHash): string
+{
+    if (!$db->inTransaction() || $scope['kind'] !== 'project') throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
+    $bound = genesisE2eeCanonical(['format' => 'genesis-template-migration-source-v1',
+        'scopeId' => $scope['scope_id'], 'reviewHash' => $reviewHash,
+        'legacySourceHash' => genesisE2eeLegacyInventoryHash($db, $scope)]);
+    $digest = hash_hmac('sha256', $bound, (string)genesisConfig()['crypto_key'], true);
+    return rtrim(strtr(base64_encode($digest), '+/', '-_'), '=');
+}
+
 function genesisE2eeProductDomain(string $kind): string
 {
     return match($kind){'comment','project-comment'=>'shared-comment','mindmap'=>'mindmap','file'=>'attachment',default=>'shared-project'};
@@ -116,8 +300,12 @@ function genesisE2eeProductHistory(PDO $db,array $scope,array $payload):array
             $proposal=genesisE2eeRow($db,'SELECT signed_command FROM e2ee_product_proposals WHERE scope_id=? AND generation=? AND proposal_id=?',[$scope['scope_id'],$scope['generation'],$command['payload']['proposalId']]);
             if(!$proposal)throw new DomainException('E2EE_PRODUCT_HISTORY_MISSING');$source=json_decode($proposal['signed_command'],true,512,JSON_THROW_ON_ERROR)['command'];
         }
-        $operations=$source['action']==='product-bootstrap-stage'?array_column($source['payload']['items'],'operation'):($source['payload']['operations']??[]);
-        foreach($operations as $candidate)if($candidate['entityId']===$id&&$candidate['expectedRevision']+1===(int)$history['revision']&&$candidate['objectId']===$history['object_id']&&$candidate['payloadHash']===$history['payload_hash']){
+        $operations=match($source['action']){
+            'product-bootstrap-stage'=>array_column($source['payload']['items'],'operation'),
+            'membership-template-publication'=>[$source['payload']['operation']],
+            default=>$source['payload']['operations']??[],
+        };
+        foreach($operations as $candidate)if(is_array($candidate)&&$candidate['entityId']===$id&&$candidate['expectedRevision']+1===(int)$history['revision']&&$candidate['objectId']===$history['object_id']&&$candidate['payloadHash']===$history['payload_hash']){
             if($operation!==null)throw new DomainException('E2EE_PRODUCT_HISTORY_MISSING');$operation=$candidate;
         }
         if($operation===null)throw new DomainException('E2EE_PRODUCT_HISTORY_MISSING');
@@ -193,7 +381,12 @@ function genesisE2eeProductCommit(PDO $db,string $actor,array $scope,array $payl
         genesisE2eeInteger($operation['expectedRevision']);$metadata=genesisE2eeProductMetadata($operation['kind'],$operation['metadata']);$old=genesisE2eeProductRow($db,$scope,$id);
         if(($old?(int)$old['revision']:0)!==$operation['expectedRevision']||($old&&$old['kind']!==$operation['kind'])||($old===false)!==($operation['action']==='create'))throw new DomainException('E2EE_PRODUCT_REVISION_CONFLICT');
         if($old&&$old['deleted']&&$operation['action']!=='restore'||$old&&!$old['deleted']&&$operation['action']==='restore')throw new DomainException('E2EE_PRODUCT_DELETED');
-        $project=genesisE2eeProductPermission($actor,$scope,$operation['kind'],$operation['action'],$old);genesisE2eeProductReference($db,$scope,$operation);
+        $project=genesisE2eeProductPermission($actor,$scope,$operation['kind'],$operation['action'],$old);
+        if($operation['kind']==='template'&&$scope['kind']==='project'&&str_starts_with($id,'template:')&&
+            genesisE2eeRow($db,'SELECT 1 FROM shared_templates t JOIN shared_template_sources s ON s.template_id=t.id
+                WHERE t.id=? AND t.project_id=? AND s.project_id<>t.project_id LIMIT 1',[substr($id,9),$scope['resource_id']]))
+            throw new DomainException('E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED');
+        genesisE2eeProductReference($db,$scope,$operation);
         if($operation['parentId']!==null){$parent=genesisE2eeProductRow($db,$scope,genesisE2eeIdentifier($operation['parentId']));
             $retainedHistory=$bound&&$operation['kind']==='history'&&$operation['action']==='create'&&$scope['kind']==='project'&&$operation['parentId']==='project:'.$scope['resource_id'];
             if(!$parent||$parent['deleted']&&!$retainedHistory||$operation['parentId']===$id)throw new DomainException('E2EE_PRODUCT_PARENT_INVALID');}

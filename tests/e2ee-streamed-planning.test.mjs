@@ -77,6 +77,8 @@ async function fixture(t,options={}){
    server.receipts.set(command.operationId,{hash:identity,result});if(options.loss==='after'&&!server.lost){server.lost=true;throw new Error('SYNTHETIC_PROCESS_DEATH');}
    return structuredClone(result);
   },async readAll(){throw new Error('AGGREGATE_READ_FORBIDDEN');}};
+ if(options.templateReviewHash)transport.startSource=async()=>({sourceHash:await transport.sourceHash(),
+  templateReviewHash:options.templateReviewHash});
  const sources={requiredCoverage:required,allowedContentDomains:[...new Set(requiredPrivatePaths(kind).flatMap(path=>path.domains))],
   async captureLocal(){throw new Error('AGGREGATE_CAPTURE_FORBIDDEN');},async reconcile(){throw new Error('AGGREGATE_RECONCILIATION_FORBIDDEN');}};
  const make=()=>new E2eeMigration({vault:device.vault,directory,deviceId,signingKey:device.keys().signing.privateKey,signer:device.keys().signing.publicKey,root,transport,sources,
@@ -230,6 +232,18 @@ test('a mutable transport cannot rewrite the durably retained signed start packe
  await assert.rejects(f.coordinator.prepareStreamedPlanning(f.policy()),/SYNTHETIC_PROCESS_DEATH/);const saved=await f.readState();
  assert.deepEqual(saved.state.pending,f.trace.find(value=>typeof value==='object'));saved.raw.fill(0);delete options.onCommand;await f.reopen();
  await f.coordinator.prepareStreamedPlanning(f.policy());const packets=f.trace.filter(value=>typeof value==='object');assert.deepEqual(packets[0],packets[1]);
+});
+
+test('a reviewed project start retains the complete signed approval across a lost response and restart',async t=>{
+ const templateReviewHash=hash('synthetic template review');
+ const f=await fixture(t,{kind:'project',loss:'after',templateReviewHash});
+ await assert.rejects(f.coordinator.prepareStreamedPlanning(f.policy()),/SYNTHETIC_PROCESS_DEATH/);
+ const saved=await f.readState(),pending=saved.state.pending;saved.raw.fill(0);
+ assert.equal(pending.command.payload.templateReviewHash,templateReviewHash);
+ await f.reopen();
+ const ticket=await f.coordinator.prepareStreamedPlanning(f.policy());
+ assert.equal(ticket.sourceHash,pending.command.payload.sourceHash);
+ assert.deepEqual(f.trace.filter(value=>typeof value==='object'),[pending,pending]);
 });
 
 

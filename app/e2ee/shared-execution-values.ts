@@ -51,6 +51,10 @@ export function privateCustomValue(field:ExecutionRow,value:unknown){
   default:return fail('CUSTOM_FIELD_UNAVAILABLE');
  }return structuredClone(value);
 }
+export function privateAutomationTemplateIds(input:unknown):ReadonlySet<string>{
+ const {actions}=validateSharedAutomation(input) as unknown as AutomationDefinition;
+ return new Set(actions.flatMap(action=>action.type==='createTemplate'?[action.templateId!]:[]));
+}
 export function privateAutomationDefinition(input:unknown,directory:ExecutionDirectory):AutomationDefinition{
  const definition=validateSharedAutomation(structuredClone(input)) as unknown as AutomationDefinition,projectOnly=definition.trigger.type==='schedule'&&(definition.trigger.target??'project')==='project';
  if(definition.conditions.length>20||definition.actions.length>10||definition.trigger.type==='dueSoon'&&(!Number.isSafeInteger(definition.trigger.leadDays??1)||(definition.trigger.leadDays??1)<1||(definition.trigger.leadDays??1)>366))return fail();

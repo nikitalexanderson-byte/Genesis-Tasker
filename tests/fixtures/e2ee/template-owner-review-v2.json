@@ -1,0 +1,169 @@
+{
+  "review": {
+    "intentId": "replace-template-a",
+    "planHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "rosterChangesHash": "LQaoh-F3rubMphnqpOgthPUelpKIYiuweyCn5jZJsJA",
+    "templatePlans": [
+      {
+        "templateId": "template-a",
+        "libraryScopeId": "project:library",
+        "revision": 1,
+        "payloadHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "priorRosterHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "nextRosterHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "directories": [
+          {
+            "projectId": "library",
+            "scopeId": "project:library",
+            "ownerId": "owner-library",
+            "generation": 1,
+            "directoryRevision": 5,
+            "checkpointHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          {
+            "projectId": "source",
+            "scopeId": "project:source",
+            "ownerId": "owner-source",
+            "generation": 1,
+            "directoryRevision": 3,
+            "checkpointHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        ],
+        "auditEventIds": [
+          "event-a"
+        ]
+      },
+      {
+        "templateId": "template-b",
+        "libraryScopeId": "project:library-b",
+        "revision": 1,
+        "payloadHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "priorRosterHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "nextRosterHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "directories": [
+          {
+            "projectId": "library-b",
+            "scopeId": "project:library-b",
+            "ownerId": "owner-library-b",
+            "generation": 1,
+            "directoryRevision": 5,
+            "checkpointHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          },
+          {
+            "projectId": "source",
+            "scopeId": "project:source",
+            "ownerId": "owner-source",
+            "generation": 1,
+            "directoryRevision": 3,
+            "checkpointHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          }
+        ],
+        "auditEventIds": [
+          "event-b"
+        ]
+      }
+    ]
+  },
+  "originals": {
+    "templateRecords": [
+      {
+        "templateId": "template-a",
+        "libraryScopeId": "project:library",
+        "revision": 1,
+        "payloadHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "reference": null
+      },
+      {
+        "templateId": "template-b",
+        "libraryScopeId": "project:library-b",
+        "revision": 1,
+        "payloadHash": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "reference": null
+      }
+    ],
+    "auditRecords": [
+      {
+        "templateId": "template-a",
+        "libraryScopeId": "project:library",
+        "eventId": "event-a",
+        "reference": {
+          "format": "genesis-protected-shared-template-ref-v1",
+          "objectId": "protected-template:original",
+          "size": 128,
+          "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "templateId": "template-b",
+        "libraryScopeId": "project:library-b",
+        "eventId": "event-b",
+        "reference": {
+          "format": "genesis-protected-shared-template-ref-v1",
+          "objectId": "protected-template:original",
+          "size": 128,
+          "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      }
+    ]
+  },
+  "proofs": [
+    {
+      "format": "genesis-protected-template-rekey-proof-v1",
+      "templateId": "template-a",
+      "eventId": "event-a",
+      "previous": {
+        "objectId": "protected-template:original",
+        "revision": 1,
+        "size": 128,
+        "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "successor": {
+        "objectId": "protected-template:replacement",
+        "revision": 2,
+        "size": 192,
+        "sha256": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "rosterHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "fingerprint": "IDTS23kUyr1FEflRffuJQgmd2B_fTjBfHEnsE7wOUKo"
+    },
+    {
+      "format": "genesis-protected-template-rekey-proof-v1",
+      "templateId": "template-b",
+      "eventId": "event-b",
+      "previous": {
+        "objectId": "protected-template:original",
+        "revision": 1,
+        "size": 128,
+        "sha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "successor": {
+        "objectId": "protected-template:replacement",
+        "revision": 2,
+        "size": 192,
+        "sha256": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "rosterHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "fingerprint": "vhkMQVul4wnkjphpOG-d4G3Uh3R5voCeVAQFSHLZLI8"
+    }
+  ],
+  "products": [],
+  "uploads": [
+    {
+      "scopeId": "project:library",
+      "objectId": "protected-template:replacement",
+      "revision": 1,
+      "payloadHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "scopeId": "project:library-b",
+      "objectId": "protected-template:replacement",
+      "revision": 1,
+      "payloadHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    }
+  ],
+  "groups": [
+    "GBm1J0vuoey66JPZx-YtLRsuk49FbCFJdtSk_kOEFrw",
+    "SAIDzHKKtbZaQ-MiTkx4Av3yqpCu-SL8L7jHRn0hDno"
+  ],
+  "expected": "IOMUeQxQpB96AVd42TY3y6eu9awqGjbD6eIZJFecp6s"
+}

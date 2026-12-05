@@ -2,12 +2,15 @@ import {commandBytes,type SignedE2eeCommand,type WireValue} from './commands.ts'
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
-import {validateMembershipAtomicPreviewPage} from './membership-atomic-preview.ts';
+import {requireCompleteTemplateRosterChanges,validateMembershipAtomicPreviewPage,validateMembershipTemplateLibraryPreview,validateMembershipTemplateLibraryRequest,
+ validateMembershipTemplateLibraryHandoff,validateMembershipTemplatePreviewPage,
+ type TemplateRekeyPreview} from './membership-atomic-preview.ts';
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState as State,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
-import {validateMembershipAtomicPlan,validateMembershipAtomicPage,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload,membershipAtomicBatchHash,MembershipAtomicPacketBindings,
- type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicAnchor,type MembershipAtomicStagingAction,type MembershipAtomicTransport} from './membership-atomic-contract.ts';
+import {validateMembershipAtomicPlan,validateMembershipAtomicPage,membershipAtomicDigest,membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicStagingPayload,membershipAtomicBatchHash,MembershipAtomicPacketBindings,
+ type MembershipAtomicPlan,type MembershipAtomicPage,type MembershipAtomicAnchor,type MembershipAtomicPreviewInput,type MembershipAtomicStagingAction,type MembershipAtomicTransport} from './membership-atomic-contract.ts';
+import {retryE2eeRead} from './read-rate-retry.ts';
 
 type Stored={value:unknown;serial:number};
 export interface MembershipAtomicStagingPorts{
@@ -75,16 +78,95 @@ export class MembershipAtomicStager{
  async #staging(intentId:string,planHash:string){const {state}=await this.#load(intentId);
   if(state.planHash!==planHash)throw new Error('E2EE_IDEMPOTENCY_CONFLICT');if(state.cancelRequested)throw new Error('E2EE_MEMBERSHIP_CANCELLED');if(!state.ready)throw new Error('E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED');
  }
+ #readPreview(input:MembershipAtomicPreviewInput){
+  const submitted=structuredClone(input);
+  return retryE2eeRead(()=>this.ports.transport.membershipAtomicPreview(structuredClone(submitted)),this.ports.current);
+ }
  stagePlan(intentId:string){return this.#run(()=>this.#stagePlan(intentId));}
  reviewAuthorization(intentId:string){return this.#run(async()=>{const {state}=await this.#load(intentId);await this.#staging(intentId,state.planHash);return this.#request('membership-atomic-begin',{intentId,planHash:state.planHash});});}
- previewPage(intentId:string,after=0){if(!Number.isSafeInteger(after)||after<0||after>5001)throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');return this.#run(async()=>{
-  const {state}=await this.#load(intentId);if(after>state.plan.scopeIds.length)throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');await this.#staging(intentId,state.planHash);const anchors=new Map<string,MembershipAtomicAnchor>();
+ async #anchors(state:State){
+  const anchors=new Map<string,MembershipAtomicAnchor>();
   for(let index=0;index<state.plan.pages.length;index++){const page=await this.#page(state,index);if(page.kind==='anchors')for(const anchor of page.items){if(anchors.has(anchor.scopeId))throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');anchors.set(anchor.scopeId,anchor);}}
   if(anchors.size!==state.plan.scopeIds.length||state.plan.scopeIds.some(id=>!anchors.has(id)))throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');
-  if(after===0)await this.#stagePlan(intentId);const authorization=await this.#request('membership-atomic-preview',{intentId,planHash:state.planHash,after});await this.#staging(intentId,state.planHash);
-  const response=await this.ports.transport.membershipAtomicPreview({intentId,planHash:state.planHash,after,authorization});this.ports.current();
+  return anchors;
+ }
+ previewPage(intentId:string,after=0,includeTemplateChanges=false){if(!Number.isSafeInteger(after)||after<0||after>5001)throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');return this.#run(async()=>{
+  const {state}=await this.#load(intentId);if(after>state.plan.scopeIds.length)throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');await this.#staging(intentId,state.planHash);
+  const anchors=await this.#anchors(state);
+  if(after===0)await this.#stagePlan(intentId);
+  const payload={intentId,planHash:state.planHash,after,...(includeTemplateChanges?{templateReview:'scope-plans' as const}:{})};
+  const authorization=await this.#request('membership-atomic-preview',payload);await this.#staging(intentId,state.planHash);
+  const response=await this.#readPreview({...payload,authorization});this.ports.current();
   return validateMembershipAtomicPreviewPage(response,state.plan,state.planHash,after,anchors);
  });}
+ async #templatePreviewPage(state:State,anchors:ReadonlyMap<string,MembershipAtomicAnchor>,after:number,rosterChangesHash?:string){
+  const {plan,planHash}=state;
+  const payload={intentId:plan.intentId,planHash,after,templateReview:true as const,
+   ...(rosterChangesHash===undefined?{}:{rosterChangesHash})};
+  await this.#staging(plan.intentId,planHash);
+  const authorization=await this.#request('membership-atomic-preview',payload);await this.#staging(plan.intentId,planHash);
+  const response=await this.#readPreview({...payload,authorization});this.ports.current();
+  return validateMembershipTemplatePreviewPage(response,plan,planHash,after,anchors,rosterChangesHash);
+ }
+ templatePreviewPage(intentId:string,after=0,rosterChangesHash?:string){
+  if(!Number.isSafeInteger(after)||after<0||after>10000)throw new Error('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+  return this.#run(async()=>{
+   const {state}=await this.#load(intentId);await this.#staging(intentId,state.planHash);
+   const anchors=await this.#anchors(state);
+   if(after===0)await this.#stagePlan(intentId);
+   return this.#templatePreviewPage(state,anchors,after,rosterChangesHash);
+  });
+ }
+ templatePreview(intentId:string){return this.#run(async()=>{
+  const {state}=await this.#load(intentId);
+  await this.#staging(intentId,state.planHash);
+  const anchors=await this.#anchors(state);
+  await this.#stagePlan(intentId);
+  let page=await this.#templatePreviewPage(state,anchors,0);
+  const {rosterChangesHash}=page;
+  const templatePlans:TemplateRekeyPreview[]=[...page.templatePlans];
+  while(page.next!==null){
+   page=await this.#templatePreviewPage(state,anchors,page.next,rosterChangesHash);
+   templatePlans.push(...page.templatePlans);
+  }
+  requireCompleteTemplateRosterChanges(templatePlans,rosterChangesHash);
+  return {intentId,planHash:state.planHash,changeHash:page.changeHash,rosterChangesHash,templatePlans};
+ });}
+ templateLibraryPreview(intentId:string,input:TemplateRekeyPreview,rosterChangesHash:string){
+  const template=structuredClone(input);
+  return this.#run(async()=>{
+   const {state}=await this.#load(intentId);
+   await this.#staging(intentId,state.planHash);
+   const payload={intentId,planHash:state.planHash,after:0,templateReview:'library-scope' as const,templateId:template.templateId,rosterChangesHash};
+   const authorization=await this.#request('membership-atomic-preview',payload);
+   await this.#staging(intentId,state.planHash);
+   const response=await this.#readPreview({...payload,authorization});this.ports.current();
+   return validateMembershipTemplateLibraryPreview(response,state.plan,template,rosterChangesHash);
+  });
+ }
+ /** A detached, recipient-scoped request for the owner's own library preview. */
+ exportTemplateLibraryRequest(intentId:string,input:TemplateRekeyPreview,rosterChangesHash:string){
+  const template=structuredClone(input),{templateId,libraryScopeId,directories}=template;
+  const library=directories.find(row=>row.scopeId===libraryScopeId);
+  if(!library||library.ownerId===this.ports.ownerId)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  return this.#run(async()=>{
+   const {state}=await this.#load(intentId);
+   await this.#staging(intentId,state.planHash);
+   const payload={intentId,planHash:state.planHash,after:0 as const,templateReview:'library-scope' as const,templateId,rosterChangesHash,
+    libraryOwner:{ownerId:library.ownerId,scopeId:libraryScopeId},templateHash:membershipAtomicDigest(template)};
+   const authorization=await this.#request('membership-atomic-preview',payload);
+   await this.#staging(intentId,state.planHash);
+   return {...payload,authorization};
+  });
+ }
+ readTemplateLibraryRequest(input:unknown){
+  const request=validateMembershipTemplateLibraryRequest(input,this.ports.ownerId);
+  return this.#run(async()=>{
+   this.ports.current();
+   const response=await this.#readPreview(request);this.ports.current();
+   return {request,...validateMembershipTemplateLibraryHandoff(response,request)};
+  });
+ }
  async #stagePlan(intentId:string){
   const {state}=await this.#load(intentId);if(state.cancelRequested)throw new Error('E2EE_MEMBERSHIP_CANCELLED');if(!state.ready)throw new Error('E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED');
   // Verify every local page before the first external request. Large pages are
@@ -112,7 +194,7 @@ export class MembershipAtomicStager{
  }
  async #packetBindings(state:State,manifest:MembershipAtomicLocalPackets,load:(index:number)=>Promise<MembershipAtomicPage>){
   const binding=new MembershipAtomicPacketBindings(state.plan);for(let index=0;index<state.plan.pages.length;index++)binding.planPage(await this.#page(state,index));
-  for(let index=0;index<manifest.pages.length;index++)binding.packetPage(await load(index));binding.complete();
+  for(let index=0;index<manifest.pages.length;index++)binding.packetPage(await load(index));return binding.complete();
  }
  createPackets(intentId:string,inputPages:MembershipAtomicPage[]){
   assertTechnical(intentId);const pages=inputPages.map(validateMembershipAtomicPage);return this.#run(async()=>{
@@ -157,5 +239,10 @@ export class MembershipAtomicStager{
  async inspect(intentId:string){return structuredClone((await this.#load(intentId)).state);}
  readPlanPage(intentId:string,index:number){return this.#run(async()=>this.#page((await this.#load(intentId)).state,index));}
  readPacketManifest(intentId:string){return this.#run(async()=>structuredClone((await this.#packetManifest((await this.#load(intentId)).state)).manifest));}
+ packetContext(intentId:string){return this.#run(async()=>{
+  const {state}=await this.#load(intentId),{manifest}=await this.#packetManifest(state);
+  if(!manifest.ready)throw new Error('E2EE_MEMBERSHIP_LOCAL_PAGE_REQUIRED');
+  return this.#packetBindings(state,manifest,index=>this.#packetPage(manifest,index));
+ });}
  readPacketPage(intentId:string,index:number){return this.#run(async()=>{const {manifest}=await this.#packetManifest((await this.#load(intentId)).state);return this.#packetPage(manifest,index);});}
 }

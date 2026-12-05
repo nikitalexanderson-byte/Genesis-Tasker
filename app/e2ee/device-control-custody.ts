@@ -18,6 +18,7 @@ import {E2EE_CHUNK_BYTES} from './files.ts';
 import {validateRetainedProfileOriginal,retainedProfilePreferenceHistory} from './user-cache-retention.ts';
 import {NATIVE_UI_PREFERENCES_ID,validateNativeUiPreferences} from './native-ui-preferences.ts';
 import {LEGACY_STORAGE_INDEX,LEGACY_STORAGE_ORIGINAL_PREFIX,validateLegacyStorageIndex,validateLegacyStorageOriginal,legacyStorageOriginalId} from './legacy-storage-retirement.ts';
+import {MEMBERSHIP_TEMPLATE_IMPORT_PREFIX,validateRetainedMembershipTemplateImport} from './membership-template-import-store.ts';
 
 /** Read-only typed retention. No marker/receipt is imported as enrollment,
  * membership, retry, restored device keys or an executable archive command. */
@@ -39,6 +40,11 @@ export async function inspectDeviceControlCustody(options:{device:Pick<UnlockedW
  }
  const ui=await vault.listLocal('draft',NATIVE_UI_PREFERENCES_ID);current();if(ui.some(id=>id!==NATIVE_UI_PREFERENCES_ID))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');
  if(ui.length){if(!options.personalScopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');await document(NATIVE_UI_PREFERENCES_ID,value=>validateNativeUiPreferences(value,device.ownerId),()=>options.personalScopeId!);}
+ for(const id of await vault.listLocal('draft',MEMBERSHIP_TEMPLATE_IMPORT_PREFIX)){
+  current();const scopeId=options.personalScopeId;
+  if(!scopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  await document(id,value=>validateRetainedMembershipTemplateImport(value,device.ownerId,id),()=>scopeId);
+ }
  const markers=await vault.listLocal('draft',PERSONAL_DEVICE_ENTRY_ID);current();if(markers.some(id=>id!==PERSONAL_DEVICE_ENTRY_ID))throw new Error('E2EE_DEVICE_ACCESS_INVALID');
  const retiredIndexes=await vault.listLocal('draft',LEGACY_STORAGE_INDEX);current();if(retiredIndexes.some(id=>id!==LEGACY_STORAGE_INDEX))throw new Error('E2EE_LEGACY_STORAGE_CORRUPT');
  const retiredOriginals=new Set(await vault.listLocal('draft',LEGACY_STORAGE_ORIGINAL_PREFIX));current();

@@ -26,6 +26,11 @@ internal object E2eeDeviceControlCustody{
         }
         val ui=vault.listLocal("draft",E2eeNativeUiPreferences.ID);current();if(ui.any{it!=E2eeNativeUiPreferences.ID})invalid()
         if(ui.isNotEmpty()){val scopeId=personalScopeId?:invalid();document(E2eeNativeUiPreferences.ID,{E2eeNativeUiPreferences.validate(it,device.ownerId)},{scopeId})}
+        for(id in vault.listLocal("draft",E2eeMembershipTemplateImportSlot.PREFIX)){
+            current()
+            val scopeId=personalScopeId?:invalid()
+            document(id,{E2eeMembershipTemplateImportSlot.validateRetained(it,device.ownerId,id)},{scopeId})
+        }
         val markers=vault.listLocal("draft",E2eePersonalDeviceEntry.MARKER);current();if(markers.any{it!=E2eePersonalDeviceEntry.MARKER})invalid()
         if(markers.isNotEmpty())document(E2eePersonalDeviceEntry.MARKER,{E2eePersonalDeviceEntry.validateMarker(it,device.ownerId)},{marker->
             val target=marker.getJSONObject("target");if(!E2eeProductJson.same(target.getJSONObject("authority"),device.authorityPin)||personalScopeId!=null&&target.get("scopeId")!=personalScopeId)invalid();target.getString("scopeId")

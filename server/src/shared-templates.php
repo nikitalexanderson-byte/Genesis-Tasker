@@ -14,10 +14,12 @@ function genesisSharedTemplateAccess(string $actor,string $id,bool $write=false,
     if(!$row||!$deleted&&$row['deleted_at']!==null)throw new GenesisSharedAccessException('TEMPLATE_UNAVAILABLE',404);
     $project=genesisSharedTemplateLibrary($actor,$row['space_id'],$row['project_id'],$write);
     if($write&&$row['owner_id']!==$actor&&!$project['permissions']['manageProjects'])throw new GenesisSharedAccessException('TEMPLATE_FORBIDDEN',403);
-    $q=genesisDb()->prepare('SELECT project_id FROM shared_template_sources WHERE template_id=?');$q->execute([$id]);
-    foreach($q->fetchAll(PDO::FETCH_COLUMN) as $source){
+    $q=genesisDb()->prepare('SELECT project_id FROM shared_template_sources WHERE template_id=? ORDER BY project_id');$q->execute([$id]);
+    $sources=$q->fetchAll(PDO::FETCH_COLUMN);$q->closeCursor();
+    foreach($sources as $source){
         try{genesisSharedProjectAccess($source,$actor,'read',true);}catch(GenesisSharedAccessException){throw new GenesisSharedAccessException('TEMPLATE_SOURCE_SCOPE_UNAVAILABLE',403);}
     }
+    $row['source_project_ids']=$sources;
     $row['can_edit']=$project['permissions']['editTasks']&&($row['owner_id']===$actor||$project['permissions']['manageProjects']);
     $row['library_permissions']=$project['permissions'];
     return $row;
@@ -63,7 +65,7 @@ function genesisSharedSaveTemplate(string $actor,string $spaceId,string $project
             if($old||isset($input['capture'])||!is_string($input['cloneTemplateId']))throw new InvalidArgumentException('TEMPLATE_INVALID');
             if(!str_starts_with($input['cloneTemplateId'],'system:')){
                 $original=genesisSharedTemplateAccess($actor,$input['cloneTemplateId']);if($original['space_id']!==$spaceId)throw new GenesisSharedAccessException();
-                $q=$db->prepare('SELECT project_id FROM shared_template_sources WHERE template_id=?');$q->execute([$original['id']]);$sources=$q->fetchAll(PDO::FETCH_COLUMN);
+                $sources=$original['source_project_ids'];
                 $notices=json_decode(genesisSharedContentDecrypt($original['source_notices_json']),true,128,JSON_THROW_ON_ERROR);
             }elseif(!in_array($input['cloneTemplateId'],['system:event','system:publication','system:launch','system:control'],true))throw new InvalidArgumentException('TEMPLATE_INVALID');
         }

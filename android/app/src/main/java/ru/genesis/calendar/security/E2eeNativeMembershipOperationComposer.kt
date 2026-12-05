@@ -59,10 +59,20 @@ internal class E2eeNativeMembershipOperationComposer(private val context:Context
         for(scope in scopes){open(scope);current()};val products=JSONArray()
         for((scopeId,productId)in staged){active(intentId);val operations=records[scopeId]!!.product.prepare(productId);current();active(intentId);products.put(JSONObject().put("scopeId",scopeId).put("intentId",productId).put("operations",operations))}
         val atomic=planner.atomicPlan(account.ownerId,intentId,proposal.getJSONObject("snapshot").getString("spaceId"),proposal.getString("fingerprint"),proposal.getJSONObject("snapshot"),draft.getJSONObject("operation"),products);current()
-        active(intentId);stager.create(atomic.getJSONObject("plan"),atomic.getJSONArray("pages"));current();active(intentId);val packets=JSONArray()
-        for(row in rows(products)){val scopeId=row.getString("scopeId");val scope=scopes.single{it.get("scopeId")==scopeId};val entity=scope.getJSONObject("root").getString("entityId");val kind=entity.substringBefore(':');val resource=entity.substringAfter(':')
-            packets.put(account.sharedScope(scopeId,kind,resource).client.prepareMembershipProduct(row.getString("intentId"),atomic.getString("changeHash"),row.getJSONArray("operations")));current();active(intentId)}
-        E2eeNativeMembershipAtomicReview.prepare(stager,owners,intentId,packets,::current,draft.getString("createdAt")).put("state","review").put("intentId",intentId).also{current();active(intentId)}
+        active(intentId);stager.create(atomic.getJSONObject("plan"),atomic.getJSONArray("pages"));current();active(intentId)
+        val sign:suspend ()->JSONArray={
+            val packets=JSONArray()
+            for(row in rows(products)){
+                active(intentId)
+                val scopeId=row.getString("scopeId")
+                val scope=scopes.single{it.get("scopeId")==scopeId}
+                val entity=scope.getJSONObject("root").getString("entityId")
+                val client=account.sharedScope(scopeId,entity.substringBefore(':'),entity.substringAfter(':')).client
+                packets.put(client.prepareMembershipProduct(row.getString("intentId"),atomic.getString("changeHash"),row.getJSONArray("operations")));current();active(intentId)
+            }
+            packets
+        }
+        E2eeNativeMembershipAtomicReview.prepare(stager,owners,intentId,sign,::current,draft.getString("createdAt")).put("state","review").put("intentId",intentId).also{current();active(intentId)}
     }}
     suspend fun packets(intentId:String,fingerprint:String):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
         current();active(intentId);val state=stager.inspect(intentId);val saved=owners.inspect(fingerprint);current();val request=saved.getJSONObject("request");val plan=request.getJSONObject("plan")

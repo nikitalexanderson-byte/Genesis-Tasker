@@ -16,6 +16,9 @@ foreach([$owner=>'owner',$member=>'member'] as $id=>$role){
     $db->prepare('INSERT INTO shared_space_members(space_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$space,$id,$role,$now]);
     foreach([$inbox,$project] as $pid)$db->prepare('INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$pid,$id,$role,$now]);
 }
+$externalLibraries=[atomicPrepareExternalTemplateCatalogue()];
+if(defined('GENESIS_TEST_MULTIPLE_LIBRARIES'))$externalLibraries[]=atomicPrepareExternalTemplateCatalogue('-second',true);
+$recipient=$externalLibraries[0][3];
 $kit=['protocol'=>1,'ownerId'=>$owner,'authority'=>$public($authority),'protectedKeys'=>['protocol'=>1,'ownerId'=>$owner,'purpose'=>'recovery-authority',
     'salt'=>storeB64(random_bytes(32)),'nonce'=>storeB64(random_bytes(12)),'ciphertext'=>storeB64(random_bytes(256))]];
 foreach(['personal'=>$owner,'space'=>$space,'inbox'=>$inbox,'project'=>$project] as $label=>$resource){
@@ -46,15 +49,39 @@ foreach(['personal'=>$owner,'space'=>$space,'inbox'=>$inbox,'project'=>$project]
     }
 }
 $personal='personal:'.$owner;$scopeId=$personal;
+/** Seed the retired catalogue before either participating scope is protected. */
+function atomicPrepareExternalTemplateCatalogue(string $suffix='',bool $existingRecipient=false):array {
+    global $db,$owner,$project,$now;
+    $libraryOwner='atomic-library-owner'.$suffix;$librarySpace='atomic-library-space'.$suffix;$libraryProject='atomic-library-project'.$suffix;
+    $recipient='atomic-template-recipient';$templateId='atomic-protected-template'.$suffix;$eventId='atomic-template-history'.$suffix;
+    foreach($existingRecipient?[$libraryOwner]:[$libraryOwner,$recipient] as $user){
+        $db->prepare("INSERT INTO users(id,google_sub,email,display_name,subscription_plan,subscription_valid_until,shared_projects_enabled,created_at,updated_at)
+            VALUES(?,?,?,?,'business','2035-01-01T00:00:00Z',1,?,?)")->execute([$user,$user,$user.'@example.invalid','Synthetic',$now,$now]);
+    }
+    $db->prepare('INSERT INTO shared_spaces(id,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?)')->execute([$librarySpace,'Synthetic',$libraryOwner,$now,$now]);
+    $db->prepare('INSERT INTO shared_projects(id,space_id,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?)')->execute([$libraryProject,$librarySpace,'Synthetic',$libraryOwner,$now,$now]);
+    foreach([$libraryOwner=>'owner',$owner=>'member',$recipient=>'member'] as $user=>$role){
+        $db->prepare('INSERT INTO shared_space_members(space_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$librarySpace,$user,$role,$now]);
+        $db->prepare('INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$libraryProject,$user,$role==='owner'?'owner':'viewer',$now]);
+    }
+    $db->prepare("INSERT INTO shared_templates(id,space_id,project_id,owner_id,title,kind,manifest_json,source_notices_json,project_count,task_count,created_at,updated_at)
+        VALUES(?,?,?,?,?,'task','{}','[]',1,0,?,?)")->execute([$templateId,$librarySpace,$libraryProject,$libraryOwner,'Synthetic',$now,$now]);
+    $db->prepare('INSERT INTO shared_template_sources(template_id,project_id) VALUES(?,?)')->execute([$templateId,$project]);
+    $db->prepare("INSERT INTO shared_audit_events(id,project_id,actor_id,action,object_id,created_at,details_json)
+        VALUES(?,?,?,'template.updated',?,?,'{}')")->execute([$eventId,$libraryProject,$libraryOwner,$templateId,$now]);
+    return [$libraryOwner,$librarySpace,$libraryProject,$recipient,$templateId,$eventId];
+}
 function atomicAuth(string $action,array $payload):array {global $scopeId,$personal;$scopeId=$personal;return storeCommand($action,$payload);}
-function atomicPlan(string $intent):array {
+function atomicPlan(string $intent,?array $op=null,array $products=[]):array {
     global $db,$owner,$member,$space;
-    $op=['kind'=>'project-grants','spaceId'=>$space,'userId'=>$member,'allProjects'=>false,'grants'=>[]];
+    $op??=['kind'=>'project-grants','spaceId'=>$space,'userId'=>$member,'allProjects'=>false,'grants'=>[]];
     $db->beginTransaction();try{$snapshot=genesisMembershipOperationSnapshot($db,$owner,$space,$op);$effects=genesisMembershipOperationPlan($snapshot,$op);$fingerprint=genesisMembershipOperationFingerprint($snapshot,$op);}finally{$db->rollBack();}
     $anchors=[];foreach($effects['requiredScopes'] as $scope){$root=$scope['root'];$kind=str_starts_with($root['entityId'],'space:')?'space':'project';
         $anchors[]=['scopeId'=>$scope['scopeId'],'ownerId'=>$scope['ownerId'],'kind'=>$kind,'resourceId'=>substr($root['entityId'],strpos($root['entityId'],':')+1),
             'generation'=>$root['generation'],'directoryRevision'=>$root['directoryRevision'],'checkpointHash'=>$root['checkpointHash'],'entityId'=>$root['entityId'],'revision'=>$root['revision'],'payloadHash'=>$root['payloadHash'],'productIndexHash'=>$root['productIndexHash']];}
-    $pages=[];foreach(['operation'=>[array_diff_key($op,['grants'=>true])],'acl'=>$effects['changes'],'anchors'=>$anchors,'clear-assignments'=>$effects['clearAssignments'],'revoke-invitations'=>$effects['revokeInvitations'],'role-events'=>$effects['roleEvents']] as $kind=>$items)
+    $pages=[];foreach(['operation'=>[array_diff_key($op,['grants'=>true])],'acl'=>$effects['changes'],'anchors'=>$anchors,
+        'clear-assignments'=>$effects['clearAssignments'],'revoke-invitations'=>$effects['revokeInvitations'],
+        'role-events'=>$effects['roleEvents'],'product-operations'=>$products] as $kind=>$items)
         foreach(array_chunk($items,200) as $items)$pages[]=['kind'=>$kind,'items'=>$items];
     $refs=[];foreach($pages as $i=>$page)$refs[]=genesisMembershipAtomicPageRef($i,$page);
     $plan=genesisMembershipAtomicPlan(['format'=>'genesis-membership-atomic-plan-v2','actorId'=>$owner,'intentId'=>$intent,'spaceId'=>$space,'reviewFingerprint'=>$fingerprint,'scopeIds'=>$effects['scopeIds'],'pages'=>$refs]);
@@ -68,12 +95,16 @@ function atomicPage(array $value,string $phase,int $index,array $page):array {
 function atomicStage(array $value):array {
     global $owner;genesisMembershipAtomicBegin($owner,atomicBegin($value));
     foreach($value['pages'] as $index=>$page)genesisMembershipAtomicStagePage($owner,atomicPage($value,'plan',$index,$page));
-    $payload=['intentId'=>$value['plan']['intentId'],'planHash'=>$value['planHash'],'after'=>0];
+    return atomicPreview($value);
+}
+function atomicPreview(array $value,array $options=[]):array {
+    global $owner;
+    $payload=['intentId'=>$value['plan']['intentId'],'planHash'=>$value['planHash'],'after'=>0]+$options;
     return genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]);
 }
 function atomicSnapshot():array {
     global $db; $result=[];
-    foreach(['e2ee_scopes','e2ee_devices','e2ee_retired_manifests','e2ee_events','e2ee_product_entities','shared_space_members','shared_project_members','shared_member_project_grants','e2ee_membership_atomic_receipt_pages'] as $table)
+    foreach(['e2ee_scopes','e2ee_devices','e2ee_retired_manifests','e2ee_events','e2ee_product_entities','e2ee_template_audit_publications','shared_space_members','shared_project_members','shared_member_project_grants','e2ee_membership_atomic_receipt_pages'] as $table)
         $result[$table]=$db->query('SELECT * FROM "'.$table.'" ORDER BY 1,2')->fetchAll();
     return $result;
 }
@@ -89,9 +120,13 @@ function atomicPackets(array $value,array $preview,bool $badLast=false):array {
     }
     return ['kind'=>'rotation-packets','items'=>$packets];
 }
-function atomicSeal(array $value,array $page):array {
-    global $owner;$refs=[genesisMembershipAtomicPageRef(0,$page)];$batch=genesisMembershipAtomicBatchHash($value['plan'],$refs);
-    genesisMembershipAtomicStagePage($owner,atomicPage($value,'packets',0,$page));
+function atomicSeal(array $value,array $page,array $additional=[]):array {
+    global $owner;$refs=[];
+    foreach([$page,...$additional] as $at=>$staged){
+        $refs[]=genesisMembershipAtomicPageRef($at,$staged);
+        genesisMembershipAtomicStagePage($owner,atomicPage($value,'packets',$at,$staged));
+    }
+    $batch=genesisMembershipAtomicBatchHash($value['plan'],$refs);
     $payload=['intentId'=>$value['plan']['intentId'],'planHash'=>$value['planHash'],'batchHash'=>$batch];
     genesisMembershipAtomicSeal($owner,['intentId'=>$payload['intentId'],'planHash'=>$payload['planHash'],'packetPages'=>$refs,'authorization'=>atomicAuth('membership-atomic-seal',$payload)]);
     return $payload+['authorization'=>atomicAuth('membership-atomic-commit',$payload)];
@@ -118,14 +153,87 @@ storeCheck(atomicSnapshot()===$baseline);
 // Preview changes ACL only within a writer which always rolls back.
 $invalid=atomicPlan('atomic-late-rotation-invalid');$preview=atomicStage($invalid);
 storeCheck(count($preview['scopePlans'])===3&&$preview['next']===null);storeCheck(atomicSnapshot()===$baseline);
+$payload=['intentId'=>$invalid['plan']['intentId'],'planHash'=>$invalid['planHash'],'after'=>0,'templateReview'=>true];
+$templatePreview=genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]);
+$emptyRosterHash=genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-roster-changes-v1','changes'=>[]]);
+storeCheck(genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-roster-changes-v1','changes'=>[
+    ['templateId'=>'stage-template','priorRosterHash'=>storeB64(str_repeat(chr(0),32)),'nextRosterHash'=>storeB64(str_repeat(chr(1),32))],
+]])==='kb_oLqfmqPaa-J6yw3Mr5kDb-CldOEebwBy0Yekog5E');
+storeCheck($templatePreview===['intentId'=>$payload['intentId'],'planHash'=>$payload['planHash'],
+    'changeHash'=>$invalid['changeHash'],'rosterChangesHash'=>$emptyRosterHash,'templatePlans'=>[],'next'=>null]);
+$unsignedMode=array_diff_key($payload,['templateReview'=>true]);
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$payload+['authorization'=>atomicAuth('membership-atomic-preview',$unsignedMode)]),'E2EE_CONTEXT_MISMATCH');
+$scopeMode=array_replace($payload,['templateReview'=>'scope-plans']);
+storeCheck(genesisMembershipAtomicPreview($owner,$scopeMode+['authorization'=>atomicAuth('membership-atomic-preview',$scopeMode)])===$preview);
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$scopeMode+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]),'E2EE_CONTEXT_MISMATCH');
+$continue=array_replace($payload,['after'=>1,'rosterChangesHash'=>$emptyRosterHash]);
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$continue+['authorization'=>atomicAuth('membership-atomic-preview',$payload)]),'E2EE_CONTEXT_MISMATCH');
+storeReject(fn()=>genesisMembershipAtomicPreview($owner,$continue+['authorization'=>atomicAuth('membership-atomic-preview',$continue)]),'E2EE_MEMBERSHIP_ATOMIC_INVALID');
+storeCheck(atomicSnapshot()===$baseline);
 $invalidCommit=atomicSeal($invalid,atomicPackets($invalid,$preview,true));
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$invalidCommit,$session),'E2EE_INVALID_ENVELOPE');
+storeCheck(atomicSnapshot()===$baseline);
+
+$previousScope=$scopeId;$scopeId='project:'.$project;
+$directory=genesisE2eeScope($owner,$scopeId);
+$anchor=['scopeId'=>$scopeId,'projectId'=>$project,'ownerId'=>$owner,'generation'=>(int)$directory['generation'],
+    'directoryRevision'=>(int)$directory['directory_revision'],'checkpointHash'=>$directory['checkpoint_hash']];
+$consent=['intentId'=>'atomic-template-consent','planHash'=>storeB64(random_bytes(32)),
+    'rosterChangesHash'=>storeB64(random_bytes(32)),'reviewFingerprint'=>storeB64(random_bytes(32))];
+$ownerPacket=storeCommand('membership-template-owner-consent',$consent);
+$scopeId='project:'.$inbox;
+$inboxDirectory=genesisE2eeScope($owner,$scopeId);
+$inboxAnchor=['scopeId'=>$scopeId,'projectId'=>$inbox,'ownerId'=>$owner,'generation'=>(int)$inboxDirectory['generation'],
+    'directoryRevision'=>(int)$inboxDirectory['directory_revision'],'checkpointHash'=>$inboxDirectory['checkpoint_hash']];
+$inboxPacket=storeCommand('membership-template-owner-consent',$consent);
+$scopeId=$anchor['scopeId'];
+genesisBeginWriteTransaction($db);
+try {
+    genesisMembershipTemplateOwnerConsent($db,$anchor,$consent,$ownerPacket);storeCheck(true);
+    $otherReview=array_replace($consent,['reviewFingerprint'=>storeB64(random_bytes(32))]);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$anchor,$otherReview,$ownerPacket),'E2EE_CONTEXT_MISMATCH');
+    $oldAnchor=array_replace($anchor,['directoryRevision'=>$anchor['directoryRevision']-1]);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$oldAnchor,$consent,$ownerPacket),'E2EE_MEMBERSHIP_STALE');
+    $substitute=array_replace($ownerPacket,['signature'=>storeB64(random_bytes(64))]);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsent($db,$anchor,$consent,$substitute),'E2EE_UNTRUSTED_COMMAND');
+    $plans=[['directories'=>[$anchor,$inboxAnchor]],['directories'=>[$anchor,$inboxAnchor]]];
+    genesisMembershipTemplateOwnerConsents($db,$plans,$consent,[$inboxPacket,$ownerPacket]);storeCheck(true);
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsents($db,$plans,$consent,[$ownerPacket]),'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsents($db,$plans,$consent,[$ownerPacket,$ownerPacket]),'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
+    $stalePlans=[['directories'=>[$anchor,$inboxAnchor]],['directories'=>[$oldAnchor,$inboxAnchor]]];
+    storeReject(fn()=>genesisMembershipTemplateOwnerConsents($db,$stalePlans,$consent,[$ownerPacket,$inboxPacket]),'E2EE_MEMBERSHIP_STALE');
+} finally {$db->rollBack();}
+storeReject(fn()=>genesisE2eeExecute($owner,$ownerPacket,$session),'E2EE_UNKNOWN_ACTION');
+$scopeId=$previousScope;
+storeCheck(atomicSnapshot()===$baseline);
+
+$extra=atomicPlan('atomic-template-consent-without-changes');$extraPreview=atomicStage($extra);
+$scopeId=$anchor['scopeId'];
+$extraBinding=array_replace($consent,['intentId'=>$extra['plan']['intentId'],'planHash'=>$extra['planHash'],'rosterChangesHash'=>$emptyRosterHash]);
+$extraPacket=storeCommand('membership-template-owner-consent',$extraBinding);$scopeId=$previousScope;
+$extraCommit=atomicSeal($extra,atomicPackets($extra,$extraPreview),[['kind'=>'template-consents','items'=>[$extraPacket]]]);
+storeReject(fn()=>genesisMembershipAtomicCommit($owner,$extraCommit,$session),'E2EE_CONTEXT_MISMATCH');
+storeCheck(atomicSnapshot()===$baseline);
+
+$reviewVector=json_decode(file_get_contents(dirname(__DIR__,2).'/tests/fixtures/e2ee/template-owner-review-v1.json'),true,64,JSON_THROW_ON_ERROR);
+$replacementPage=['kind'=>'template-replacements','items'=>[
+    ['proof'=>$reviewVector['proofs'][0],'upload'=>$reviewVector['uploads'][0],'operation'=>null],
+]];
+$withoutConsent=atomicPlan('atomic-template-replacement-without-consent');$withoutConsentPreview=atomicStage($withoutConsent);
+storeReject(fn()=>atomicSeal($withoutConsent,atomicPackets($withoutConsent,$withoutConsentPreview),[$replacementPage]),
+    'E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
 storeCheck(atomicSnapshot()===$baseline);
 
 // A sealed, well-formed batch missing one owner signature cannot partly apply.
 $missing=atomicPlan('atomic-missing-owner');$preview=atomicStage($missing);$packets=atomicPackets($missing,$preview);array_pop($packets['items']);
 $missingCommit=atomicSeal($missing,$packets);
 storeReject(fn()=>genesisMembershipAtomicCommit($owner,$missingCommit,$session),'E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');storeCheck(atomicSnapshot()===$baseline);
+
+$unbound=atomicPlan('atomic-template-change-without-review');$unboundPreview=atomicStage($unbound);
+$unbound['changeHash']=genesisMembershipAtomicChangeHash($unbound['plan'],$consent['reviewFingerprint']);
+$unboundCommit=atomicSeal($unbound,atomicPackets($unbound,$unboundPreview));
+storeReject(fn()=>genesisMembershipAtomicCommit($owner,$unboundCommit,$session),'E2EE_CONTEXT_MISMATCH');
+storeCheck(atomicSnapshot()===$baseline);
 
 $valid=atomicPlan('atomic-valid');$preview=atomicStage($valid);$packets=atomicPackets($valid,$preview);
 $forgedValue=atomicPlan('atomic-forged-owner');$forgedPreview=atomicStage($forgedValue);
@@ -177,4 +285,5 @@ storeReject(fn()=>genesisE2eeExecute($owner,storeCommand('enroll',$payload),$ses
 $payload['historyCapsules']=$history;$beforeEnrollment=(int)genesisE2eeScope($owner,$scopeId)['directory_revision'];
 $accepted=genesisE2eeExecute($owner,storeCommand('enroll',$payload),$session);
 storeCheck($accepted['directoryRevision']===$beforeEnrollment+1);
+require __DIR__.'/e2ee-membership-protected-publication-fixture.inc';
 echo 'PASS e2ee-membership-atomic '.($checks-$baseChecks).' assertions (signed staging/cancel/replay, complete owner closure, late-rotation rollback, ACL+epochs, immutable receipt, removed-member refusal)'.PHP_EOL;

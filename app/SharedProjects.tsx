@@ -874,15 +874,22 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
       setEditEstimates(estimateDraft(changed));
       setEditTaskFiles([]); setRemovedTaskFileIds([]);
       setApprovalConfigChanged(false);
-      if (!changed.pending) {
-        await refreshTaskProject(taskProjectId);
-        await refreshProject(taskProjectId);
-        if (taskProjectId === inboxProjectId) setInboxPreview(await loadSharedProject(taskProjectId));
-      }
       setMessage(changed.pending
         ? (english ? "Change saved on this device and waiting for the connection."
           : "Изменение сохранено на устройстве и ожидает подключения к сети.")
         : (english ? "Task saved." : "Задача сохранена."));
+      if (!changed.pending) {
+        setTaskSnapshot(current => current?.project.id === taskProjectId ? {
+          ...current,
+          tasks: current.tasks.map(item => item.id === changed.id && item.revision <= changed.revision ? changed : item),
+        } : current);
+        // The signed write already succeeded. Refresh failures must not replace its confirmation.
+        const reads = [refreshTaskProject(taskProjectId), refreshProject(taskProjectId)];
+        if (taskProjectId === inboxProjectId) {
+          reads.push(loadSharedProject(taskProjectId).then(setInboxPreview));
+        }
+        await Promise.allSettled(reads);
+      }
     });
   };
   const submitStatus = (event: FormEvent<HTMLFormElement>) => {
