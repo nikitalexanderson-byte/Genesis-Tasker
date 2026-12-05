@@ -87,6 +87,22 @@ internal object E2eeMembershipAtomicPreview {
         check(packed.toString().toByteArray(Charsets.UTF_8).size<=MAX_LIBRARY_REQUEST_BYTES){"E2EE_MEMBERSHIP_FILE_TOO_LARGE"}
         return packed
     }
+    private const val GROUPED_LIBRARY_REVIEW="genesis-membership-library-grouped-review-v1"
+    fun groupedLibraryRequestFile(request:JSONObject,groups:List<String>):JSONObject {
+        val file=JSONObject().put("format",GROUPED_LIBRARY_REVIEW).put("request",request).put("groups",JSONArray(groups))
+        check(file.toString().toByteArray(Charsets.UTF_8).size<=MAX_LIBRARY_REQUEST_BYTES){"E2EE_MEMBERSHIP_FILE_TOO_LARGE"}
+        return file
+    }
+    fun readGroupedLibraryRequestFile(input:JSONObject,ownerId:String):Pair<List<JSONObject>,List<String>?> {
+        if(input.opt("format")!=GROUPED_LIBRARY_REVIEW)return readLibraryRequestFile(input,ownerId) to null
+        E2eeKeys.exact(input,setOf("format","request","groups"))
+        val array=input.getJSONArray("groups")
+        if(array.length() !in 2..10000)invalid()
+        val groups=(0 until array.length()).map(array::getString)
+        if(groups.zipWithNext().any{(a,b)->a>=b})invalid()
+        groups.forEach{E2eeEnvelope.decode(it,32)}
+        return readLibraryRequestFile(input.getJSONObject("request"),ownerId) to groups
+    }
     fun templateLibraryHandoff(input:JSONObject,request:JSONObject):JSONObject {
         E2eeKeys.exact(input,setOf("intentId","planHash","changeHash","templateId","rosterChangesHash","scopePlan","template","recipientDeviceIds"))
         if(listOf("intentId","planHash","templateId","rosterChangesHash").any{input.get(it)!=request.get(it)})invalid()

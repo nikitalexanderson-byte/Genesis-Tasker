@@ -4,8 +4,8 @@ import {readFileSync} from 'node:fs';
 import {membershipRuntime,durableRows} from './helpers/membership-runtime.mjs';
 import {MembershipAtomicOwnerReviews,membershipAtomicOwnerId,membershipAtomicOwnerScopeSuffix} from '../app/e2ee/membership-atomic-owner.ts';
 import {MembershipAtomicReceiptVerifier} from '../app/e2ee/membership-atomic-proofs.ts';
-import {combineMembershipTemplateScopeApprovals,membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters} from '../app/e2ee/membership-atomic-review.ts';
-import {membershipAtomicDigest} from '../app/e2ee/membership-atomic-contract.ts';
+import {bindMembershipTemplateOwnerGroups,combineMembershipTemplateScopeApprovals,membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,verifyMembershipTemplateOwnerConsents,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters,verifyMembershipTemplateRotationApproval} from '../app/e2ee/membership-atomic-review.ts';
+import {membershipAtomicDigest,membershipTemplateRotationHash} from '../app/e2ee/membership-atomic-contract.ts';
 import {membershipTemplateRotationReviewFingerprint,templateRosterChangesDigest} from '../app/e2ee/membership-atomic-preview.ts';
 import {prepareMembershipAtomicReview} from '../app/e2ee/membership-atomic-review-prepare.ts';
 import {signE2eeCommand} from '../app/e2ee/commands.ts';
@@ -27,6 +27,53 @@ test('the protected rotation review binds the roster and retired manifest on bot
  const retireNewObject={...scope,manifest:{...scope.manifest,objectCount:5}};
  for(const change of [assignReader,retireNewObject])
   assert.notEqual(membershipTemplateRotationReviewFingerprint(planHash,reviewFingerprint,[change]),fingerprint);
+});
+
+test('a separate library owner signs the current rotation for one protected plan',async()=>{
+ const source=await membershipRuntime('source'),library=await membershipRuntime('library');
+ const scope=library.scope,directory=library.frame;
+ const review={intentId:source.plan.intentId,planHash:membershipAtomicDigest(source.plan),
+  reviewFingerprint:membershipAtomicDigest('complete template review')};
+ const command={...library.rotation.command,payload:{...library.rotation.command.payload,
+  membershipHash:membershipTemplateRotationHash(review.planHash,review.reviewFingerprint)}};
+ const packet=await signE2eeCommand(command,library.owner.signing.privateKey);
+ const fingerprint=scope=>membershipTemplateRotationReviewFingerprint(review.planHash,review.reviewFingerprint,[scope]);
+ const file={format:'genesis-membership-template-rotation-v1',...review,scopeId:scope.scopeId,rotationFingerprint:fingerprint(scope),packet};
+ const verify=(value,expected=scope,frame=directory)=>verifyMembershipTemplateRotationApproval(value,review,expected,frame,()=>{});
+ assert.equal(membershipAtomicDigest(await verify(file)),membershipAtomicDigest(file));
+ await assert.rejects(verify({...file,intentId:'another-intent'}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await assert.rejects(verify({...file,scopeId:source.scopeId}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ await assert.rejects(verify({...file,packet:await signE2eeCommand(command,source.owner.signing.privateKey)}));
+ const changedManifest={...scope,manifest:{...scope.manifest,objectCount:1}};
+ await assert.rejects(verify({...file,rotationFingerprint:fingerprint(changedManifest)},changedManifest),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const keptDevice={...scope,roles:scope.roles.map(row=>row.role===null?{...row,role:'reader'}:row)};
+ await assert.rejects(verify({...file,rotationFingerprint:fingerprint(keptDevice)},keptDevice),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ const revoked=structuredClone(directory);
+ revoked.devices.get(command.deviceId).revoked=true;
+ await assert.rejects(verify(file,scope,revoked));
+});
+
+test('owners independently bind their checked library to the full grouped review',async()=>{
+ const data=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v2.json',import.meta.url),'utf8'));
+ const {review,originals,proofs,uploads,groups,expected}=data;
+ const noHead=()=>assert.fail('The fixture has no head to read');
+ const full=await prepareMembershipTemplateOwnerReview(review,originals,proofs,[],uploads,noHead);
+ assert.deepEqual(full.groups,groups);
+ assert.equal(bindMembershipTemplateOwnerGroups(review,full).fingerprint,expected);
+ for(const [index,template] of review.templatePlans.entries()){
+  const local={...review,templatePlans:[template]};
+  const held=await prepareMembershipTemplateOwnerReview(local,{
+   templateRecords:[originals.templateRecords[index]],auditRecords:[originals.auditRecords[index]],
+  },[proofs[index]],[],[uploads[index]],noHead);
+  const scopeId=template.libraryScopeId;
+  assert.throws(()=>bindMembershipTemplateOwnerGroups(local,held),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+  assert.throws(()=>bindMembershipTemplateOwnerGroups(local,held,{scopeId:'project:source',groups}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+  const unrelated=[membershipAtomicDigest('foreign-a'),membershipAtomicDigest('foreign-b')].sort();
+  assert.throws(()=>bindMembershipTemplateOwnerGroups(local,held,{scopeId,groups:unrelated}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+  const delegated=bindMembershipTemplateOwnerGroups(local,held,{scopeId,groups});
+  assert.equal(delegated.fingerprint,expected);
+  await assert.rejects(combineMembershipTemplateScopeApprovals(local,delegated,[],new Map(),()=>{}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+ }
 });
 
 test('a returned library file must cover exactly the predecessors in its retained request',()=>{

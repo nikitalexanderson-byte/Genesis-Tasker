@@ -107,6 +107,14 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
             ::current,approvals=JSONArray().put(input))
         current();protectedReview=result
     }}
+    val rotationPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
+        val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
+        val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current)}
+        current()
+        protectedReview=controller.preparePrivateTemplateMembershipReview(review.getString("intentId"),review.getString("preparationFingerprint"),
+            ::current,rotations=JSONArray().put(input))
+        current();rotationAck=null
+    }}
     val exportPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->val request=export;export=null;if(uri!=null&&request!=null)run{
         if(request.first=="review")controller.exportPrivateMembershipReviewFile(request.second,uri)else{val approval=controller.exportPrivateAtomicOwnerApproval(request.second,request.third);current();withContext(Dispatchers.IO){val bytes=approval.toString().toByteArray(Charsets.UTF_8);try{current();context.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()}finally{bytes.fill(0)}}}
     }}
@@ -222,7 +230,11 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                     libraryRequests.firstOrNull{it.get("templateId")==template.get("templateId")}?.let{request->
                         OutlinedButton({run{
                             val scope=request.getJSONObject("libraryOwner").get("scopeId")
-                            libraryExport=E2eeMembershipAtomicPreview.libraryRequestFile(libraryRequests.filter{it.getJSONObject("libraryOwner").get("scopeId")==scope})
+                            val packed=E2eeMembershipAtomicPreview.libraryRequestFile(libraryRequests.filter{it.getJSONObject("libraryOwner").get("scopeId")==scope})
+                            val groupArray=ownerReview?.optJSONArray("groups")
+                            libraryExport=if(groupArray!=null&&groupArray.length()>1){
+                                E2eeMembershipAtomicPreview.groupedLibraryRequestFile(packed,(0 until groupArray.length()).map(groupArray::getString))
+                            }else packed
                             current();libraryPicker.launch("genesis-template.genesis-library-review")
                         }},
                             enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("exportReview"))}
@@ -261,8 +273,15 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                                 UntranslatedText(c.getString("next"))
                             }
                         }
-                        Check("ack",rotationAck==rotationFingerprint){rotationAck=if(it)rotationFingerprint else null}
-                        Action("prepare",rotationAck==rotationFingerprint){
+                        val required=rotations.getJSONArray("requiredExternalScopes").length()
+                        val accepted=rotations.getJSONArray("acceptedRotations").length()
+                        if(required>0){
+                            OutlinedButton({current();rotationPicker.launch(arrayOf("application/octet-stream","application/json"))},
+                                enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString("importApproval"))}
+                            UntranslatedText(count.format(accepted)+" / "+count.format(required))
+                        }
+                        if(accepted==required)Check("ack",rotationAck==rotationFingerprint){rotationAck=if(it)rotationFingerprint else null}
+                        Action("prepare",accepted==required&&rotationAck==rotationFingerprint){
                             val intentId=review.getString("intentId")
                             controller.preparePrivateProtectedMembershipPackets(intentId,preparationFingerprint,rotationFingerprint,::current);current()
                             final=controller.describePrivateAtomicMembership(intentId);current();finalAck=false
@@ -295,13 +314,14 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     val roles=remember(language){memberCopy(context,language,"device-access-copy-v1.json").getJSONObject("roles")}
     var libraryView by remember(storage,account){mutableStateOf<JSONObject?>(null)}
     var libraryAck by remember(storage,account){mutableStateOf(false)}
+    var libraryRotationAck by remember(storage,account){mutableStateOf<String?>(null)}
     var libraryTemplateIndex by remember(storage,account){mutableIntStateOf(0)}
     var libraryExport by remember(storage,account){mutableStateOf<JSONObject?>(null)}
     DisposableEffect(storage,lifecycle){alive.set(true);val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)jobs.coroutineContext.cancelChildren()};lifecycle.addObserver(observer);onDispose{alive.set(false);lifecycle.removeObserver(observer)}}
     fun current(){account.requireOpen();check(alive.get()&&app.workspaceScope==storage&&NativePrivateProducts.currentAccount(storage)===account&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){"E2EE_ACCOUNT_CHANGED"}}
     fun run(action:suspend()->Unit){if(busy)return;busy=true;error="";jobs.launch{try{current();action();current()}catch(cancel:CancellationException){throw cancel}catch(_:Exception){if(alive.get())error=c.getString("error")}finally{if(alive.get())busy=false}}}
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
-        libraryView=null;libraryAck=false;libraryTemplateIndex=0
+        libraryView=null;libraryAck=false;libraryRotationAck=null;libraryTemplateIndex=0
         val json=withContext(Dispatchers.IO){
             current();val head=context.contentResolver.openInputStream(uri)?.use{it.read()}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()
             if(head=='{'.code)memberApproval(context,uri,::current,E2eeMembershipAtomicPreview.MAX_LIBRARY_REQUEST_BYTES)else null
@@ -374,7 +394,41 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
                     UntranslatedText(c.getString(if(ownerFingerprint==null)"prepare"else"approve"))
                 }
             }
-            OutlinedButton({libraryView=null;libraryAck=false},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("close"))}
+            val rotation=preview.optJSONObject("rotationReview")
+            if(rotation!=null&&ownerFingerprint!=null){
+                val scope=rotation.getJSONObject("scope")
+                val fingerprint=rotation.getString("fingerprint")
+                val manifest=scope.getJSONObject("manifest")
+                UntranslatedText(c.getString("finalReview"),style=MaterialTheme.typography.titleSmall)
+                for(value in listOf(fingerprint,manifest.getString("manifestHash")))UntranslatedText(value,
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
+                UntranslatedText(number.format(manifest.getInt("objectCount")))
+                UntranslatedText(c.getString("recipients"),style=MaterialTheme.typography.titleSmall)
+                for(recipient in memberRows(scope.getJSONArray("roles"))){
+                    val role=if(recipient.isNull("role"))c.getString("noAccess")else roles.getString(recipient.getString("role"))
+                    UntranslatedText(role+" · "+recipient.getString("userId")+" · "+recipient.getString("deviceId"),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),maxLines=1,softWrap=false)
+                }
+                val approval=preview.optJSONObject("rotationApproval")
+                if(approval!=null){
+                    OutlinedButton({current();libraryExport=approval;libraryPicker.launch("genesis-template.genesis-template-rotation")},
+                        enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("exportApproval"))}
+                }else{
+                    val acknowledged=libraryRotationAck==fingerprint
+                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(acknowledged,enabled=!busy,role=Role.Checkbox,
+                        onValueChange={libraryRotationAck=if(it)fingerprint else null})){
+                        Checkbox(acknowledged,onCheckedChange=null,enabled=!busy)
+                        UntranslatedText(c.getString("ack"),Modifier.weight(1f).padding(8.dp))
+                    }
+                    OutlinedButton({run{
+                        libraryRotationAck=null
+                        val prepared=controller.inspectPrivateTemplateLibraryRequest(preview.getJSONObject("request"),::current,
+                            preview.getString("fingerprint"),ownerFingerprint,fingerprint)
+                        current();libraryView=prepared
+                    }},enabled=!busy&&acknowledged,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("approve"))}
+                }
+            }
+            OutlinedButton({libraryView=null;libraryAck=false;libraryRotationAck=null},enabled=!busy,modifier=Modifier.heightIn(min=48.dp)){UntranslatedText(c.getString("close"))}
         }
     }
 }

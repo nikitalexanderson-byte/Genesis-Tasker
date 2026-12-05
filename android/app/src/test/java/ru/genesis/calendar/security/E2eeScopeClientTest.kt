@@ -13,9 +13,9 @@ import java.security.Signature
 import java.util.UUID
 
 class E2eeScopeClientTest {
-    private fun templateOwnerReviewVector(): JSONObject {
+    private fun templateOwnerReviewVector(version:Int=1): JSONObject {
         val vector=generateSequence(File(requireNotNull(System.getProperty("user.dir")))){it.parentFile}
-            .map{File(it,"tests/fixtures/e2ee/template-owner-review-v1.json")}.first{it.isFile}
+            .map{File(it,"tests/fixtures/e2ee/template-owner-review-v$version.json")}.first{it.isFile}
         return JSONObject(vector.readText())
     }
 
@@ -50,6 +50,36 @@ class E2eeScopeClientTest {
         assertTrue(item.isNull("operation"))
         item.getJSONObject("upload").put("objectId","protected-template:another-upload")
         reject("E2EE_MEMBERSHIP_ATOMIC_INVALID"){E2eeMembershipAtomicContract.page(page)}
+    }
+
+    @Test
+    fun eachLibraryBindsItsOwnVerifiedPartToTheGroupedReview() {
+        val data=templateOwnerReviewVector(2)
+        val review=data.getJSONObject("review")
+        val originals=data.getJSONObject("originals")
+        val templates=review.getJSONArray("templatePlans")
+        val full=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,originals,data.getJSONArray("proofs"),
+            data.getJSONArray("products"),data.getJSONArray("uploads")){error("Unexpected prepared product update")}
+        val groupVector=data.getJSONArray("groups")
+        val groups=(0 until groupVector.length()).map(groupVector::getString)
+        assertEquals(groups,full.groups)
+        assertEquals(data.getString("expected"),full.bindGroups(review,templates).fingerprint)
+        for(index in 0 until templates.length()){
+            val template=templates.getJSONObject(index)
+            val one=JSONArray().put(template)
+            val local=JSONObject(review.toString()).put("templatePlans",one)
+            val part=JSONObject().put("templateRecords",JSONArray().put(originals.getJSONArray("templateRecords").getJSONObject(index)))
+                .put("auditRecords",JSONArray().put(originals.getJSONArray("auditRecords").getJSONObject(index)))
+            val held=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(local,part,JSONArray().put(data.getJSONArray("proofs").getJSONObject(index)),
+                JSONArray(),JSONArray().put(data.getJSONArray("uploads").getJSONObject(index))){error("Unexpected prepared product update")}
+            val scopeId=template.getString("libraryScopeId")
+            val delegated=held.bindGroups(local,one,scopeId to groups)
+            assertEquals(full.bindGroups(review,templates).fingerprint,delegated.fingerprint)
+            reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){held.bindGroups(local,one,"project:source" to groups)}
+            reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){
+                E2eeMembershipAtomicReview.combineTemplateScopeApprovals(local,delegated,JSONArray(),emptyMap()){}
+            }
+        }
     }
 
     @Test

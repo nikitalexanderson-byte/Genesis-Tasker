@@ -167,9 +167,25 @@ internal object E2eeMembershipAtomicReview {
         }
         return excluded
     }
-    class TemplateOwnerReview(val fingerprint:String,val pages:JSONArray,private val reviewBinding:String) {
+    class TemplateOwnerReview(val fingerprint:String,val pages:JSONArray,private val reviewBinding:String,
+        val groups:List<String>,val delegatedScopeId:String?=null) {
         fun requireBinding(review:JSONObject,templates:JSONArray){
             if(reviewBinding!=templateOwnerReviewBinding(review,templates))invalid()
+        }
+
+        fun bindGroups(review:JSONObject,templates:JSONArray,delegated:Pair<String,List<String>>?=null):TemplateOwnerReview {
+            requireBinding(review,templates)
+            val groupDigests=delegated?.second?.toList()?:groups
+            if(groupDigests.size !in 2..10000||groupDigests.zipWithNext().any{(a,b)->a>=b})invalid()
+            groupDigests.forEach{E2eeEnvelope.decode(it,32)}
+            val scopeId=delegated?.first
+            if(scopeId!=null){
+                if(groups.size!=1||groups.single() !in groupDigests||templates.length()==0||
+                    rows(templates).any{it.get("libraryScopeId")!=scopeId})invalid()
+            }else E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(templates,review.getString("rosterChangesHash"))
+            val hash=digest(JSONObject().put("format","genesis-membership-template-owner-review-v2").put("intentId",review.get("intentId"))
+                .put("planHash",review.get("planHash")).put("rosterChangesHash",review.get("rosterChangesHash")).put("groups",JSONArray(groupDigests)))
+            return TemplateOwnerReview(hash,pages,reviewBinding,groupDigests,scopeId)
         }
     }
 
@@ -301,8 +317,12 @@ internal object E2eeMembershipAtomicReview {
         if(replacements.isNotEmpty()||writes.isNotEmpty()||audits.isNotEmpty()||uploaded.isNotEmpty())invalid()
         val fingerprint=digest(JSONObject().put("format","genesis-membership-template-owner-review-v1").put("intentId",intent)
             .put("planHash",planHash).put("rosterChangesHash",rosterChangesHash).put("plans",plans))
+        val groups=rows(plans).groupBy{it.getString("libraryScopeId")}.map{(scopeId,libraryRows)->
+            digest(JSONObject().put("format","genesis-membership-template-owner-group-v1")
+                .put("libraryScopeId",scopeId).put("rows",JSONArray(libraryRows)))
+        }.sorted()
         return TemplateOwnerReview(fingerprint,E2eeMembershipAtomicContract.pages("template-replacements",staged),
-            templateOwnerReviewBinding(review,review.getJSONArray("templatePlans")))
+            templateOwnerReviewBinding(review,review.getJSONArray("templatePlans")),groups)
     }
     fun templateOwnerReviewFingerprint(review:JSONObject,originals:JSONObject,proofs:JSONArray,products:JSONArray,uploads:JSONArray,
         openProduct:(String)->E2eeSharedProduct):String =
@@ -316,9 +336,26 @@ internal object E2eeMembershipAtomicReview {
         check(owner!=null&&!owner.revoked&&owner.role=="owner"&&owner.userId==directory.ownerId){"E2EE_OWNER_REQUIRED"}
         E2eeCommands.verify(packet,E2eeDirectory.signingKey(owner.signingKey));current()
     }
+    fun verifyTemplateRotationApproval(input:JSONObject,intentId:String,planHash:String,reviewFingerprint:String,
+        scope:JSONObject,directory:E2eeDirectory.Verified,current:()->Unit):JSONObject {
+        val file=JSONObject(input.toString())
+        E2eeKeys.exact(file,setOf("format","intentId","planHash","reviewFingerprint","rotationFingerprint","scopeId","packet"))
+        val scopeId=scope.getString("scopeId")
+        val rotationFingerprint=E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,reviewFingerprint,listOf(scope))
+        if(file.get("format")!="genesis-membership-template-rotation-v1"||file.get("intentId")!=intentId||file.get("planHash")!=planHash||
+            file.get("reviewFingerprint")!=reviewFingerprint||file.get("rotationFingerprint")!=rotationFingerprint||file.get("scopeId")!=scopeId)invalid()
+        verifyTemplateRosters(JSONArray(),mapOf(scopeId to directory),JSONArray().put(scope),current)
+        val roles=JSONArray(rows(scope.getJSONArray("roles")).map{JSONObject().put("deviceId",it.get("deviceId")).put("role",it.get("role"))})
+        val plan=JSONObject(scope.toString()).put("roles",roles)
+        val packet=E2eeMembershipExchange.rotationShapeForHash(file.getJSONObject("packet"),
+            E2eeMembershipAtomicContract.templateRotationHash(planHash,reviewFingerprint),plan)
+        verifyTemplateScopeSignature(packet,directory,current)
+        return file
+    }
     /** A prefix of the owner's returned signatures cannot be staged. */
     fun combineTemplateScopeApprovals(review:JSONObject,verified:TemplateOwnerReview,input:JSONArray,
         directories:Map<String,E2eeDirectory.Verified>,current:()->Unit):JSONObject {
+        if(verified.delegatedScopeId!=null)invalid()
         verified.requireBinding(review,review.getJSONArray("templatePlans"))
         val reviewFingerprint=verified.fingerprint
         val binding=E2eeMembershipAtomicContract.templateConsentPayload(JSONObject().put("intentId",review.get("intentId"))

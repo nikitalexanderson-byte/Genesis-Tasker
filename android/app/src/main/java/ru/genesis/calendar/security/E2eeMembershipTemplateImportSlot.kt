@@ -46,6 +46,15 @@ internal class E2eeMembershipTemplateImportSlot(device:E2eeScopeDevice,binding:B
                         artifact.get("reviewFingerprint")!=binding.get("reviewFingerprint")||artifact.get("scopeId")!=binding.get("slotId"))invalid()
                     artifact.getJSONArray("publications")
                 }
+                "rotation"->{
+                    E2eeEnvelope.decode(binding.getString("reviewFingerprint"),32)
+                    E2eeKeys.exact(artifact,setOf("format","intentId","planHash","reviewFingerprint","rotationFingerprint","scopeId","packet"))
+                    if(artifact.get("format")!="genesis-membership-template-rotation-v1"||artifact.get("intentId")!=binding.get("intentId")||
+                        artifact.get("planHash")!=binding.get("planHash")||artifact.get("rotationFingerprint")!=binding.get("reviewFingerprint")||
+                        artifact.get("scopeId")!=binding.get("slotId"))invalid()
+                    E2eeEnvelope.decode(artifact.getString("reviewFingerprint"),32)
+                    artifact.getJSONObject("packet")
+                }
                 else->invalid()
             }
             if(id!=id(ownerId,binding))invalid()

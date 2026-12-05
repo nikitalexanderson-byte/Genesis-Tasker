@@ -78,6 +78,24 @@ export function membershipTemplateLibraryRequestFile(requests:MembershipTemplate
  if(new TextEncoder().encode(JSON.stringify(packed)).byteLength>MAX_MEMBERSHIP_LIBRARY_REQUEST_BYTES)throw new Error('E2EE_MEMBERSHIP_FILE_TOO_LARGE');
  return packed;
 }
+const GROUPED_LIBRARY_REVIEW='genesis-membership-library-grouped-review-v1';
+export function membershipTemplateGroupedLibraryFile(request:MembershipTemplateLibraryRequestFile,groups:string[]){
+ const file={format:GROUPED_LIBRARY_REVIEW,request,groups};
+ if(new TextEncoder().encode(JSON.stringify(file)).byteLength>MAX_MEMBERSHIP_LIBRARY_REQUEST_BYTES)throw new Error('E2EE_MEMBERSHIP_FILE_TOO_LARGE');
+ return file;
+}
+export function readMembershipTemplateGroupedLibraryFile(input:unknown,ownerId:string){
+ if(!input||typeof input!=='object'||!('format' in input)||input.format!==GROUPED_LIBRARY_REVIEW)
+  return {requests:readMembershipTemplateLibraryRequestFile(input,ownerId),groups:null};
+ exactKeys(input,['format','request','groups']);
+ if(!Array.isArray(input.groups)||input.groups.length<2||input.groups.length>10000)invalid();
+ const groups=input.groups.map((value,index)=>{
+  decodeE2eeBytes(value,32);
+  if(index&&input.groups instanceof Array&&input.groups[index-1]>=value)invalid();
+  return value as string;
+ });
+ return {requests:readMembershipTemplateLibraryRequestFile(input.request,ownerId),groups};
+}
 export function validateMembershipTemplateLibraryHandoff(input:unknown,request:MembershipTemplateLibraryRequest){
  exactKeys(input,['intentId','planHash','changeHash','templateId','rosterChangesHash','scopePlan','template','recipientDeviceIds']);
  if(input.intentId!==request.intentId||input.planHash!==request.planHash||input.templateId!==request.templateId||

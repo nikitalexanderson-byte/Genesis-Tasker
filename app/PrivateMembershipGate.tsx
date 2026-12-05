@@ -113,6 +113,13 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
   else{const parts:BlobPart[]=[];let size=0;for await(const bytes of stream){current();size+=bytes.length;if(size>48*1024*1024)throw new Error('E2EE_BROWSER_EXPORT_LIMIT');parts.push(new Uint8Array(bytes));}current();download('genesis-access-review.genesis-review',parts);}
  };
  const importApproval=async(file:File)=>{if(file.size<1||file.size>2*1024*1024)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');const approval=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',2*1024*1024) as MembershipAtomicOwnerApproval;current();await acceptCurrentPrivateAtomicOwnerApproval(fingerprint,approval);current();setMessage(c.approvalSaved);};
+ const importTemplateRotation=async(file:File)=>{
+  const preparationFingerprint=protectedReview?.preparationFingerprint;
+  if(!protectedReview||!preparationFingerprint||file.size<1||file.size>2*1024*1024)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  const rotation=parseLegacyMigrationJson(await file.text(),'E2EE_MEMBERSHIP_REVIEW_MISMATCH',2*1024*1024);current();
+  const result=await prepareCurrentPrivateTemplateMembershipReview(protectedReview.intentId,preparationFingerprint,current,
+   [],undefined,[],[rotation]);current();setProtectedReview(result);setRotationAck(null);
+ };
  const displayFingerprint=(value:string)=><code className="private-membership-code" dir="ltr">{value}</code>;
  const selectedTemplate=protectedReview?.templatePlans[templateIndex],protectedScope=protectedReview?.approvalScopes[scopeIndex];
  const libraryRequest=protectedReview&&'prepared'in protectedReview?
@@ -121,6 +128,7 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
  const templateApprovals=protectedReview&&'prepared'in protectedReview?protectedReview.prepared.approvalSet:null;
  const scopeApproval=templateApprovals?.acceptedApprovals.find(approval=>approval.scopeId===protectedScope?.scopeId);
  const protectedRotations=protectedReview&&'prepared'in protectedReview?protectedReview.prepared?.rotationReview:null;
+ const rotationComplete=protectedRotations?.requiredExternalScopes.length===protectedRotations?.acceptedRotations.length;
  const rotationAt=Math.min(rotationIndex,(protectedRotations?.scopes.length??1)-1),rotationScope=protectedRotations?.scopes[rotationAt];
  const formatCount=new Intl.NumberFormat(language);
  return <PrivateReviewModal titleId={titleId} className="private-membership-gate" onRequestClose={close}><div ref={dialogRef} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog private-membership-dialog" tabIndex={-1}>
@@ -179,9 +187,11 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
      })}>{c.exportApproval}</button>:null}
     </section>:null}
     {libraryRequest?<button type="button" disabled={busy} onClick={()=>void run(async()=>{
-     const {membershipTemplateLibraryRequestFile}=await import('./e2ee/membership-atomic-preview');current();
+     const {membershipTemplateLibraryRequestFile,membershipTemplateGroupedLibraryFile}=await import('./e2ee/membership-atomic-preview');current();
      const requests=protectedReview.prepared.libraryRequests.filter(request=>request.libraryOwner.scopeId===libraryRequest.libraryOwner.scopeId);
-     download('genesis-template.genesis-library-review',[JSON.stringify(membershipTemplateLibraryRequestFile(requests))],'application/octet-stream');
+     const packed=membershipTemplateLibraryRequestFile(requests),groups=protectedOwnerReview?.groups;
+     const file=groups&&groups.length>1?membershipTemplateGroupedLibraryFile(packed,groups):packed;
+     download('genesis-template.genesis-library-review',[JSON.stringify(file)],'application/octet-stream');
     })}>{c.exportReview}</button>:null}
     {protectedReview.prepared.libraryRequests.length>0&&!protectedOwnerReview?<>
      <label>{c.importReview}<input type="file" accept=".genesis-library-successors,application/octet-stream" disabled={busy}
@@ -196,6 +206,11 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
     {protectedRotations&&rotationScope&&protectedReview.preparationFingerprint?<section aria-label={c.finalReview}>
      <h4>{c.finalReview}</h4>
      {displayFingerprint(protectedRotations.fingerprint)}{displayFingerprint(rotationScope.scopeId)}
+     {protectedRotations.requiredExternalScopes.length>0?<div>
+      <label>{c.importApproval}<input type="file" accept=".genesis-template-rotation,application/octet-stream" disabled={busy}
+       onChange={event=>{const file=event.currentTarget.files?.[0];event.currentTarget.value='';if(file)void run(()=>importTemplateRotation(file));}}/></label>
+      <span role="status">{formatCount.format(protectedRotations.acceptedRotations.length)} / {formatCount.format(protectedRotations.requiredExternalScopes.length)}</span>
+     </div>:null}
      <h5>{c.recipients}</h5>
      <ul className="private-membership-roster">{rotationScope.roles.map(row=><li key={row.deviceId}>
       <span>{name(row.userId)}</span><strong>{roleName(row.role)}</strong><small>{displayFingerprint(row.deviceId)}</small>
@@ -205,9 +220,9 @@ function MembershipReview({state}:{state:PrivateMembershipUi}){
       <span>{formatCount.format(rotationAt+1)} / {formatCount.format(protectedRotations.scopes.length)}</span>
       <button type="button" disabled={busy||rotationAt+1>=protectedRotations.scopes.length} onClick={()=>setRotationIndex(rotationAt+1)}>{c.next}</button>
      </nav>:null}
-     <label className="backup-check"><input type="checkbox" checked={rotationAck===protectedRotations.fingerprint} disabled={busy}
+     <label className="backup-check"><input type="checkbox" checked={rotationAck===protectedRotations.fingerprint} disabled={busy||!rotationComplete}
       onChange={event=>setRotationAck(event.target.checked?protectedRotations.fingerprint:null)}/>{c.ack}</label>
-     <button type="button" disabled={busy||rotationAck!==protectedRotations.fingerprint} onClick={()=>void run(async()=>{
+     <button type="button" disabled={busy||!rotationComplete||rotationAck!==protectedRotations.fingerprint} onClick={()=>void run(async()=>{
       await prepareCurrentPrivateProtectedMembershipPackets(protectedReview.intentId,protectedReview.preparationFingerprint!,protectedRotations.fingerprint,current);current();
       const value=await describeCurrentPrivateAtomicMembership(protectedReview.intentId);current();setFinal(value);setFinalAck(false);
      })}>{c.prepare}</button>
@@ -248,6 +263,7 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
   const alive=useRef(true),turn=useRef(0),locked=useRef(false);
   const [libraryView,setLibrary]=useState<{ownerId:string;review:Awaited<ReturnType<typeof inspectCurrentPrivateTemplateLibraryRequest>>}|null>(null);
   const [libraryAck,setLibraryAck]=useState(false);
+  const [libraryRotationAck,setLibraryRotationAck]=useState<string|null>(null);
   const [libraryTemplateIndex,setLibraryTemplateIndex]=useState(0);
   const library=libraryView?.ownerId===ownerId?libraryView.review:null;
   const selectedLibraryTemplate=library?.templates[libraryTemplateIndex];
@@ -255,14 +271,16 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
   const libraryContribution=libraryContributions?.[libraryTemplateIndex];
   const libraryOwnerFingerprint=library&&'ownerFingerprint'in library&&typeof library.ownerFingerprint==='string'?library.ownerFingerprint:undefined;
   const libraryApproval=library&&'scopeApproval'in library?library.scopeApproval:undefined;
+  const libraryRotation=library&&'rotationReview'in library?library.rotationReview:undefined;
+  const libraryRotationFile=library&&'rotationApproval'in library?library.rotationApproval:undefined;
   // eslint-disable-next-line react-hooks/set-state-in-effect -- Owner changes retire private review state and its previous account capability.
-  useEffect(()=>{alive.current=true;locked.current=false;setBusy(false);setError('');setItems([]);setOwnerItems([]);setLoaded(false);setLibrary(null);setLibraryAck(false);setLibraryTemplateIndex(0);return()=>{alive.current=false;turn.current++;};},[ownerId]);
+  useEffect(()=>{alive.current=true;locked.current=false;setBusy(false);setError('');setItems([]);setOwnerItems([]);setLoaded(false);setLibrary(null);setLibraryAck(false);setLibraryRotationAck(null);setLibraryTemplateIndex(0);return()=>{alive.current=false;turn.current++;};},[ownerId]);
   const run=async(work:(current:()=>void)=>Promise<void>)=>{if(locked.current)return;locked.current=true;const token=turn.current;setBusy(true);setError('');
    try{const account=requirePrivateAccount(ownerId),current=()=>{account.requireOpen();if(!alive.current||turn.current!==token||requirePrivateAccount(ownerId)!==account||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};current();await work(current);current();}
    catch{if(alive.current&&turn.current===token)setError(c.error);}finally{if(turn.current===token){locked.current=false;if(alive.current)setBusy(false);}}};
   const load=()=>run(async current=>{const {pendingCurrentPrivateMembershipOperations}=await import('./cloud-sync');current();const rows=await pendingCurrentPrivateMembershipOperations();current();const owners=await pendingCurrentPrivateAtomicOwnerReviews();current();setItems(rows);setOwnerItems(owners.filter(row=>row.request.plan.actorId!==ownerId).map(row=>({fingerprint:row.fingerprint,count:row.request.plan.scopeIds.length})));setLoaded(true);});
   const importReview=(file:File)=>run(async current=>{
-   setLibrary(null);setLibraryAck(false);setLibraryTemplateIndex(0);
+   setLibrary(null);setLibraryAck(false);setLibraryRotationAck(null);setLibraryTemplateIndex(0);
    if(file.name.endsWith('.genesis-library-review')){
     const {MAX_MEMBERSHIP_LIBRARY_REQUEST_BYTES:limit}=await import('./e2ee/membership-atomic-preview');current();
     if(file.size<1||file.size>limit)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
@@ -316,7 +334,28 @@ export function PrivateMembershipEntry({ownerId,language}:{ownerId:string;langua
      })}>{c.approve}</button>
     </>}
    </>:null}
-   <button type="button" disabled={busy} onClick={()=>{setLibrary(null);setLibraryAck(false);}}>{c.close}</button>
+   {libraryRotation&&libraryOwnerFingerprint?<section aria-label={c.finalReview}>
+    <h5>{c.finalReview}</h5>
+    <code className="private-membership-code" dir="ltr">{libraryRotation.fingerprint}</code>
+    <code className="private-membership-code" dir="ltr">{libraryRotation.scope.manifest.manifestHash}</code>
+    <span>{new Intl.NumberFormat(lang).format(libraryRotation.scope.manifest.objectCount)}</span>
+    <h6>{c.recipients}</h6>
+    <ul className="private-membership-roster">{libraryRotation.scope.roles.map(row=><li key={row.deviceId}>
+     <strong>{row.role?rolesCopy[lang].roles[row.role]:c.noAccess}</strong><small>{row.userId} · {row.deviceId}</small>
+    </li>)}</ul>
+    {libraryRotationFile?<button type="button" disabled={busy} onClick={()=>void run(async current=>{
+     current();download('genesis-template.genesis-template-rotation',[JSON.stringify(libraryRotationFile)],'application/octet-stream');
+    })}>{c.exportApproval}</button>:<>
+     <label className="backup-check"><input type="checkbox" checked={libraryRotationAck===libraryRotation.fingerprint} disabled={busy}
+      onChange={event=>setLibraryRotationAck(event.target.checked?libraryRotation.fingerprint:null)}/>{c.ack}</label>
+     <button type="button" disabled={busy||libraryRotationAck!==libraryRotation.fingerprint} onClick={()=>void run(async current=>{
+      setLibraryRotationAck(null);
+      const review=await inspectCurrentPrivateTemplateLibraryRequest(library.request,current,library.fingerprint,libraryOwnerFingerprint,libraryRotation.fingerprint);
+      current();setLibrary({ownerId,review});
+     })}>{c.approve}</button>
+    </>}
+   </section>:null}
+   <button type="button" disabled={busy} onClick={()=>{setLibrary(null);setLibraryAck(false);setLibraryRotationAck(null);}}>{c.close}</button>
   </section>:null}
   {error?<p role="alert">{error}</p>:null}
  </section>;

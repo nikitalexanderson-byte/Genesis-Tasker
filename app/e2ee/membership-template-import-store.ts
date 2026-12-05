@@ -9,7 +9,7 @@ export const MEMBERSHIP_TEMPLATE_IMPORT_PREFIX='membership-template-import:';
 const FORMAT='genesis-membership-template-import-local-v1';
 type Binding={intentId:string;planHash:string;preparationFingerprint:string}&(
  {kind:'contribution';slotId:string;reviewFingerprint:null}|
- {kind:'approval';slotId:string;reviewFingerprint:string}
+ {kind:'approval'|'rotation';slotId:string;reviewFingerprint:string}
 );
 type RetainedImport={format:typeof FORMAT;ownerId:string;binding:Binding;input:unknown};
 
@@ -39,6 +39,12 @@ export function validateRetainedMembershipTemplateImport(input:unknown,ownerId:s
   if(artifact.format!=='genesis-membership-template-owner-approval-v1'||artifact.intentId!==binding.intentId||
    artifact.planHash!==binding.planHash||artifact.reviewFingerprint!==binding.reviewFingerprint||
    artifact.scopeId!==binding.slotId||!Array.isArray(artifact.publications))invalid();
+ }else if(binding.kind==='rotation'){
+  decodeE2eeBytes(binding.reviewFingerprint,32);
+  exactKeys(artifact,['format','intentId','planHash','reviewFingerprint','rotationFingerprint','scopeId','packet']);
+  if(artifact.format!=='genesis-membership-template-rotation-v1'||artifact.intentId!==binding.intentId||
+   artifact.planHash!==binding.planHash||artifact.rotationFingerprint!==binding.reviewFingerprint||artifact.scopeId!==binding.slotId)invalid();
+  decodeE2eeBytes(artifact.reviewFingerprint,32);
  }else invalid();
  if(id!==importId(ownerId,binding as Binding))invalid();
  return input as RetainedImport;

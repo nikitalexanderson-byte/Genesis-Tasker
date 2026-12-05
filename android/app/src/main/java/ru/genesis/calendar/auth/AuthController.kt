@@ -551,16 +551,17 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         ru.genesis.calendar.security.E2eeNativeMembershipAtomicReview.prepare(value.stager,value.atomicOwnerReview,intentId,{held},value.current,createdAt).also{value.current()}
     }
     internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPreparationFingerprint:String,guard:()->Unit,
-        contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null,approvals:JSONArray=JSONArray()):JSONObject=privateMembershipSession(guard) { value ->
-        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPreparationFingerprint,contributions,approvalTarget,approvals).also{value.current()}
+        contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null,approvals:JSONArray=JSONArray(),
+        rotations:JSONArray=JSONArray()):JSONObject=privateMembershipSession(guard) { value ->
+        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPreparationFingerprint,contributions,approvalTarget,approvals,rotations).also{value.current()}
     }
     internal suspend fun preparePrivateProtectedMembershipPackets(intentId:String,preparationFingerprint:String,
         rotationFingerprint:String,guard:()->Unit):JSONObject=privateMembershipSession(guard){ value ->
         value.atomicOwnerReview.stageProtectedPackets(app,value.stager,intentId,preparationFingerprint,rotationFingerprint).also{value.current()}
     }
     internal suspend fun inspectPrivateTemplateLibraryRequest(input:JSONObject,guard:()->Unit,displayedFingerprint:String?=null,
-        displayedOwnerFingerprint:String?=null):JSONObject=privateMembershipSession(guard){ value ->
-        value.atomicOwnerReview.inspectTemplateLibraryRequest(app,value.stager,input,displayedFingerprint,displayedOwnerFingerprint).also{value.current()}
+        displayedOwnerFingerprint:String?=null,displayedRotationFingerprint:String?=null):JSONObject=privateMembershipSession(guard){ value ->
+        value.atomicOwnerReview.inspectTemplateLibraryRequest(app,value.stager,input,displayedFingerprint,displayedOwnerFingerprint,displayedRotationFingerprint).also{value.current()}
     }
     internal suspend fun pendingPrivateInvitationAdmissions():JSONArray=privateMembershipSession{value->val account=ru.genesis.calendar.security.NativePrivateProducts.currentAccount(app.workspaceScope);value.current();ru.genesis.calendar.security.E2eeInvitationAdmission(app,account,value.current).list().also{value.current()}}
     internal suspend fun createPrivateMembershipOperation(input:JSONObject):JSONObject=privateMembershipSession{value->val created=value.operations.execute("create",JSONObject().put("operation",JSONObject(input.toString())));value.current();value.operations.execute("preview",JSONObject().put("id",created.getString("id"))).also{value.current()}}

@@ -4071,11 +4071,11 @@ async function privateTemplateRotationPlans(stager:import('./e2ee/membership-ato
  return scopes.sort((left,right)=>left.scopeId<right.scopeId?-1:left.scopeId>right.scopeId?1:0);
 }
 export async function prepareCurrentPrivateTemplateMembershipReview(intentId:string,displayedPreparationFingerprint?:string,guard:()=>void=()=>{},
- contributions:readonly unknown[]=[],approvalTarget?:{scopeId:string;reviewFingerprint:string},approvals:readonly unknown[]=[]){
+ contributions:readonly unknown[]=[],approvalTarget?:{scopeId:string;reviewFingerprint:string},approvals:readonly unknown[]=[],rotations:readonly unknown[]=[]){
  const {account,peers,current:sessionCurrent}=await privateMembershipSession();
  const current=()=>{sessionCurrent();guard();};
- const {combineMembershipTemplateScopeApprovals,membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,
-  verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters}=await import('./e2ee/membership-atomic-review');current();
+ const {bindMembershipTemplateOwnerGroups,combineMembershipTemplateScopeApprovals,membershipLibraryContribution,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,verifyMembershipTemplateDirectories,
+  verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters,verifyMembershipTemplateRotationApproval}=await import('./e2ee/membership-atomic-review');current();
  const stager=account.membershipAtomic(),review=await stager.templatePreview(intentId);current();
  if(!review.templatePlans.length){
   if(displayedPreparationFingerprint!==undefined)throw new Error('E2EE_MEMBERSHIP_STALE');
@@ -4182,7 +4182,8 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
    return product;
   }):null;
  await active();
- const ownerReview=otherLibraries.size?null:verified;
+ const ownerReview=otherLibraries.size||!verified?null:
+  libraryRequests.length&&verified.groups.length>1?bindMembershipTemplateOwnerGroups(review,verified):verified;
  if(approvals.length&&!ownerReview)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
  const approvalSlots=new Map(ownerReview?approvalScopes.map(({scopeId})=>[scopeId,
   membershipTemplateImportSlot(account.device,{...importBinding,kind:'approval',slotId:scopeId,reviewFingerprint:ownerReview.fingerprint},current)] as const):[]);
@@ -4210,8 +4211,9 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
  for(const approval of approvalSet?.acceptedApprovals??[]){
   await approvalSlots.get(approval.scopeId)!.retainVerified(approval);current();
  }
- let rotationReview:{scopes:typeof rotationPlans;fingerprint:string}|null=null;
- if(ownerReview&&approvalSet?.pages?.some(page=>page.kind==='template-replacements')&&rotationPlans.every(scope=>scope.ownerId===account.ownerId)){
+ type RotationApproval=Awaited<ReturnType<typeof verifyMembershipTemplateRotationApproval>>;
+ let rotationReview:{scopes:typeof rotationPlans;fingerprint:string;requiredExternalScopes:string[];acceptedRotations:RotationApproval[]}|null=null;
+ if(ownerReview&&approvalSet?.pages?.some(page=>page.kind==='template-replacements')){
   await active();
   const refreshed=await privateTemplateRotationPlans(stager,review,current);
   const reviewedRoles=(scope:typeof rotationPlans[number])=>({...scope,manifest:null});
@@ -4226,8 +4228,31 @@ export async function prepareCurrentPrivateTemplateMembershipReview(intentId:str
   }
   await verifyMembershipTemplateRosters([],rotationDirectories,refreshed,current);current();
   const {membershipTemplateRotationReviewFingerprint}=await import('./e2ee/membership-atomic-preview');current();
-  rotationReview={scopes:refreshed,fingerprint:membershipTemplateRotationReviewFingerprint(review.planHash,ownerReview.fingerprint,refreshed)};
- }
+  const externalScopes=new Map(refreshed.filter(scope=>scope.ownerId!==account.ownerId).map(scope=>[scope.scopeId,scope]));
+  const libraryScopes=new Set(libraryRequests.map(request=>request.libraryOwner.scopeId));
+  if([...externalScopes.keys()].some(scopeId=>!libraryScopes.has(scopeId)))throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+  const rotationBinding={intentId,planHash:review.planHash,reviewFingerprint:ownerReview.fingerprint};
+  const rotationSlots=new Map([...externalScopes].map(([scopeId,scope])=>[scopeId,membershipTemplateImportSlot(account.device,
+   {...importBinding,kind:'rotation',slotId:scopeId,reviewFingerprint:membershipTemplateRotationReviewFingerprint(review.planHash,ownerReview.fingerprint,[scope])},current)]));
+  const acceptedRotations=new Map<string,RotationApproval>();
+  const collect=async(raw:unknown,expectedScope?:string)=>{
+   const scopeId=(raw as {scopeId?:unknown}|null)?.scopeId;
+   const scope=typeof scopeId==='string'?externalScopes.get(scopeId):undefined;
+   if(!scope||expectedScope!==undefined&&scope.scopeId!==expectedScope)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+   const file=await verifyMembershipTemplateRotationApproval(raw,rotationBinding,scope,rotationDirectories.get(scope.scopeId)!,current);
+   const prior=acceptedRotations.get(scope.scopeId);
+   if(prior&&!samePrivateJson(prior,file))throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+   acceptedRotations.set(scope.scopeId,file);
+  };
+  for(const [scopeId,slot] of rotationSlots){
+   const saved=await slot.read();current();if(saved!==undefined)await collect(saved,scopeId);
+  }
+  for(const input of rotations)await collect(input);
+  await active();
+  for(const [scopeId,file] of acceptedRotations)await rotationSlots.get(scopeId)!.retainVerified(file);
+  rotationReview={scopes:refreshed,fingerprint:membershipTemplateRotationReviewFingerprint(review.planHash,ownerReview.fingerprint,refreshed),
+   requiredExternalScopes:[...externalScopes.keys()],acceptedRotations:[...acceptedRotations.values()]};
+ }else if(rotations.length)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
  await active();
  return {...result,prepared:{files,products,otherLibraries:[...otherLibraries].sort(),libraryRequests,
   acceptedContributions:[...accepted.values()].map(row=>row.input),ownerReview,approvalSet,rotationReview}};
@@ -4239,6 +4264,9 @@ export async function prepareCurrentPrivateProtectedMembershipPackets(intentId:s
  const prepared='prepared'in review?review.prepared:undefined;
  if(!prepared?.approvalSet?.pages||!prepared.ownerReview||prepared.rotationReview?.fingerprint!==rotationFingerprint)
   throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+ const {requiredExternalScopes,acceptedRotations}=prepared.rotationReview;
+ if(acceptedRotations.length!==requiredExternalScopes.length)throw new Error('E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');
+ const supplied=new Map(acceptedRotations.map(file=>[file.scopeId,file.packet]));
  const {membershipAtomicPages,membershipTemplateRotationHash}=await import('./e2ee/membership-atomic-contract');current();
  const {E2eeSharedTrust}=await import('./e2ee/shared-trust');current();
  const stager=account.membershipAtomic(),changeHash=membershipTemplateRotationHash(review.planHash,prepared.ownerReview.fingerprint);
@@ -4247,6 +4275,11 @@ export async function prepareCurrentPrivateProtectedMembershipPackets(intentId:s
  const rotations:import('./e2ee/commands').SignedE2eeCommand[]=[],productPackets:typeof rotations=[];
  const trust=new E2eeSharedTrust(account.ownerId),clients=new Map<string,import('./e2ee/scope-client').E2eeScopeClient>();
  for(const scope of prepared.rotationReview.scopes){
+  if(scope.ownerId!==account.ownerId){
+   const packet=supplied.get(scope.scopeId);
+   if(!packet)throw new Error('E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');
+   rotations.push(packet);continue;
+  }
   const {client}=await trust.open(scope.scopeId);current();
   clients.set(scope.scopeId,client);
   await client.refresh();current();
@@ -4323,14 +4356,18 @@ async function prepareOwnedPrivateTemplateSuccessors(
  return {files,products,repositories};
 }
 export async function inspectCurrentPrivateTemplateLibraryRequest(input:unknown,guard:()=>void,displayedFingerprint?:string,
- displayedOwnerFingerprint?:string){
+ displayedOwnerFingerprint?:string,displayedRotationFingerprint?:string){
  const {account,peers,current:sessionCurrent}=await privateMembershipSession();
  const current=()=>{sessionCurrent();guard();};current();
  const stager=account.membershipAtomic();
- const {membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,
-  verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors}=await import('./e2ee/membership-atomic-review');
- const {membershipTemplateLibraryRequestFile,readMembershipTemplateLibraryRequestFile,templateRosterChangesDigest}=await import('./e2ee/membership-atomic-preview');current();
- const requests=readMembershipTemplateLibraryRequestFile(input,account.ownerId),[request]=requests;
+ const {bindMembershipTemplateOwnerGroups,membershipTemplatePreparationFingerprint,prepareMembershipTemplateOwnerReview,prepareMembershipTemplateScopeApproval,
+  verifyMembershipTemplateDirectories,verifyMembershipTemplatePredecessors,verifyMembershipTemplateRosters,
+  verifyMembershipTemplateRotationApproval}=await import('./e2ee/membership-atomic-review');
+ const {membershipTemplateLibraryRequestFile,membershipTemplateGroupedLibraryFile,readMembershipTemplateGroupedLibraryFile,membershipTemplateRotationReviewFingerprint,
+  templateRosterChangesDigest}=await import('./e2ee/membership-atomic-preview');
+ const {membershipTemplateRotationHash}=await import('./e2ee/membership-atomic-contract');
+ const {samePrivateJson}=await import('./e2ee/product-json');current();
+ const {requests,groups}=readMembershipTemplateGroupedLibraryFile(input,account.ownerId),[request]=requests;
  const handoffs:Awaited<ReturnType<typeof stager.readTemplateLibraryRequest>>[]=[];
  for(const item of requests){handoffs.push(await stager.readTemplateLibraryRequest(item));current();}
  const templatePlans=handoffs.map(row=>row.template),scopePlans=handoffs.map(row=>row.scopePlan);
@@ -4369,7 +4406,9 @@ export async function inspectCurrentPrivateTemplateLibraryRequest(input:unknown,
  const fingerprint=membershipTemplatePreparationFingerprint({...review,...originals,scopePlans});
  const auditCounts=new Map<string,number>();
  for(const record of originals.auditRecords)auditCounts.set(record.templateId,(auditCounts.get(record.templateId)??0)+1);
- const view={request:membershipTemplateLibraryRequestFile(requests),scopeId:directory.scopeId,fingerprint,contributions:null,
+ const packed=membershipTemplateLibraryRequestFile(requests);
+ const view={request:groups?membershipTemplateGroupedLibraryFile(packed,groups):packed,
+  scopeId:directory.scopeId,fingerprint,contributions:null,
   templates:handoffs.map(({template,scopePlan,recipientDeviceIds})=>{
    const recipients=new Set(recipientDeviceIds);
    return {templateId:template.templateId,auditCount:auditCounts.get(template.templateId)??0,
@@ -4387,13 +4426,14 @@ export async function inspectCurrentPrivateTemplateLibraryRequest(input:unknown,
  }
  const files=parts.flatMap(part=>part.files),products=parts.flatMap(part=>part.products);
  const complete=templateRosterChangesDigest(templatePlans)===request.rosterChangesHash;
- const ownerReview=complete?await prepareMembershipTemplateOwnerReview(review,originals,
+ const verified=complete||groups?await prepareMembershipTemplateOwnerReview(review,originals,
   files.map(file=>file.proof),products,files.map(file=>file.upload),scopeId=>{
    current();
    const repository=parts[0].repositories.get(scopeId);
    if(!repository)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
    return repository;
   }):null;
+ const ownerReview=verified&&groups?bindMembershipTemplateOwnerGroups(review,verified,{scopeId:directory.scopeId,groups}):verified;
  const refresh=async()=>{
   const live:typeof handoffs=[];
   for(const item of handoffs){live.push(await stager.readTemplateLibraryRequest(item.request));current();}
@@ -4401,12 +4441,36 @@ export async function inspectCurrentPrivateTemplateLibraryRequest(input:unknown,
     live.some(({recipientDeviceIds},index)=>recipientDeviceIds.length!==handoffs[index].recipientDeviceIds.length||
      recipientDeviceIds.some((id,at)=>id!==handoffs[index].recipientDeviceIds[at])))
    throw new Error('E2EE_MEMBERSHIP_STALE');
+  return live;
  };
  const scopeApproval=displayedOwnerFingerprint===undefined?undefined:await prepareMembershipTemplateScopeApproval(
   review,ownerReview,{scopeId:directory.scopeId,reviewFingerprint:displayedOwnerFingerprint},
-  account.ownerId,anchor=>account.shared(anchor.scopeId,'project',anchor.projectId).client,refresh,current);
+  account.ownerId,anchor=>account.shared(anchor.scopeId,'project',anchor.projectId).client,async()=>{await refresh();},current);
+ let rotationReview:undefined|{scope:typeof scopePlans[number];fingerprint:string};
+ let rotationApproval:Awaited<ReturnType<typeof verifyMembershipTemplateRotationApproval>>|undefined;
+ if(scopeApproval&&ownerReview){
+  const live=await refresh();
+  const scope=live[0].scopePlan;
+  if(live.some(item=>!samePrivateJson(item.scopePlan,scope)))throw new Error('E2EE_MEMBERSHIP_STALE');
+  await verifyMembershipTemplateRosters([],directories,[scope],current);
+  const reviewFingerprint=ownerReview.fingerprint;
+  const fingerprint=membershipTemplateRotationReviewFingerprint(request.planHash,reviewFingerprint,[scope]);
+  rotationReview={scope,fingerprint};
+  if(displayedRotationFingerprint!==undefined){
+   if(displayedRotationFingerprint!==fingerprint)throw new Error('E2EE_MEMBERSHIP_STALE');
+   const {client}=account.shared(scope.scopeId,'project',scope.resourceId);
+   await client.refresh();current();
+   const packet=await client.prepareMembershipRotation(membershipTemplateRotationHash(request.planHash,reviewFingerprint),
+    scope.roles.map(({deviceId,role})=>({deviceId,role})),scope.manifest,scope);current();
+   const after=await refresh();
+   if(after.some(item=>!samePrivateJson(item.scopePlan,scope)))throw new Error('E2EE_MEMBERSHIP_STALE');
+   const binding={intentId:request.intentId,planHash:request.planHash,reviewFingerprint};
+   rotationApproval=await verifyMembershipTemplateRotationApproval({format:'genesis-membership-template-rotation-v1',
+    ...binding,scopeId:scope.scopeId,rotationFingerprint:fingerprint,packet},binding,scope,directory,current);
+  }
+ }else if(displayedRotationFingerprint!==undefined)throw new Error('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
  return {...view,contributions:parts.map(({files,products},index)=>({format:'genesis-membership-library-successors-v1',request:requests[index],files,products})),
-  ownerFingerprint:ownerReview?.fingerprint,scopeApproval};
+  ownerFingerprint:ownerReview?.fingerprint,scopeApproval,rotationReview,rotationApproval};
 }
 export async function currentPrivatePersonalRestore(action:'pending'|'inspect'|'preview'|'confirm'|'apply',id?:string,fingerprint?:string,guard:()=>void=()=>{}){
  const {account,current:baseCurrent}=await privateMembershipSession(),current=()=>{baseCurrent();guard();},{webPersonalContentRestore}=await import('./e2ee/personal-content-restore-web');current();const restore=webPersonalContentRestore(account,current);

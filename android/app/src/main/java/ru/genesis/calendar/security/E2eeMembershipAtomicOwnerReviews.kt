@@ -46,7 +46,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
 
     suspend fun prepareTemplateReview(context:Context,stager:E2eeMembershipAtomicStager,intentId:String,
         displayedPreparationFingerprint:String?=null,contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null,
-        approvals:JSONArray=JSONArray()):JSONObject {
+        approvals:JSONArray=JSONArray(),rotationApprovals:JSONArray=JSONArray()):JSONObject {
         current()
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
         val review=stager.templatePreview(intentId);current()
@@ -153,7 +153,9 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             prepared
         }
         active()
-        val ownerReview=verified?.takeIf{otherLibraries.isEmpty()}
+        val ownerReview=verified?.takeIf{otherLibraries.isEmpty()}?.let{
+            if(libraryRequests.length()>0&&it.groups.size>1)it.bindGroups(review,templates)else it
+        }
         if(approvals.length()>0&&ownerReview==null)invalid()
         val approvalSlots=ownerReview?.let{verifiedReview->
             directories.keys.associateWith{scopeId->importSlot("approval",scopeId,verifiedReview.fingerprint)}
@@ -179,8 +181,7 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             approvalSlots.getValue(approval.getString("scopeId")).retainVerified(approval);current()
         }
         val packetPages=approvalSet?.optJSONArray("pages")
-        val rotationReview=if(ownerReview!=null&&packetPages?.let(::rows)?.any{it.get("kind")=="template-replacements"}==true&&
-            rotations.all{it.get("ownerId")==account.ownerId}){
+        val rotationReview=if(ownerReview!=null&&packetPages?.let(::rows)?.any{it.get("kind")=="template-replacements"}==true){
             active()
             val refreshed=rotationPlans(stager,review)
             fun reviewedRoles(plans:List<JSONObject>)=JSONArray(plans.map{JSONObject(it.toString()).apply{remove("manifest")}})
@@ -195,13 +196,39 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             }
             E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray(),rotationDirectories,JSONArray(refreshed),::current);current()
             val rotationFingerprint=E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,ownerReview.fingerprint,refreshed)
+            val external=refreshed.filter{it.get("ownerId")!=account.ownerId}.associateBy{it.getString("scopeId")}
+            val libraries=rows(libraryRequests).map{it.getJSONObject("libraryOwner").getString("scopeId")}.toSet()
+            if(!libraries.containsAll(external.keys))invalid()
+            val rotationSlots=external.mapValues{(scopeId,scope)->
+                val fingerprint=E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,ownerReview.fingerprint,listOf(scope))
+                importSlot("rotation",scopeId,fingerprint)
+            }
+            val acceptedRotations=linkedMapOf<String,JSONObject>()
+            fun collect(raw:JSONObject,expectedScope:String?=null){
+                val scopeId=raw.getString("scopeId")
+                if(expectedScope!=null&&scopeId!=expectedScope)invalid()
+                val scope=external[scopeId]?:invalid()
+                val directory=rotationDirectories[scopeId]?:invalid()
+                val file=E2eeMembershipAtomicReview.verifyTemplateRotationApproval(raw,intentId,planHash,ownerReview.fingerprint,scope,directory,::current)
+                acceptedRotations[scopeId]?.let{if(!same(it,file))invalid()}
+                acceptedRotations[scopeId]=file
+            }
+            for((scopeId,slot) in rotationSlots)slot.read()?.let{collect(it,scopeId)}
+            for(input in rows(rotationApprovals))collect(input)
+            active()
+            for((scopeId,file) in acceptedRotations)rotationSlots.getValue(scopeId).retainVerified(file)
             JSONObject().put("scopes",JSONArray(refreshed)).put("fingerprint",rotationFingerprint)
-        }else JSONObject.NULL
+                .put("requiredExternalScopes",JSONArray(external.keys.toList())).put("acceptedRotations",JSONArray(acceptedRotations.values.toList()))
+        }else {
+            if(rotationApprovals.length()>0)invalid()
+            JSONObject.NULL
+        }
         active()
         return result.put("prepared",JSONObject().put("files",files).put("products",products)
             .put("otherLibraries",JSONArray(otherLibraries)).put("libraryRequests",libraryRequests)
             .put("acceptedContributions",JSONArray(accepted.values.map{it.first}))
-            .put("ownerReview",ownerReview?.let{JSONObject().put("fingerprint",it.fingerprint).put("pages",it.pages)}?:JSONObject.NULL)
+            .put("ownerReview",ownerReview?.let{JSONObject().put("fingerprint",it.fingerprint).put("pages",it.pages)
+                .put("groups",JSONArray(it.groups))}?:JSONObject.NULL)
             .put("approvalSet",approvalSet?:JSONObject.NULL).put("rotationReview",rotationReview))
     }
 
@@ -217,12 +244,18 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         val state=stager.inspect(intentId);current()
         check(!state.getBoolean("cancelRequested")&&state.getBoolean("ready")&&state.get("planHash")==planHash){"E2EE_MEMBERSHIP_STALE"}
         val rotationScopes=rows(rotationReview.getJSONArray("scopes"))
+        val supplied=rows(rotationReview.getJSONArray("acceptedRotations")).associate{it.getString("scopeId") to it.getJSONObject("packet")}
+        check(supplied.size==rotationReview.getJSONArray("requiredExternalScopes").length()){"E2EE_MEMBERSHIP_ROTATION_INCOMPLETE"}
         val trust=E2eeSharedTrust(account)
         val clients=mutableMapOf<String,E2eeScopeClient>()
         val rotations=JSONArray()
         val products=JSONArray()
         for(scope in rotationScopes){
             val id=scope.getString("scopeId")
+            if(scope.get("ownerId")!=account.ownerId){
+                rotations.put(supplied[id]?:error("E2EE_MEMBERSHIP_ROTATION_INCOMPLETE"))
+                continue
+            }
             val client=trust.open(id).client;current()
             clients[id]=client
             client.refresh();current()
@@ -247,7 +280,9 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         active:suspend ()->Unit):JSONObject {
         check(ownerReview!=null&&ownerReview.fingerprint==reviewFingerprint){"E2EE_MEMBERSHIP_REVIEW_MISMATCH"}
         ownerReview.requireBinding(review,templates)
-        E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(templates,review.getString("rosterChangesHash"))
+        if(ownerReview.delegatedScopeId!=null){
+            if(ownerReview.delegatedScopeId!=scopeId)invalid()
+        }else E2eeMembershipAtomicPreview.requireCompleteTemplateRosterChanges(templates,review.getString("rosterChangesHash"))
         val anchor=rows(templates).asSequence().flatMap{rows(it.getJSONArray("directories")).asSequence()}
             .firstOrNull{it.get("scopeId")==scopeId}?:invalid()
         check(anchor.get("ownerId")==account.ownerId){"E2EE_OWNER_REQUIRED"}
@@ -324,10 +359,10 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
         return TemplateSuccessors(files,products,repositories)
     }
     suspend fun inspectTemplateLibraryRequest(context:Context,stager:E2eeMembershipAtomicStager,input:JSONObject,
-        displayedFingerprint:String?=null,displayedOwnerFingerprint:String?=null):JSONObject{
+        displayedFingerprint:String?=null,displayedOwnerFingerprint:String?=null,displayedRotationFingerprint:String?=null):JSONObject{
         current()
         check(!account.offline){"E2EE_ONLINE_REQUIRED"}
-        val requests=E2eeMembershipAtomicPreview.readLibraryRequestFile(input,account.ownerId)
+        val (requests,groups)=E2eeMembershipAtomicPreview.readGroupedLibraryRequestFile(input,account.ownerId)
         val request=requests.first()
         val handoffs=requests.map{stager.readTemplateLibraryRequest(it).also{current()}}
         val templates=JSONArray(handoffs.map{it.getJSONObject("template")})
@@ -375,7 +410,8 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
             .put("templateRecords",JSONArray(originals.records.sortedBy{it.getString("templateId")}))
             .put("auditRecords",JSONArray(originals.audits.sortedWith(compareBy({it.getString("libraryScopeId")},{it.getString("templateId")},{it.getString("eventId")}))))
         val fingerprint=E2eeMembershipAtomicReview.templatePreparationFingerprint(fingerprintInput)
-        val result=JSONObject().put("request",E2eeMembershipAtomicPreview.libraryRequestFile(requests))
+        val packed=E2eeMembershipAtomicPreview.libraryRequestFile(requests)
+        val result=JSONObject().put("request",if(groups==null)packed else E2eeMembershipAtomicPreview.groupedLibraryRequestFile(packed,groups))
             .put("scopeId",scopeId).put("templates",views).put("fingerprint",fingerprint)
         if(displayedFingerprint==null)return result
         check(displayedFingerprint==fingerprint){"E2EE_MEMBERSHIP_STALE"}
@@ -395,23 +431,51 @@ internal class E2eeMembershipAtomicOwnerReviews(private val account:E2eeProductA
                 .put("request",handoff.getJSONObject("request")).put("files",part.files).put("products",part.products))
         }
         val complete=E2eeMembershipAtomicPreview.templateRosterChangesDigest(templates)==request.get("rosterChangesHash")
-        val ownerReview=if(!complete)null else {
+        val ownerReview=if(!complete&&groups==null)null else {
             val review=JSONObject(request.toString()).put("templatePlans",templates)
-            E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,fingerprintInput,
+            val verified=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(review,fingerprintInput,
                 JSONArray(rows(files).map{it.getJSONObject("proof")}),products,JSONArray(rows(files).map{it.getJSONObject("upload")})){
                 current()
                 repositories[it]?:invalid()
             }
+            if(groups==null)verified else verified.bindGroups(review,templates,scopeId to groups)
+        }
+        suspend fun refresh():List<JSONObject>{
+            val live=requests.map{stager.readTemplateLibraryRequest(it).also{current()}}
+            val refreshed=JSONObject(fingerprintInput.toString()).put("templatePlans",JSONArray(live.map{it.getJSONObject("template")}))
+                .put("scopePlans",JSONArray(live.map{it.getJSONObject("scopePlan")}))
+            check(E2eeMembershipAtomicReview.templatePreparationFingerprint(refreshed)==fingerprint&&
+                live.indices.all{recipientIds(live[it])==recipientIds(handoffs[it])}){"E2EE_MEMBERSHIP_STALE"}
+            return live
         }
         val scopeApproval=displayedOwnerFingerprint?.let{
-            signTemplateScopeApproval(request,templates,ownerReview,scopeId,it){
-                val live=requests.map{stager.readTemplateLibraryRequest(it).also{current()}}
-                val refreshed=JSONObject(fingerprintInput.toString()).put("templatePlans",JSONArray(live.map{it.getJSONObject("template")}))
-                    .put("scopePlans",JSONArray(live.map{it.getJSONObject("scopePlan")}))
-                check(E2eeMembershipAtomicReview.templatePreparationFingerprint(refreshed)==fingerprint&&
-                    live.indices.all{recipientIds(live[it])==recipientIds(handoffs[it])}){"E2EE_MEMBERSHIP_STALE"}
-            }
+            signTemplateScopeApproval(request,templates,ownerReview,scopeId,it){refresh()}
         }
+        if(scopeApproval!=null&&ownerReview!=null){
+            val live=refresh()
+            val scope=live.first().getJSONObject("scopePlan")
+            check(live.all{same(it.getJSONObject("scopePlan"),scope)}){"E2EE_MEMBERSHIP_STALE"}
+            E2eeMembershipAtomicReview.verifyTemplateRosters(JSONArray(),directories,JSONArray().put(scope),::current)
+            val planHash=request.getString("planHash")
+            val reviewFingerprint=ownerReview.fingerprint
+            val rotationFingerprint=E2eeMembershipAtomicPreview.templateRotationReviewFingerprint(planHash,reviewFingerprint,listOf(scope))
+            result.put("rotationReview",JSONObject().put("scope",scope).put("fingerprint",rotationFingerprint))
+            if(displayedRotationFingerprint!=null){
+                check(displayedRotationFingerprint==rotationFingerprint){"E2EE_MEMBERSHIP_STALE"}
+                val client=account.sharedScope(scopeId,"project",scope.getString("resourceId")).client
+                client.refresh();current()
+                val roles=JSONArray(rows(scope.getJSONArray("roles")).map{JSONObject().put("deviceId",it.get("deviceId")).put("role",it.get("role"))})
+                val packet=client.prepareMembershipRotation(E2eeMembershipAtomicContract.templateRotationHash(planHash,reviewFingerprint),
+                    roles,scope.getJSONObject("manifest"),scope);current()
+                check(refresh().all{same(it.getJSONObject("scopePlan"),scope)}){"E2EE_MEMBERSHIP_STALE"}
+                val intentId=request.getString("intentId")
+                val file=JSONObject().put("format","genesis-membership-template-rotation-v1").put("intentId",intentId)
+                    .put("planHash",planHash).put("reviewFingerprint",reviewFingerprint).put("rotationFingerprint",rotationFingerprint)
+                    .put("scopeId",scopeId).put("packet",packet)
+                result.put("rotationApproval",E2eeMembershipAtomicReview.verifyTemplateRotationApproval(
+                    file,intentId,planHash,reviewFingerprint,scope,directory,::current))
+            }
+        }else if(displayedRotationFingerprint!=null)invalid()
         return result.put("ownerFingerprint",ownerReview?.fingerprint?:JSONObject.NULL).put("scopeApproval",scopeApproval?:JSONObject.NULL)
             .put("contributions",contributions)
     }

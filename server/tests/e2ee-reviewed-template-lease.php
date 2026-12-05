@@ -266,6 +266,11 @@ try {
     $vector=json_decode(file_get_contents(dirname(__DIR__,2).'/tests/fixtures/e2ee/template-owner-review-v1.json'),true,64,JSON_THROW_ON_ERROR);
     $vectorItems=[['proof'=>$vector['proofs'][0],'upload'=>$vector['uploads'][0],'operation'=>null]];
     storeCheck(genesisMembershipAtomicTemplateReviewFingerprint($vector['review'],[[$vector['review']['templatePlans'][0],null,true]],$vectorItems)===$vector['expected']);
+    $grouped=json_decode(file_get_contents(dirname(__DIR__,2).'/tests/fixtures/e2ee/template-owner-review-v2.json'),true,64,JSON_THROW_ON_ERROR);
+    $groupedItems=array_map(static fn(array $proof,array $upload)=>['proof'=>$proof,'upload'=>$upload,'operation'=>null],
+        $grouped['proofs'],$grouped['uploads']);
+    $groupedPlans=array_map(static fn(array $plan)=>[$plan,null,true],$grouped['review']['templatePlans']);
+    storeCheck(genesisMembershipAtomicTemplateReviewFingerprint($grouped['review'],$groupedPlans,$groupedItems,true)===$grouped['expected']);
     $scopeId=$libraryScope;
     $makeReplacement=static function(?string $event)use($template,$plans,$stagedFiles,$stagedVersion,$versionId,$library):array{
         $suffix=$event===null?'head':'audit';

@@ -319,7 +319,7 @@ function genesisMembershipAtomicCheckStagedTemplateConsents(PDO $db,string $acto
 }
 
 /** Recompute the signed review from the locked catalog and the exact staged ciphertext references. */
-function genesisMembershipAtomicTemplateReviewFingerprint(array $binding,array $plans,array $replacements):string
+function genesisMembershipAtomicTemplateReviewFingerprint(array $binding,array $plans,array $replacements,bool $grouped=false):string
 {
     $items=[];$uploads=[];
     foreach($replacements as $input){
@@ -356,6 +356,17 @@ function genesisMembershipAtomicTemplateReviewFingerprint(array $binding,array $
             'auditProofsHash'=>genesisMembershipAtomicDigest($auditProofs)];
     }
     if($items)throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    if($grouped){
+        $libraries=[];
+        foreach($rows as $row)$libraries[$row['libraryScopeId']][]=$row;
+        if(count($libraries)<2)throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+        $groups=[];
+        foreach($libraries as $libraryScopeId=>$libraryRows)$groups[]=genesisMembershipAtomicDigest([
+            'format'=>'genesis-membership-template-owner-group-v1','libraryScopeId'=>$libraryScopeId,'rows'=>$libraryRows]);
+        sort($groups,SORT_STRING);
+        return genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-owner-review-v2','intentId'=>$binding['intentId'],
+            'planHash'=>$binding['planHash'],'rosterChangesHash'=>$binding['rosterChangesHash'],'groups'=>$groups]);
+    }
     return genesisMembershipAtomicDigest(['format'=>'genesis-membership-template-owner-review-v1','intentId'=>$binding['intentId'],
         'planHash'=>$binding['planHash'],'rosterChangesHash'=>$binding['rosterChangesHash'],'plans'=>$rows]);
 }
@@ -372,7 +383,9 @@ function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor
         $plans[]=$row;
     }
     $fingerprint=genesisMembershipAtomicTemplateReviewFingerprint($binding,$plans,$replacements);
-    if(!hash_equals($binding['reviewFingerprint'],$fingerprint))throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    if(!hash_equals($binding['reviewFingerprint'],$fingerprint)&&
+        !hash_equals($binding['reviewFingerprint'],genesisMembershipAtomicTemplateReviewFingerprint($binding,$plans,$replacements,true)))
+        throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
     $read=$db->prepare("SELECT revision,payload_hash,json_extract(envelope,'$.context.cryptoEpoch') AS epoch,
         json_extract(envelope,'$.context.securityEpoch') AS security_epoch,json_extract(envelope,'$.context.keyId') AS key_id
         FROM e2ee_objects WHERE scope_id=? AND generation=? AND domain='shared-project' AND object_id=?");
