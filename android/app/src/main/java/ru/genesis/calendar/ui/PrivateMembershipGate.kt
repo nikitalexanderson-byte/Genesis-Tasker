@@ -20,6 +20,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.withResumed
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.*
@@ -70,7 +71,26 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     var choices by remember{mutableStateOf<List<JSONObject>>(emptyList())};var export by remember{mutableStateOf<Triple<String,String,String>?>(null)}
     fun current(){account.requireOpen();check(alive.get()&&NativeMembershipUiState.state.value?.id==view.id&&app.workspaceScope==storage&&NativePrivateProducts.currentAccount(storage)===account&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){"E2EE_ACCOUNT_CHANGED"}}
     fun failure(reason:Throwable):String{val code=reason.message?:"";return c.getString(when{code=="E2EE_MEMBERSHIP_CANCELLED"->"cancelled";Regex("STALE|CONFLICT|DIVERGED|REVIEW_MISMATCH").containsMatchIn(code)->"stale";Regex("OUTCOME|RECEIPT|FINAL_REVIEW").containsMatchIn(code)->"unknown";else->"error"})}
-    fun run(action:suspend()->Unit){if(busy)return;busy=true;error="";message="";jobs.launch{try{current();action();current()}catch(cancel:CancellationException){throw cancel}catch(reason:Throwable){if(alive.get()&&NativeMembershipUiState.state.value?.id==view.id)error=failure(reason)}finally{if(alive.get())busy=false}}}
+    fun run(waitForResume: Boolean = false, action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = ""
+        message = ""
+        jobs.launch {
+            try {
+                if (waitForResume) lifecycle.withResumed {}
+                current()
+                action()
+                current()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (reason: Throwable) {
+                if (alive.get() && NativeMembershipUiState.state.value?.id == view.id) error = failure(reason)
+            } finally {
+                if (alive.get()) busy = false
+            }
+        }
+    }
     suspend fun labels(scope:String){detail=try{controller.describePrivateMembershipScope(scope).also{current()}}catch(cancel:CancellationException){throw cancel}catch(_:Exception){current();null}}
     suspend fun owners(value:String){val result=controller.reviewPrivateAtomicOwners(value);current();val request=memberRows(controller.pendingPrivateAtomicOwnerReviews()).single{it.get("fingerprint")==value}.getJSONObject("request");current()
         val stats=JSONObject().put("taskAssignments",0).put("categories",0).put("events",0);val acl=mutableListOf<JSONObject>();val grants=mutableListOf<JSONObject>();var header:JSONObject?=null;val refs=request.getJSONObject("plan").getJSONArray("pages")
@@ -90,8 +110,8 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     suspend fun finish(){val result=controller.completedPrivateMembershipOperation(requireNotNull(view.intentId));current();check(result!=null){"E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED"};NativeMembershipUiState.complete(view.id,result)}
     DisposableEffect(lifecycle,view.id){alive.set(true);val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)jobs.coroutineContext.cancelChildren()};lifecycle.addObserver(observer);onDispose{alive.set(false);lifecycle.removeObserver(observer)}}
     LaunchedEffect(view.id){run{load()}}
-    val approvalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{val value=withContext(Dispatchers.IO){memberApproval(context,uri,::current)};current();controller.acceptPrivateAtomicOwnerApproval(fingerprint,value.toString());current();message=c.getString("approvalSaved")}}
-    val contributionPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
+    val approvalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run(waitForResume = true){val value=withContext(Dispatchers.IO){memberApproval(context,uri,::current)};current();controller.acceptPrivateAtomicOwnerApproval(fingerprint,value.toString());current();message=c.getString("approvalSaved")}}
+    val contributionPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run(waitForResume = true){
         val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
         val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current,E2eeMembershipAtomicReview.MAX_LIBRARY_CONTRIBUTION_BYTES)}
         current()
@@ -99,7 +119,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
             contributions=JSONArray().put(input))
         current();protectedReview=result
     }}
-    val templateApprovalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
+    val templateApprovalPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run(waitForResume = true){
         val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
         val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current,E2eeMembershipAtomicReview.MAX_LIBRARY_CONTRIBUTION_BYTES)}
         current()
@@ -107,7 +127,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
             ::current,approvals=JSONArray().put(input))
         current();protectedReview=result
     }}
-    val rotationPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
+    val rotationPicker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run(waitForResume = true){
         val review=protectedReview?:kotlin.error("E2EE_MEMBERSHIP_REVIEW_REQUIRED")
         val input=withContext(Dispatchers.IO){memberApproval(context,uri,::current)}
         current()
@@ -115,18 +135,18 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
             ::current,rotations=JSONArray().put(input))
         current();rotationAck=null
     }}
-    val exportPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->val request=export;export=null;if(uri!=null&&request!=null)run{
+    val exportPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->val request=export;export=null;if(uri!=null&&request!=null)run(waitForResume = true){
         if(request.first=="review")controller.exportPrivateMembershipReviewFile(request.second,uri)else{val approval=controller.exportPrivateAtomicOwnerApproval(request.second,request.third);current();withContext(Dispatchers.IO){val bytes=approval.toString().toByteArray(Charsets.UTF_8);try{current();context.contentResolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()}finally{bytes.fill(0)}}}
     }}
     val libraryPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val request=libraryExport;libraryExport=null
-        if(uri!=null&&request!=null)run{withContext(Dispatchers.IO){writeLibraryReview(context,uri,request,::current)}}
+        if(uri!=null&&request!=null)run(waitForResume = true){withContext(Dispatchers.IO){writeLibraryReview(context,uri,request,::current)}}
     }
     val scopes=reviewed?.getJSONArray("scopes")?.let(::memberRows)?:emptyList();val selected=scopes.getOrNull(index);val operation=draft?.getJSONObject("operation")?:ownerOperation
     fun name(id:String)=detail?.optJSONArray("members")?.let(::memberRows)?.firstOrNull{it.get("userId")==id}?.optString("displayName")?.takeIf{it.isNotBlank()}?:id
     fun role(value:String?)=when(value){null,"none"->c.getString("noAccess");"admin"->c.getString("admin");"guest"->c.getString("guest");else->roles.optString(value,projectRoles.optString(value,value))}
     @Composable fun Code(value:String){UntranslatedText(value,Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),style=MaterialTheme.typography.bodySmall,maxLines=1,softWrap=false)}
-    @Composable fun Action(key:String,enabled:Boolean=true,action:suspend()->Unit){OutlinedButton({run(action)},enabled=!busy&&enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString(key))}}
+    @Composable fun Action(key:String,enabled:Boolean=true,action:suspend()->Unit){OutlinedButton({run(action = action)},enabled=!busy&&enabled,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){UntranslatedText(c.getString(key))}}
     @Composable fun Check(key:String,value:Boolean,change:(Boolean)->Unit){Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(value,enabled=!busy,role=Role.Checkbox,onValueChange=change)){Checkbox(value,onCheckedChange=null,enabled=!busy);UntranslatedText(c.getString(key),Modifier.weight(1f).padding(8.dp))}}
     Dialog(onDismissRequest={if(!busy)NativeMembershipUiState.close(view.id)},properties=DialogProperties(dismissOnBackPress=!busy,dismissOnClickOutside=false,usePlatformDefaultWidth=false,securePolicy=SecureFlagPolicy.SecureOn)){
         Surface(Modifier.padding(12.dp).widthIn(max=680.dp).fillMaxWidth(),shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surface){Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
@@ -319,8 +339,26 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     var libraryExport by remember(storage,account){mutableStateOf<JSONObject?>(null)}
     DisposableEffect(storage,lifecycle){alive.set(true);val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_STOP)jobs.coroutineContext.cancelChildren()};lifecycle.addObserver(observer);onDispose{alive.set(false);lifecycle.removeObserver(observer)}}
     fun current(){account.requireOpen();check(alive.get()&&app.workspaceScope==storage&&NativePrivateProducts.currentAccount(storage)===account&&lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)){"E2EE_ACCOUNT_CHANGED"}}
-    fun run(action:suspend()->Unit){if(busy)return;busy=true;error="";jobs.launch{try{current();action();current()}catch(cancel:CancellationException){throw cancel}catch(_:Exception){if(alive.get())error=c.getString("error")}finally{if(alive.get())busy=false}}}
-    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run{
+    fun run(waitForResume: Boolean = false, action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = ""
+        jobs.launch {
+            try {
+                if (waitForResume) lifecycle.withResumed {}
+                current()
+                action()
+                current()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                if (alive.get()) error = c.getString("error")
+            } finally {
+                if (alive.get()) busy = false
+            }
+        }
+    }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->if(uri!=null)run(waitForResume = true){
         libraryView=null;libraryAck=false;libraryRotationAck=null;libraryTemplateIndex=0
         val json=withContext(Dispatchers.IO){
             current();val head=context.contentResolver.openInputStream(uri)?.use{it.read()}?:kotlin.error("E2EE_MEMBERSHIP_FILE_TRUNCATED");current()
@@ -331,7 +369,7 @@ private fun writeLibraryReview(context:Context,uri:Uri,value:JSONObject,current:
     }}
     val libraryPicker=rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")){uri->
         val contribution=libraryExport;libraryExport=null
-        if(uri!=null&&contribution!=null)run{withContext(Dispatchers.IO){writeLibraryReview(context,uri,contribution,::current)}}
+        if(uri!=null&&contribution!=null)run(waitForResume = true){withContext(Dispatchers.IO){writeLibraryReview(context,uri,contribution,::current)}}
     }
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(12.dp)){
         UntranslatedText(c.getString("pending"),style=MaterialTheme.typography.titleMedium)
