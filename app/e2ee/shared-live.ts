@@ -177,7 +177,11 @@ export class SharedLiveModel{
   if(binding.kind==='project'&&(workspaceFields||expectedSpace!=null)){
    const root=plain(this.#find(versions,'project',binding.resourceId));
    if(root.record.space_id!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
-   const workspace=await workspaceFields?.(context.spaceId);this.ports.current();
+   const workspace=await workspaceFields?.(context.spaceId).catch(error=>{
+    // A project grant can precede device access to its optional workspace fields.
+    if(!(error instanceof Error)||error.message!=='E2EE_REVOKED_DEVICE')throw error;
+    return null;
+   });this.ports.current();
    if(workspace){
     if(workspace.binding.kind!=='space'||workspace.binding.resourceId!==context.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
     for(const row of workspace.versions){

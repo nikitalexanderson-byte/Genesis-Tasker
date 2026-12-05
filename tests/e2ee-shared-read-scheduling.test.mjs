@@ -73,6 +73,10 @@ test('encrypted project, workflow and field catalogue keep trusted workspace def
  await assert.rejects(fixture.model.request('GET',''),/E2EE_SCOPE_BINDING_MISMATCH/);
  fixture.ports.workspaceFields=async()=>{throw Error('E2EE_REFRESH_REQUIRED');};
  await assert.rejects(fixture.model.request('GET',''),/E2EE_REFRESH_REQUIRED/);
+ fixture.ports.workspaceFields=async()=>{throw Error('E2EE_REVOKED_DEVICE');};
+ const projectOnly=await fixture.model.request('GET','');
+ assert.deepEqual(projectOnly.customFieldDefinitions.map(field=>field.id),['local']);
+ assert.equal(projectOnly.tasks[0].title,'Retained task');
  fixture.ports.workspaceFields=async()=>null;
  assert.deepEqual((await fixture.model.request('GET','')).customFieldDefinitions.map(field=>field.id),['local']);
 });
