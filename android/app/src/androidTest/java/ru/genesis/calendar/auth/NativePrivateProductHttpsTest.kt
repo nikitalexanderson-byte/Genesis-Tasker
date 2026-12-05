@@ -338,6 +338,31 @@ class NativePrivateProductHttpsTest {
             }
             assertFalse("The migrated account still requires a cold credential unlock",NativePrivateProducts.isOpen(accountScope))
             assertFalse("The locked private identity must not expose ready content",auth.state.value.ready)
+            val sharedScopes=buildList {
+                add("project" to project)
+                if(library!=null)add("project" to library)
+                add("space" to space)
+            }
+            suspend fun transferSharedScopes() {
+                for((kind,resource)in sharedScopes){
+                    // Refresh only synthetic provider confirmation. The server verifies the
+                    // signed bootstrap, current owner and source snapshot on both paths.
+                    assertTrue(request("/api/qa/identity-confirmation","POST",JSONObject().put("confirmed",true)).getBoolean("synthetic"))
+                    val resourceId=resource.getString("id")
+                    val target=E2eeProductMigration.Target(owner,"$kind:$resourceId",kind,resourceId)
+                    NativeMigrationUiState.show(owner,"en",true,target)
+                    val transfer=requireNotNull(NativeMigrationUiState.state.value)
+                    val sharedOwnerGuard=auth.privateUiOwnerGuard(owner)
+                    val bound={check(NativeMigrationUiState.state.value?.id==transfer.id){"E2EE_SOURCE_CAPTURE_CHANGED"};sharedOwnerGuard()}
+                    val shared=auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound)
+                    val sharedTimeout = if (verifySharedRecords || verifyProtectedTemplate) 45 * 60_000L else 20 * 60_000L
+                    try{withTimeout(sharedTimeout){shared.run(material.secret,material.kit,::progress)}}
+                    catch(error:AuthFailure){throw AssertionError("Shared controller HTTP refusal: kind=${error.kind}, status=${error.httpStatus}, retryAfterSeconds=${error.retryAfterSeconds}",error)}
+                    finally{auth.closePrivateMigration(shared)}
+                    auth.finishSharedPrivateMigration(target)
+                    NativeMigrationUiState.close(transfer.id)
+                }
+            }
             if (seedRecovery) {
                 // The fixture runner has just verified the owned emulator's
                 // screen credential. The existing UI entry is exercised by the
@@ -345,13 +370,22 @@ class NativePrivateProductHttpsTest {
                 auth.unlockPrivateVaultMaterial(material.secret, material.kit, false, false, auth.privateUiOwnerGuard(owner))
                 val task = verifyPrivateTaskEdits(accountScope)
                 verifyPrivateTaskSync(auth, accountScope, task)
+                val reference = JSONObject().put("kit", material.kit)
+                    .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
+                    .put("taskId", task.id).put("title", task.title)
+                    .put("description", requireNotNull(app.repository.get(task.id)).description)
+                if (args.getString("genesisRecoverSharedTask") == "true") {
+                    transferSharedScopes()
+                    val sharedTaskId = sharedTask.getString("id")
+                    val sharedTasks = auth.sharedProject(projectId).getJSONArray("tasks")
+                    val verifiedTask = (0 until sharedTasks.length()).map(sharedTasks::getJSONObject)
+                        .single { it.getString("id") == sharedTaskId }
+                    assertEquals(sharedTask.getString("title"), verifiedTask.getString("title"))
+                    reference.put("projectId", projectId).put("sharedTaskId", sharedTaskId)
+                        .put("sharedTaskTitle", verifiedTask.getString("title"))
+                }
                 File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
-                File(app.filesDir, "qa-recovery-kit.json").writeText(
-                    JSONObject().put("kit", material.kit)
-                        .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
-                        .put("taskId", task.id).put("title", task.title)
-                        .put("description", requireNotNull(app.repository.get(task.id)).description).toString()
-                )
+                File(app.filesDir, "qa-recovery-kit.json").writeText(reference.toString())
                 if (args.getString("genesisArchiveRestore") == "true") {
                     withContext(Dispatchers.IO) { exportPendingPersonalTask(accountScope, owner, task.id) }
                 }
@@ -410,28 +444,7 @@ class NativePrivateProductHttpsTest {
             assertEquals(retainedUiOriginal,uiPreferences.backupRaw().toString())
             withTimeout(120000){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
             if (args.getString("genesisPersonalTasksOnly") == "true") return@runBlocking
-            val sharedScopes=buildList {
-                add("project" to project)
-                if(library!=null)add("project" to library)
-                add("space" to space)
-            }
-            for((kind,resource)in sharedScopes){
-                // Only provider delivery is synthetic. Refresh its confirmation
-                // before each new scope; the real five-minute server guard,
-                // signed bootstrap, keys, source adapters and storage remain live.
-                assertTrue(request("/api/qa/identity-confirmation","POST",JSONObject().put("confirmed",true)).getBoolean("synthetic"))
-                val resourceId=resource.getString("id");val target=E2eeProductMigration.Target(owner,"$kind:$resourceId",kind,resourceId)
-                NativeMigrationUiState.show(owner,"en",true,target);val transfer=requireNotNull(NativeMigrationUiState.state.value)
-                val sharedOwnerGuard=auth.privateUiOwnerGuard(owner)
-                val bound={check(NativeMigrationUiState.state.value?.id==transfer.id){"E2EE_SOURCE_CAPTURE_CHANGED"};sharedOwnerGuard()}
-                val shared=auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound)
-                // The retained fixture also migrates and verifies each chunk of a 1.3 MiB attachment.
-                val sharedTimeout = if (verifySharedRecords || verifyProtectedTemplate) 45 * 60_000L else 20 * 60_000L
-                try{withTimeout(sharedTimeout){shared.run(material.secret,material.kit,::progress)}}
-                catch(error:AuthFailure){throw AssertionError("Shared controller HTTP refusal: kind=${error.kind}, status=${error.httpStatus}, retryAfterSeconds=${error.retryAfterSeconds}",error)}
-                finally{auth.closePrivateMigration(shared)}
-                auth.finishSharedPrivateMigration(target);NativeMigrationUiState.close(transfer.id)
-            }
+            transferSharedScopes()
             val statusResponse=auth.privateMigrationStatus().getJSONArray("scopes")
             assertEquals(1+sharedScopes.size,(0 until statusResponse.length()).count{statusResponse.getJSONObject(it).getString("state")=="active"})
             assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/shared/projects/${project.getString("id")}",expected=409).getString("error"))
@@ -483,6 +496,159 @@ class NativePrivateProductHttpsTest {
         } finally {
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
             controller?.onTrialBackground();recovery?.secret?.fill(0);HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    // Only the two local test packages use these phases. Transfers contain
+    // synthetic fixtures and public protocol packets and never reach production.
+    private suspend fun withSharedDeviceFixture(
+        fresh: Boolean,
+        renewSession: Boolean = false,
+        operation: suspend (AuthController, String, JSONObject) -> Unit,
+    ) {
+        val args = InstrumentationRegistry.getArguments()
+        val previous = installFixtureTrust(args)
+        var controller: AuthController? = null
+        var secret: ByteArray? = null
+        try {
+            assertRecoveryFixture(args)
+            val reference = JSONObject(File(app.filesDir, "qa-recovery-kit.json").readText())
+            val owner = if (fresh || renewSession) signInFixtureAccount() else reference.getJSONObject("kit").getString("ownerId")
+            val scope = CloudAccountSnapshot.scopeFor(owner)
+            val auth = AuthController.get(app)
+            controller = auth
+            val vault = E2eeDeviceVault(app, owner)
+            if (fresh) assertFalse(vault.exists()) else assertTrue(vault.exists())
+            auth.onTrialForeground()
+            auth.checkSession()
+            withTimeout(120_000) {
+                auth.state.first { it.user?.uid == owner && it.user?.privateVault == true && !it.busy }
+            }
+            if (fresh) secret = E2eeEnvelope.decode(File(app.filesDir, "qa-recovery-secret").readText(), 32)
+            auth.unlockPrivateVaultMaterial(secret, if (fresh) reference.getJSONObject("kit") else null,
+                false, false, auth.privateUiOwnerGuard(owner))
+            assertTrue(auth.state.value.ready)
+            assertTrue(NativePrivateProducts.isOpen(scope))
+            operation(auth, scope, reference)
+        } finally {
+            controller?.onTrialBackground()
+            secret?.fill(0)
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    @Test fun requestSharedAccessOnRecoveredClient() = runBlocking {
+        withSharedDeviceFixture(fresh = true) { controller, scope, reference ->
+            val account = NativePrivateProducts.currentAccount(scope)
+            val task = requireNotNull(app.repository.get(reference.getString("taskId")))
+            assertEquals(reference.getString("title"), task.title)
+            assertNotEquals(reference.getString("originalDevice"), account.device.deviceId)
+            val project = reference.getString("projectId")
+            val refusal = runCatching { controller.sharedProject(project) }.exceptionOrNull()
+            assertEquals("E2EE_REVOKED_DEVICE", refusal?.message)
+            val view = controller.createPrivateDeviceAccess("project:$project")
+            File(app.filesDir, "qa-device-request.json").writeText(view.toString())
+        }
+    }
+
+    @Test fun approveSharedAccessOnTrustedClient() = runBlocking {
+        withSharedDeviceFixture(fresh = false) { controller, scope, reference ->
+            val account = NativePrivateProducts.currentAccount(scope)
+            assertEquals(reference.getString("originalDevice"), account.device.deviceId)
+            val candidate = JSONObject(File(app.filesDir, "qa-device-request.json").readText())
+            val payload = candidate.getJSONObject("state").getJSONObject("request").toString()
+            val fingerprint = candidate.getString("fingerprint")
+            val wrong = (if (fingerprint.startsWith("A")) "B" else "A") + fingerprint.drop(1)
+            val rejected = runCatching { controller.approvePrivateDeviceAccess(payload, wrong) }.exceptionOrNull()
+            assertEquals("E2EE_DEVICE_FINGERPRINT_REQUIRED", rejected?.message)
+            val approval = controller.approvePrivateDeviceAccess(payload, fingerprint)
+            assertEquals(fingerprint, approval.getString("fingerprint"))
+            File(app.filesDir, "qa-device-approval.json").writeText(
+                approval.getJSONObject("state").getJSONObject("approval").toString())
+        }
+    }
+
+    @Test fun readSharedAccessOnRecoveredClient() = runBlocking {
+        withSharedDeviceFixture(fresh = false) { controller, scope, reference ->
+            val id = JSONObject(File(app.filesDir, "qa-device-request.json").readText())
+                .getJSONObject("state").getString("id")
+            assertNotEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val input = File(app.filesDir, "qa-device-approval.json").readText()
+            assertTrue(controller.submitPrivateDeviceAccess(id, input).getJSONObject("state").getBoolean("complete"))
+            val tasks = controller.sharedProject(reference.getString("projectId")).getJSONArray("tasks")
+            val shared = (0 until tasks.length()).map(tasks::getJSONObject)
+                .single { it.getString("id") == reference.getString("sharedTaskId") }
+            assertEquals(reference.getString("sharedTaskTitle"), shared.getString("title"))
+        }
+    }
+
+    @Test fun revokeSharedScopeDeviceWithSignedRotation() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { _, scope, reference ->
+            val account = NativePrivateProducts.currentAccount(scope)
+            val device = account.device
+            assertEquals(reference.getString("originalDevice"), device.deviceId)
+            val projectScope = "project:${reference.getString("projectId")}"
+            val opened = withContext(Dispatchers.IO) { E2eeSharedTrust(account).open(projectScope) }
+            val frame = opened.directory
+            val candidate = JSONObject(File(app.filesDir, "qa-device-request.json").readText())
+                .getJSONObject("state").getJSONObject("request").getJSONObject("challenge").getString("deviceId")
+            assertTrue(frame.devices[candidate]?.revoked == false)
+            val remaining = frame.devices.values.filter { !it.revoked && it.deviceId != candidate }
+            assertEquals(listOf(device.deviceId), remaining.map { it.deviceId })
+            fun packet(action: String, payload: JSONObject) = E2eeCommands.sign(
+                JSONObject().put("protocol", 1).put("ownerId", frame.ownerId).put("scopeId", projectScope)
+                    .put("deviceId", device.deviceId).put("action", action)
+                    .put("expectedRevision", frame.checkpoint.revision).put("checkpointHash", frame.checkpoint.hash)
+                    .put("securityEpoch", frame.securityEpoch).put("operationId", UUID.randomUUID().toString())
+                    .put("payload", payload), device.keys().signing.private)
+            val manifest = request("/api/e2ee/v1/read", "POST",
+                packet("active-heads", JSONObject().put("offset", 0).put("manifestHash", JSONObject.NULL)))
+            assertEquals(frame.checkpoint.hash, manifest.getString("checkpointHash"))
+            assertEquals(frame.checkpoint.revision, manifest.getLong("directoryRevision"))
+            val epoch = frame.cryptoEpoch + 1
+            val keyId = UUID.randomUUID().toString()
+            val root = E2eeKeys.freshSecret()
+            val rotation = try {
+                fun capsule(recipient: String, receivingKey: String) = E2eeKeys.sealRoot(
+                    root, receivingKey, E2eeKeys.RootRecipient(frame.ownerId, projectScope, epoch, keyId, recipient))
+                val capsules = JSONArray().put(JSONObject().put("deviceId", device.deviceId)
+                    .put("capsule", capsule(device.deviceId, remaining.single().receivingKey)))
+                packet("rotate", JSONObject().put("revokedDeviceIds", JSONArray().put(candidate))
+                    .put("cryptoEpoch", epoch).put("securityEpoch", frame.securityEpoch + 1).put("keyId", keyId)
+                    .put("capsules", capsules)
+                    .put("recoveryCapsule", capsule("recovery", frame.recoveryKit.getJSONObject("authority").getString("receivingKey")))
+                    .put("retiredManifestHash", manifest.getString("manifestHash"))
+                    .put("retiredObjectCount", manifest.getLong("objectCount")))
+            } finally {
+                root.fill(0)
+            }
+            val receipt = request("/api/e2ee/v1/command", "POST", rotation)
+            assertEquals(epoch, receipt.getLong("cryptoEpoch"))
+            assertEquals(frame.securityEpoch + 1, receipt.getLong("securityEpoch"))
+            assertTrue(receipt.getBoolean("signInRequired"))
+        }
+    }
+
+    @Test fun trustedDeviceReadsAfterRotation() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
+            val project = reference.getString("projectId")
+            val opened = withContext(Dispatchers.IO) { E2eeSharedTrust(NativePrivateProducts.currentAccount(scope)).open("project:$project") }
+            assertTrue(opened.directory.cryptoEpoch > 1)
+            val tasks = controller.sharedProject(project).getJSONArray("tasks")
+            val shared = (0 until tasks.length()).map(tasks::getJSONObject)
+                .single { it.getString("id") == reference.getString("sharedTaskId") }
+            assertEquals(reference.getString("sharedTaskTitle"), shared.getString("title"))
+        }
+    }
+
+    @Test fun revokedDeviceCannotReadAfterSignIn() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
+            assertNotEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val project = reference.getString("projectId")
+            val refusal = runCatching { controller.sharedProject(project) }.exceptionOrNull()
+            assertEquals("E2EE_REVOKED_DEVICE", refusal?.message)
+            val task = requireNotNull(app.repository.get(reference.getString("taskId")))
+            assertEquals(reference.getString("title"), task.title)
         }
     }
 
