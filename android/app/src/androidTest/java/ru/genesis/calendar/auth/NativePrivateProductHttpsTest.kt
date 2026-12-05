@@ -1,13 +1,24 @@
 package ru.genesis.calendar.auth
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.CompletableDeferred
@@ -40,6 +51,8 @@ import ru.genesis.calendar.data.WorkspaceStructureRepository
 import ru.genesis.calendar.domain.RecurrenceConfig
 import ru.genesis.calendar.security.*
 import ru.genesis.calendar.ui.LocalGenesisLanguage
+import ru.genesis.calendar.ui.PrivateBackupDialog
+import ru.genesis.calendar.ui.PrivateBackupHandoffHost
 import ru.genesis.calendar.ui.RecoveryCredentialActivity
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -56,9 +69,11 @@ import javax.net.ssl.TrustManagerFactory
 /** Real native owner controller, actual feature adapters, Keystore/Room and
  * loopback PHP/SQLite. Only identity delivery and the localhost CA are fixtures.
  * Credential presence is verified by the owned platform runner before this
- * case. This is controller acceptance, not a claim of SAF/Google-provider UI. */
+ * case. Optional archive acceptance uses the system picker and the production
+ * handoff port. Google provider delivery is outside this fixture. */
 class NativePrivateProductHttpsTest {
-    @get:Rule val host=ActivityScenarioRule(PagerTestActivity::class.java)
+    @get:Rule val compose = createAndroidComposeRule<PagerTestActivity>()
+    private val host get() = compose.activityRule
     @Before fun keepTheControllerFixtureVisible(){
         // Keep actual WebView/application visibility during the long source
         // transfer. The trial owner flag alone cannot resume renderer timers.
@@ -577,15 +592,7 @@ class NativePrivateProductHttpsTest {
         assertNull("Only the archive should contain the unsent task", app.repository.get(id))
 
         val account = NativePrivateProducts.account(scope, owner)
-        val file = File(app.filesDir, "qa-content-archive")
-        val retained = withContext(Dispatchers.IO) {
-            val sealed = file.readText()
-            val wrongKey = GenesisBackupContainer.newRecoveryKey()
-            assertTrue(runCatching { GenesisBackupContainer.open(sealed, wrongKey) }.isFailure)
-            val recovered = GenesisBackupContainer.open(sealed, reference.getString("key"))
-            assertTrue(file.delete())
-            E2eeContentArchive(account).retain(E2eeContentArchive.contentOnlyInput(recovered))
-        }
+        val retained = retainArchiveFromPicker(auth, account, reference.getString("key"))
 
         val sections = retained.getJSONArray("sections")
         val sectionIndex = (0 until sections.length()).single { sections.getJSONObject(it).getString("id") == "workspace" }
@@ -614,6 +621,100 @@ class NativePrivateProductHttpsTest {
         assertEquals(title, task.title)
         assertFalse(JSONObject(task.sourceFieldsJson).getBoolean("syncToGoogle"))
         return id to title
+    }
+
+    private suspend fun retainArchiveFromPicker(auth: AuthController, account: E2eeProductAccount, key: String): JSONObject {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val documents = By.pkg(Pattern.compile("com\\.(google\\.)?android\\.documentsui"))
+        fun clickObserved(selector: BySelector) {
+            repeat(4) {
+                val control = device.wait(Until.findObject(selector), 3_000) ?: return@repeat
+                try {
+                    val target = generateSequence(control) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
+                        ?: control.takeIf { it.isEnabled }
+                        ?: return@repeat
+                    target.click()
+                    device.waitForIdle()
+                    return
+                } catch (_: StaleObjectException) {
+                    device.waitForIdle()
+                }
+            }
+            error("Expected a visible archive picker control")
+        }
+
+        val resolver = app.contentResolver
+        val filename = "Genesis-QA-${UUID.randomUUID()}.genesisbackup"
+        val metadata = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, metadata))
+        try {
+            val archiveFile = File(app.filesDir, "qa-content-archive")
+            requireNotNull(resolver.openOutputStream(uri, "w")).use { output ->
+                archiveFile.inputStream().use { it.copyTo(output) }
+            }
+            assertTrue(archiveFile.delete())
+            host.scenario.onActivity { activity ->
+                activity.setContent {
+                    CompositionLocalProvider(LocalGenesisLanguage provides "en") {
+                        MaterialTheme {
+                            PrivateBackupHandoffHost(account.ownerId)
+                            PrivateBackupDialog(account.ownerId, "Archive acceptance") {}
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("Keep imported content as history")
+                .performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(20_000) {
+                PrivateBackupHandoff.state.value?.phase in setOf("picking", "failed")
+            }
+            assertEquals("The archive handoff must launch the document picker", "picking", PrivateBackupHandoff.state.value?.phase)
+            val pickerOpened = device.wait(Until.hasObject(documents), 30_000)
+            assertTrue(
+                "The system picker must open after the archive action. Foreground: ${device.currentPackageName}, " +
+                    "handoff: ${PrivateBackupHandoff.state.value?.phase ?: "none"}",
+                pickerOpened
+            )
+            if (!device.wait(Until.hasObject(By.text(filename)), 5_000)) {
+                val roots = By.desc("Show roots")
+                if (device.wait(Until.hasObject(roots), 3_000)) clickObserved(roots)
+                clickObserved(By.text("Downloads"))
+            }
+            clickObserved(By.text(filename))
+            assertTrue("The system picker must return the selected archive", device.wait(Until.gone(documents), 15_000))
+            compose.waitUntil(20_000) {
+                PrivateBackupHandoff.state.value?.phase in setOf("ready", "failed")
+            }
+            val job = requireNotNull(PrivateBackupHandoff.state.value)
+            assertEquals("ready", job.phase)
+
+            val guard = auth.privateUiOwnerGuard(account.ownerId)
+            return withContext(Dispatchers.IO) {
+                NativeBackupFileAccess(job) {
+                    guard()
+                    PrivateBackupHandoff.requireImport(job, account)
+                }.use { access ->
+                    val retained = access.read(app, GenesisBackupContainer.MAX_FILE) { bytes, size ->
+                        val sealed = String(bytes, 0, size, Charsets.UTF_8)
+                        val wrongKey = GenesisBackupContainer.newRecoveryKey()
+                        assertTrue(runCatching { GenesisBackupContainer.open(sealed, wrongKey) }.isFailure)
+                        val recovered = GenesisBackupContainer.open(sealed, key)
+                        E2eeContentArchive(account).retain(E2eeContentArchive.contentOnlyInput(recovered))
+                    }
+                    access.current()
+                    PrivateBackupHandoff.imported(app, job, account)
+                    assertEquals("complete", PrivateBackupHandoff.state.value?.phase)
+                    retained
+                }
+            }
+        } finally {
+            resolver.delete(uri, null, null)
+        }
     }
 
     private fun seedSharedMaps(spaceId: String, projectId: String, canary: String): List<Pair<MindmapDocument, MindmapDocument>> =
