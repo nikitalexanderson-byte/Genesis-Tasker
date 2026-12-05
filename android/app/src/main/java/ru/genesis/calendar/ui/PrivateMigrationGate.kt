@@ -125,7 +125,15 @@ private fun migrationSignInActivity(context:android.content.Context):android.app
             secret="";kit=null;busy=true;credentialActivity=request
         }catch(reason:Exception){secret="";if(alive.get()){busy=false;error=text.getString("error")}}
     }
-    fun message(reason:Exception):String=if(reason.message=="E2EE_REAUTH_REQUIRED")text.getString("reauthRequired")else if(reason.message=="E2EE_RESOURCE_CREATION_RESOLUTION_REQUIRED")retryText.getString("notice")else if(reason.message=="E2EE_PROJECT_TOPOLOGY_CHANGED")projectText.getString("changed")else if(reason.message in setOf("E2EE_RECIPIENT_REVIEW_REQUIRED","E2EE_PROJECT_RECIPIENT_REVIEW_REQUIRED"))creationText.getString("recipients")else if(Regex("E2EE_.*(?:CONFLICT|REVIEW_REQUIRED|ATTRIBUTION_REQUIRED)").matches(reason.message.orEmpty()))text.getString("reviewRequired")else text.getString("error")
+    fun message(reason:Exception):String=when (val code=reason.message.orEmpty()) {
+        "E2EE_REAUTH_REQUIRED" -> text.getString("reauthRequired")
+        "E2EE_RESOURCE_CREATION_RESOLUTION_REQUIRED" -> retryText.getString("notice")
+        "E2EE_PROJECT_TOPOLOGY_CHANGED" -> projectText.getString("changed")
+        "E2EE_RECIPIENT_REVIEW_REQUIRED", "E2EE_PROJECT_RECIPIENT_REVIEW_REQUIRED" -> creationText.getString("recipients")
+        "E2EE_TEMPLATE_REKEY_REQUIRED" -> text.getString("reviewRequired")
+        else -> if (Regex("E2EE_.*(?:CONFLICT|REVIEW_REQUIRED|ATTRIBUTION_REQUIRED)").matches(code))
+            text.getString("reviewRequired") else text.getString("error")
+    }
     suspend fun reviewProject(confirm:Boolean=false,refresh:Boolean=true){
         if(!projectCreation||busy||reviewBusy)return;reviewBusy=true;error=""
         try{foreground();val id=requireNotNull(view.creationId);val result=if(confirm)controller.confirmPrivateProjectCreationReview(id,requireNotNull(projectReview).getString("topologyHash"),::foreground)
