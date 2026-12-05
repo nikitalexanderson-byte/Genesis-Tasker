@@ -889,8 +889,17 @@ try{
 
     const rotations=templates.getByRole('region',{name:membershipCopy.finalReview,exact:true});
     await waitForStep(enabledAck(rotations));
-    for(let index=0;index<4&&!await rotations.getByText(guestDeviceId,{exact:true}).isVisible();index++)
-     await action(rotations,membershipCopy.next).click();
+    const rotationNavigation=rotations.getByRole('navigation',{name:membershipCopy.scopes,exact:true});
+    const nextRotation=action(rotationNavigation,membershipCopy.next);
+    const sourceRotation=rotations.getByText(scopeId,{exact:true});
+    const visitedScopes=new Set();
+    while(!await sourceRotation.isVisible()){
+     const currentScope=(await rotations.locator(':scope > code').last().innerText()).trim();
+     assert(!visitedScopes.has(currentScope),'The rotation review must advance to a different scope');
+     visitedScopes.add(currentScope);
+     assert(await nextRotation.isVisible()&&await nextRotation.isEnabled(),'The reviewed rotation must include the exact source project');
+     await nextRotation.click();
+    }
     await rotations.getByRole('listitem').filter({hasText:guestDeviceId}).getByText(membershipCopy.noAccess,{exact:true}).waitFor();
     assert(await action(rotations,membershipCopy.prepare).isDisabled());
     await ack(rotations).check();
