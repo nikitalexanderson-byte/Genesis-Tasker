@@ -2,6 +2,8 @@ package ru.genesis.calendar.security
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.nio.CharBuffer
+import java.nio.charset.CharacterCodingException
 
 /** Paged v2 effects review. V1 request/consent bytes cannot enter this codec. */
 internal object E2eeMembershipAtomicReview {
@@ -177,10 +179,28 @@ internal object E2eeMembershipAtomicReview {
 
     /** A recipient rotation may only replace the authenticated manifest reference. */
     fun templateBodyFingerprint(body:JSONObject):String {
-        if(body.get("kind")!="template")invalid()
-        val original=JSONObject(body.toString())
-        original.getJSONObject("record").remove("manifest_json")
-        return digest(original)
+        E2eeKeys.exact(body,setOf("format","kind","scopeId","scopeKind","resourceId","table","record","related","execution"))
+        if(body.get("format")!="genesis-shared-record-v1"||body.get("kind")!="template"||
+            body.get("scopeKind")!="project"||body.get("table")!="shared_templates")invalid()
+        E2eeKeys.exact(body.getJSONObject("related"),emptySet())
+        val source=body.getJSONObject("record")
+        val record=JSONArray()
+        for(key in source.keys().asSequence().filter{it!="manifest_json"}.sorted()){
+            // Column names and private text are values, not keys of a signed command.
+            val value=when(val raw=source.get(key)){
+                is String->{
+                    val encoded=try{Charsets.UTF_8.newEncoder().encode(CharBuffer.wrap(raw))}
+                    catch(_ : CharacterCodingException){invalid()}
+                    E2eeEnvelope.encode(ByteArray(encoded.remaining()).also{encoded.get(it)})
+                }
+                is Number->E2eeCommands.integer(raw)
+                JSONObject.NULL->JSONObject.NULL
+                else->invalid()
+            }
+            record.put(JSONArray().put(key).put(value))
+        }
+        return digest(JSONObject().put("format","genesis-template-body-fingerprint-v1").put("scopeId",body.get("scopeId"))
+            .put("resourceId",body.get("resourceId")).put("execution",body.get("execution")).put("record",record))
     }
 
     /** Commit to all verified rekey bytes and the complete proposed product operations. */

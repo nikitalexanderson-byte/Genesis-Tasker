@@ -89,5 +89,26 @@
       "payloadHash": "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     }
   ],
-  "expected": "VKKaLtKr0VuAsW2vpdnYAqXub8WQl55wNYZWaGhe0ME"
+  "expected": "VKKaLtKr0VuAsW2vpdnYAqXub8WQl55wNYZWaGhe0ME",
+  "bodyFingerprint": {
+    "body": {
+      "format": "genesis-shared-record-v1",
+      "kind": "template",
+      "scopeKind": "project",
+      "scopeId": "project:test-library",
+      "resourceId": "test-library",
+      "table": "shared_templates",
+      "execution": "live",
+      "related": {},
+      "record": {
+        "id": "body-fingerprint-test",
+        "project_id": "test-library",
+        "title": "Шаблон ☀",
+        "manifest_json": "{}",
+        "deleted_at": null,
+        "project_count": 0
+      }
+    },
+    "expected": "SAjDEdqQjWeqzBmPrykhbiuhjh3Mxln7bkMdMbfuKXs"
+  }
 }

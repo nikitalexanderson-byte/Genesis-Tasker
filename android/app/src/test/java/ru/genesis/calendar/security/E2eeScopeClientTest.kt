@@ -20,6 +20,21 @@ class E2eeScopeClientTest {
     }
 
     @Test
+    fun templateBodyFingerprintMatchesWebForRealColumnNamesAndText() {
+        val vector=templateOwnerReviewVector().getJSONObject("bodyFingerprint")
+        val body=vector.getJSONObject("body")
+        val record=body.getJSONObject("record")
+        val expected=vector.getString("expected")
+        assertEquals(expected,E2eeMembershipAtomicReview.templateBodyFingerprint(body))
+        record.put("manifest_json","{\"successor\":2}")
+        assertEquals(expected,E2eeMembershipAtomicReview.templateBodyFingerprint(body))
+        record.put("project_count",1)
+        assertNotEquals(expected,E2eeMembershipAtomicReview.templateBodyFingerprint(body))
+        record.put("title","\ud800")
+        reject("E2EE_MEMBERSHIP_REVIEW_MISMATCH"){E2eeMembershipAtomicReview.templateBodyFingerprint(body)}
+    }
+
+    @Test
     fun templateOwnerApprovalBindsTheSameUploadedFileAsWeb() {
         val data=templateOwnerReviewVector()
         val prepared=E2eeMembershipAtomicReview.prepareTemplateOwnerReview(data.getJSONObject("review"),
@@ -538,8 +553,11 @@ class E2eeScopeClientTest {
                 .put("priorRosterHash",hash).put("nextRosterHash",hash).put("directories",JSONArray().put(anchor)).put("auditEventIds",JSONArray())
             val review=JSONObject().put("intentId","replace-template").put("planHash",hash).put("rosterChangesHash",hash)
                 .put("templatePlans",JSONArray().put(plan))
-            fun templateBody(reference:JSONObject,title:String="Synthetic template")=JSONObject().put("kind","template")
-                .put("record",JSONObject().put("title",title).put("manifest_json",reference.toString()))
+            fun templateBody(reference:JSONObject,title:String="Шаблон ☀")=JSONObject().put("format","genesis-shared-record-v1")
+                .put("kind","template").put("scopeKind","project").put("scopeId",scope).put("resourceId",directory.resourceId)
+                .put("table","shared_templates").put("execution","live").put("related",JSONObject())
+                .put("record",JSONObject().put("id",templateId).put("project_id",directory.resourceId)
+                    .put("title",title).put("manifest_json",reference.toString()).put("deleted_at",JSONObject.NULL).put("project_count",0))
             val old=JSONObject().put("templateId",templateId).put("libraryScopeId",scope).put("revision",1).put("payloadHash",hash)
                 .put("reference",originalReference)
                 .put("bodyFingerprint",E2eeMembershipAtomicReview.templateBodyFingerprint(templateBody(originalReference)))

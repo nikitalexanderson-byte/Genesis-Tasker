@@ -262,7 +262,9 @@ test('template review authenticates exact predecessor revisions through the shar
   opened.push([scopeId,projectId]);
   return{index:async()=>entities,read:async entity=>{
    read.push(entity.entityId);
-   return{deleted:entity.entityId==='template:second',body:{kind:'template',record:{title:'Synthetic template',manifest_json:JSON.stringify(templateReference)}}};
+   return{deleted:entity.entityId==='template:second',body:{format:'genesis-shared-record-v1',kind:'template',
+    scopeId:libraryScopeId,scopeKind:'project',resourceId:'library',table:'shared_templates',execution:'live',related:{},
+    record:{title:'',project_id:'library',source_notices_json:'[]',manifest_json:JSON.stringify(templateReference)}}};
   },
    sourceTable:async table=>{assert.equal(table,'shared_audit_events');return source;}};
  };

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {UnlockedWebDevice} from '../app/e2ee/device-vault.ts';
 import {E2eeScopeClient} from '../app/e2ee/scope-client.ts';
@@ -490,6 +491,13 @@ test('a project owner signs template consent and resumes the exact staged cipher
   assert.equal(f.server.writes,uploadedWrites);
  }finally{f.device.lock();f.raw.fill(0);}
 });
+test('template fingerprint supports real column names and text and excludes only the manifest reference',()=>{
+ const {bodyFingerprint:{body,expected}}=JSON.parse(readFileSync(new URL('./fixtures/e2ee/template-owner-review-v1.json',import.meta.url),'utf8'));
+ assert.equal(membershipTemplateBodyFingerprint(body),expected);
+ assert.equal(membershipTemplateBodyFingerprint({...body,record:{...body.record,manifest_json:'{"successor":2}'}}),expected);
+ assert.notEqual(membershipTemplateBodyFingerprint({...body,record:{...body.record,project_count:1}}),expected);
+ assert.throws(()=>membershipTemplateBodyFingerprint({...body,record:{...body.record,title:'\ud800'}}),/E2EE_MEMBERSHIP_REVIEW_MISMATCH/);
+});
 test('template consent reads the exact prepared product version and requires the verified replacement file',async()=>{
  const f=await fixture({kind:'project'}),client=f.make(),directory=await client.refresh();
  try{
@@ -502,7 +510,9 @@ test('template consent reads the exact prepared product version and requires the
   const plan={templateId,libraryScopeId:scopeId,revision:1,payloadHash:hash,priorRosterHash:hash,nextRosterHash:hash,
    directories:[{scopeId,projectId,ownerId,generation:1,directoryRevision:checkpoint.revision,checkpointHash:checkpoint.hash}],auditEventIds:[]};
   const review={intentId:'replace-template',planHash:hash,rosterChangesHash:hash,templatePlans:[plan]};
-  const templateBody=(reference,title='Synthetic template')=>({kind:'template',record:{title,manifest_json:JSON.stringify(reference)}});
+  const templateBody=(reference,title='Шаблон ☀')=>({format:'genesis-shared-record-v1',kind:'template',scopeKind:'project',
+   scopeId,resourceId:projectId,table:'shared_templates',execution:'live',related:{},
+   record:{id:templateId,project_id:projectId,title,manifest_json:JSON.stringify(reference),deleted_at:null,project_count:0}});
   const originals={templateRecords:[{templateId,libraryScopeId:scopeId,revision:1,payloadHash:hash,reference:originalReference,
    bodyFingerprint:membershipTemplateBodyFingerprint(templateBody(originalReference))}],auditRecords:[]};
   const proof={format:'genesis-protected-template-rekey-proof-v1',templateId,eventId:null,previous:prior,successor:next,rosterHash:hash};

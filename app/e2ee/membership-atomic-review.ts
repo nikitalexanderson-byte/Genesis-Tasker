@@ -1,5 +1,5 @@
 import {assertTechnical,exactKeys} from './keys.ts';
-import {decodeE2eeBytes} from './envelope.ts';
+import {decodeE2eeBytes,encodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
 import {verifyDeviceDirectory,signingPublicKey,type VerifiedDirectory} from './directory.ts';
 import {validateDeviceAccessTarget} from './device-access-contract.ts';
@@ -128,10 +128,21 @@ export async function verifyMembershipTemplateRosters(templates:readonly Templat
 }
 /** A recipient rotation may only replace the authenticated manifest reference. */
 export function membershipTemplateBodyFingerprint(body:SharedRecordBody){
- if(body.kind!=='template')invalid();
- const record={...body.record};
- delete record.manifest_json;
- return membershipAtomicDigest({...body,record});
+ exactKeys(body,['format','kind','scopeId','scopeKind','resourceId','table','record','related','execution']);
+ if(body.format!=='genesis-shared-record-v1'||body.kind!=='template'||body.scopeKind!=='project'||body.table!=='shared_templates')invalid();
+ exactKeys(body.related,[]);
+ // Column names and private text are values, not keys of a signed command.
+ const record=Object.keys(body.record).sort().filter(key=>key!=='manifest_json').map(key=>{
+  const value=body.record[key];
+  if(typeof value==='string'){
+   if(/[\uD800-\uDFFF]/u.test(value))invalid();
+   return [key,encodeE2eeBytes(new TextEncoder().encode(value))];
+  }
+  if(value!==null&&typeof value!=='number')invalid();
+  return [key,value];
+ });
+ return membershipAtomicDigest({format:'genesis-template-body-fingerprint-v1',scopeId:body.scopeId,
+  resourceId:body.resourceId,execution:body.execution,record});
 }
 /** Read the claimed predecessor through the ordinary signed product repository. */
 export async function verifyMembershipTemplatePredecessors(
