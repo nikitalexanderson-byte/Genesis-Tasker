@@ -16,7 +16,9 @@ foreach([$owner=>'owner',$member=>'member'] as $id=>$role){
     $db->prepare('INSERT INTO shared_space_members(space_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$space,$id,$role,$now]);
     foreach([$inbox,$project] as $pid)$db->prepare('INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,?,?)')->execute([$pid,$id,$role,$now]);
 }
-[$libraryOwner,$librarySpace,$libraryProject,$recipient,$templateId,$eventId]=atomicPrepareExternalTemplateCatalogue();
+$externalLibraries=[atomicPrepareExternalTemplateCatalogue()];
+if(defined('GENESIS_TEST_MULTIPLE_LIBRARIES'))$externalLibraries[]=atomicPrepareExternalTemplateCatalogue('-second',true);
+$recipient=$externalLibraries[0][3];
 $kit=['protocol'=>1,'ownerId'=>$owner,'authority'=>$public($authority),'protectedKeys'=>['protocol'=>1,'ownerId'=>$owner,'purpose'=>'recovery-authority',
     'salt'=>storeB64(random_bytes(32)),'nonce'=>storeB64(random_bytes(12)),'ciphertext'=>storeB64(random_bytes(256))]];
 foreach(['personal'=>$owner,'space'=>$space,'inbox'=>$inbox,'project'=>$project] as $label=>$resource){
@@ -48,11 +50,11 @@ foreach(['personal'=>$owner,'space'=>$space,'inbox'=>$inbox,'project'=>$project]
 }
 $personal='personal:'.$owner;$scopeId=$personal;
 /** Seed the retired catalogue before either participating scope is protected. */
-function atomicPrepareExternalTemplateCatalogue():array {
+function atomicPrepareExternalTemplateCatalogue(string $suffix='',bool $existingRecipient=false):array {
     global $db,$owner,$project,$now;
-    $libraryOwner='atomic-library-owner';$librarySpace='atomic-library-space';$libraryProject='atomic-library-project';
-    $recipient='atomic-template-recipient';$templateId='atomic-protected-template';$eventId='atomic-template-history';
-    foreach([$libraryOwner,$recipient] as $user){
+    $libraryOwner='atomic-library-owner'.$suffix;$librarySpace='atomic-library-space'.$suffix;$libraryProject='atomic-library-project'.$suffix;
+    $recipient='atomic-template-recipient';$templateId='atomic-protected-template'.$suffix;$eventId='atomic-template-history'.$suffix;
+    foreach($existingRecipient?[$libraryOwner]:[$libraryOwner,$recipient] as $user){
         $db->prepare("INSERT INTO users(id,google_sub,email,display_name,subscription_plan,subscription_valid_until,shared_projects_enabled,created_at,updated_at)
             VALUES(?,?,?,?,'business','2035-01-01T00:00:00Z',1,?,?)")->execute([$user,$user,$user.'@example.invalid','Synthetic',$now,$now]);
     }

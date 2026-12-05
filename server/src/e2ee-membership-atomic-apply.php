@@ -383,9 +383,10 @@ function genesisMembershipAtomicVerifyTemplateReplacements(PDO $db,string $actor
         $plans[]=$row;
     }
     $fingerprint=genesisMembershipAtomicTemplateReviewFingerprint($binding,$plans,$replacements);
-    if(!hash_equals($binding['reviewFingerprint'],$fingerprint)&&
-        !hash_equals($binding['reviewFingerprint'],genesisMembershipAtomicTemplateReviewFingerprint($binding,$plans,$replacements,true)))
-        throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    if(!hash_equals($binding['reviewFingerprint'],$fingerprint)){
+        $fingerprint=genesisMembershipAtomicTemplateReviewFingerprint($binding,$plans,$replacements,true);
+        if(!hash_equals($binding['reviewFingerprint'],$fingerprint))throw new DomainException('E2EE_MEMBERSHIP_REVIEW_MISMATCH');
+    }
     $read=$db->prepare("SELECT revision,payload_hash,json_extract(envelope,'$.context.cryptoEpoch') AS epoch,
         json_extract(envelope,'$.context.securityEpoch') AS security_epoch,json_extract(envelope,'$.context.keyId') AS key_id
         FROM e2ee_objects WHERE scope_id=? AND generation=? AND domain='shared-project' AND object_id=?");
