@@ -63,7 +63,15 @@ class WebSharedLive{
     if(candidates.length===0)return null;
     if(candidates.length!==1)throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');
     const {scopeId,authority,ownerId}=candidates[0];
-    await account.openScope({scopeId,kind:'space',resourceId:spaceId,state:'active'},authority,ownerId);account.requireOpen();
+    try {
+     await account.openScope({scopeId,kind:'space',resourceId:spaceId,state:'active'},authority,ownerId);
+    } catch(error) {
+     account.requireOpen();
+     // Project access and device enrollment in its containing space are independent.
+     if(!(error instanceof Error)||error.message!=='E2EE_REVOKED_DEVICE')throw error;
+     return null;
+    }
+    account.requireOpen();
     const {records:workspace}=await account.sharedRecords(scopeId,'space',spaceId);
     const versions=await workspace.product.versionsOfKind('custom-field',account.mode==='offline');account.requireOpen();
     return{binding:workspace.binding,versions};

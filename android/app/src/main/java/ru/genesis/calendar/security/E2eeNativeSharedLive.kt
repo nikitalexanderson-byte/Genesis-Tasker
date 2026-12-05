@@ -53,7 +53,17 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
             val spaceId=E2eeKeys.technical(payload.getString("spaceId"))
             check(binding.scopeKind=="project"&&spaceId==verifiedSpaceId){"E2EE_SCOPE_BINDING_MISMATCH"}
             val candidate=trustedResource("space",spaceId)?:return JSONObject.NULL
-            val workspace=openTrusted(candidate).records
+            val scopeId=candidate.getString("scopeId")
+            try {
+                account.openSharedScope(scopeId,"space",spaceId,candidate.getString("ownerId"),candidate.getJSONObject("authority"))
+            } catch(error:IllegalStateException) {
+                current()
+                // The optional space fields require their own device grant.
+                if(error.message!="E2EE_REVOKED_DEVICE")throw error
+                return JSONObject.NULL
+            }
+            current()
+            val workspace=opened.getOrPut(scopeId){Live(E2eeSharedRecords(context,account,scopeId,"space",spaceId))}.records
             val versions=workspace.product.versionsOfKind("custom-field",account.offline)
             current()
             return JSONObject().put("binding",JSONObject().put("scopeId",workspace.domain.scopeId)
