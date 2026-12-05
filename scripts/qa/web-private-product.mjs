@@ -870,6 +870,7 @@ try{
     const approvalNavigation=recipientDetails.getByRole('navigation',{name:membershipCopy.scopes,exact:true});
     const nextApproval=action(approvalNavigation,membershipCopy.next);
     const signedScopes=[];
+    let hasNextApproval;
     do {
      await waitForStep(enabledAck(approval));
      const signedScope=(await approval.locator('code').innerText()).trim();
@@ -880,9 +881,9 @@ try{
      await waitForStep(action(approval,membershipCopy.exportApproval));
      signedScopes.push(signedScope);
      report.protectedMembership.signedScopes=signedScopes;save();
-     if(!await nextApproval.isVisible()||await nextApproval.isDisabled())break;
-     await nextApproval.click();
-    } while (true);
+     hasNextApproval=await nextApproval.isVisible()&&await nextApproval.isEnabled();
+     if(hasNextApproval)await nextApproval.click();
+    } while (hasNextApproval);
     assert(signedScopes.includes(scopeId)&&signedScopes.includes(libraryScopeId),
      'The source and library must each receive an explicit owner approval');
 
