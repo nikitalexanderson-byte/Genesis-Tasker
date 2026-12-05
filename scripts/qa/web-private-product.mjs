@@ -178,7 +178,7 @@ try{
    }
   }
   report.diagnosticLogpoint={artifacts:candidates.map(row=>row.file),pauses:false};
-  if(membershipJourney){
+  if(membershipJourney||protectedMembershipJourney){
    let points=0;
    let failurePoints=0;
    for(const artifact of readdirSync(assets).filter(name=>/^private-security-ui-[\w-]+\.js$/.test(name))){
