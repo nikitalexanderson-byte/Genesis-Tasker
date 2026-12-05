@@ -553,14 +553,15 @@ class E2eeScopeClientTest {
                 .put("priorRosterHash",hash).put("nextRosterHash",hash).put("directories",JSONArray().put(anchor)).put("auditEventIds",JSONArray())
             val review=JSONObject().put("intentId","replace-template").put("planHash",hash).put("rosterChangesHash",hash)
                 .put("templatePlans",JSONArray().put(plan))
-            fun templateBody(reference:JSONObject,title:String="Шаблон ☀")=JSONObject().put("format","genesis-shared-record-v1")
+            val originalTitle="Шаблон ☀"
+            fun templateBody(reference:JSONObject,title:String)=JSONObject().put("format","genesis-shared-record-v1")
                 .put("kind","template").put("scopeKind","project").put("scopeId",scope).put("resourceId",directory.resourceId)
                 .put("table","shared_templates").put("execution","live").put("related",JSONObject())
                 .put("record",JSONObject().put("id",templateId).put("project_id",directory.resourceId)
                     .put("title",title).put("manifest_json",reference.toString()).put("deleted_at",JSONObject.NULL).put("project_count",0))
             val old=JSONObject().put("templateId",templateId).put("libraryScopeId",scope).put("revision",1).put("payloadHash",hash)
                 .put("reference",originalReference)
-                .put("bodyFingerprint",E2eeMembershipAtomicReview.templateBodyFingerprint(templateBody(originalReference)))
+                .put("bodyFingerprint",E2eeMembershipAtomicReview.templateBodyFingerprint(templateBody(originalReference,originalTitle)))
             val originals=JSONObject().put("templateRecords",JSONArray().put(old)).put("auditRecords",JSONArray())
             val proof=JSONObject().put("format","genesis-protected-template-rekey-proof-v1").put("templateId",templateId)
                 .put("eventId",JSONObject.NULL).put("previous",original).put("successor",replacement).put("rosterHash",hash)
@@ -568,7 +569,7 @@ class E2eeScopeClientTest {
             val uploads=JSONArray().put(JSONObject().put("scopeId",scope).put("objectId",replacement.get("objectId"))
                 .put("revision",1).put("payloadHash",hash))
             val model=E2eeSharedProduct(f.device,client,scope,f.device::requireOpen){_,body,_->body}
-            fun stage(intent:String,reference:JSONObject,title:String="Synthetic template"):JSONObject {
+            fun stage(intent:String,reference:JSONObject,title:String=originalTitle):JSONObject {
                 val body=templateBody(reference,title)
                 val edit=JSONObject().put("action","update").put("kind","template").put("entityId","template:$templateId")
                     .put("expectedRevision",1).put("parentId",JSONObject.NULL).put("metadata",JSONObject().put("protocol",1)).put("body",body)
