@@ -763,14 +763,22 @@ try{
      await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
      await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:60000});
     };
+    const closeLibrary=library.getByRole('button',{name:'Закрыть',exact:true});
+    const libraryReady=closeLibrary.and(page.locator('button:enabled'));
     const readLibrary=async()=>{
      if(!await library.isVisible())await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
-     await library.getByRole('button').filter({has:page.getByText(template.title,{exact:true})}).click();
-     await library.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
+     // An earlier click may still be completing after the server's 600s read window.
+     await libraryReady.waitFor({timeout:660000});
+     const content=library.locator('.template-overview').getByText(task.title,{exact:true});
+     if(!await content.isVisible()){
+      await library.getByRole('button').filter({has:page.getByText(template.title,{exact:true})}).click({timeout:660000});
+      await content.waitFor({timeout:660000});
+     }
+     await libraryReady.waitFor({timeout:660000});
     };
     await withRateRetry('reopen protected template project',reopenProject);
     await withRateRetry('owner reads initial protected publication',readLibrary);
-    await library.getByRole('button',{name:'Закрыть',exact:true}).click();
+    await closeLibrary.click();
     await library.waitFor({state:'hidden'});
     report.protectedMembership.ownerReadBeforeRevocation=true;save();
     await page.getByRole('button',{name:'Команда и приглашения',exact:true}).click();
