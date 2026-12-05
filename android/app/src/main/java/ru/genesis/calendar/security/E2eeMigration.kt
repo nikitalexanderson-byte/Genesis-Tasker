@@ -928,7 +928,7 @@ class E2eeMigration(
         catch (error: Exception) {
             current()
             val refusedTemplateCutover=pendingAction=="migration-commit"&&kind=="project"&&
-                state.get("phase")=="verified"&&error.message=="E2EE_TEMPLATE_REKEY_REQUIRED"
+                state.get("phase")=="verified"&&error.message in setOf("E2EE_TEMPLATE_REKEY_REQUIRED","E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH")
             if (!refusedTemplateCutover&&error.message !in setOf("E2EE_SOURCE_CHANGED","E2EE_MIGRATION_FENCED")) throw error
         }
         check(state.get("phase") != "active") { "E2EE_DOWNGRADE_FORBIDDEN" }

@@ -130,7 +130,7 @@ private fun migrationSignInActivity(context:android.content.Context):android.app
         "E2EE_RESOURCE_CREATION_RESOLUTION_REQUIRED" -> retryText.getString("notice")
         "E2EE_PROJECT_TOPOLOGY_CHANGED" -> projectText.getString("changed")
         "E2EE_RECIPIENT_REVIEW_REQUIRED", "E2EE_PROJECT_RECIPIENT_REVIEW_REQUIRED" -> creationText.getString("recipients")
-        "E2EE_TEMPLATE_REKEY_REQUIRED" -> text.getString("reviewRequired")
+        "E2EE_TEMPLATE_REKEY_REQUIRED", "E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH" -> text.getString("reviewRequired")
         else -> if (Regex("E2EE_.*(?:CONFLICT|REVIEW_REQUIRED|ATTRIBUTION_REQUIRED)").matches(code))
             text.getString("reviewRequired") else text.getString("error")
     }

@@ -64,7 +64,7 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  const failure=(reason:unknown)=>{
   const code=reason instanceof Error?reason.message:'';
   if(code==='E2EE_REAUTH_REQUIRED')return copy.reauthRequired;
-  if(code==='E2EE_TEMPLATE_REKEY_REQUIRED')return copy.reviewRequired;
+  if(code==='E2EE_TEMPLATE_REKEY_REQUIRED'||code==='E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH')return copy.reviewRequired;
   return code==='E2EE_RESOURCE_CREATION_RESOLUTION_REQUIRED'?retryText.notice:code==='E2EE_PROJECT_TOPOLOGY_CHANGED'?projectText.changed:['E2EE_RECIPIENT_REVIEW_REQUIRED','E2EE_PROJECT_RECIPIENT_REVIEW_REQUIRED'].includes(code)?creationCopy[language].recipients:code==='E2EE_OTHER_WINDOWS_OPEN'?copy.otherWindows:/E2EE_.*(?:CONFLICT|REVIEW_REQUIRED|ATTRIBUTION_REQUIRED)/.test(code)?copy.reviewRequired:copy.error;
  };
  const reviewProject=async(confirm=false)=>{

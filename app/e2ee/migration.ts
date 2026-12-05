@@ -1035,7 +1035,7 @@ export class E2eeMigration {
       current();
       if(!(error instanceof Error))throw error;
       const refusedTemplateCutover=pendingAction==='migration-commit'&&this.#directory.kind==='project'&&
-        state.phase==='verified'&&error.message==='E2EE_TEMPLATE_REKEY_REQUIRED';
+        state.phase==='verified'&&['E2EE_TEMPLATE_REKEY_REQUIRED','E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH'].includes(error.message);
       if(!refusedTemplateCutover&&!['E2EE_SOURCE_CHANGED','E2EE_MIGRATION_FENCED'].includes(error.message))throw error;
     }
     if(state.phase==='active')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
