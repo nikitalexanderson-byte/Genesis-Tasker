@@ -9,7 +9,7 @@ import {chromium} from 'playwright';
 import {openBackup} from '../../app/backup-format.ts';
 import {checkPrivateDeviceAccess} from './web-private-device-access.mjs';
 import {templateCutoverPeer} from './web-protected-template-peer.mjs';
-import {seedSharedRecords,readSharedRecords,seedProjectImportHistory,readProjectImportHistory,readProjectActivity} from './web-private-shared-records.mjs';
+import {seedSharedRecords,readSharedRecords,seedProjectImportHistory,readProjectImportHistory,readProjectActivity,checkProjectAutomation} from './web-private-shared-records.mjs';
 
 const baseURL=process.env.GENESIS_QA_WEB_ORIGIN;
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(baseURL??''));
@@ -27,10 +27,11 @@ const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
 const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
 const protectedTemplatesJourney=protectedMembershipJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
-const sharedJourney=membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
+const sharedJourney=membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
 const activityJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='activity';
+const automationJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='automation';
 const sharedLocalWorkJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-local-work';
 const localWorkJourney=sharedLocalWorkJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='local-work';
 const membershipJourney=membershipRetryJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership';
@@ -47,7 +48,7 @@ let sharedFixture,protectedPeer,activeCheck='';
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
- if((membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
+ if((membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
   (report.notRepeated??=[]).push({name,acceptedEvidence:'output/playwright/security336-legacy-retirement42-1124',reason:'Unchanged personal recovery path; this focused run covers shared membership or content and preserves its live owner context.'});save();return;
  }
  activeCheck=name;
@@ -302,6 +303,20 @@ try{
    assert(response.ok());
    const {events}=await response.json();
    assert(events.some(event=>event.action==='task.created'&&event.objectId===task.id));
+  }
+  if(automationJourney){
+   const title=canary+' retained priority rule';
+   const definition={schemaVersion:1,trigger:{type:'created'},conditions:[],actions:[{type:'priority',value:2}],calendarMode:'profane',
+    calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}};
+   const rulePath=`shared/projects/${project.id}/automations`;
+   const {rule}=await post(rulePath,{operationId:crypto.randomUUID(),title,enabled:true,definition});
+   const legacyTaskTitle=canary+' with an existing legacy run';
+   const {task:legacyTask}=await post(`shared/projects/${project.id}/tasks`,{title:legacyTaskTitle,statusId:status.id,requestId:crypto.randomUUID()});
+   const prior=await context.request.get(`/api/${rulePath}/${rule.id}/runs`);assert(prior.ok());
+   const {runs}=await prior.json();assert.equal(runs.length,1);
+   assert.equal(runs[0].taskId,legacyTask.id);assert.equal(runs[0].state,'pending');
+   sharedFixture.automation={title,legacyTaskTitle,legacyTaskId:legacyTask.id,
+    triggeredTitle:canary+' with enabled rule',disabledTitle:canary+' after disabling the rule'};
   }
   if(importHistoryJourney){sharedFixture.importHistory=await seedProjectImportHistory({context,baseURL,space,project,task,canary});report.importHistorySeed=true;}
   if(sharedRecordsJourney){sharedFixture.records=await seedSharedRecords({context,baseURL,space,project,task,canary});report.sharedRecordsSeed={maps:2,mapVersions:4,disabledAutomation:true,workflowVersions:2,comments:2};}
@@ -850,10 +865,26 @@ try{
     await ack(templates).check();
     await action(templates,membershipCopy.prepare).click();
     const approval=templates.getByRole('region',{name:membershipCopy.owners,exact:true});
-    await waitForStep(enabledAck(approval));
-    assert(await action(approval,membershipCopy.approve).isDisabled());
-    await ack(approval).check();
-    await action(approval,membershipCopy.approve).click();
+    const recipientDetails=templates.locator(':scope > details');
+    await recipientDetails.locator(':scope > summary').click();
+    const approvalNavigation=recipientDetails.getByRole('navigation',{name:membershipCopy.scopes,exact:true});
+    const nextApproval=action(approvalNavigation,membershipCopy.next);
+    const signedScopes=[];
+    do {
+     await waitForStep(enabledAck(approval));
+     const signedScope=(await approval.locator('code').innerText()).trim();
+     assert(!signedScopes.includes(signedScope),'The review must advance to a different project scope');
+     assert(await action(approval,membershipCopy.approve).isDisabled());
+     await ack(approval).check();
+     await action(approval,membershipCopy.approve).click();
+     await waitForStep(action(approval,membershipCopy.exportApproval));
+     signedScopes.push(signedScope);
+     report.protectedMembership.signedScopes=signedScopes;save();
+     if(!await nextApproval.isVisible()||await nextApproval.isDisabled())break;
+     await nextApproval.click();
+    } while (true);
+    assert(signedScopes.includes(scopeId)&&signedScopes.includes(libraryScopeId),
+     'The source and library must each receive an explicit owner approval');
 
     const rotations=templates.getByRole('region',{name:membershipCopy.finalReview,exact:true});
     await waitForStep(enabledAck(rotations));
@@ -980,6 +1011,9 @@ try{
   });
   if(activityJourney)await check('ordinary task activity shows its retained creation after cold entry',async()=>{
    report.activityReadback=await readProjectActivity({page,context,fixture:sharedFixture,output,withRateRetry});save();
+  });
+  if(automationJourney)await check('active rule preserves prior runs, executes once for a new task and stops after disable',async()=>{
+   report.automationReadback=await checkProjectAutomation({page,fixture:sharedFixture,output,withRateRetry});save();
   });
   if(sharedFilesJourney)await check('migrated multi-chunk attachment and photo open through the normal authorized task interface',async()=>{
    await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).click();
