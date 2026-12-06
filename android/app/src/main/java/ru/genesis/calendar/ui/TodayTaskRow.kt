@@ -28,9 +28,10 @@ import androidx.compose.ui.unit.dp
 }
 
 /** The accepted personal empty-state treatment is shared by both task scopes. */
-@Composable internal fun TodayTaskEmptyState(message: String, modifier: Modifier = Modifier) {
-    Surface(modifier.fillMaxWidth(), shape = AffairsLayout.shape, color = MaterialTheme.colorScheme.surface) {
-        Text(message, Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
+@Composable internal fun TodayTaskEmptyState() {
+    Surface(Modifier.fillMaxWidth(), shape = AffairsLayout.shape, color = MaterialTheme.colorScheme.surface) {
+        Text("На сегодня задач нет. Можно оставить день свободным или создать задачу.",
+            Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
