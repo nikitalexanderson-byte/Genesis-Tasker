@@ -104,12 +104,36 @@ export class E2eeSharedProduct{
   this.#current();return structuredClone(value);
  }
  read(entity:ProductEntity,offline=false){const held=productEntity(structuredClone(entity));return this.#operation(()=>this.#read(held,offline));}
+ /** Read the authenticated ciphertext of a prepared update before it becomes a head. */
+ readPreparedUpdate(input:ProductMutation){
+  const operation=productMutation(structuredClone(input));
+  if(operation.action!=='update')throw new Error('E2EE_PRODUCT_VERSION_INVALID');
+  return this.#operation(async()=>{
+   const view=await this.#document(operation.objectId,operation.kind).load('online',{
+    revision:1,payloadHash:operation.payloadHash,currentGeneration:true,
+   });
+   this.#current();
+   const value=view.value;
+   if(view.pending||view.conflict||view.remoteRevision!==1||value.entityId!==operation.entityId||
+     value.kind!==operation.kind||value.revision!==operation.expectedRevision+1||value.parentId!==operation.parentId||
+     value.deleted||!same(value.metadata,operation.metadata))throw new Error('E2EE_PRODUCT_VERSION_INVALID');
+   return value;
+  });
+ }
  versionSnapshot(offline=false):Promise<ProductVersionSnapshot>{return this.#operation(async()=>{
   const entities=await this.#readIndex(offline),versions:ProductVersion[]=[];this.#current();
   for(const entity of entities){versions.push(await this.#read(entity,offline,true));this.#current();}
   return{versions,bootstrapTaskIds:offline?[]:[...this.#bootstrapTaskIds]};
  });}
  async versions(offline=false){return(await this.versionSnapshot(offline)).versions;}
+ versionsOfKind(kind:ProductKind,offline=false):Promise<ProductVersion[]>{return this.#operation(async()=>{
+  const versions:ProductVersion[]=[];
+  for(const entity of await this.#readIndex(offline)){
+   if(entity.kind===kind&&!entity.deleted)versions.push(await this.#read(entity,offline,true));
+   this.#current();
+  }
+  return versions;
+ });}
  history(entityId:string,before=Number.MAX_SAFE_INTEGER,limit=5){assertTechnical(entityId);return this.#operation(async()=>{
   await this.options.client.refresh();this.#current();let response;
   for(;;){try{response=await this.options.client.readProductHistory(entityId,before,limit);break;}catch(error){if(limit>1&&error instanceof Error&&error.message==='E2EE_PRODUCT_PAGE_TOO_LARGE'){limit=Math.max(1,Math.floor(limit/2));continue;}throw error;}}

@@ -66,9 +66,15 @@ export class MembershipOperationComposer{
   const products:MembershipAtomicProducts[]=[];
   for(const row of staged){await this.#active(intentId);products.push({...row,operations:await this.ports.prepare(row.scopeId,row.intentId)});this.ports.current();await this.#active(intentId);}
   const atomic=membershipAtomicOperationPlan(this.ports.ownerId,intentId,proposal.snapshot.spaceId,proposal.fingerprint,plan,products);
-  await this.#active(intentId);await this.ports.stager.create(atomic.plan,atomic.pages);this.ports.current();await this.#active(intentId);const packets:SignedE2eeCommand[]=[];
-  for(const row of products){packets.push(await this.ports.sign(row.scopeId,row.intentId,atomic.changeHash,row.operations));this.ports.current();await this.#active(intentId);}
-  const review=await prepareMembershipAtomicReview(this.ports.stager,this.ports.owners,intentId,packets,this.ports.current,draft.createdAt);this.ports.current();await this.#active(intentId);return{state:'review' as const,intentId,...review};
+  await this.#active(intentId);await this.ports.stager.create(atomic.plan,atomic.pages);this.ports.current();await this.#active(intentId);
+  const sign=async()=>{
+   const packets:SignedE2eeCommand[]=[];
+   for(const row of products){
+    await this.#active(intentId);packets.push(await this.ports.sign(row.scopeId,row.intentId,atomic.changeHash,row.operations));this.ports.current();await this.#active(intentId);
+   }
+   return packets;
+  };
+  const review=await prepareMembershipAtomicReview(this.ports.stager,this.ports.owners,intentId,sign,this.ports.current,draft.createdAt);this.ports.current();await this.#active(intentId);return{state:'review' as const,intentId,...review};
  });}
  packets(intentId:string,fingerprint:string){return this.#run(async()=>{
   await this.#active(intentId);

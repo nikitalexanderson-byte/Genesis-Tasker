@@ -75,4 +75,22 @@ class BackupFormValuesTest {
             assertThrows(Exception::class.java){value.reader().use{it.readText()}}
         }finally{r.clear()}
     }
+    @Test fun valueCleanupRetainsItsLocatorWhenTheCiphertextCannotBeRemoved(){
+        val r=Rig();try{
+            val value=r.write("\"accepted\"")
+            val file=r.root.listFiles()!!.single{it.name.endsWith(".bin")}
+            val reference=r.root.listFiles()!!.single{it.name.endsWith(".ref")}
+            assertTrue(file.delete());assertTrue(file.mkdir())
+            val marker=file.resolve("temporary-lock")
+            marker.writeText("synthetic filesystem failure")
+            try{
+                value.clear()
+                assertTrue(reference.isFile)
+            }finally{
+                assertTrue(marker.delete());assertTrue(file.delete())
+            }
+            value.clear()
+            assertTrue(r.root.listFiles()!!.isEmpty())
+        }finally{r.clear()}
+    }
 }

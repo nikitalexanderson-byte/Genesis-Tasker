@@ -353,7 +353,40 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             }
             val controller=ru.genesis.calendar.security.E2eeProductMigrationController.attach(app,account,target,
                 ru.genesis.calendar.security.E2eeProductMigrationController.Ports(transport,{device->e2eeScopeSetupTransport(uid,device)},
-                    {_,directory,ports->e2eeCompleteSources(uid,directory,ports,emptyList(),{ru.genesis.calendar.security.NativeMigrationMemory.localWork(uid,::current)})},
+                    {device,directory,ports->
+                        val templatePlan=if(directory.kind=="project"){
+                            val preview=ru.genesis.calendar.security.E2eeSignedMigrationTransport(device,directory,setOf("shared-project")){path,body->
+                                check(path=="/read"){"E2EE_SOURCE_PATH_FORBIDDEN"}
+                                e2eeReadWithRateRetry(current=::current,request={
+                                    withContext(Dispatchers.IO){current();transport.read(body).also{current()}}
+                                })
+                            }
+                            val trust=ru.genesis.calendar.security.E2eeSharedTrust(account)
+                            val sources=linkedMapOf<String,ru.genesis.calendar.security.E2eeDirectory.Verified>()
+                            fun requirePlanCurrent(){
+                                current()
+                                for(source in sources.values){
+                                    val active=account.sharedScope(source.scopeId,"project",source.resourceId).directory
+                                    check(active.checkpoint==source.checkpoint){"E2EE_DIRECTORY_CONFLICT"}
+                                }
+                            }
+                            nativeTemplateMigrationPlanProvider(directory,device,::requirePlanCurrent,preview::templateMigrationReview){id->
+                                withContext(Dispatchers.IO){
+                                    requirePlanCurrent()
+                                    val rows=trust.list()
+                                    val source=(0 until rows.length()).map{rows.getJSONObject(it)}.singleOrNull{
+                                        it.get("kind")=="project"&&it.get("resourceId")==id
+                                    }?:error("E2EE_SHARED_FINGERPRINT_REQUIRED")
+                                    trust.open(source.getString("scopeId")).directory.also{
+                                        requirePlanCurrent()
+                                        sources[id]=it
+                                    }
+                                }
+                            }
+                        }else null
+                        e2eeCompleteSources(uid,directory,ports,emptyList(),
+                            {ru.genesis.calendar.security.NativeMigrationMemory.localWork(uid,::current)},templatePlan=templatePlan)
+                    },
                     {device,directory,sources,planning->e2eeMigrationTransport(uid,device,directory,sources,planning)},
                     {device,directory->ru.genesis.calendar.data.NativeSharedMigrationFence(e2eePersonalLocalFence(uid,device,account.directory),uid,
                         directory.scopeId,directory.kind,directory.resourceId,{current();account.client.refresh().also{current()}},::current)},::current,assertEditorsFrozen))
@@ -465,8 +498,8 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         current();ru.genesis.calendar.security.E2eeRetiredDeviceContent.open(app,ownerId,slot,::current).use{reader->val payload=reader.capture(ru.genesis.calendar.security.E2eePrivatePaths.load(app));current();ru.genesis.calendar.security.PrivateBackupHandoff.prepareRetiredExport(app,ownerId,reader.deviceId,payload,recovery,::current);current()}
     }
     private class AtomicMembershipSession(val product:ru.genesis.calendar.security.E2eeMembershipProduct,val review:ru.genesis.calendar.security.E2eeMembershipOwnerReview,val atomic:ru.genesis.calendar.security.E2eeMembershipAtomicApply,val atomicOwnerReview:ru.genesis.calendar.security.E2eeMembershipAtomicOwnerReviews,val stager:ru.genesis.calendar.security.E2eeMembershipAtomicStager,val operations:ru.genesis.calendar.security.E2eeNativeMembershipOperations,val composer:ru.genesis.calendar.security.E2eeNativeMembershipOperationComposer,val current:()->Unit)
-    private suspend fun <T> privateMembershipSession(operation:suspend(AtomicMembershipSession)->T):T=withContext(Dispatchers.IO){
-        val uid=mutableState.value.user?.uid?:error("E2EE_ACCOUNT_BINDING_REQUIRED");val job=currentCoroutineContext().job;val(account,ports,current)=privateDeviceAccessPorts(uid){job.ensureActive()};val generation=client.currentGeneration()
+    private suspend fun <T> privateMembershipSession(guard:()->Unit={},operation:suspend(AtomicMembershipSession)->T):T=withContext(Dispatchers.IO){
+        val uid=mutableState.value.user?.uid?:error("E2EE_ACCOUNT_BINDING_REQUIRED");val job=currentCoroutineContext().job;val(account,ports,current)=privateDeviceAccessPorts(uid){job.ensureActive();guard()};val generation=client.currentGeneration()
         val channel=object:ru.genesis.calendar.security.E2eeMembershipTransport{
             private fun call(path:String,body:JSONObject):JSONObject{current();return client.e2ee(generation,path,body).also{current()}}
             private fun read(path:String,body:JSONObject)=e2eePrivateRequestWithRateRetry(path,body,current){submitted->call(path,requireNotNull(submitted))}
@@ -482,7 +515,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             override fun membershipAtomicCommit(input:JSONObject)=call("/membership-atomic-commit",input)
             override fun membershipAtomicReceipt(input:JSONObject)=call("/membership-atomic-receipt",input)
             override fun membershipAtomicReceiptPage(input:JSONObject)=call("/membership-atomic-receipt-page",input)
-            override fun membershipAtomicPreview(input:JSONObject)=call("/membership-atomic-preview",input)
+            override fun membershipAtomicPreview(input:JSONObject)=read("/membership-atomic-preview",input)
         }
         val peers=object:ru.genesis.calendar.security.E2eeMembershipPeerPorts{
             override fun current()=current.invoke()
@@ -513,7 +546,23 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     internal suspend fun approvePrivateAtomicOwner(fingerprint:String,scopeId:String,displayedFingerprint:String,roles:JSONArray):JSONObject=privateMembershipSession{value->value.atomicOwnerReview.approve(fingerprint,scopeId,displayedFingerprint,roles).also{value.current()}}
     internal suspend fun acceptPrivateAtomicOwnerApproval(fingerprint:String,input:String):JSONObject=privateMembershipSession{value->value.atomicOwnerReview.acceptApproval(fingerprint,privateMembershipInput(input)).also{value.current()}}
     internal suspend fun exportPrivateAtomicOwnerApproval(fingerprint:String,scopeId:String):JSONObject=privateMembershipSession{value->value.atomicOwnerReview.exportApproval(fingerprint,scopeId).also{value.current()}}
-    internal suspend fun preparePrivateAtomicReview(intentId:String,productPackets:JSONArray,createdAt:String):JSONObject=privateMembershipSession{value->ru.genesis.calendar.security.E2eeNativeMembershipAtomicReview.prepare(value.stager,value.atomicOwnerReview,intentId,productPackets,value.current,createdAt).also{value.current()}}
+    internal suspend fun preparePrivateAtomicReview(intentId:String,productPackets:JSONArray,createdAt:String):JSONObject=privateMembershipSession{value->
+        val held=JSONArray(productPackets.toString())
+        ru.genesis.calendar.security.E2eeNativeMembershipAtomicReview.prepare(value.stager,value.atomicOwnerReview,intentId,{held},value.current,createdAt).also{value.current()}
+    }
+    internal suspend fun preparePrivateTemplateMembershipReview(intentId:String,displayedPreparationFingerprint:String,guard:()->Unit,
+        contributions:JSONArray=JSONArray(),approvalTarget:Pair<String,String>?=null,approvals:JSONArray=JSONArray(),
+        rotations:JSONArray=JSONArray()):JSONObject=privateMembershipSession(guard) { value ->
+        value.atomicOwnerReview.prepareTemplateReview(app,value.stager,intentId,displayedPreparationFingerprint,contributions,approvalTarget,approvals,rotations).also{value.current()}
+    }
+    internal suspend fun preparePrivateProtectedMembershipPackets(intentId:String,preparationFingerprint:String,
+        rotationFingerprint:String,guard:()->Unit):JSONObject=privateMembershipSession(guard){ value ->
+        value.atomicOwnerReview.stageProtectedPackets(app,value.stager,intentId,preparationFingerprint,rotationFingerprint).also{value.current()}
+    }
+    internal suspend fun inspectPrivateTemplateLibraryRequest(input:JSONObject,guard:()->Unit,displayedFingerprint:String?=null,
+        displayedOwnerFingerprint:String?=null,displayedRotationFingerprint:String?=null):JSONObject=privateMembershipSession(guard){ value ->
+        value.atomicOwnerReview.inspectTemplateLibraryRequest(app,value.stager,input,displayedFingerprint,displayedOwnerFingerprint,displayedRotationFingerprint).also{value.current()}
+    }
     internal suspend fun pendingPrivateInvitationAdmissions():JSONArray=privateMembershipSession{value->val account=ru.genesis.calendar.security.NativePrivateProducts.currentAccount(app.workspaceScope);value.current();ru.genesis.calendar.security.E2eeInvitationAdmission(app,account,value.current).list().also{value.current()}}
     internal suspend fun createPrivateMembershipOperation(input:JSONObject):JSONObject=privateMembershipSession{value->val created=value.operations.execute("create",JSONObject().put("operation",JSONObject(input.toString())));value.current();value.operations.execute("preview",JSONObject().put("id",created.getString("id"))).also{value.current()}}
     internal suspend fun pendingPrivateMembershipOperations():JSONObject=privateMembershipSession{value->value.operations.execute("pending").also{value.current()}}
@@ -527,7 +576,15 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     }
     internal suspend fun previewPrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->value.operations.execute("preview",JSONObject().put("id",id)).also{value.current()}}
     internal suspend fun confirmPrivateMembershipOperation(id:String,fingerprint:String):JSONObject=privateMembershipSession{value->value.operations.execute("confirm",JSONObject().put("id",id).put("fingerprint",fingerprint)).also{value.current()}}
-    internal suspend fun composePrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->value.composer.compose(id).also{value.current()}}
+    internal suspend fun composePrivateMembershipOperation(id:String,guard:()->Unit):JSONObject=privateMembershipSession(guard){value->
+        try{value.composer.compose(id).also{value.current()}}
+        catch(error:Exception){
+            if(error.message!="E2EE_TEMPLATE_REKEY_REQUIRED")throw error
+            val view=value.atomicOwnerReview.prepareTemplateReview(app,value.stager,id);value.current()
+            if(view.getJSONArray("templatePlans").length()==0)throw error
+            JSONObject().put("state","protected-templates").put("intentId",id).put("view",view)
+        }
+    }
     internal suspend fun preparePrivateMembershipPackets(id:String,fingerprint:String):JSONObject=privateMembershipSession{value->value.composer.packets(id,fingerprint).also{value.current()}}
     internal suspend fun cancelPrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->ru.genesis.calendar.security.E2eeNativeMembershipOperationResolution.cancel(id,value.operations,value.stager,value.current).also{value.current()}}
     internal suspend fun resolvePrivateMembershipOperation(id:String):JSONObject=privateMembershipSession{value->ru.genesis.calendar.security.E2eeNativeMembershipOperationResolution.resolve(id,value.operations,value.stager,value.current).also{value.current()}}
@@ -875,7 +932,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     }
     internal fun e2eeRelationalSources(uid:String,directory:ru.genesis.calendar.security.E2eeDirectory.Verified,
         transport:ru.genesis.calendar.security.E2eeLegacyReadTransport,reconciler:E2eePersonalSourceReconciler,
-        captureMounted:suspend()->JSONObject):List<E2eeNativeRelationalSource>{
+        captureMounted:suspend()->JSONObject,templatePlan:E2eeNativeTemplatePlanProvider?=null):List<E2eeNativeRelationalSource>{
         val generation=client.currentGeneration();val epoch=app.workspaceEpoch;val account=CloudAccountSnapshot.scopeFor(uid)
         check(directory.ownerId==uid){"E2EE_SCOPE_BINDING_MISMATCH"}
         fun current(){ru.genesis.calendar.security.UpdateGate.requireOpen();check(client.isCurrent(generation)&&mutableState.value.user?.uid==uid
@@ -888,12 +945,13 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
                     val mounted=JSONObject(captureMounted().toString());current()
                     withContext(Dispatchers.IO){NativeLocalWorkInventory.capture(app,app.database,uid,directory.kind,directory.resourceId,mounted,::current)}
                 }else JSONObject().put("platform","android").put("inventoryVersion",1).put("entries",org.json.JSONArray()).put("editors",org.json.JSONArray())
-            },::current,transport,reconciler)
+            },::current,transport,reconciler,if(path.id in setOf("project.content","project.history"))templatePlan else null)
         }
     }
     internal fun e2eeCompleteSources(uid:String,directory:ru.genesis.calendar.security.E2eeDirectory.Verified,
         transport:ru.genesis.calendar.security.E2eeLegacyReadTransport,existingPersonal:List<ru.genesis.calendar.security.E2eePrivatePathAdapter>,
-        captureMounted:suspend()->JSONObject,independentPhysisUnlock:suspend(JSONObject)->E2eePhysisCredential?={null}):ru.genesis.calendar.security.E2eeMigrationSources{
+        captureMounted:suspend()->JSONObject,independentPhysisUnlock:suspend(JSONObject)->E2eePhysisCredential?={null},
+        templatePlan:E2eeNativeTemplatePlanProvider?=null):ru.genesis.calendar.security.E2eeMigrationSources{
         val generation=client.currentGeneration();val epoch=app.workspaceEpoch;val account=CloudAccountSnapshot.scopeFor(uid)
         fun current(){ru.genesis.calendar.security.UpdateGate.requireOpen();check(directory.ownerId==uid&&client.isCurrent(generation)&&mutableState.value.user?.uid==uid
             &&!mutableState.value.requiresSignIn&&app.workspaceScope==account&&app.workspaceEpoch==epoch){"E2EE_ACCOUNT_CHANGED"}}
@@ -902,7 +960,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         check(if(directory.kind=="personal")existingPersonal.size==expected.size&&existingPersonal.map{it.id}.toSet()==expected else existingPersonal.isEmpty()){"E2EE_SOURCE_ADAPTER_REQUIRED"}
         val all=existingPersonal.toMutableList()
         if(directory.kind=="personal")all+=e2eeArchivesSource(uid,directory,transport,ru.genesis.calendar.ui.NativeArchivesSourceRuntime(app),independentPhysisUnlock)
-        all+=e2eeRelationalSources(uid,directory,transport,ru.genesis.calendar.ui.NativeRelationalSourceRuntime(app),captureMounted)
+        all+=e2eeRelationalSources(uid,directory,transport,ru.genesis.calendar.ui.NativeRelationalSourceRuntime(app),captureMounted,templatePlan)
         val registry=ru.genesis.calendar.security.E2eeMigrationSources(uid,directory.scopeId,directory.kind,inventory)
         for(adapter in all)registry.registerIntegrated(adapter,::current)
         registry.stagedCapture();registry.stagedReconciliation();return registry

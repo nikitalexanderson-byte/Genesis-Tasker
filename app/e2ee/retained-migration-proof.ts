@@ -9,7 +9,7 @@ import {requiredPrivatePaths} from './private-paths.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import type {SourceStageReadVault,SourceStageTarget} from './source-stage.ts';
 import type {MigrationState} from './migration.ts';
-import {unresolvedMigrationStart,authenticateMigrationStartCancellation} from './migration-start-cancel.ts';
+import {unresolvedMigrationStart,authenticateMigrationStartCancellation,validateMigrationStartPayload} from './migration-start-cancel.ts';
 
 export type RetainedMigrationFrame=Readonly<Pick<VerifiedDirectory,'ownerId'|'scopeId'|'resourceId'|'kind'|'cryptoEpoch'|'securityEpoch'|'keyId'|'checkpoint'>&{own:VerifiedDevice|null}>;
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
@@ -41,7 +41,7 @@ export async function authenticateRetainedMigrationControls(state:MigrationState
     ||(payload.fence as number)<state.lease.fence-(name==='cancelReceipt'?1:0))invalid();
   }else if(name==='cancelReceipt')invalid();
   else if(command.action==='migration-start'){
-   exactKeys(payload,['migrationId','sourceHash']);if(state.lease||payload.sourceHash!==state.sourceHash)invalid();
+   validateMigrationStartPayload(payload,frame.kind);if(state.lease||payload.sourceHash!==state.sourceHash)invalid();
   }else if(command.action==='put'){
    exactKeys(payload,['envelope','expectedObjectRevision','migrationId','fence']);
    const envelope=validateE2eeEnvelope(payload.envelope),item=state.plan[state.uploaded];
@@ -49,7 +49,10 @@ export async function authenticateRetainedMigrationControls(state:MigrationState
     ||envelope.context.ownerId!==frame.ownerId||envelope.context.scopeId!==frame.scopeId||envelope.context.deviceId!==deviceId
     ||envelope.context.domain!==item.domain||envelope.context.objectId!==item.objectId||await envelopePayloadHash(envelope)!==item.hash)invalid();current();
   }else if(command.action==='migration-verify'||command.action==='migration-commit'){
-   exactKeys(payload,['migrationId','fence','manifestHash','objectCount','verifiedCheckpoint',...(command.action==='migration-commit'?['generation']:[])]);
+   const reviewed=command.action==='migration-commit'&&Object.hasOwn(payload,'reviewedSourceHash');
+   exactKeys(payload,['migrationId','fence','manifestHash','objectCount','verifiedCheckpoint',
+    ...(command.action==='migration-commit'?['generation']:[]),...(reviewed?['reviewedSourceHash']:[])]);
+   if(reviewed&&(state.protocol!==5||frame.kind!=='project'||payload.reviewedSourceHash!==state.sourceHash))invalid();
    if(!state.lease||payload.fence!==state.lease.fence||payload.manifestHash!==state.manifestHash||payload.objectCount!==state.plan.length
     ||!state.verifiedCheckpoint||payload.verifiedCheckpoint!==state.verifiedCheckpoint||command.action==='migration-commit'&&payload.generation!==state.lease.generation)invalid();
   }else invalid();

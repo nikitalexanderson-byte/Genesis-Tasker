@@ -9,6 +9,7 @@ import type {SharedDomainBinding} from './shared-domain.ts';
 import type {FeatureDocumentPort} from './feature-document.ts';
 import type {SharedSavedView,SharedSavedViewDefinition} from '../cloud-sync.ts';
 import {validateMindmap} from '../mindmaps-model.ts';
+import {sharedPublicTemplateStarters,sharedTemplatePage} from './shared-template-catalog.ts';
 
 type Row=Record<string,unknown>;
 type PersonalView=SharedSavedView&{deleted:boolean};
@@ -221,12 +222,50 @@ export class SharedAggregateModel{
   if(method==='PUT'){const document=validateMindmap(input.document);if(document.id!==id)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');const expected=scopes.find(row=>row.kind===(document.projectId?'project':'space')&&row.resourceId===(document.projectId??spaceId));if(!expected)throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');if(target&&target.scopeId!==expected.scopeId)throw new Error('E2EE_SHARED_CROSS_SCOPE_REVIEW_REQUIRED');target=expected;}
   if(!target)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');return this.ports.request(target,method,`mindmaps/${encodeURIComponent(id)}`,input);
  }
+ async #templates(bindings:SharedDomainBinding[],segments:string[],query:URLSearchParams){
+  const library=segments[1]==='spaces',spaceId=library?segments[2]:null,id=library?null:segments[2];
+  const language=query.get('language')??'ru',deleted=query.get('deleted')==='true';
+  if(id?.startsWith('system:')){
+   const template=sharedPublicTemplateStarters(language).find(row=>row.id===id);
+   if(!template)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');
+   return{template};
+  }
+  if(id!==null)assertTechnical(id);
+  if(spaceId!==null&&!bindings.some(scope=>scope.kind==='space'&&scope.resourceId===spaceId))throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
+  const projectId=query.get('projectId');
+  if(projectId!==null)assertTechnical(projectId);
+  const params=new URLSearchParams();
+  if(spaceId!==null)params.set('spaceId',spaceId);
+  if(id!==null)params.set('id',id);
+  const visible:Row[]=[];
+  let owner:SharedDomainBinding|undefined;
+  let verifiedProject=false;
+  for(const scope of bindings){
+   if(scope.kind!=='project'||projectId!==null&&scope.resourceId!==projectId)continue;
+   const response=await this.ports.request(scope,'GET','templates/catalog?'+params);this.ports.current();
+   if(spaceId!==null&&response.spaceId!==spaceId)continue;
+   verifiedProject=true;
+   for(const row of rows(response.templates)){
+    if(row.spaceId!==response.spaceId||row.projectId!==scope.resourceId||row.system!==false)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    visible.push(row);
+    if(id!==null&&row.id===id&&(deleted||row.deleted===false)){
+     if(owner)throw new Error('E2EE_SHARED_DOMAIN_INVALID');
+     owner=scope;
+    }
+   }
+  }
+  if(projectId!==null&&!verifiedProject)throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
+  if(spaceId!==null)return sharedTemplatePage(visible,spaceId,language,deleted,query.get('cursor'));
+  if(!owner)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');
+  return this.ports.request(owner,'GET',`templates/${encodeURIComponent(id!)}?deleted=${deleted}`);
+ }
  request(method:string,path:string,body:Row={}){const input=structuredClone(body);return this.#run(async()=>{
   const url=new URL(path,'https://private.invalid'),segments=url.pathname.split('/').filter(Boolean).map(decodeURIComponent),bindings=await this.#bindings();if(segments[0]!=='shared')throw new Error('E2EE_SHARED_REQUEST_INVALID');
   if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2]))return this.#calendar(bindings,url,segments[2]==='previews');
   if(['overview','inbox','notifications'].includes(segments[1])||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5]))return this.#notificationRequest(method,url,input,bindings);
   if(segments[1]==='spaces'&&segments[3]==='ui'&&segments.length===4)return this.#layout(method,segments[2],input,bindings);
   if(segments[1]==='spaces'&&segments[3]==='mindmaps'&&segments.length>=4&&segments.length<=6)return this.#maps(method,url,input,bindings);
+  if(method==='GET'&&(segments[1]==='spaces'&&segments.length===4&&segments[3]==='templates'||segments[1]==='templates'&&segments.length===3))return this.#templates(bindings,segments,url.searchParams);
   if(method==='GET'&&segments[1]==='tasks'&&segments.length===2){if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');const filter=parse(url.searchParams.get('filter')??'{}');object(filter);return this.#tasks(bindings,filter,url.searchParams.get('sort')??'position');}
   if(segments[1]==='views'){
    if(method!=='GET')return this.#saveView(method,segments.join('/'),input,bindings);if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');

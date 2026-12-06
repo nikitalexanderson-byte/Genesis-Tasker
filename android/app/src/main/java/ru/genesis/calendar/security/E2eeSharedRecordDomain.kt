@@ -22,7 +22,7 @@ internal class E2eeSharedRecordDomain(context:Context,val scopeId:String,val sco
     fun entityId(kind:String,id:Any)=E2eeKeys.technical("$kind:$id")
     fun recordKey(kind:String,row:JSONObject)=entityId(kind,when{kind=="series-instance"->"${row.get("series_id")}:${row.get("occurrence_key")}";kind=="custom-field-value"->"${row.get("task_id")}:${row.get("field_id")}";kind=="trash"->"${row.get("kind")}:${row.get("object_id")}";kind=="file"->if(row.has("id"))"attachment:${row.get("id")}"else"image:${row.get("task_id")}";else->row.opt("id")?:row.opt("project_id")?:row.get("task_id")})
     private fun parsed(raw:Any):Any{check(raw is String){"E2EE_SHARED_DOMAIN_INVALID"};return E2eeFileManifestJson.readPrivateValue(raw.toByteArray(Charsets.UTF_8))}
-    private fun row(table:String,value:JSONObject):JSONObject{
+    private fun row(table:String,value:JSONObject,productRevision:Long?=null):JSONObject{
         val file=table in setOf("shared_task_attachments","shared_task_images");val columns=source.columns(table).filter{!file||it !in setOf("ciphertext","filename_ciphertext")}.toMutableSet();if(file)columns+="file";E2eeKeys.exact(value,columns)
         var chaos=false
         if(table=="shared_project_statuses"){
@@ -37,7 +37,16 @@ internal class E2eeSharedRecordDomain(context:Context,val scopeId:String,val sco
             if(item!==JSONObject.NULL&&name in setOf("revision","position","byte_size")&&!(name=="position"&&chaos))E2eeCommands.integer(item)
             if(item!==JSONObject.NULL&&(name.endsWith("_at")||name in setOf("start_date","end_date","due_date","day_key","period_key"))){check(item is String){"E2EE_SHARED_DOMAIN_INVALID"};if(name.endsWith("_at"))Instant.parse(item)else check(LocalDate.parse(item).toString()==item){"E2EE_SHARED_DOMAIN_INVALID"}}
             if(item!==JSONObject.NULL&&name in setOf("start_time","end_time"))check(item is String&&item.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))){"E2EE_SHARED_DOMAIN_INVALID"}
-            if(item is String&&(name.endsWith("_json")||name in setOf("payload","content")))parsed(item)
+            if(item is String&&(name.endsWith("_json")||name in setOf("payload","content"))){
+                val json=parsed(item)
+                if(table=="shared_templates"&&name=="manifest_json"&&E2eeProtectedTemplateRecord.isReference(json)){
+                    val revision=E2eeProtectedTemplateRecord.referenceRevision(json as JSONObject)
+                    check(productRevision==null||revision==productRevision){"E2EE_SHARED_HEADER_MISMATCH"}
+                    check(value.get("title")==""&&value.get("source_notices_json")=="[]"&&value.get("kind") in setOf("task","project")){
+                        "E2EE_SHARED_DOMAIN_INVALID"
+                    }
+                }
+            }
         }
         if(value.has("project_id"))check(if(scopeKind=="project")value.get("project_id")==resourceId else value.isNull("project_id")){"E2EE_SCOPE_BINDING_MISMATCH"}
         if(value.has("space_id")&&scopeKind=="space")check(value.get("space_id")==resourceId){"E2EE_SCOPE_BINDING_MISMATCH"}
@@ -92,7 +101,8 @@ internal class E2eeSharedRecordDomain(context:Context,val scopeId:String,val sco
         check(value.getString("format")=="genesis-shared-record-v1"&&value.getString("kind")==kind&&value.getString("scopeId")==scopeId&&value.getString("scopeKind")==scopeKind&&value.getString("resourceId")==resourceId){"E2EE_SCOPE_BINDING_MISMATCH"}
         check(value.getString("execution") in setOf("live","history-only")&&(!historyOnly(kind)||value.getString("execution")=="history-only")){"E2EE_HISTORY_NOT_EXECUTABLE"}
         val table=value.getString("table");check(table in roots(kind)&&paths.required(scopeKind).any{table in source.tables(scopeKind,it.id)}){"E2EE_SHARED_DOMAIN_INVALID"}
-        val root=row(table,value.getJSONObject("record"));val children=value.getJSONObject("related");check(children.keys().asSequence().all{it in related(kind)}){"E2EE_SHARED_DOMAIN_INVALID"}
+        val revision=if(table=="shared_templates")header?.let{E2eeCommands.integer(it.get("revision"),1)}else null
+        val root=row(table,value.getJSONObject("record"),revision);val children=value.getJSONObject("related");check(children.keys().asSequence().all{it in related(kind)}){"E2EE_SHARED_DOMAIN_INVALID"}
         for(name in children.keys()){val rows=children.getJSONArray(name);check(rows.length()<=10000);for(at in 0 until rows.length()){val child=row(name,rows.getJSONObject(at));val key=if(kind=="comment")"comment_id"else if(kind=="project")"project_id"else"task_id";check(child.get(key)==root.get("id")){"E2EE_SCOPE_BINDING_MISMATCH"}}}
         if(kind=="task"){
             val attachments=children.optJSONArray("shared_task_attachments")?:JSONArray();val images=children.optJSONArray("shared_task_images")?:JSONArray();check(attachments.length()<=5&&images.length()<=1){"E2EE_SHARED_DOMAIN_INVALID"};val ids=mutableSetOf<String>()

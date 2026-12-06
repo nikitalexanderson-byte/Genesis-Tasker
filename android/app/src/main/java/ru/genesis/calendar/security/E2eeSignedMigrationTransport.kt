@@ -2,7 +2,17 @@ package ru.genesis.calendar.security
 
 import org.json.JSONObject
 import ru.genesis.calendar.auth.E2eeHttpObservation
+import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
+
+internal data class E2eeTemplateSourceCheckpoint(val scopeId: String, val checkpoint: E2eeDirectory.Checkpoint)
+internal data class E2eeTemplateMigrationReview(
+    val lineages: Map<String, JSONObject>,
+    val sourceCheckpoints: Map<String, E2eeTemplateSourceCheckpoint>,
+    val reviewedSourceHash: String?,
+    val reviewHash: String?,
+)
 
 /** Authenticated requests are supplied by AuthController, not a second HTTP/session stack. */
 class E2eeSignedMigrationTransport private constructor(private val device: E2eeScopeDevice, directory: E2eeDirectory.Verified, domains: Set<String>,
@@ -13,6 +23,7 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
         request:suspend(String,JSONObject,E2eeHttpObservation?)->JSONObject):this(device,directory,domains,request,planning)
     private val ownerId = directory.ownerId
     private val kind = directory.kind
+    private val resourceId = directory.resourceId
     private val scopeId = directory.scopeId
     private val securityEpoch = directory.securityEpoch
     private val revision = directory.checkpoint.revision
@@ -24,6 +35,85 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
         device.requireOpen(); val response = request(path,body,observation); device.requireOpen(); return response
     }
     override suspend fun sourceHash(): String = call("/source",JSONObject().put("scopeId",scopeId)).getString("sourceHash").also { E2eeEnvelope.decode(it,32) }
+    override suspend fun startSource():E2eeMigrationStartSource {
+        return try{
+            E2eeMigrationStartSource(sourceHash())
+        }catch(error:Exception){
+            if(kind!="project"||error.message!="E2EE_TEMPLATE_SOURCE_REVIEW_REQUIRED")throw error
+            val review=templateMigrationReview()
+            E2eeMigrationStartSource(review.reviewedSourceHash?:throw error,review.reviewHash?:throw error)
+        }
+    }
+    internal suspend fun templateMigrationReview():E2eeTemplateMigrationReview{
+        check(kind=="project"){"E2EE_SCOPE_BINDING_MISMATCH"}
+        var after="";var spaceId:String?=null
+        val observed=linkedMapOf<String,JSONObject>()
+        val sourceCheckpoints=linkedMapOf<String,E2eeTemplateSourceCheckpoint>()
+        val digest=MessageDigest.getInstance("SHA-256")
+        val length=ByteBuffer.allocate(4)
+        fun append(value:JSONObject){
+            val bytes=E2eeCommands.canonical(value)
+            length.putInt(0,bytes.size)
+            digest.update(length.array())
+            digest.update(bytes)
+        }
+        append(JSONObject().put("format","genesis-template-migration-review-v1")
+            .put("scopeId",scopeId).put("checkpointHash",checkpoint)
+            .put("directoryRevision",revision).put("deviceId",device.deviceId))
+        do{
+            val response=read("product-context",JSONObject().put("protocol",6).put("after",after))
+            E2eeKeys.exact(response,setOf("templateMigrationPreview","checkpointHash","directoryRevision"))
+            val page=response.getJSONObject("templateMigrationPreview")
+            E2eeKeys.exact(page,setOf("projectId","spaceId","templates","nextAfter","sourceCheckpoints"))
+            val space=E2eeKeys.technical(page.get("spaceId") as? String?:error("E2EE_SCOPE_BINDING_MISMATCH"))
+            check(page.get("projectId")==resourceId&&(spaceId==null||spaceId==space)){"E2EE_SCOPE_BINDING_MISMATCH"}
+            spaceId=space
+            val rows=page.getJSONArray("templates")
+            check(rows.length()<=50&&observed.size+rows.length()<=10000){"E2EE_PROTECTED_TEMPLATE_INVALID"}
+            var previous=after
+            val pageSources=mutableSetOf<String>()
+            for(index in 0 until rows.length()){
+                val lineage=rows.getJSONObject(index)
+                pageSources+=E2eeProtectedTemplateRecord.sourceIds(lineage).filter{it!=resourceId}
+                val id=E2eeKeys.technical(lineage.getString("templateId"))
+                check(lineage.get("projectId")==resourceId&&lineage.get("spaceId")==space&&id>previous){
+                    "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+                }
+                observed[id]=JSONObject(lineage.toString())
+                previous=id
+            }
+            val checkpoints=page.getJSONArray("sourceCheckpoints")
+            check(checkpoints.length()==pageSources.size){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+            for(index in 0 until checkpoints.length()){
+                val anchor=checkpoints.getJSONObject(index)
+                E2eeKeys.exact(anchor,setOf("projectId","scopeId","checkpointHash","directoryRevision"))
+                val id=E2eeKeys.technical(anchor.getString("projectId"))
+                val scope=E2eeKeys.technical(anchor.getString("scopeId"))
+                val hash=anchor.getString("checkpointHash")
+                E2eeEnvelope.decode(hash,32).fill(0)
+                check(pageSources.remove(id)){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+                val source=E2eeTemplateSourceCheckpoint(scope,
+                    E2eeDirectory.Checkpoint(E2eeCommands.integer(anchor.get("directoryRevision"),1),hash))
+                val prior=sourceCheckpoints.putIfAbsent(id,source)
+                check(prior==null||prior==source){"E2EE_DIRECTORY_CONFLICT"}
+            }
+            if(page.isNull("nextAfter"))after=""
+            else{
+                check(rows.length()==50&&page.get("nextAfter")==previous&&previous>after){"E2EE_PROTECTED_TEMPLATE_INVALID"}
+                after=previous
+            }
+            append(page)
+        }while(after.isNotEmpty())
+        val reviewHash=if(observed.isNotEmpty())E2eeEnvelope.encode(digest.digest()) else null
+        val sourceHash=if(reviewHash!=null){
+            val confirmed=read("product-context",JSONObject().put("protocol",8).put("reviewHash",reviewHash))
+            E2eeKeys.exact(confirmed,setOf("templateMigrationReviewHash","reviewedSourceHash","checkpointHash","directoryRevision"))
+            check(confirmed.get("templateMigrationReviewHash")==reviewHash){"E2EE_SOURCE_CHANGED"}
+            confirmed.getString("reviewedSourceHash").also{E2eeEnvelope.decode(it,32).fill(0)}
+        }else null
+        device.requireOpen()
+        return E2eeTemplateMigrationReview(observed,sourceCheckpoints,sourceHash,reviewHash)
+    }
     override suspend fun command(packet: JSONObject): JSONObject {
         val command = packet.getJSONObject("command")
         check(command.get("ownerId") == ownerId && command.get("scopeId") == scopeId && command.get("deviceId") == device.deviceId) { "E2EE_SCOPE_BINDING_MISMATCH" }

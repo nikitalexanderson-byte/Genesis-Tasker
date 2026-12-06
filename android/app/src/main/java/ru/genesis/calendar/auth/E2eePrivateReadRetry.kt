@@ -25,7 +25,7 @@ internal fun e2eePrivateRequestWithRateRetry(
         current()
         send(submitted?.let(::JSONObject)).also { current() }
     }
-    if (pollingPrivateTasks.get() == true || path !in setOf("/read", "/directory", "/status", "/membership-graph", "/membership-state")) return request()
+    if (pollingPrivateTasks.get() == true || path !in setOf("/read", "/directory", "/status", "/membership-graph", "/membership-state", "/membership-atomic-preview")) return request()
     var retries = 0
     while (true) {
         current()

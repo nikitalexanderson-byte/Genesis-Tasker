@@ -20,6 +20,8 @@ import {InvitationRecipient,validateRecipientRequest} from '../../app/e2ee/invit
 import {invitationAdmissionPage} from '../../app/e2ee/invitation-admission.ts';
 import {sharedInvitationService,verifySharedInvitationResult} from '../../app/e2ee/shared-invitation-request.ts';
 import {E2eeDeviceDocument} from '../../app/e2ee/device-document.ts';
+import {E2eeSharedRecords} from '../../app/e2ee/shared-records.ts';
+import {E2eeEditorQueue} from '../../app/e2ee/editor-queue.ts';
 import {resolveBackendPhp} from './backend-php.mjs';
 import {cleanupBackendRuntime} from './backend-cleanup.mjs';
 
@@ -57,6 +59,76 @@ const transport=actor=>({directory:async scopeId=>store('directory',{},actor,sco
 const scopeClient=(device,scopeId,actor='business')=>new E2eeScopeClient(device,setup.ownerId,scopeId,owner.authority.kit.authority,transport(actor));
 const send=async(scopeId,action,payload)=>store('command',await signed(scopeId,action,payload));
 const text=value=>new TextDecoder().decode(value.bytes);
+
+function projectCommentRecords(device,client,resourceId){
+ const scopeId='project:'+resourceId;
+ return new E2eeSharedRecords({
+  device,mode:'online',requireOpen:()=>device.requireOpen(),
+  shared: (requested,kind,id)=>{
+   assert.deepEqual([requested,kind,id],[scopeId,'project',resourceId]);
+   return {client};
+  },
+ },{scopeId,kind:'project',resourceId});
+}
+
+async function writeProjectComment(records,authorId,body){
+ const {scopeId,resourceId}=records.binding,id=crypto.randomUUID();
+ const row={id,project_id:resourceId,board_id:null,author_id:authorId,body,mention_ids_json:'[]',created_at:new Date().toISOString()};
+ const intentId=await records.stage({
+  format:'genesis-shared-record-v1',kind:'project-comment',scopeId,scopeKind:'project',resourceId,
+  table:'shared_project_comments',record:row,related:{},execution:'live',
+ },0,'create');
+ await records.flush(intentId);
+ return row;
+}
+
+async function retainedFileAfterUploadInterruption(scopeId,startedDevice){
+ const objectId='retained-test-file:'+crypto.randomUUID();
+ const bytes=Uint8Array.from({length:1331200},(_,index)=>index%251);
+ const metadata={filename:'retained-project-file.txt',mediaType:'text/plain'};
+ const route=transport('business'),requestDigest=packet=>createHash('sha256').update(JSON.stringify(packet)).digest('hex');
+ let puts=0,refused=null,repeat=null;
+ const channel=new E2eeScopeClient(startedDevice,setup.ownerId,scopeId,owner.authority.kit.authority,{
+  ...route,command:packet=>{
+   if(packet.command.action==='put'&&packet.command.payload.envelope.context.domain==='attachment'&&++puts===2){
+    refused=requestDigest(packet);
+    throw new Error('SYNTHETIC_UPLOAD_INTERRUPTED');
+   }
+   return route.command(packet);
+  },
+ });
+ try{
+  await channel.refresh();
+  const queue=new E2eeEditorQueue(startedDevice,channel,scopeId,'attachment',objectId);
+  await queue.stage(bytes,null,0,metadata);
+  await assert.rejects(queue.flush(),/SYNTHETIC_UPLOAD_INTERRUPTED/);
+  assert(refused,'An encrypted part must have been interrupted');
+ }finally{channel.close();startedDevice.lock();}
+
+ const device=await UnlockedWebDevice.unlock(setup.ownerId,owner.authority.secret,owner.storage,owner.keyStorage);
+ devices.push(device);
+ const reopened=new E2eeScopeClient(device,setup.ownerId,scopeId,owner.authority.kit.authority,{
+  ...route,command:packet=>{
+   const digest=requestDigest(packet);
+   if(digest===refused)repeat=digest;
+   return route.command(packet);
+  },
+ });
+ try{
+  await reopened.refresh();
+  const queue=new E2eeEditorQueue(device,reopened,scopeId,'attachment',objectId);
+  const pending=await queue.load();assert(pending?.pending);assert.deepEqual(pending.bytes,bytes);pending.bytes.fill(0);
+  assert.equal(await queue.flush(),1);
+  assert.equal(repeat,refused,'The refused part must keep its original signed bytes');
+  const accepted=await reopened.read('attachment',objectId);
+  assert.deepEqual(accepted.bytes,bytes);
+  assert.equal(accepted.filename,metadata.filename);
+  assert.equal(accepted.mediaType,metadata.mediaType);
+  assert.equal((await queue.load()).pending,false);
+  report.interruptedFile={bytes:bytes.length,repeatedSignedPart:repeat,readback:true};
+  accepted.bytes.fill(0);
+ }finally{reopened.close();device.lock();bytes.fill(0);}
+}
 
 async function seedScope(kind,resourceId) {
  const scopeId=kind+':'+resourceId,rootBytes=freshSecret(),keyId=crypto.randomUUID();secrets.push(rootBytes);scopeRoots.set(scopeId,{bytes:rootBytes,keyId,epoch:1});
@@ -167,6 +239,63 @@ try {
  else {
  const memberClient=await enroll(member,'premium',scopeId);
  await check('current member decrypts original shared history through the production scope reader',async()=>{const value=await memberClient.read('shared-project','client-history');assert.equal(text(value),oldText);value.bytes.fill(0);});
+ const ownerRecords=projectCommentRecords(owner.device,client,setup.projectId);
+ const memberRecords=projectCommentRecords(member.device,memberClient,setup.projectId);
+ const comments=[];
+ await check('owner and member each publish an encrypted project comment and read the other comment with its signed author',async()=>{
+  await client.refresh();
+  for(const [writer,reader,author,body] of [
+   [ownerRecords,memberRecords,setup.ownerId,'COMMENT FROM THE OWNER'],
+   [memberRecords,ownerRecords,setup.memberId,'COMMENT FROM THE MEMBER'],
+  ]){
+   const comment=await writeProjectComment(writer,author,body);
+   const entity=(await reader.index()).find(item=>item.entityId==='project-comment:'+comment.id);
+   assert.equal(entity?.authorId,author);
+   assert.deepEqual((await reader.read(entity)).body.record,comment);
+   comments.push(comment);
+  }
+ });
+ await check('concurrent encrypted edits retain the losing draft until the participant explicitly resolves the conflict',async()=>{
+  const objectId='concurrent-edit:'+crypto.randomUUID(),domain='shared-project';
+  const ownerQueue=new E2eeEditorQueue(owner.device,client,scopeId,domain,objectId);
+  const memberQueue=new E2eeEditorQueue(member.device,memberClient,scopeId,domain,objectId);
+  const encode=value=>new TextEncoder().encode(value);
+  await ownerQueue.stage(encode('ORIGINAL EDIT'),null,0);
+  assert.equal(await ownerQueue.flush(),1);
+  const original=await memberClient.read(domain,objectId);
+  assert.equal(text(original),'ORIGINAL EDIT');
+  original.bytes.fill(0);
+
+  const base=await ownerQueue.load();
+  assert.equal(base.remoteRevision,1);
+  base.bytes.fill(0);
+  await Promise.all([
+   ownerQueue.stage(encode('OWNER EDIT'),base.serial,1),
+   memberQueue.stage(encode('MEMBER EDIT'),null,1),
+  ]);
+  assert.equal(await ownerQueue.flush(),2);
+  await assert.rejects(memberQueue.flush(),/E2EE_OBJECT_CONFLICT/);
+  const pending=await memberQueue.load();
+  assert(pending?.pending);
+  assert.equal(text(pending),'MEMBER EDIT');
+  pending.bytes.fill(0);
+
+  const remote=await memberClient.read(domain,objectId);
+  assert.equal(remote.revision,2);
+  assert.equal(text(remote),'OWNER EDIT');
+  remote.bytes.fill(0);
+  const history=await memberQueue.historyPage();
+  assert.equal(history.drafts.length,1);
+  await memberQueue.reviewConflict(encode('OWNER EDIT AND MEMBER EDIT'),pending.serial,remote.revision);
+  assert.equal(await memberQueue.flush(),3);
+  const resolved=await client.read(domain,objectId);
+  assert.equal(resolved.revision,3);
+  assert.equal(text(resolved),'OWNER EDIT AND MEMBER EDIT');
+  resolved.bytes.fill(0);
+  const retained=await memberQueue.openHistory(history.drafts[0].id);
+  assert.equal(text(retained),'MEMBER EDIT');
+  retained.bytes.fill(0);
+ });
  const before=await directory(scopeId),pendingFile=await sealE2eeFile(await importE2eeRoot(oldRoot.bytes),member.device.keys().signing.privateKey,{cryptoProtocol:1,suite:E2EE_SUITE,ownerId:setup.ownerId,scopeId,domain:'shared-project',objectId:'removed-write',schemaVersion:1,dataGeneration:1,writerProtocol:9,cryptoEpoch:1,securityEpoch:before.securityEpoch,revision:1,keyId:oldRoot.keyId,deviceId:member.device.deviceId,operationId:crypto.randomUUID()},new TextEncoder().encode('DRAFT SIGNED BEFORE REVOCATION'),{filename:'draft.json',mediaType:'application/json'});
  const pendingPut=await signed(scopeId,'put',{envelope:pendingFile.chunks[0],expectedObjectRevision:0,migrationId:null,fence:0},'business',member.device);
  const oldSignedPut=await signE2eeCommand({...pendingPut.command,operationId:pendingFile.chunks[0].context.operationId},member.device.keys().signing.privateKey);
@@ -201,10 +330,20 @@ try {
  await check('first trusted device of another member decrypts old and current epochs with explicit history grants',async()=>{
   const old=await fresh.read('shared-project','client-history'),current=await fresh.read('shared-project','client-future');assert.equal(text(old),oldText);assert.equal(text(current),newText);old.bytes.fill(0);current.bytes.fill(0);
  });
- await check('owner normal reader retains old and new ciphertext after a separate cold device unlock',async()=>{
-  owner.device.lock();const coldDevice=await UnlockedWebDevice.unlock(setup.ownerId,owner.authority.secret,owner.storage,owner.keyStorage);devices.push(coldDevice);
-  const cold=scopeClient(coldDevice,scopeId);await cold.refresh();try{const before=await cold.read('shared-project','client-history'),after=await cold.read('shared-project','client-future');assert.equal(text(before),oldText);assert.equal(text(after),newText);before.bytes.fill(0);after.bytes.fill(0);}finally{cold.close();}
+ owner.device.lock();
+ const coldDevice=await UnlockedWebDevice.unlock(setup.ownerId,owner.authority.secret,owner.storage,owner.keyStorage);
+ devices.push(coldDevice);
+ await check('owner normal reader retains old and new ciphertext and both project comments after a separate cold unlock',async()=>{
+  const cold=scopeClient(coldDevice,scopeId);
+  try{
+   await cold.refresh();
+   const before=await cold.read('shared-project','client-history'),after=await cold.read('shared-project','client-future');
+   assert.equal(text(before),oldText);assert.equal(text(after),newText);before.bytes.fill(0);after.bytes.fill(0);
+   const records=projectCommentRecords(coldDevice,cold,setup.projectId);
+   for(const comment of comments)assert.deepEqual((await records.get('project-comment',comment.id)).body.record,comment);
+  }finally{cold.close();}
  });
+ await check('interrupted multi-chunk project attachment resumes its exact signed part after a cold vault unlock',()=>retainedFileAfterUploadInterruption(scopeId,coldDevice));
  }
  report.status='PASS';report.scopes=3;
 } catch(error) {report.status='FAIL';report.error=error.message;report.errorFrames=(error.stack??'').split('\n').slice(1).filter(line=>line.trim().startsWith('at ')).slice(0,8);process.exitCode=1;console.error(error.message);}

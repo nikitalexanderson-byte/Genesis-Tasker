@@ -2,6 +2,7 @@ package ru.genesis.calendar.data
 
 import org.json.JSONObject
 import java.io.*
+import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -49,7 +50,25 @@ internal class BackupFormSpool(private val root:File,private val crypto:Crypto,
     }
     private fun aad(binding:String,id:String,part:String)="backup-form-spool-v1:${binding.length}:$binding:$id:$part"
     private fun digest(hash:MessageDigest)=hash.digest().joinToString(""){"%02x".format(it)}
-    private fun discard(value:Pending){runCatching{value.output.close()};owned(value.file).delete();owned(File(root,"${value.id}.origin")).delete()}
+    private fun removeArtifact(file:File):Boolean {
+        val path=owned(file).toPath()
+        repeat(3){attempt->
+            try{Files.deleteIfExists(path);return true}
+            catch(error:IOException){
+                if(attempt==2)return false
+                try{Thread.sleep(10L shl attempt)}catch(interrupted:InterruptedException){
+                    Thread.currentThread().interrupt();return false
+                }
+            }
+        }
+        return false
+    }
+    private fun discard(value:Pending){
+        runCatching{value.output.close()}
+        val stored=owned(File(root,"${value.id}.bin"))
+        if(removeArtifact(value.file)&&Files.notExists(stored.toPath()))
+            removeArtifact(File(root,"${value.id}.origin"))
+    }
     private fun originAad(id:String)="backup-form-spool-origin-v1:${root.name}:$id"
     private fun persistOrigin(value:Pending){
         val locator=JSONObject().put("protocol",1).put("binding",value.binding).put("view",value.view).put("id",value.id)
@@ -187,7 +206,11 @@ internal class BackupFormSpool(private val root:File,private val crypto:Crypto,
                 override fun close(){if(!closed){closed=true;data.fill(0);raw.close()}}
             }
         }
-        override fun clear(){owned(file).delete();owned(File(root,"$id.ref")).delete();owned(File(root,"$id.origin")).delete()}
+        override fun clear(){
+            // A still-present encrypted file needs its authenticated locator.
+            if(removeArtifact(file)&&removeArtifact(File(root,"$id.ref")))
+                removeArtifact(File(root,"$id.origin"))
+        }
         override fun toString()="BackupFormSpool.Form([redacted])"
     }
     @Synchronized fun cancel(view:String){pending.values.filter{it.view==view}.toList().forEach{pending.remove(it.id);discard(it)}}

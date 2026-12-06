@@ -18,6 +18,7 @@ internal object E2eeNativeMembershipAtomicApply {
         }
         val currentGuard={current()};current();return E2eeMembershipAtomicApply(account,transport,object:E2eeMembershipAtomicApply.Ports{
             override val peers=peerPorts
+            override val supportsTemplateReadback=true
             override fun current()=currentGuard()
             override fun scope(packet:JSONObject,receipt:JSONObject){
                 val opened=open(receipt.getString("scopeId"),packet.getJSONObject("command").getString("ownerId"));opened.scope.client.confirmMembershipRotation(packet);current()
@@ -25,6 +26,34 @@ internal object E2eeNativeMembershipAtomicApply {
             }
             override fun product(packet:JSONObject,receipt:JSONObject){
                 val opened=open(receipt.getString("scopeId"),packet.getJSONObject("command").getString("ownerId"));opened.records.product.confirmPrepared(receipt.getString("intentId"),receipt.getJSONObject("result"),packet);current()
+            }
+            override fun template(replacement:JSONObject){
+                val proof=replacement.getJSONObject("proof");val upload=replacement.getJSONObject("upload")
+                val owner=replacement.getJSONObject("publication").getJSONObject("command").getString("ownerId")
+                val opened=open(upload.getString("scopeId"),owner)
+                val successor=JSONObject(proof.getJSONObject("successor").toString()).put("format","genesis-protected-shared-template-ref-v2")
+                val templateId=proof.getString("templateId")
+                if(replacement.isNull("operation")){
+                    val before=JSONObject(proof.getJSONObject("previous").toString())
+                    val revision=before.getLong("revision")
+                    if(revision==1L)before.remove("revision")
+                    before.put("format","genesis-protected-shared-template-ref-v"+(if(revision==1L)1 else 2))
+                    val observed=opened.scope.client.readTemplateAuditPublicationPage(templateId,proof.getString("eventId"),before)
+                    current();check(observed.isNull("next")&&E2eeProductJson.same(observed.get("reference"),successor)&&
+                        E2eeProductJson.same(observed.get("upload"),upload)){"E2EE_MEMBERSHIP_READBACK_MISMATCH"}
+                }else{
+                    val operation=replacement.getJSONObject("operation")
+                    val entities=opened.records.index();current()
+                    val entity=(0 until entities.length()).map{entities.getJSONObject(it)}.singleOrNull{it.get("entityId")==operation.get("entityId")}
+                    check(entity!=null&&!entity.getBoolean("deleted")&&entity.getLong("revision")==operation.getLong("expectedRevision")+1&&
+                        entity.get("payloadHash")==operation.get("payloadHash")){"E2EE_MEMBERSHIP_READBACK_MISMATCH"}
+                    val observed=opened.records.read(entity);current()
+                    val reference=JSONObject(observed.getJSONObject("body").getJSONObject("record").getString("manifest_json"))
+                    check(E2eeProductJson.same(reference,successor)){"E2EE_MEMBERSHIP_READBACK_MISMATCH"}
+                }
+                val expected=JSONObject().put("revision",1).put("payloadHash",upload.get("payloadHash")).put("currentGeneration",true)
+                val file=opened.scope.client.read("shared-project",upload.getString("objectId"),expected)?:error("E2EE_PRIVATE_FILE_UNAVAILABLE")
+                try{current();E2eeProtectedTemplateRecord.decode(successor,file);current()}finally{file.bytes.fill(0)}
             }
             override suspend fun acl(intentId:String){
                 val stager=account.membershipAtomic();val state=stager.inspect(intentId);current();val refs=state.getJSONObject("plan").getJSONArray("pages")

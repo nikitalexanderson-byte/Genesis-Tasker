@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/e2ee-membership-hash.php';
+require_once __DIR__.'/e2ee-template-membership.php';
 
 function genesisE2eeAclBindings(): WeakMap {static $bindings;return $bindings??=new WeakMap();}
 function genesisE2eeAclRow(mixed $value): mixed
@@ -86,16 +87,45 @@ function genesisE2eeMembershipScopes(PDO $db,array $prepared): array
         $lease=genesisE2eeRow($db,'SELECT lease_until FROM e2ee_migrations WHERE scope_id=?',[$id]);if($lease&&(int)$lease['lease_until']>=time())throw new DomainException('E2EE_MIGRATION_BUSY');unset($scopes[$id]);}}
     ksort($scopes,SORT_STRING);return$scopes;
 }
-function genesisE2eeApplyAclRows(PDO $db,array $rows): void
+/** Preview callbacks always roll back. The atomic writer may apply a recipient
+ * change only after verifying the exact reviewed before/after fingerprints. */
+function genesisE2eeApplyAclRows(PDO $db,array $rows,?callable $preview=null,?array $reviewedTemplateChanges=null): array
 {
+    if($preview!==null&&$reviewedTemplateChanges!==null)throw new LogicException('E2EE_ACL_CONTEXT_NESTED');
     $bindings=genesisE2eeAclBindings();if(isset($bindings[$db]))throw new LogicException('E2EE_ACL_CONTEXT_NESTED');$permitted=[];
+    $templateRosters=genesisE2eeTemplateMembershipRosters($db,$rows);
     foreach($rows as $row){$verb=$row['after']===null?'DELETE':($row['before']===null?'INSERT':'UPDATE');$permitted[genesisE2eeAclPermitKey($row['table'],$verb,$row['before'],$row['after'])]=true;}
+    $guarded=$preview!==null||$reviewedTemplateChanges!==null||$templateRosters!==[];
+    if($guarded){
+        if(!$db->inTransaction())throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
+        $db->exec('SAVEPOINT e2ee_template_membership_guard');
+    }
     $bindings[$db]=$permitted;
+    $accept=false;
     try{foreach($rows as $row){$table=$row['table'];$after=$row['after'];
         if($after===null)$db->prepare('DELETE FROM "'.$table.'" WHERE '.$row['where'])->execute($row['parameters']);
         elseif($row['before']===null){$names=array_keys($after);$db->prepare('INSERT INTO "'.$table.'"("'.implode('","',$names).'") VALUES('.implode(',',array_fill(0,count($names),'?')).')')->execute(array_values($after));}
         else{$fields=array_values(array_diff(array_keys($after),$row['keys']));$db->prepare('UPDATE "'.$table.'" SET '.implode(',',array_map(static fn(string $field):string=>'"'.$field.'"=?',$fields)).' WHERE '.$row['where'])->execute([...array_map(static fn(string $field)=>$after[$field],$fields),...$row['parameters']]);}
-    }}finally{unset($bindings[$db]);}
+    }
+        $nextRosters=$guarded?genesisE2eeTemplateMembershipRosters($db,$rows):[];
+        if($preview!==null||$reviewedTemplateChanges!==null){
+            if(array_keys($templateRosters)!==array_keys($nextRosters))
+                throw new DomainException('E2EE_MEMBERSHIP_STALE');
+            $changes=[];
+            foreach(array_diff_assoc($templateRosters,$nextRosters) as $id=>$before)
+                $changes[$id]=['before'=>$before,'after'=>$nextRosters[$id]];
+            if($preview!==null)return $preview($changes);
+            if($changes!==$reviewedTemplateChanges)throw new DomainException('E2EE_MEMBERSHIP_STALE');
+        }elseif($templateRosters!==$nextRosters)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
+        $accept=true;
+        return [];
+    }finally{
+        unset($bindings[$db]);
+        if($guarded){
+            if(!$accept)$db->exec('ROLLBACK TO e2ee_template_membership_guard');
+            $db->exec('RELEASE e2ee_template_membership_guard');
+        }
+    }
 }
 /** Relayed owner signatures authorize a specific complete membership change.
  * Every affected scope rotates under the same SQLite writer transaction. */

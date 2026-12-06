@@ -8,8 +8,8 @@ import {membershipAtomicPageRef,membershipAtomicPlanHash,membershipAtomicChangeH
 import {createMembershipAtomicReview,membershipAtomicReviewFingerprint} from '../../app/e2ee/membership-atomic-review.ts';
 import {membershipAtomicReceiptPageRef} from '../../app/e2ee/membership-atomic-receipts.ts';
 
-export async function membershipRuntime(){
- const ownerId='review-owner',memberId='review-member',resourceId='review-project',scopeId='project:'+resourceId;
+export async function membershipRuntime(prefix='review'){
+ const ownerId=prefix+'-owner',memberId=prefix+'-member',resourceId=prefix+'-project',scopeId='project:'+resourceId;
  const authority=await createRecoveryKit(ownerId),owner=await generateDeviceKeys(),member=await generateDeviceKeys();
  const ownerPublic=await publicDeviceKeys(owner),memberPublic=await publicDeviceKeys(member),root=freshSecret(),nextRoot=freshSecret();
  const rootContext=(epoch,keyId,recipientId)=>({ownerId,scopeId,cryptoEpoch:epoch,keyId,recipientId});
@@ -45,10 +45,10 @@ export async function membershipRuntime(){
  let pin;const target={ownerId,scopeId,kind:'project',resourceId,authority:authority.kit.authority};
  const peers={current:()=>{},target:async id=>{assert.equal(id,scopeId);return structuredClone(target);},directory:async()=>({events:structuredClone(events)}),
   checkpoint:async()=>structuredClone(pin),remember:async(value,observed)=>{assert.deepEqual(structuredClone(value),target);pin=(await verifyDeviceDirectory(ownerId,scopeId,target.authority,observed,pin)).checkpoint;}};
- async function commit(){if(events.at(-1).command.action!=='rotate-membership')events.push(rotation);const final=await directory();
-  const packetPage={kind:'rotation-packets',items:[rotation]},packetRefs=[membershipAtomicPageRef(0,packetPage)];
+ async function commit(acceptedRotation=rotation){if(events.at(-1).command.action!=='rotate-membership')events.push(acceptedRotation);const final=await directory();
+  const packetPage={kind:'rotation-packets',items:[acceptedRotation]},packetRefs=[membershipAtomicPageRef(0,packetPage)];
   const receiptPage={format:'genesis-membership-receipt-page-v2',kind:'scopes',items:[{scopeId,ownerId,result:{directoryRevision:final.checkpoint.revision,checkpointHash:final.checkpoint.hash,cryptoEpoch:2,securityEpoch:2,signInRequired:true}}]};
-  const receipt={format:'genesis-membership-atomic-receipt-v2',actorId:ownerId,intentId:plan.intentId,planHash,batchHash:membershipAtomicBatchHash(plan,packetRefs),changeHash,pages:[membershipAtomicReceiptPageRef(0,receiptPage)],signInRequired:true};
+  const receipt={format:'genesis-membership-atomic-receipt-v2',actorId:ownerId,intentId:plan.intentId,planHash,batchHash:membershipAtomicBatchHash(plan,packetRefs),changeHash:acceptedRotation.command.payload.membershipHash,pages:[membershipAtomicReceiptPageRef(0,receiptPage)],signInRequired:true};
   return{packetPage,packetRefs,receiptPage,receipt};
  }
  authority.secret.fill(0);root.fill(0);nextRoot.fill(0);

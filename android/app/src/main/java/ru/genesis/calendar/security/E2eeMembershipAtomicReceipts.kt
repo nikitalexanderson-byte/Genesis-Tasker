@@ -16,17 +16,18 @@ internal object E2eeMembershipAtomicReceipts {
         if(action=="membership-atomic-receipt-page")number(input.get("index"),0,9999)
         return JSONObject(input.toString())
     }
-    fun header(input:JSONObject,plan:JSONObject,packetPages:JSONArray):JSONObject {
+    fun header(input:JSONObject,plan:JSONObject,packetPages:JSONArray):JSONObject=header(input,plan,packetPages,null)
+    fun header(input:JSONObject,plan:JSONObject,packetPages:JSONArray,context:E2eeMembershipAtomicContract.PacketContext?):JSONObject {
         E2eeKeys.exact(input,setOf("format","actorId","intentId","planHash","batchHash","changeHash","pages","signInRequired"))
         if(input.get("format")!="genesis-membership-atomic-receipt-v2"||input.get("actorId")!=plan.get("actorId")||input.get("intentId")!=plan.get("intentId")
             ||input.get("planHash")!=E2eeMembershipAtomicContract.digest(E2eeMembershipAtomicContract.plan(plan))||input.get("batchHash")!=E2eeMembershipAtomicContract.batchHash(plan,packetPages)
-            ||input.get("changeHash")!=E2eeMembershipAtomicContract.changeHash(plan)||input.get("signInRequired")!=true)invalid()
+            ||input.get("changeHash")!=(context?.changeHash?:E2eeMembershipAtomicContract.changeHash(plan))||input.get("signInRequired")!=true)invalid()
         val pages=rows(input.getJSONArray("pages"));if(pages.size !in 1..10000)invalid();var scopes=0L
         for((index,row)in pages.withIndex()){
             E2eeKeys.exact(row,setOf("index","kind","count","pageHash"));if(number(row.get("index"))!=index.toLong()||row.get("kind") !in setOf("scopes","products"))invalid()
             val count=number(row.get("count"),1,200);E2eeEnvelope.decode(row.getString("pageHash"),32);if(row.get("kind")=="scopes")scopes+=count
         }
-        if(scopes!=plan.getJSONArray("scopeIds").length().toLong())invalid();return JSONObject(input.toString())
+        if(scopes!=(context?.scopeIds?.size?:plan.getJSONArray("scopeIds").length()).toLong())invalid();return JSONObject(input.toString())
     }
     fun page(input:JSONObject):JSONObject {
         E2eeKeys.exact(input,setOf("format","kind","items"));val kind=input.getString("kind");val items=rows(input.getJSONArray("items"))

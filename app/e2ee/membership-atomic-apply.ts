@@ -7,7 +7,7 @@ import {membershipAtomicDigest,membershipAtomicPlanHash,MembershipAtomicPacketBi
 import {membershipAtomicLocalStem} from './membership-atomic-local.ts';
 import {membershipAtomicApplyPayload,validateMembershipAtomicReceipt,validateMembershipAtomicReceiptPage,membershipAtomicReceiptPageRef,
  type MembershipAtomicApplyAction,type MembershipAtomicApplyTransport,type MembershipAtomicReceipt,type MembershipAtomicReceiptPage} from './membership-atomic-receipts.ts';
-import {verifyMembershipAtomicPacket,MembershipAtomicReceiptVerifier,type MembershipAtomicReadbackPorts} from './membership-atomic-proofs.ts';
+import {verifyMembershipAtomicPacket,MembershipAtomicReceiptVerifier,MembershipTemplateAuthorizationVerifier,type MembershipAtomicReadbackPorts} from './membership-atomic-proofs.ts';
 import type {MembershipAtomicStager} from './membership-atomic-stager.ts';
 
 type Stored={value:unknown;serial:number};
@@ -40,18 +40,28 @@ export class MembershipAtomicApply{
   if(!back||back.serial!==serial||!same(back.value,value))throw new Error('E2EE_MEMBERSHIP_LOCAL_WRITE_FAILED');return serial;
  }
  async #originals(intentId:string){const state=await this.ports.stager.inspect(intentId),manifest=await this.ports.stager.readPacketManifest(intentId);this.ports.current();
-  if(!state.ready||!manifest.ready||state.plan.actorId!==this.ports.ownerId||state.plan.intentId!==intentId||state.planHash!==membershipAtomicPlanHash(state.plan))invalid();return {stage:state,manifest};
+  if(!state.ready||!manifest.ready||state.plan.actorId!==this.ports.ownerId||state.plan.intentId!==intentId||state.planHash!==membershipAtomicPlanHash(state.plan))invalid();
+  const context=manifest.pages.some(page=>page.kind==='template-replacements')?await this.ports.stager.packetContext(intentId):undefined;
+  return {stage:state,manifest,context};
  }
  async #load(intentId:string){const id=membershipAtomicApplyId(this.ports.ownerId,intentId),row=await this.#read(id);if(!row)throw new Error('E2EE_MEMBERSHIP_FINAL_REVIEW_REQUIRED');
   const state=validateMembershipAtomicApplyState(row.value,this.ports.ownerId),originals=await this.#originals(intentId);
   if(state.intentId!==intentId||state.planHash!==originals.stage.planHash||state.batchHash!==originals.manifest.batchHash)invalid();
-  if(state.receipt)validateMembershipAtomicReceipt(state.receipt,originals.stage.plan,originals.manifest.pages);return {state,serial:row.serial,...originals};
+  if(state.receipt)validateMembershipAtomicReceipt(state.receipt,originals.stage.plan,originals.manifest.pages,originals.context);return {state,serial:row.serial,...originals};
  }
- async #describe(intentId:string){const originals=await this.#originals(intentId),{stage:state,manifest}=originals;
+ async #describe(intentId:string){const originals=await this.#originals(intentId),{stage:state,manifest,context}=originals;
   if(state.cancelRequested)throw new Error('E2EE_MEMBERSHIP_CANCELLED');const bindings=new MembershipAtomicPacketBindings(state.plan),anchors=new Map<string,MembershipAtomicAnchor>();
+  const templates=new MembershipTemplateAuthorizationVerifier(this.ports.peers);
   for(let index=0;index<state.plan.pages.length;index++){const page=await this.ports.stager.readPlanPage(intentId,index);bindings.planPage(page);if(page.kind==='anchors')for(const row of page.items)anchors.set(row.scopeId,row);}
-  for(let index=0;index<manifest.pages.length;index++){const page=await this.ports.stager.readPacketPage(intentId,index);if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
-   for(const packet of page.items){const anchor=anchors.get(packet.command.scopeId);if(!anchor)invalid();await verifyMembershipAtomicPacket(state.plan,anchor,packet,this.ports.peers);this.ports.current();}bindings.packetPage(page);
+  for(let index=0;index<manifest.pages.length;index++){const page=await this.ports.stager.readPacketPage(intentId,index);
+   if(page.kind==='template-consents'||page.kind==='template-replacements'){
+    if(!context?.hasTemplatePublications||!this.ports.template)throw new Error('E2EE_TEMPLATE_REKEY_REQUIRED');
+    if(page.kind==='template-consents')for(const packet of page.items)await templates.verify(packet);
+    else for(const row of page.items){if(!row.publication)invalid();await templates.verify(row.publication);}
+    bindings.packetPage(page);continue;
+   }
+   if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
+   for(const packet of page.items){const anchor=anchors.get(packet.command.scopeId)??null;await verifyMembershipAtomicPacket(state.plan,anchor,packet,this.ports.peers,false,context);this.ports.current();}bindings.packetPage(page);
   }bindings.complete();return {plan:structuredClone(state.plan),manifest:structuredClone(manifest),fingerprint:membershipAtomicFinalReviewFingerprint(state.planHash,manifest.batchHash)};
  }
  describe(intentId:string){return this.#run(()=>this.#describe(intentId));}
@@ -90,13 +100,13 @@ export class MembershipAtomicApply{
    for(let index=0;index<loaded.state.receipt.pages.length;index++)await this.#receiptPage(loaded.state,index);return structuredClone(loaded.state.receipt);
   }
   if(loaded.stage.cancelled)throw new Error('E2EE_MEMBERSHIP_OUTCOME_REVIEW_REQUIRED');
-  const verifier=new MembershipAtomicReceiptVerifier(loaded.stage.plan,loaded.manifest.pages,loaded.state.receipt,this.ports);
+  const verifier=new MembershipAtomicReceiptVerifier(loaded.stage.plan,loaded.manifest.pages,loaded.state.receipt,this.ports,loaded.context);
   for(let index=0;index<loaded.stage.plan.pages.length;index++)verifier.planPage(index,await this.ports.stager.readPlanPage(intentId,index));
   for(let index=0;index<loaded.manifest.pages.length;index++)await verifier.packetPage(index,await this.ports.stager.readPacketPage(intentId,index));await verifier.seal();
   for(let index=0;index<loaded.state.receipt.pages.length;index++)await verifier.consume(index,await this.#receiptPage(loaded.state,index));const receipt=await verifier.finish();this.ports.current();await this.ports.acl(intentId);this.ports.current();
   const fresh=await this.#load(intentId);if(!same(fresh.state.receipt,receipt))invalid();await this.#save(membershipAtomicApplyId(this.ports.ownerId,intentId),{...fresh.state,complete:true},fresh.serial);return receipt;
  }
- async #storeReceipt(intentId:string,input:unknown){const loaded=await this.#load(intentId),receipt=validateMembershipAtomicReceipt(input,loaded.stage.plan,loaded.manifest.pages);
+ async #storeReceipt(intentId:string,input:unknown){const loaded=await this.#load(intentId),receipt=validateMembershipAtomicReceipt(input,loaded.stage.plan,loaded.manifest.pages,loaded.context);
   if(loaded.state.receipt&&!same(loaded.state.receipt,receipt))throw new Error('E2EE_INVALID_RECEIPT');if(!loaded.state.receipt)await this.#save(membershipAtomicApplyId(this.ports.ownerId,intentId),{...loaded.state,started:true,receipt},loaded.serial);return this.#verify(intentId);
  }
  submit(intentId:string){return this.#run(async()=>{

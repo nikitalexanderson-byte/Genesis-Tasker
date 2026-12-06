@@ -13,7 +13,8 @@ import {validateMembershipReviewRequest,validateMembershipOwnerApproval,type Mem
 import {membershipAtomicLocalId,membershipAtomicLocalPageId,membershipAtomicLocalRequestId,validateMembershipAtomicLocalState,
  validateMembershipAtomicLocalPage,validateMembershipAtomicLocalRequest,membershipAtomicLocalPageMatches,membershipAtomicLocalPacketsId,membershipAtomicLocalPacketPageId,
  validateMembershipAtomicLocalPackets,membershipAtomicLocalPacketPageMatches,type MembershipAtomicLocalState,type MembershipAtomicLocalPackets} from './membership-atomic-local.ts';
-import {MembershipAtomicPacketBindings,membershipAtomicChangeHash,type MembershipAtomicPage} from './membership-atomic-contract.ts';
+import {MEMBERSHIP_TEMPLATE_PACKET_PREFIX,MembershipAtomicPacketBindings,membershipAtomicDigest,membershipTemplateConsentPayload,
+ membershipTemplatePublicationPayload,type MembershipAtomicPage,type MembershipAtomicPacketContext} from './membership-atomic-contract.ts';
 import {membershipAtomicApplyId,membershipAtomicApplyRequestId,validateMembershipAtomicApplyState,type MembershipAtomicApplyState} from './membership-atomic-apply.ts';
 import {membershipAtomicApplyPayload,validateMembershipAtomicReceipt,validateMembershipAtomicReceiptPage,membershipAtomicReceiptPageRef,type MembershipAtomicApplyAction} from './membership-atomic-receipts.ts';
 import type {SourceStageReadVault} from './source-stage.ts';
@@ -169,13 +170,24 @@ export async function inspectRetainedProductCustody(options:Options){
   }return state;
  };
  const atomicSigned=async(state:MembershipAtomicLocalState,page:MembershipAtomicPage)=>{
+  if(page.kind==='template-consents'||page.kind==='template-replacements'){
+   const packets=page.kind==='template-consents'?page.items:page.items.flatMap(row=>row.publication?[row.publication]:[]);
+   for(const signed of packets){
+    const c=signed.command;
+    const frame=await options.directory(c.scopeId,dir=>dir.checkpoint.revision===c.expectedRevision&&dir.checkpoint.hash===c.checkpointHash&&dir.securityEpoch===c.securityEpoch);current();
+    const signer=frame.devices.get(c.deviceId);
+    if(frame.kind!=='project'||frame.ownerId!==c.ownerId||!signer||signer.revoked||signer.role!=='owner'||signer.userId!==frame.ownerId)invalid();
+    await verifyE2eeCommand(signed,await signingPublicKey(signer.signingKey));current();
+   }
+   return;
+  }
   if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();
   for(const signed of page.items){const c=signed.command,p=c.payload;
    const frame=await options.directory(c.scopeId,dir=>dir.checkpoint.revision===c.expectedRevision&&dir.checkpoint.hash===c.checkpointHash&&dir.securityEpoch===c.securityEpoch);current();
-   const signer=frame.devices.get(c.deviceId);if(frame.ownerId!==c.ownerId||!state.plan.scopeIds.includes(frame.scopeId)||!signer||signer.revoked||p.membershipHash!==membershipAtomicChangeHash(state.plan))invalid();
+   const signer=frame.devices.get(c.deviceId);if(frame.ownerId!==c.ownerId||!signer||signer.revoked)invalid();
    await verifyE2eeCommand(signed,await signingPublicKey(signer.signingKey));current();
    if(page.kind==='product-packets'){
-    exactKeys(p,['intentId','membershipHash','operations']);assertTechnical(p.intentId);if(!['owner','writer'].includes(signer.role)||!Array.isArray(p.operations)||p.operations.length<1||p.operations.length>100)invalid();
+    exactKeys(p,['intentId','membershipHash','operations']);assertTechnical(p.intentId);if(!state.plan.scopeIds.includes(frame.scopeId)||!['owner','writer'].includes(signer.role)||!Array.isArray(p.operations)||p.operations.length<1||p.operations.length>100)invalid();
     for(const operation of p.operations)if(productMutation(operation).action==='propose-complete')invalid();continue;
    }
    if(signer.userId!==frame.ownerId||signer.role!=='owner')invalid();
@@ -190,6 +202,7 @@ export async function inspectRetainedProductCustody(options:Options){
   }
  };
  const atomicPacketManifests=new Map<string,MembershipAtomicLocalPackets>();
+ const atomicPacketContexts=new Map<string,MembershipAtomicPacketContext>();
  const atomicPackets=async(state:MembershipAtomicLocalState)=>{
   const intentId=state.plan.intentId,cached=atomicPacketManifests.get(intentId);if(cached)return cached;if(!state.ready||!options.personalScopeId)invalid();
   const id=membershipAtomicLocalPacketsId(options.actor.ownerId,intentId),manifest=validateMembershipAtomicLocalPackets(await metadata('outbox',id),state);
@@ -202,7 +215,7 @@ export async function inspectRetainedProductCustody(options:Options){
    for(let index=0;index<manifest.pages.length;index++){
     const pageId=membershipAtomicLocalPacketPageId(options.actor.ownerId,intentId,index),checked=membershipAtomicLocalPacketPageMatches(manifest,await metadata('outbox',pageId,true));
     binding.packetPage(checked.page);await atomicSigned(state,checked.page);claim('outbox',pageId,options.personalScopeId,'membership-atomic-packet-page');
-   }binding.complete();
+   }atomicPacketContexts.set(intentId,binding.complete());
   }return manifest;
  };
  const atomicApplies=new Map<string,MembershipAtomicApplyState>();
@@ -218,11 +231,13 @@ export async function inspectRetainedProductCustody(options:Options){
   const cached=atomicApplies.get(intentId);if(cached)return cached;if(!options.personalScopeId)invalid();
   const id=membershipAtomicApplyId(options.actor.ownerId,intentId),apply=validateMembershipAtomicApplyState(await metadata('outbox',id),options.actor.ownerId),state=await atomicState(intentId),manifest=await atomicPackets(state);
   if(apply.intentId!==intentId||apply.planHash!==state.planHash||apply.batchHash!==manifest.batchHash||!manifest.ready)invalid();
-  if(apply.receipt)validateMembershipAtomicReceipt(apply.receipt,state.plan,manifest.pages);atomicApplies.set(intentId,apply);claim('outbox',id,options.personalScopeId,'membership-atomic-apply');
+  const context=atomicPacketContexts.get(intentId);if(!context)invalid();
+  if(apply.receipt)validateMembershipAtomicReceipt(apply.receipt,state.plan,manifest.pages,context);atomicApplies.set(intentId,apply);claim('outbox',id,options.personalScopeId,'membership-atomic-apply');
   if(apply.complete){
    if(!apply.receipt||state.cancelled)invalid();const rotations=new Map<string,SignedE2eeCommand>(),products=new Map<string,SignedE2eeCommand>();
    for(let index=0;index<manifest.pages.length;index++){
     const page=membershipAtomicLocalPacketPageMatches(manifest,await metadata('outbox',membershipAtomicLocalPacketPageId(options.actor.ownerId,intentId,index),true)).page;
+    if(context.hasTemplatePublications&&(page.kind==='template-consents'||page.kind==='template-replacements'))continue;
     if(page.kind!=='rotation-packets'&&page.kind!=='product-packets')invalid();for(const signed of page.items)if(page.kind==='rotation-packets')rotations.set(signed.command.scopeId,signed);else products.set(signed.command.scopeId+'\0'+signed.command.payload.intentId,signed);
    }
    const scopes=new Set<string>(),seenProducts=new Set<string>();
@@ -241,7 +256,7 @@ export async function inspectRetainedProductCustody(options:Options){
      const operations=(c.payload.operations as unknown[]).map(productMutation);if(operations.length!==productRow.result.results.length)invalid();for(const operation of operations){const result=productRow.result.results.find(value=>value.entityId===operation.entityId);if(!result||result.revision!==operation.expectedRevision+1||result.payloadHash!==operation.payloadHash)invalid();}
     }
    }
-   if(!equal([...scopes].sort(),state.plan.scopeIds)||seenProducts.size!==products.size)invalid();
+   if(!equal([...scopes].sort(),context.scopeIds)||seenProducts.size!==products.size)invalid();
   }return apply;
  };
  const atomic=async(value:unknown,id:string)=>{
@@ -279,7 +294,7 @@ export async function inspectRetainedProductCustody(options:Options){
     if(!state.ready||manifest&&!manifest.ready||!ref||ref.pageHash!==request.payload.pageHash)invalid();
    }else if(request.action==='membership-atomic-seal'){
     const manifest=await atomicPackets(state);if(!manifest.ready||request.payload.batchHash!==manifest.batchHash)invalid();
-   }else if(request.action==='membership-atomic-preview'&&(!state.ready||Number(request.payload.after)>state.plan.scopeIds.length)
+   }else if(request.action==='membership-atomic-preview'&&(!state.ready||request.payload.templateReview!==true&&Number(request.payload.after)>state.plan.scopeIds.length)
     ||request.action==='membership-atomic-begin'&&!state.ready||request.action==='membership-atomic-cancel'&&!state.cancelRequested)invalid();
    const checked=await packet(request.packet),own=checked.directory.devices.get(options.actor.deviceId);current();
    if(checked.command.deviceId!==options.actor.deviceId||checked.directory.scopeId!==options.personalScopeId||checked.directory.kind!=='personal'
@@ -413,6 +428,17 @@ export async function inspectRetainedProductCustody(options:Options){
  for(const id of options.controlHistory)if(!claimed('local-snapshot',id))await inspectControl(await metadata('local-snapshot',id),id,'local-snapshot');
  for(const id of options.outbox){
   if(claimed('outbox',id))continue;
+  if(id.startsWith(MEMBERSHIP_TEMPLATE_PACKET_PREFIX)){
+   const {command,directory}=await packet(await metadata('outbox',id,true)),{protocol,operationId,...binding}=command;
+   if(protocol!==1||command.deviceId!==options.actor.deviceId||directory.kind!=='project'||directory.ownerId!==options.actor.ownerId||
+     directory.devices.get(command.deviceId)?.role!=='owner'||id!==MEMBERSHIP_TEMPLATE_PACKET_PREFIX+membershipAtomicDigest(binding))invalid();
+   assertTechnical(operationId);
+   if(command.action==='membership-template-owner-consent')membershipTemplateConsentPayload(command.payload);
+   else if(command.action==='membership-template-publication')membershipTemplatePublicationPayload(command.payload);
+   else invalid();
+   claim('outbox',id,directory.scopeId,'product-control');
+   continue;
+  }
   const value=await metadata('outbox',id);
    if(id.startsWith('service:')||id.startsWith('membership-product:')||id.startsWith('enrollment:')||id.startsWith('aurora-manifest:'))await inspectControl(value,id,'outbox');
   else if(id==='advice-pending-v1'||id==='advice-policy-v1'){

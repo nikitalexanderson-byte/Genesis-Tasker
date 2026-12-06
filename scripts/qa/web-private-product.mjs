@@ -8,7 +8,8 @@ import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {openBackup} from '../../app/backup-format.ts';
 import {checkPrivateDeviceAccess} from './web-private-device-access.mjs';
-import {seedSharedRecords,readSharedRecords,seedProjectImportHistory,readProjectImportHistory,readProjectActivity} from './web-private-shared-records.mjs';
+import {templateCutoverPeer} from './web-protected-template-peer.mjs';
+import {seedSharedRecords,readSharedRecords,seedProjectImportHistory,readProjectImportHistory,readProjectActivity,checkProjectAutomation} from './web-private-shared-records.mjs';
 
 const baseURL=process.env.GENESIS_QA_WEB_ORIGIN;
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(baseURL??''));
@@ -23,13 +24,17 @@ const browser=await chromium.launch({headless:true});report.browser=browser.vers
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
-const sharedJourney=['shared','shared-locales','content','files','membership','shared-records','import-history','activity','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
+const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
+const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
+const protectedTemplatesJourney=protectedMembershipJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
+const sharedJourney=membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
 const activityJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='activity';
+const automationJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='automation';
 const sharedLocalWorkJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-local-work';
 const localWorkJourney=sharedLocalWorkJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='local-work';
-const membershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership';
+const membershipJourney=membershipRetryJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership';
 const membershipCopy=JSON.parse(readFileSync('contracts/e2ee/membership-review-copy-v2.json','utf8')).ru;
 const sharedFilesJourney=['content','files'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const localeJourney=['locales','shared-locales'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
@@ -39,11 +44,11 @@ const sharedCopy=JSON.parse(readFileSync('contracts/e2ee/shared-security-copy-v1
 const sharedMigration=JSON.parse(readFileSync('contracts/e2ee/shared-migration-copy-v1.json','utf8')).ru;
 const canary='PRIVATE-PRODUCT-'+crypto.randomUUID();
 const cacheCanary='PRIVATE-CACHE-'+crypto.randomUUID();
-let sharedFixture,activeCheck='';
+let sharedFixture,protectedPeer,activeCheck='';
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
- if((membershipJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
+ if((membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
   (report.notRepeated??=[]).push({name,acceptedEvidence:'output/playwright/security336-legacy-retirement42-1124',reason:'Unchanged personal recovery path; this focused run covers shared membership or content and preserves its live owner context.'});save();return;
  }
  activeCheck=name;
@@ -86,9 +91,9 @@ const continueMigration=async(dialog,button,label)=>{
  }
  throw new Error('Migration network retry budget exhausted');
 };
-const withRateRetry=async(label,operation,beforeRetry)=>{
+const withRateRetry=async(label,operation,beforeRetry,firstObservation=report.rateLimits.length)=>{
  for(let attempt=0;attempt<4;attempt++){
-  const previous=report.rateLimits.length;
+  const previous=attempt===0?firstObservation:report.rateLimits.length;
   try{return await operation();}catch(error){
    await page.waitForTimeout(100);
    const limited=report.rateLimits.at(-1);if(report.rateLimits.length===previous||!limited||attempt===3)throw error;
@@ -99,6 +104,30 @@ const withRateRetry=async(label,operation,beforeRetry)=>{
    await beforeRetry?.();
   }
  }
+};
+const proveSignedMembershipRetry=async(label,apply)=>{
+ const url=baseURL+'/api/e2ee/v1/membership-atomic-commit',commits=[];
+ const retryAfterSeconds=2,limitStart=report.rateLimits.length;
+ const rateLimitFirstCommit=async route=>{
+  const request=route.request(),body=request.postDataBuffer(),packet=request.postDataJSON();
+  assert.equal(request.method(),'POST');
+  assert.equal(packet?.authorization?.command?.action,'membership-atomic-commit');
+  assert(body?.length);
+  commits.push({at:Date.now(),sha256:createHash('sha256').update(body).digest('hex')});
+  if(commits.length===1){
+   await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':String(retryAfterSeconds)},
+    body:JSON.stringify({error:'API_RATE_LIMIT'})});
+  }else await route.continue();
+ };
+ await page.route(url,rateLimitFirstCommit);
+ try{await withRateRetry(label,apply);}
+ finally{await page.unroute(url,rateLimitFirstCommit);}
+ assert(commits.length>=2,'The client must submit again after the rate refusal');
+ assert(commits[1].at-commits[0].at>=retryAfterSeconds*1000,'Respect the received Retry-After');
+ assert.equal(new Set(commits.map(commit=>commit.sha256)).size,1,'Every POST must retain the exact signed bytes');
+ assert(report.rateLimits.slice(limitStart).some(rate=>rate.path===new URL(url).pathname&&rate.retryAfterSeconds===retryAfterSeconds));
+ assert.equal(report.transportCounts[new URL(url).pathname+':directory-or-status:200'],1);
+ return{firstResponse:'synthetic 429 before forwarding to PHP',retryAfterSeconds,commits,successfulServerResponses:1};
 };
 try{
  await login(context);page=await context.newPage();page.setDefaultTimeout(20000);
@@ -150,7 +179,7 @@ try{
    }
   }
   report.diagnosticLogpoint={artifacts:candidates.map(row=>row.file),pauses:false};
-  if(membershipJourney){
+  if(membershipJourney||protectedMembershipJourney){
    let points=0;
    let failurePoints=0;
    for(const artifact of readdirSync(assets).filter(name=>/^private-security-ui-[\w-]+\.js$/.test(name))){
@@ -234,7 +263,7 @@ try{
   const space=(await post('shared/spaces',{title:'PRIVATE SHARED SPACE '+canary})).space;
   const project=(await post(`shared/spaces/${space.id}/projects`,{title:'PRIVATE SHARED PROJECT '+canary,layout:'board'})).project;
   let member,inbox;
-  if(membershipJourney||sharedLocalWorkJourney){
+  if(membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney){
    const guest=await browser.newContext({baseURL});
    try{
     await guest.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
@@ -254,11 +283,40 @@ try{
   const task=(await post(`shared/projects/${project.id}/tasks`,{title:'PRIVATE SHARED TASK '+canary,description:'Retained shared task body '+canary,statusId:status.id,requestId:crypto.randomUUID(),
    ...file?{attachments:[{name:'retained-private-file.txt',data:'data:text/plain;base64,'+file.toString('base64')}],imageData:'data:image/png;base64,'+image.toString('base64')}:{}})).task;
   sharedFixture={space,project,task,file,image,member,inbox};
+  if(protectedTemplatesJourney){
+   const title='PRIVATE TEMPLATE '+canary;
+   const libraryProjectId=protectedMembershipJourney?inbox.id:project.id;
+   if(protectedMembershipJourney)assert.notEqual(libraryProjectId,project.id,'Protected rotation requires a distinct source project');
+   const template=await post(`shared/spaces/${space.id}/templates`,{
+    operationId:crypto.randomUUID(),title,projectId:libraryProjectId,sourceProjectId:project.id,sourceTaskId:task.id,
+    capture:{calendarMode:'profane',calendarContext:{version:2,timeZone:'Europe/Moscow',gregorianYearStart:'january'},anchorDate:'2026-01-15'},
+   });
+   const original=await context.request.get(`/api/shared/templates/${template.id}?language=ru`);
+   assert(original.ok(),'Legacy template capture must open before migration');
+   const {manifest,projectId:storedLibraryId}=(await original.json()).template;
+   assert.equal(storedLibraryId,libraryProjectId);
+   assert.deepEqual(manifest.tasks.map(row=>row.title),[task.title]);
+   sharedFixture.template={id:template.id,title,libraryProjectId};
+  }
   if(activityJourney){
    const response=await context.request.get(`/api/shared/projects/${project.id}/activity?taskId=${task.id}`);
    assert(response.ok());
    const {events}=await response.json();
    assert(events.some(event=>event.action==='task.created'&&event.objectId===task.id));
+  }
+  if(automationJourney){
+   const title=canary+' retained priority rule';
+   const definition={schemaVersion:1,trigger:{type:'created'},conditions:[],actions:[{type:'priority',value:2}],calendarMode:'profane',
+    calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}};
+   const rulePath=`shared/projects/${project.id}/automations`;
+   const {rule}=await post(rulePath,{operationId:crypto.randomUUID(),title,enabled:true,definition});
+   const legacyTaskTitle=canary+' with an existing legacy run';
+   const {task:legacyTask}=await post(`shared/projects/${project.id}/tasks`,{title:legacyTaskTitle,statusId:status.id,requestId:crypto.randomUUID()});
+   const prior=await context.request.get(`/api/${rulePath}/${rule.id}/runs`);assert(prior.ok());
+   const {runs}=await prior.json();assert.equal(runs.length,1);
+   assert.equal(runs[0].taskId,legacyTask.id);assert.equal(runs[0].state,'pending');
+   sharedFixture.automation={title,legacyTaskTitle,legacyTaskId:legacyTask.id,
+    triggeredTitle:canary+' with enabled rule',disabledTitle:canary+' after disabling the rule'};
   }
   if(importHistoryJourney){sharedFixture.importHistory=await seedProjectImportHistory({context,baseURL,space,project,task,canary});report.importHistorySeed=true;}
   if(sharedRecordsJourney){sharedFixture.records=await seedSharedRecords({context,baseURL,space,project,task,canary});report.sharedRecordsSeed={maps:2,mapVersions:4,disabledAutomation:true,workflowVersions:2,comments:2};}
@@ -527,13 +585,15 @@ try{
   });
   await check('imported history survives cold unlock and leaves the current edited task intact',async()=>{
    await withRateRetry('backup cold reader',async()=>{
-    await page.goto('/?lang=ru#today');await page.reload();
+    await page.goto('/?lang=ru&affairs=personal#projects');await page.reload();
     if(localWorkJourney){
      const response=await context.request.get('/api/session'),session=await response.json();
      report.backupColdSession={status:response.status(),sameOwner:session.user?.uid===fixtureOwnerId};save();
     }
     const gate=page.locator('.private-vault-dialog');await gate.waitFor({timeout:60000});await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-    await page.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
+    // The fixture task has no project. Its personal inbox lists tasks across dates.
+    const inbox=page.getByRole('region',{name:'Хаос-бокс (личный)',exact:true});
+    await inbox.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true,pressed:true}).waitFor({timeout:60000});
    });
    await openBackups();const panel=importPanel();await panel.getByRole('button',{name:copy.history,exact:true}).click();await panel.getByRole('button',{name:report.contentBackup.backupId,exact:true}).click();
    await panel.getByRole('combobox',{name:copy.history,exact:true}).selectOption(`${selection.section}:${selection.index}:current`);assert((await panel.locator('pre').innerText()).includes(canary));
@@ -606,7 +666,7 @@ try{
    };
    // Return from the deliberately offline capability to an online unlocked one.
    await withRateRetry('shared account entry',restoreOnlineAccount);
-   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney)?[['project',sharedFixture.inbox]]:[]),['space',sharedFixture.space]].entries()){
+   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney)?[['project',sharedFixture.inbox]]:[]),['space',sharedFixture.space]].entries()){
     let dialog=await openTransfer(kind,resource);
     if(index===0){
      await withRateRetry('expired project identity check',async()=>{
@@ -617,9 +677,31 @@ try{
      dialog=await reconfirm(dialog,kind,resource);
     }else await identityConfirmation(true);
     await debug.send('Debugger.setPauseOnExceptions',{state:diagnostics?'all':'none'});
-    await withRateRetry(kind+' transfer',async()=>{
+    const stagedLibrary=protectedMembershipJourney&&resource.id===sharedFixture.template.libraryProjectId;
+    const bootstrapRoute='**/api/e2ee/v1/bootstrap';
+    const libraryScopeId='project:'+resource.id;
+    let fixtureFailure;
+    const prepareRecipients=async route=>{
+     const command=route.request().postDataJSON().command;
+     if(command.scopeId!==libraryScopeId||protectedPeer)return route.continue();
+     const response=await route.fetch();
+     if(!response.ok())return route.fulfill({response});
+     try{
+      const peerContext=await browser.newContext({baseURL});
+      const peer=await templateCutoverPeer({context:peerContext,baseURL,peerId:sharedFixture.member.uid,ownerId:fixtureOwnerId,kit,secret});
+      await peer.enroll('project:'+sharedFixture.project.id,'active');
+      await peer.enroll(libraryScopeId,'preparing');
+      protectedPeer={peer,context:peerContext};
+      report.protectedEnrollment='Existing synthetic member enrolled through signed recovery approval before library cutover';
+      save();
+      await route.fulfill({response});
+     }catch(error){fixtureFailure=error;await route.abort();}
+    };
+    if(stagedLibrary)await page.route(bootstrapRoute,prepareRecipients);
+    try{await withRateRetry(kind+' transfer',async()=>{
      for(let reauth=0;reauth<2;reauth++){
       const outcome=await continueMigration(dialog,migration.resume,kind);
+      if(fixtureFailure)throw fixtureFailure;
       if(outcome==='active')return;
       const alert=dialog.getByRole('alert');
       if(await alert.filter({hasText:migration.reauthRequired}).isVisible()){
@@ -630,7 +712,8 @@ try{
       throw new Error(kind+' migration refused: '+report.caughtCodes.join(', ')+'; '+await alert.innerText());
      }
      throw new Error('Owned provider reconfirmation did not admit the transfer');
-    },async()=>{await restoreOnlineAccount();dialog=await openTransfer(kind,resource);});
+    },async()=>{await restoreOnlineAccount();dialog=await openTransfer(kind,resource);});}
+    finally{if(stagedLibrary)await page.unroute(bootstrapRoute,prepareRecipients);}
     await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
     const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.some(scope=>scope.kind===kind&&scope.resourceId===resource.id&&scope.state==='active'));
     report.transferredScopes.push({kind,state:'active'});save();
@@ -647,6 +730,215 @@ try{
     await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
    });
    await page.screenshot({path:`${output}/private-shared-task-readback.png`,fullPage:true,animations:'disabled'});
+  });
+  if(protectedTemplatesJourney&&!protectedMembershipJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{
+   const {template,task}=sharedFixture;
+   const url=`/api/shared/templates/${template.id}?language=ru`;
+   const legacy=await context.request.get(url);
+   assert.equal(legacy.status(),409);
+   assert.equal((await legacy.json()).error,'E2EE_UPGRADE_REQUIRED');
+   await withRateRetry('protected template cold library',async()=>{
+    const dialog=page.getByRole('dialog',{name:'Шаблоны',exact:true});
+    if(!await dialog.isVisible())await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+    const entry=dialog.getByRole('button').filter({has:page.getByText(template.title,{exact:true})});
+    await entry.click({timeout:60000});
+    await dialog.locator('.template-overview').getByText(task.title,{exact:true}).waitFor({timeout:60000});
+   });
+   const dialog=page.getByRole('dialog',{name:'Шаблоны',exact:true});
+   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+   await dialog.waitFor({state:'hidden'});
+   report.protectedTemplate={id:template.id,legacyStatus:legacy.status(),coldLibraryRead:true,closed:true};
+   save();
+  });
+  if(protectedMembershipJourney)await check('protected template publication waits for final confirmation and survives account revocation',async()=>{
+   const {template,task,project,member}=sharedFixture;
+   const projectUrl=page.url(),scopeId='project:'+project.id;
+   const library=page.getByRole('dialog',{name:'Шаблоны',exact:true});
+   const legacy=await context.request.get(`/api/shared/templates/${template.id}?language=ru`);
+   assert.equal(legacy.status(),409);
+   assert.equal((await legacy.json()).error,'E2EE_UPGRADE_REQUIRED');
+
+   assert(protectedPeer,'The existing participant must be enrolled before the template is activated');
+   const {peer,context:peerContext}=protectedPeer;
+   try{
+    const progress=step=>{(report.protectedEnrollmentSteps??=[]).push(step);save();};
+    const guestDeviceId=peer.deviceId;
+    const peerDirectory=(target=scopeId)=>peer.directory(target);
+    assert((await peerDirectory()).ok(),'Enrolled participant must have current directory access');
+    const libraryScopeId='project:'+template.libraryProjectId;
+    assert((await peerDirectory(libraryScopeId)).ok(),'The same participant must also have library access');
+    const allowedTemplate=await peer.templateSources(libraryScopeId,template.id);
+    assert(allowedTemplate.ok(),'Enrolled participant must have source access before revocation');
+    assert((await allowedTemplate.json()).templateSources.sourceProjectIds.includes(project.id));
+    report.protectedMembership={verifiedPeerDevice:true,verifiedSourceAndLibrary:true,preRevocationTemplateStatus:allowedTemplate.status()};save();
+
+    const reopenProject=async()=>{
+     await page.goto(projectUrl);await page.reload();
+     const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);
+     await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
+     await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:60000});
+    };
+    const closeLibrary=library.getByRole('button',{name:'Закрыть',exact:true});
+    const libraryReady=closeLibrary.and(page.locator('button:enabled'));
+    const readLibrary=async()=>{
+     if(!await library.isVisible())await page.getByRole('button',{name:'Шаблоны',exact:true}).click();
+     // An earlier click may still be completing after the server's 600s read window.
+     await libraryReady.waitFor({timeout:660000});
+     const content=library.locator('.template-overview').getByText(task.title,{exact:true});
+     if(!await content.isVisible()){
+      await library.getByRole('button').filter({has:page.getByText(template.title,{exact:true})}).click({timeout:660000});
+      await content.waitFor({timeout:660000});
+     }
+     await libraryReady.waitFor({timeout:660000});
+    };
+    const ownerReadRateStart=report.rateLimits.length;
+    await withRateRetry('reopen protected template project',reopenProject);
+    await withRateRetry('owner reads initial protected publication',readLibrary);
+    await closeLibrary.click();
+    await library.waitFor({state:'hidden'});
+    report.protectedMembership.ownerReadBeforeRevocation=true;save();
+    await page.getByRole('button',{name:'Команда и приглашения',exact:true}).click();
+    const access=page.locator('.shared-team-permissions').locator(`[data-project-access-user-id="${member.uid}"]`);
+    const dialog=page.locator('.private-membership-dialog');
+    const waitForStep=async (control,region=dialog)=>{
+     const alert=region.getByRole('alert').first();
+     await Promise.race([
+      control.waitFor({timeout:1200000}),
+      alert.waitFor({timeout:1200000}).then(async()=>{throw new Error('Protected membership review refused: '+await alert.innerText());}),
+     ]);
+    };
+    const allProjects=access.getByRole('checkbox',{name:membershipCopy.allProjects,exact:true});
+    await access.locator(':scope > summary').click();
+    await waitForStep(allProjects,access);
+    await allProjects.uncheck({timeout:1200000});
+    const rule=access.locator(`[data-access-project-id="${project.id}"]`).getByRole('combobox',{name:'Правило доступа',exact:true});
+    await rule.selectOption('none');
+    const libraryRule=access.locator(`[data-access-project-id="${template.libraryProjectId}"]`).getByRole('combobox',{name:'Правило доступа',exact:true});
+    await libraryRule.selectOption('member');
+    await access.getByRole('button',{name:'Предпросмотр изменений',exact:true}).click();
+    const applyAccess=access.getByRole('button',{name:'Применить доступ',exact:true});
+    await waitForStep(applyAccess,access);
+    const action=(root,name)=>root.getByRole('button',{name,exact:true});
+    const ack=(root,name=membershipCopy.ack)=>root.getByRole('checkbox',{name,exact:true});
+    const enabledAck=(root,name)=>ack(root,name).and(page.locator('input:enabled'));
+    let proposalOpened=false;
+    await withRateRetry('read the saved protected membership proposal',async()=>{
+     if(!proposalOpened){
+      await applyAccess.click({timeout:1200000});
+      proposalOpened=true;
+     }else{
+      await action(dialog,membershipCopy.review).click();
+     }
+     await waitForStep(enabledAck(dialog,membershipCopy.planAck));
+    },undefined,ownerReadRateStart);
+    await ack(dialog,membershipCopy.planAck).check();
+
+    const templates=dialog.getByRole('region',{name:'Шаблоны',exact:true});
+    const ordinaryReview=dialog.locator(':scope > section').filter({has:page.getByRole('heading',{name:membershipCopy.owners,exact:true})});
+    const signedPlanPages=[];
+    const observePlanPage=response=>{
+     if(new URL(response.url()).pathname!=='/api/e2ee/v1/membership-atomic-page')return;
+     const request=response.request(), packet=request.postDataJSON();
+     if(packet?.phase!=='plan')return;
+     signedPlanPages.push({index:packet.index,status:response.status(),at:Date.now(),
+      sha256:createHash('sha256').update(request.postDataBuffer()).digest('hex')});
+    };
+    page.on('response',observePlanPage);
+    try {
+     await withRateRetry('open the same protected membership plan',async()=>{
+      assert(await ack(dialog,membershipCopy.planAck).isChecked());
+      await action(dialog,membershipCopy.confirm).or(action(dialog,membershipCopy.prepare)).click();
+      progress('membership-plan-confirmed');
+      await Promise.race([
+       waitForStep(templates.getByText(template.id,{exact:true})),
+       ordinaryReview.waitFor({timeout:1200000}).then(()=>{throw new Error('Cross-project template revocation opened an ordinary membership review');}),
+      ]);
+     });
+    } finally { page.off('response',observePlanPage); }
+    for(const denied of signedPlanPages.filter(row=>row.status===429)){
+     assert(signedPlanPages.some(row=>row.index===denied.index&&row.at>=denied.at&&row.sha256===denied.sha256&&row.status===200),
+      'The refused plan page must be accepted later with identical signed bytes');
+    }
+    report.protectedMembership.signedPlanPages=signedPlanPages;save();
+    progress('protected-template-review-open');
+    await waitForStep(enabledAck(templates));
+    await ack(templates).check();
+    await action(templates,membershipCopy.prepare).click();
+    const approval=templates.getByRole('region',{name:membershipCopy.owners,exact:true});
+    const recipientDetails=templates.locator(':scope > details');
+    await recipientDetails.locator(':scope > summary').click();
+    const approvalNavigation=recipientDetails.getByRole('navigation',{name:membershipCopy.scopes,exact:true});
+    const nextApproval=action(approvalNavigation,membershipCopy.next);
+    const signedScopes=[];
+    let hasNextApproval;
+    do {
+     await waitForStep(enabledAck(approval));
+     const signedScope=(await approval.locator('code').innerText()).trim();
+     assert(!signedScopes.includes(signedScope),'The review must advance to a different project scope');
+     assert(await action(approval,membershipCopy.approve).isDisabled());
+     await ack(approval).check();
+     await action(approval,membershipCopy.approve).click();
+     await waitForStep(action(approval,membershipCopy.exportApproval));
+     signedScopes.push(signedScope);
+     report.protectedMembership.signedScopes=signedScopes;save();
+     hasNextApproval=await nextApproval.isVisible()&&await nextApproval.isEnabled();
+     if(hasNextApproval)await nextApproval.click();
+    } while (hasNextApproval);
+    assert(signedScopes.includes(scopeId)&&signedScopes.includes(libraryScopeId),
+     'The source and library must each receive an explicit owner approval');
+
+    const rotations=templates.getByRole('region',{name:membershipCopy.finalReview,exact:true});
+    await waitForStep(enabledAck(rotations));
+    const rotationNavigation=rotations.getByRole('navigation',{name:membershipCopy.scopes,exact:true});
+    const nextRotation=action(rotationNavigation,membershipCopy.next);
+    const sourceRotation=rotations.getByText(scopeId,{exact:true});
+    const visitedScopes=new Set();
+    while(!await sourceRotation.isVisible()){
+     const currentScope=(await rotations.locator(':scope > code').last().innerText()).trim();
+     assert(!visitedScopes.has(currentScope),'The rotation review must advance to a different scope');
+     visitedScopes.add(currentScope);
+     assert(await nextRotation.isVisible()&&await nextRotation.isEnabled(),'The reviewed rotation must include the exact source project');
+     await nextRotation.click();
+    }
+    await rotations.getByRole('listitem').filter({hasText:guestDeviceId}).getByText(membershipCopy.noAccess,{exact:true}).waitFor();
+    assert(await action(rotations,membershipCopy.prepare).isDisabled());
+    await ack(rotations).check();
+    await action(rotations,membershipCopy.prepare).click();
+    progress('protected-rotation-confirmed');
+
+    const final=dialog.getByRole('region',{name:membershipCopy.apply,exact:true});
+    await waitForStep(enabledAck(final,membershipCopy.finalAck));
+    assert(await action(final,membershipCopy.apply).isDisabled());
+    assert((await peerDirectory()).ok(),'Preparing packages must preserve the participant’s access');
+    report.protectedMembership.accessRetainedUntilFinal=true;save();
+    await ack(final,membershipCopy.finalAck).check();
+    report.protectedMembership.signedRetry=await proveSignedMembershipRetry('protected template membership commit',async()=>{
+     await action(final,membershipCopy.apply).click();
+     const alert=dialog.getByRole('alert').first();
+     await Promise.race([
+      dialog.waitFor({state:'hidden',timeout:1200000}),
+      alert.waitFor({timeout:1200000}).then(async()=>{throw new Error('Protected membership apply refused: '+await alert.innerText());}),
+     ]);
+    });
+    save();
+    const previousSession=await peerDirectory();
+    report.protectedMembership.previousSessionStatus=previousSession.status();save();
+    assert([401,403,404].includes(previousSession.status()),'The previous participant session must lose access');
+    await peer.reauthenticate();
+    const refused=await peerDirectory();
+    assert([403,404].includes(refused.status()),`Revoked directory access returned ${refused.status()}`);
+    report.protectedMembership.revokedStatus=refused.status();save();
+    assert((await peerDirectory(libraryScopeId)).ok(),'The participant keeps its unchanged library membership');
+    const refusedTemplate=await peer.templateSources(libraryScopeId,template.id);
+    assert([403,404].includes(refusedTemplate.status()),`Revoked template source access returned ${refusedTemplate.status()}`);
+    report.protectedMembership.revokedTemplateStatus=refusedTemplate.status();save();
+
+    await withRateRetry('verify the published template after cold entry',async()=>{
+     await reopenProject();
+     await readLibrary();
+    });
+    report.protectedMembership.coldTemplateRead=true;save();
+   }finally{await peerContext.close();}
   });
   if(membershipJourney)await check('normal team role change requires explicit full owner review and survives cold readback',async()=>{
    // Phase logpoints and visible refusal surfaces observe this journey without
@@ -704,8 +996,15 @@ try{
    });
    await dialog.screenshot({path:`${output}/membership-final-review.png`,animations:'disabled'});
    assert(await final.getByRole('button',{name:membershipCopy.apply,exact:true}).isDisabled());
-   await final.getByRole('checkbox',{name:membershipCopy.finalAck,exact:true}).check();await final.getByRole('button',{name:membershipCopy.apply,exact:true}).click();
-   await waitForMembership(dialog,'applied',{state:'hidden'});
+   await final.getByRole('checkbox',{name:membershipCopy.finalAck,exact:true}).check();
+   const apply=async()=>{
+    await final.getByRole('button',{name:membershipCopy.apply,exact:true}).click();
+    await waitForMembership(dialog,'applied',{state:'hidden'});
+   };
+   if(membershipRetryJourney){
+    report.membershipCommitRetry=await proveSignedMembershipRetry('signed membership commit',apply);
+    save();
+   }else await apply();
    await withRateRetry('cold membership readback',async()=>{
     await page.reload();const gate=page.locator('.private-vault-dialog');await gate.waitFor();await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
     await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
@@ -726,6 +1025,9 @@ try{
   });
   if(activityJourney)await check('ordinary task activity shows its retained creation after cold entry',async()=>{
    report.activityReadback=await readProjectActivity({page,context,fixture:sharedFixture,output,withRateRetry});save();
+  });
+  if(automationJourney)await check('active rule preserves prior runs, executes once for a new task and stops after disable',async()=>{
+   report.automationReadback=await checkProjectAutomation({page,fixture:sharedFixture,output,withRateRetry});save();
   });
   if(sharedFilesJourney)await check('migrated multi-chunk attachment and photo open through the normal authorized task interface',async()=>{
    await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).click();

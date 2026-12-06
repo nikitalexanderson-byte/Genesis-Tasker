@@ -1,13 +1,24 @@
 package ru.genesis.calendar.auth
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.test.ext.junit.rules.ActivityScenarioRule
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.CompletableDeferred
@@ -40,6 +51,8 @@ import ru.genesis.calendar.data.WorkspaceStructureRepository
 import ru.genesis.calendar.domain.RecurrenceConfig
 import ru.genesis.calendar.security.*
 import ru.genesis.calendar.ui.LocalGenesisLanguage
+import ru.genesis.calendar.ui.PrivateBackupDialog
+import ru.genesis.calendar.ui.PrivateBackupHandoffHost
 import ru.genesis.calendar.ui.RecoveryCredentialActivity
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -56,9 +69,11 @@ import javax.net.ssl.TrustManagerFactory
 /** Real native owner controller, actual feature adapters, Keystore/Room and
  * loopback PHP/SQLite. Only identity delivery and the localhost CA are fixtures.
  * Credential presence is verified by the owned platform runner before this
- * case. This is controller acceptance, not a claim of SAF/Google-provider UI. */
+ * case. Optional archive acceptance uses the system picker and the production
+ * handoff port. Google provider delivery is outside this fixture. */
 class NativePrivateProductHttpsTest {
-    @get:Rule val host=ActivityScenarioRule(PagerTestActivity::class.java)
+    @get:Rule val compose = createAndroidComposeRule<PagerTestActivity>()
+    private val host get() = compose.activityRule
     @Before fun keepTheControllerFixtureVisible(){
         // Keep actual WebView/application visibility during the long source
         // transfer. The trial owner flag alone cannot resume renderer timers.
@@ -125,6 +140,59 @@ class NativePrivateProductHttpsTest {
         val fixture = request("/api/qa/identity")
         check(fixture.getBoolean("synthetic") && fixture.getString("runId") == runId)
     }
+    private suspend fun fixtureColdUnlock(auth:AuthController,owner:String,attempt:Int,secret:String="",kit:JSONObject?=null){
+        val outcome=CompletableDeferred<Exception?>()
+        val credential=NativeMigrationCredential.captureVault(owner,"controller-cold-$attempt",attempt.toLong(),secret,kit,
+            false,false,SystemClock.elapsedRealtime(),auth.privateUiOwnerGuard(owner))
+        try {
+            host.scenario.onActivity{activity->activity.setContent{
+                CompositionLocalProvider(LocalGenesisLanguage provides "en"){
+                    RecoveryCredentialActivity(credential,"GENESIS cold unlock QA","Unlock the retained private account",
+                        operation={_,held,admit->admit();auth.unlockPrivateVault(held.secret.takeIf{it.isNotEmpty()}?.let(E2eeEnvelope::encode),held.kit);admit()},
+                        finished={_,error->outcome.complete(error)})
+                }
+            }}
+            compose.waitForIdle()
+            val ui=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            val pin=By.text(Pattern.compile(Pattern.quote("Use device screen lock"),Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE))
+            val credentialField=By.pkg(Pattern.compile("com\\.android\\.(settings|systemui)"))
+                .clazz(Pattern.compile(".*(EditText|PasswordTextView)"))
+            val credentialChoice=By.res("com.android.systemui:id/button_use_credential")
+            compose.waitUntil(20_000) {
+                ui.hasObject(credentialField) || ui.hasObject(pin) || ui.hasObject(credentialChoice)
+            }
+            if(!ui.hasObject(credentialField)){
+                ui.wait(Until.findObject(pin),10000)?.click()
+                ui.wait(Until.findObject(credentialChoice),5000)?.click()
+            }
+            assertTrue("Observed system PIN field",ui.wait(Until.hasObject(credentialField),20000))
+            ui.dumpWindowHierarchy(File(app.getExternalFilesDir(null),"genesis-owned-unlock-prompt.xml"))
+            val args=InstrumentationRegistry.getArguments()
+            val fingerprint=java.security.MessageDigest.getInstance("SHA-256")
+                .digest(Base64.getDecoder().decode(requireNotNull(args.getString("genesisFixtureCa"))))
+                .joinToString(""){"%02X".format(it)}
+            File(app.getExternalFilesDir(null),"genesis-controller-pin-ready.json")
+                .writeText(JSONObject().put("fixture",fingerprint).put("request",attempt).toString())
+            withTimeout(120000){outcome.await()}?.let{throw it}
+        } finally {
+            credential.close()
+            host.scenario.onActivity{it.setContent{}}
+        }
+    }
+
+    private suspend fun readServerPersonalTask(scope:String,taskId:String):JSONObject=withContext(Dispatchers.IO){
+        val account=NativePrivateProducts.currentAccount(scope)
+        val remote=requireNotNull(account.client.read("workspace","personal-product-live-v1"))
+        try {
+            val tasks=JSONObject(remote.bytes.toString(Charsets.UTF_8)).getJSONObject("tasks").getJSONArray("tasks")
+            (0 until tasks.length()).map(tasks::getJSONObject).single{it.getString("id")==taskId}.getJSONObject("value")
+        } finally { remote.bytes.fill(0) }
+    }
+    private fun queueContinuation()=File(app.noBackupFilesDir,"genesis-synthetic-queue-continuation.json")
+    private fun requireQueueFixture(args:Bundle,phase:String){
+        check(BuildConfig.DEBUG&&AUTH_ORIGIN=="https://localhost:4443"&&app.packageName=="ru.genesis.calendar.qa1103.debug")
+        check(args.getString("genesisFullQaHttps")=="true"&&args.getString("genesisQueueProcessDeath")==phase)
+    }
 
     @Test fun personalAndSharedControllerMigrationRetainsNormalEditsThroughLockAndColdUnlock()=runBlocking {
         val args=InstrumentationRegistry.getArguments()
@@ -139,6 +207,8 @@ class NativePrivateProductHttpsTest {
             val owner = signInFixtureAccount()
             val canary="NATIVE PRIVATE ${UUID.randomUUID()}"
             val verifySharedRecords = args.getString("genesisVerifyRetainedSharedRecords") == "true"
+            val verifyProtectedTemplate = args.getString("genesisVerifyProtectedTemplate") == "true"
+            val verifyAutomation = args.getString("genesisVerifyRetainedAutomation") == "true"
             val fixtureFile = if (verifySharedRecords) ByteArray(1300 * 1024) { (32 + it % 90).toByte() } else null
             val fixtureImage = if (verifySharedRecords) Base64.getDecoder().decode(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6lWQAAAAASUVORK5CYII="
@@ -156,13 +226,31 @@ class NativePrivateProductHttpsTest {
             }
             val sharedTask = request("/api/shared/projects/${project.getString("id")}/tasks", "POST", taskInput,
                 expected = 201).getJSONObject("task")
+            val spaceId=space.getString("id")
+            val projectId=project.getString("id")
+            val automation = if (verifyAutomation) seedSharedAutomationRun(projectId, status.getString("id"), canary) else null
+            val templateTitle="TEMPLATE $canary"
+            val library=if(verifyProtectedTemplate)request("/api/shared/spaces/$spaceId/projects","POST",
+                JSONObject().put("title","LIBRARY $canary").put("layout","board"),expected=201).getJSONObject("project")else null
+            val templateId=library?.let { libraryProject ->
+                val capture=JSONObject().put("calendarMode","profane").put("anchorDate","2026-01-15")
+                    .put("calendarContext",JSONObject().put("version",2).put("timeZone","Europe/Moscow").put("gregorianYearStart","january"))
+                val created=request("/api/shared/spaces/$spaceId/templates","POST",JSONObject()
+                    .put("operationId",UUID.randomUUID().toString()).put("title",templateTitle)
+                    .put("projectId",libraryProject.getString("id")).put("sourceProjectId",projectId)
+                    .put("sourceTaskId",sharedTask.getString("id")).put("capture",capture),expected=201)
+                created.getString("id").also { id ->
+                    val original=request("/api/shared/templates/$id?language=en").getJSONObject("template")
+                    assertEquals(libraryProject.getString("id"),original.getString("projectId"))
+                    assertEquals(templateTitle,original.getString("title"))
+                    assertEquals(sharedTask.getString("title"),original.getJSONObject("manifest").getJSONArray("tasks").getJSONObject(0).getString("title"))
+                }
+            }
             val fixtureMaps = if (verifySharedRecords) seedSharedMaps(space.getString("id"), project.getString("id"), canary)
                 else emptyList()
             val auth=AuthController.get(app);controller=auth;auth.onTrialForeground();auth.checkSession()
             withTimeout(120000){auth.state.first{it.user?.uid==owner&&it.ready&&!it.busy&&!it.requiresSignIn}}
             val accountScope=CloudAccountSnapshot.scopeFor(owner);assertEquals(accountScope,app.workspaceScope)
-            val projectId = project.getString("id")
-            val spaceId = space.getString("id")
             val savedDrafts = if (args.getString("genesisVerifySharedDraftArchive") == "true") {
                 val workflow = WorkflowLifecycle.newEdit(auth.sharedWorkflow(projectId))
                 workflow.getJSONObject("draft").getJSONArray("statuses").getJSONObject(0).put("wipLimit", 7)
@@ -183,33 +271,7 @@ class NativePrivateProductHttpsTest {
             val material=E2eeKeys.createRecoveryKit(owner);recovery=material
             var coldAttempt=0
             suspend fun coldUnlock(){
-                val attempt=++coldAttempt;val outcome=CompletableDeferred<Exception?>()
-                val credential=NativeMigrationCredential.captureVault(owner,"controller-cold-$attempt",attempt.toLong(),E2eeEnvelope.encode(material.secret),material.kit,
-                    false,false,SystemClock.elapsedRealtime(),auth.privateUiOwnerGuard(owner))
-                host.scenario.onActivity{activity->activity.setContent{
-                    CompositionLocalProvider(LocalGenesisLanguage provides "en"){
-                        RecoveryCredentialActivity(credential,"GENESIS cold unlock QA","Unlock the retained private account",
-                            operation={_,held,admit->admit();auth.unlockPrivateVault(E2eeEnvelope.encode(held.secret),held.kit);admit()},
-                            finished={_,error->outcome.complete(error)})
-                    }
-                }}
-                val ui=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-                val pin=By.text(Pattern.compile(Pattern.quote("Use device screen lock"),Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE))
-                val credentialField = By.pkg(Pattern.compile("com\\.android\\.(settings|systemui)"))
-                    .clazz(Pattern.compile(".*(EditText|PasswordTextView)"))
-                // Without an enrolled biometric Android opens the credential field directly.
-                if (ui.wait(Until.findObject(credentialField), 1500) == null) {
-                    ui.wait(Until.findObject(pin), 10000)?.click()
-                    ui.wait(Until.findObject(By.res("com.android.systemui:id/button_use_credential")),5000)?.click()
-                }
-                assertTrue("Observed system PIN field",ui.wait(Until.hasObject(credentialField),20000))
-                ui.dumpWindowHierarchy(File(app.getExternalFilesDir(null),"genesis-owned-unlock-prompt.xml"))
-                val fingerprint = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(Base64.getDecoder().decode(requireNotNull(args.getString("genesisFixtureCa"))))
-                    .joinToString("") { "%02X".format(it) }
-                File(app.getExternalFilesDir(null),"genesis-controller-pin-ready.json").writeText(JSONObject().put("fixture",fingerprint).put("request",attempt).toString())
-                try{withTimeout(120000){outcome.await()}?.let{throw it}}
-                finally{credential.close();host.scenario.onActivity{it.setContent{}}}
+                fixtureColdUnlock(auth,owner,++coldAttempt,E2eeEnvelope.encode(material.secret),material.kit)
             }
             NativeMigrationUiState.show(owner,"en",false)
             val intent=requireNotNull(NativeMigrationUiState.state.value)
@@ -278,6 +340,31 @@ class NativePrivateProductHttpsTest {
             }
             assertFalse("The migrated account still requires a cold credential unlock",NativePrivateProducts.isOpen(accountScope))
             assertFalse("The locked private identity must not expose ready content",auth.state.value.ready)
+            val sharedScopes=buildList {
+                add("project" to project)
+                if(library!=null)add("project" to library)
+                add("space" to space)
+            }
+            suspend fun transferSharedScopes() {
+                for((kind,resource)in sharedScopes){
+                    // Refresh only synthetic provider confirmation. The server verifies the
+                    // signed bootstrap, current owner and source snapshot on both paths.
+                    assertTrue(request("/api/qa/identity-confirmation","POST",JSONObject().put("confirmed",true)).getBoolean("synthetic"))
+                    val resourceId=resource.getString("id")
+                    val target=E2eeProductMigration.Target(owner,"$kind:$resourceId",kind,resourceId)
+                    NativeMigrationUiState.show(owner,"en",true,target)
+                    val transfer=requireNotNull(NativeMigrationUiState.state.value)
+                    val sharedOwnerGuard=auth.privateUiOwnerGuard(owner)
+                    val bound={check(NativeMigrationUiState.state.value?.id==transfer.id){"E2EE_SOURCE_CAPTURE_CHANGED"};sharedOwnerGuard()}
+                    val shared=auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound)
+                    val sharedTimeout = if (verifySharedRecords || verifyProtectedTemplate || verifyAutomation) 45 * 60_000L else 20 * 60_000L
+                    try{withTimeout(sharedTimeout){shared.run(material.secret,material.kit,::progress)}}
+                    catch(error:AuthFailure){throw AssertionError("Shared controller HTTP refusal: kind=${error.kind}, status=${error.httpStatus}, retryAfterSeconds=${error.retryAfterSeconds}",error)}
+                    finally{auth.closePrivateMigration(shared)}
+                    auth.finishSharedPrivateMigration(target)
+                    NativeMigrationUiState.close(transfer.id)
+                }
+            }
             if (seedRecovery) {
                 // The fixture runner has just verified the owned emulator's
                 // screen credential. The existing UI entry is exercised by the
@@ -285,13 +372,25 @@ class NativePrivateProductHttpsTest {
                 auth.unlockPrivateVaultMaterial(material.secret, material.kit, false, false, auth.privateUiOwnerGuard(owner))
                 val task = verifyPrivateTaskEdits(accountScope)
                 verifyPrivateTaskSync(auth, accountScope, task)
+                val reference = JSONObject().put("kit", material.kit)
+                    .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
+                    .put("taskId", task.id).put("title", task.title)
+                    .put("description", requireNotNull(app.repository.get(task.id)).description)
+                if (args.getString("genesisRecoverSharedTask") == "true") {
+                    transferSharedScopes()
+                    val sharedTaskId = sharedTask.getString("id")
+                    val sharedTasks = auth.sharedProject(projectId).getJSONArray("tasks")
+                    val verifiedTask = (0 until sharedTasks.length()).map(sharedTasks::getJSONObject)
+                        .single { it.getString("id") == sharedTaskId }
+                    assertEquals(sharedTask.getString("title"), verifiedTask.getString("title"))
+                    reference.put("projectId", projectId).put("sharedTaskId", sharedTaskId)
+                        .put("sharedTaskTitle", verifiedTask.getString("title"))
+                }
                 File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
-                File(app.filesDir, "qa-recovery-kit.json").writeText(
-                    JSONObject().put("kit", material.kit)
-                        .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
-                        .put("taskId", task.id).put("title", task.title)
-                        .put("description", requireNotNull(app.repository.get(task.id)).description).toString()
-                )
+                File(app.filesDir, "qa-recovery-kit.json").writeText(reference.toString())
+                if (args.getString("genesisArchiveRestore") == "true") {
+                    withContext(Dispatchers.IO) { exportPendingPersonalTask(accountScope, owner, task.id) }
+                }
                 return@runBlocking
             }
             coldUnlock()
@@ -316,38 +415,44 @@ class NativePrivateProductHttpsTest {
             assertFalse(uiPreferences.values.first().use24)
             assertEquals("Private UI writes retain the exact legacy DataStore source",retainedUiOriginal,uiPreferences.backupRaw().toString())
             repository.saveProject(localProject.copy(title="EDITED $canary"));NativePrivateProducts.flush(accountScope)
+            val remoteBefore=readServerPersonalTask(accountScope,privateTask.id)
+            val queued=app.repository.save(requireNotNull(app.repository.get(privateTask.id)).copy(description="Queued before cold unlock"))
+            assertNotEquals(queued.description,remoteBefore.getString("description"))
+            assertTrue("The normal task writer must leave an unsent local change",NativePrivateProducts.hasPendingPersonalChanges(accountScope))
+            if(args.getString("genesisQueueProcessDeath")=="seed"){
+                requireQueueFixture(args,"seed")
+                val marker=queueContinuation()
+                check(!marker.exists())
+                marker.writeText(JSONObject().put("pid",android.os.Process.myPid()).put("owner",owner)
+                    .put("deviceId",NativePrivateProducts.currentAccount(accountScope).device.deviceId)
+                    .put("taskId",queued.id).put("description",queued.description).put("revision",queued.revision)
+                    .put("remoteBefore",remoteBefore.getString("description")).toString())
+                return@runBlocking
+            }
             auth.onTrialBackground();assertFalse(NativePrivateProducts.isOpen(accountScope));auth.onTrialForeground()
             coldUnlock()
             assertEquals(privateTask.title, app.repository.get(privateTask.id)?.title)
+            val restored=requireNotNull(app.repository.get(queued.id))
+            assertEquals(queued.description,restored.description)
+            assertEquals(queued.revision,restored.revision)
+            NativePrivateProducts.flush(accountScope)
+            assertFalse(NativePrivateProducts.hasPendingPersonalChanges(accountScope))
+            val remoteAfter=readServerPersonalTask(accountScope,queued.id)
+            assertEquals(queued.id,remoteAfter.getString("id"))
+            assertEquals(queued.description,remoteAfter.getString("description"))
             assertEquals("fahrenheit",uiPreferences.values.first().weatherTemperatureUnit)
             assertFalse("The acknowledged public preference survives a real cold PIN entry",uiPreferences.values.first().use24)
             assertTrue(uiPreferences.pending.first().isEmpty())
             assertEquals(retainedUiOriginal,uiPreferences.backupRaw().toString())
             withTimeout(120000){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
             if (args.getString("genesisPersonalTasksOnly") == "true") return@runBlocking
-            for((kind,resource)in listOf("project" to project,"space" to space)){
-                // Only provider delivery is synthetic. Refresh its confirmation
-                // before each new scope; the real five-minute server guard,
-                // signed bootstrap, keys, source adapters and storage remain live.
-                assertTrue(request("/api/qa/identity-confirmation","POST",JSONObject().put("confirmed",true)).getBoolean("synthetic"))
-                val resourceId=resource.getString("id");val target=E2eeProductMigration.Target(owner,"$kind:$resourceId",kind,resourceId)
-                NativeMigrationUiState.show(owner,"en",true,target);val transfer=requireNotNull(NativeMigrationUiState.state.value)
-                val sharedOwnerGuard=auth.privateUiOwnerGuard(owner)
-                val bound={check(NativeMigrationUiState.state.value?.id==transfer.id){"E2EE_SOURCE_CAPTURE_CHANGED"};sharedOwnerGuard()}
-                val shared=auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound)
-                // The retained fixture also migrates and verifies each chunk of a 1.3 MiB attachment.
-                val sharedTimeout = if (verifySharedRecords) 45 * 60_000L else 20 * 60_000L
-                try{withTimeout(sharedTimeout){shared.run(material.secret,material.kit,::progress)}}
-                catch(error:AuthFailure){throw AssertionError("Shared controller HTTP refusal: kind=${error.kind}, status=${error.httpStatus}, retryAfterSeconds=${error.retryAfterSeconds}",error)}
-                finally{auth.closePrivateMigration(shared)}
-                auth.finishSharedPrivateMigration(target);NativeMigrationUiState.close(transfer.id)
-            }
+            transferSharedScopes()
             val statusResponse=auth.privateMigrationStatus().getJSONArray("scopes")
-            assertEquals(3,(0 until statusResponse.length()).count{statusResponse.getJSONObject(it).getString("state")=="active"})
+            assertEquals(1+sharedScopes.size,(0 until statusResponse.length()).count{statusResponse.getJSONObject(it).getString("state")=="active"})
             assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/shared/projects/${project.getString("id")}",expected=409).getString("error"))
             val opened=withContext(Dispatchers.IO){auth.sharedProject(project.getString("id"))}.getJSONArray("tasks")
             assertTrue((0 until opened.length()).any{opened.getJSONObject(it).getString("id")==sharedTask.getString("id")&&opened.getJSONObject(it).getString("title")==sharedTask.getString("title")})
-            if (savedDrafts.isNotEmpty() || verifySharedRecords) {
+            if (savedDrafts.isNotEmpty() || verifySharedRecords || verifyProtectedTemplate || automation != null) {
                 auth.onTrialBackground()
                 assertFalse(NativePrivateProducts.isOpen(accountScope))
                 auth.onTrialForeground()
@@ -357,11 +462,26 @@ class NativePrivateProductHttpsTest {
                     assertTrue((0 until spaces.length()).any { spaces.getJSONObject(it).getString("id") == spaceId })
                     val snapshot = auth.sharedProject(projectId)
                     assertEquals(projectId, snapshot.getJSONObject("project").getString("id"))
+                    if(templateId!=null&&library!=null){
+                        assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/shared/templates/$templateId?language=en",expected=409).getString("error"))
+                        val template=auth.sharedTemplate(spaceId,templateId,"en",false)
+                        assertEquals(templateTitle,template.getString("title"))
+                        assertEquals(sharedTask.getString("title"),template.getJSONObject("manifest").getJSONArray("tasks").getJSONObject(0).getString("title"))
+                        val libraryId=library.getString("id")
+                        val events=NativePrivateProducts.sharedRequest(accountScope,"GET","/shared/projects/$libraryId/activity",null).getJSONArray("events")
+                        val created=(0 until events.length()).map(events::getJSONObject).single{event->
+                            event.getString("action")=="template.created"&&event.getString("objectId")==templateId
+                        }
+                        assertEquals(templateTitle,created.getJSONObject("details").getString("objectTitle"))
+                    }
                     if (savedDrafts.isNotEmpty()) {
                         val archive = E2eeContentArchive(NativePrivateProducts.account(accountScope, owner)).capture()
                         val recoveryKey = GenesisBackupContainer.newRecoveryKey()
                         val reopened = GenesisBackupContainer.open(GenesisBackupContainer.seal(archive, recoveryKey), recoveryKey)
-                        assertRetainedDrafts(reopened, owner, mapOf("project" to projectId, "space" to spaceId), savedDrafts)
+                        assertRetainedDrafts(
+                            reopened, owner, mapOf("project" to projectId, "space" to spaceId), savedDrafts,
+                            library?.getString("id"),
+                        )
                     }
                     if (fixtureFile != null && fixtureImage != null) {
                         val tasks = snapshot.getJSONArray("tasks")
@@ -376,6 +496,9 @@ class NativePrivateProductHttpsTest {
                         val created = auth.createSharedTask(projectId, JSONObject().put("title", "NEW $canary").put("statusId", ""))
                         assertEquals("chaos-open:$projectId", created.getJSONObject("task").getString("statusId"))
                     }
+                    if (automation != null) {
+                        verifySharedAutomationRun(auth, accountScope, projectId, automation, canary)
+                    }
                 }
             }
         } finally {
@@ -384,7 +507,199 @@ class NativePrivateProductHttpsTest {
         }
     }
 
-    @Test fun cleanClientRecoversPrivateTaskWithSeparateSecret() = runBlocking {
+    // Only the two local test packages use these phases. Transfers contain
+    // synthetic fixtures and public protocol packets and never reach production.
+    private suspend fun withSharedDeviceFixture(
+        fresh: Boolean,
+        renewSession: Boolean = false,
+        operation: suspend (AuthController, String, JSONObject) -> Unit,
+    ) {
+        val args = InstrumentationRegistry.getArguments()
+        val previous = installFixtureTrust(args)
+        var controller: AuthController? = null
+        var secret: ByteArray? = null
+        try {
+            assertRecoveryFixture(args)
+            val reference = JSONObject(File(app.filesDir, "qa-recovery-kit.json").readText())
+            val owner = if (fresh || renewSession) signInFixtureAccount() else reference.getJSONObject("kit").getString("ownerId")
+            val scope = CloudAccountSnapshot.scopeFor(owner)
+            val auth = AuthController.get(app)
+            controller = auth
+            val vault = E2eeDeviceVault(app, owner)
+            if (fresh) assertFalse(vault.exists()) else assertTrue(vault.exists())
+            auth.onTrialForeground()
+            auth.checkSession()
+            withTimeout(120_000) {
+                auth.state.first { it.user?.uid == owner && it.user?.privateVault == true && !it.busy }
+            }
+            if (fresh) secret = E2eeEnvelope.decode(File(app.filesDir, "qa-recovery-secret").readText(), 32)
+            auth.unlockPrivateVaultMaterial(secret, if (fresh) reference.getJSONObject("kit") else null,
+                false, false, auth.privateUiOwnerGuard(owner))
+            assertTrue(auth.state.value.ready)
+            assertTrue(NativePrivateProducts.isOpen(scope))
+            operation(auth, scope, reference)
+        } finally {
+            controller?.onTrialBackground()
+            secret?.fill(0)
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    @Test fun requestSharedAccessOnRecoveredClient() = runBlocking {
+        withSharedDeviceFixture(fresh = true) { controller, scope, reference ->
+            val account = NativePrivateProducts.currentAccount(scope)
+            val task = requireNotNull(app.repository.get(reference.getString("taskId")))
+            assertEquals(reference.getString("title"), task.title)
+            assertNotEquals(reference.getString("originalDevice"), account.device.deviceId)
+            val project = reference.getString("projectId")
+            val refusal = runCatching { controller.sharedProject(project) }.exceptionOrNull()
+            assertEquals("E2EE_REVOKED_DEVICE", refusal?.message)
+            val view = controller.createPrivateDeviceAccess("project:$project")
+            File(app.filesDir, "qa-device-request.json").writeText(view.toString())
+        }
+    }
+
+    @Test fun approveSharedAccessOnTrustedClient() = runBlocking {
+        withSharedDeviceFixture(fresh = false) { controller, scope, reference ->
+            val account = NativePrivateProducts.currentAccount(scope)
+            assertEquals(reference.getString("originalDevice"), account.device.deviceId)
+            val candidate = JSONObject(File(app.filesDir, "qa-device-request.json").readText())
+            val payload = candidate.getJSONObject("state").getJSONObject("request").toString()
+            val fingerprint = candidate.getString("fingerprint")
+            val wrong = (if (fingerprint.startsWith("A")) "B" else "A") + fingerprint.drop(1)
+            val rejected = runCatching { controller.approvePrivateDeviceAccess(payload, wrong) }.exceptionOrNull()
+            assertEquals("E2EE_DEVICE_FINGERPRINT_REQUIRED", rejected?.message)
+            val approval = controller.approvePrivateDeviceAccess(payload, fingerprint)
+            assertEquals(fingerprint, approval.getString("fingerprint"))
+            File(app.filesDir, "qa-device-approval.json").writeText(
+                approval.getJSONObject("state").getJSONObject("approval").toString())
+        }
+    }
+
+    @Test fun readSharedAccessOnRecoveredClient() = runBlocking {
+        withSharedDeviceFixture(fresh = false) { controller, scope, reference ->
+            val id = JSONObject(File(app.filesDir, "qa-device-request.json").readText())
+                .getJSONObject("state").getString("id")
+            assertNotEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val input = File(app.filesDir, "qa-device-approval.json").readText()
+            assertTrue(controller.submitPrivateDeviceAccess(id, input).getJSONObject("state").getBoolean("complete"))
+            val tasks = controller.sharedProject(reference.getString("projectId")).getJSONArray("tasks")
+            val shared = (0 until tasks.length()).map(tasks::getJSONObject)
+                .single { it.getString("id") == reference.getString("sharedTaskId") }
+            assertEquals(reference.getString("sharedTaskTitle"), shared.getString("title"))
+        }
+    }
+
+    @Test fun revokeSharedScopeDeviceWithSignedRotation() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { _, scope, reference ->
+            val account = NativePrivateProducts.currentAccount(scope)
+            val device = account.device
+            assertEquals(reference.getString("originalDevice"), device.deviceId)
+            val projectScope = "project:${reference.getString("projectId")}"
+            val opened = withContext(Dispatchers.IO) { E2eeSharedTrust(account).open(projectScope) }
+            val frame = opened.directory
+            val candidate = JSONObject(File(app.filesDir, "qa-device-request.json").readText())
+                .getJSONObject("state").getJSONObject("request").getJSONObject("challenge").getString("deviceId")
+            assertTrue(frame.devices[candidate]?.revoked == false)
+            val remaining = frame.devices.values.filter { !it.revoked && it.deviceId != candidate }
+            assertEquals(listOf(device.deviceId), remaining.map { it.deviceId })
+            fun packet(action: String, payload: JSONObject) = E2eeCommands.sign(
+                JSONObject().put("protocol", 1).put("ownerId", frame.ownerId).put("scopeId", projectScope)
+                    .put("deviceId", device.deviceId).put("action", action)
+                    .put("expectedRevision", frame.checkpoint.revision).put("checkpointHash", frame.checkpoint.hash)
+                    .put("securityEpoch", frame.securityEpoch).put("operationId", UUID.randomUUID().toString())
+                    .put("payload", payload), device.keys().signing.private)
+            val manifest = request("/api/e2ee/v1/read", "POST",
+                packet("active-heads", JSONObject().put("offset", 0).put("manifestHash", JSONObject.NULL)))
+            assertEquals(frame.checkpoint.hash, manifest.getString("checkpointHash"))
+            assertEquals(frame.checkpoint.revision, manifest.getLong("directoryRevision"))
+            val epoch = frame.cryptoEpoch + 1
+            val keyId = UUID.randomUUID().toString()
+            val root = E2eeKeys.freshSecret()
+            val rotation = try {
+                fun capsule(recipient: String, receivingKey: String) = E2eeKeys.sealRoot(
+                    root, receivingKey, E2eeKeys.RootRecipient(frame.ownerId, projectScope, epoch, keyId, recipient))
+                val capsules = JSONArray().put(JSONObject().put("deviceId", device.deviceId)
+                    .put("capsule", capsule(device.deviceId, remaining.single().receivingKey)))
+                packet("rotate", JSONObject().put("revokedDeviceIds", JSONArray().put(candidate))
+                    .put("cryptoEpoch", epoch).put("securityEpoch", frame.securityEpoch + 1).put("keyId", keyId)
+                    .put("capsules", capsules)
+                    .put("recoveryCapsule", capsule("recovery", frame.recoveryKit.getJSONObject("authority").getString("receivingKey")))
+                    .put("retiredManifestHash", manifest.getString("manifestHash"))
+                    .put("retiredObjectCount", manifest.getLong("objectCount")))
+            } finally {
+                root.fill(0)
+            }
+            val receipt = request("/api/e2ee/v1/command", "POST", rotation)
+            assertEquals(epoch, receipt.getLong("cryptoEpoch"))
+            assertEquals(frame.securityEpoch + 1, receipt.getLong("securityEpoch"))
+            assertTrue(receipt.getBoolean("signInRequired"))
+        }
+    }
+
+    @Test fun trustedDeviceReadsAfterRotation() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
+            val project = reference.getString("projectId")
+            val opened = withContext(Dispatchers.IO) { E2eeSharedTrust(NativePrivateProducts.currentAccount(scope)).open("project:$project") }
+            assertTrue(opened.directory.cryptoEpoch > 1)
+            val tasks = controller.sharedProject(project).getJSONArray("tasks")
+            val shared = (0 until tasks.length()).map(tasks::getJSONObject)
+                .single { it.getString("id") == reference.getString("sharedTaskId") }
+            assertEquals(reference.getString("sharedTaskTitle"), shared.getString("title"))
+        }
+    }
+
+    @Test fun revokedDeviceCannotReadAfterSignIn() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
+            assertNotEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val project = reference.getString("projectId")
+            val refusal = runCatching { controller.sharedProject(project) }.exceptionOrNull()
+            assertEquals("E2EE_REVOKED_DEVICE", refusal?.message)
+            val task = requireNotNull(app.repository.get(reference.getString("taskId")))
+            assertEquals(reference.getString("title"), task.title)
+        }
+    }
+
+    @Test fun queuedTaskResumesInAnotherAndroidProcess() = runBlocking {
+        val args=InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("genesisQueueProcessDeath")=="resume")
+        requireQueueFixture(args,"resume")
+        val previous=installFixtureTrust(args)
+        val marker=queueContinuation()
+        var auth:AuthController?=null
+        try {
+            val snapshot=JSONObject(marker.readText())
+            assertNotEquals("A new Android process must open the original queue",snapshot.getInt("pid"),android.os.Process.myPid())
+            val owner=signInFixtureAccount()
+            assertEquals(snapshot.getString("owner"),owner)
+            val scope=CloudAccountSnapshot.scopeFor(owner)
+            val controller=AuthController.get(app)
+            auth=controller
+            controller.onTrialForeground()
+            controller.checkSession()
+            withTimeout(120000){controller.state.first{it.user?.uid==owner&&it.user?.privateVault==true&&!it.busy&&!it.requiresSignIn}}
+            assertEquals(scope,app.workspaceScope)
+            assertFalse(NativePrivateProducts.isOpen(scope))
+            fixtureColdUnlock(controller,owner,2)
+            assertEquals(snapshot.getString("deviceId"),NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val taskId=snapshot.getString("taskId")
+            val task=requireNotNull(app.repository.get(taskId))
+            assertEquals(snapshot.getString("description"),task.description)
+            assertEquals(snapshot.getLong("revision"),task.revision.toLong())
+            assertEquals(snapshot.getString("remoteBefore"),readServerPersonalTask(scope,taskId).getString("description"))
+            NativePrivateProducts.flush(scope)
+            assertFalse(NativePrivateProducts.hasPendingPersonalChanges(scope))
+            val remote=readServerPersonalTask(scope,taskId)
+            assertEquals(taskId,remote.getString("id"))
+            assertEquals(task.description,remote.getString("description"))
+        } finally {
+            auth?.onTrialBackground()
+            if(marker.isFile)check(marker.delete())
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    @Test fun cleanClientRecoversPrivateTaskWithSeparateSecret(): Unit = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         val previous = installFixtureTrust(args)
         var auth: AuthController? = null
@@ -440,16 +755,234 @@ class NativePrivateProductHttpsTest {
                 assertTrue(task.done)
             }
             assertTask()
+            val restored = if (args.getString("genesisArchiveRestore") == "true") {
+                restorePendingPersonalTask(controller, scope, owner).also { assertTask() }
+            } else null
             controller.onTrialBackground()
             assertFalse(NativePrivateProducts.isOpen(scope))
             controller.onTrialForeground()
             controller.unlockPrivateVaultMaterial(null, null, false, false, controller.privateUiOwnerGuard(owner))
             assertTask()
+            restored?.let { (id, title) -> assertEquals(title, app.repository.get(id)?.title) }
         } finally {
             auth?.onTrialBackground()
             secret?.fill(0)
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
+    }
+
+    private fun exportPendingPersonalTask(scope: String, owner: String, originalId: String) {
+        val account = NativePrivateProducts.account(scope, owner)
+        val product = E2eePersonalProduct(account)
+        val snapshot = product.load()
+        val tasks = snapshot.getJSONArray("tasks")
+        val original = (0 until tasks.length()).map(tasks::getJSONObject).single { it.getString("id") == originalId }
+        val archivedId = UUID.randomUUID().toString()
+        val archivedTitle = "Synthetic task restored from archive"
+        tasks.put(JSONObject(original.toString()).put("id", archivedId).put("title", archivedTitle))
+        product.stageSnapshot(snapshot)
+        assertTrue(product.hasPendingChanges())
+
+        val payload = E2eeContentArchive(account).capture()
+        val sections = payload.getJSONArray("sections")
+        val workspace = (0 until sections.length()).map(sections::getJSONObject)
+            .single { it.getString("id") == "workspace" }.getJSONObject("data").getJSONArray("entries")
+        val pending = (0 until workspace.length()).map(workspace::getJSONObject)
+            .single { it.getString("objectId") == "personal-product-live-v1" }
+        assertTrue(pending.getBoolean("pending"))
+        val key = GenesisBackupContainer.newRecoveryKey()
+        File(app.filesDir, "qa-content-archive").writeText(GenesisBackupContainer.seal(payload, key))
+        File(app.filesDir, "qa-content-archive-reference").writeText(
+            JSONObject().put("key", key).put("id", archivedId).put("title", archivedTitle).toString()
+        )
+    }
+
+    private suspend fun restorePendingPersonalTask(auth: AuthController, scope: String, owner: String): Pair<String, String> {
+        val referenceFile = File(app.filesDir, "qa-content-archive-reference")
+        val reference = JSONObject(referenceFile.readText())
+        assertTrue(referenceFile.delete())
+        val id = reference.getString("id")
+        val title = reference.getString("title")
+        assertNull("Only the archive should contain the unsent task", app.repository.get(id))
+
+        val account = NativePrivateProducts.account(scope, owner)
+        val retained = retainArchiveFromPicker(auth, account, reference.getString("key"))
+
+        val sections = retained.getJSONArray("sections")
+        val sectionIndex = (0 until sections.length()).single { sections.getJSONObject(it).getString("id") == "workspace" }
+        val entries = sections.getJSONObject(sectionIndex).getJSONObject("data").getJSONArray("entries")
+        val entryIndex = (0 until entries.length()).single { entries.getJSONObject(it).getString("objectId") == "personal-product-live-v1" }
+        val restore = E2eeNativePersonalContentRestore(app, account, auth.privateUiOwnerGuard(owner))
+        suspend fun execute(action: String, input: JSONObject): JSONObject =
+            withTimeout(120_000) { restore.execute(action, input).getJSONObject("state") }
+
+        val state = execute("create", JSONObject().put("payload", retained).put("sectionIndex", sectionIndex)
+            .put("entryIndex", entryIndex).put("versionId", "current"))
+        val intent = JSONObject().put("id", state.getString("intentId"))
+        val proposal = execute("preview", intent).getJSONObject("proposal")
+        assertEquals(1, proposal.getInt("added"))
+        assertTrue(proposal.getInt("skipped") >= 1)
+        val unconfirmed = runCatching { execute("apply", intent) }.exceptionOrNull()
+        assertTrue(unconfirmed?.message.orEmpty().contains("E2EE_RESTORE_REVIEW_REQUIRED"))
+        assertNull(app.repository.get(id))
+
+        execute("confirm", JSONObject(intent.toString()).put("fingerprint", proposal.getString("fingerprint")))
+        val visibleRevision = NativePrivateProducts.revision.value
+        assertTrue(execute("apply", intent).getBoolean("complete"))
+        assertTrue(execute("apply", intent).getBoolean("complete"))
+        assertTrue("The normal task list must refresh after restore", NativePrivateProducts.revision.value > visibleRevision)
+        val task = requireNotNull(app.repository.get(id))
+        assertEquals(title, task.title)
+        assertFalse(JSONObject(task.sourceFieldsJson).getBoolean("syncToGoogle"))
+        return id to title
+    }
+
+    private suspend fun retainArchiveFromPicker(auth: AuthController, account: E2eeProductAccount, key: String): JSONObject {
+        check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val documents = By.pkg(Pattern.compile("com\\.(google\\.)?android\\.documentsui"))
+        fun clickObserved(selector: BySelector) {
+            repeat(4) {
+                val control = device.wait(Until.findObject(selector), 3_000) ?: return@repeat
+                try {
+                    val target = generateSequence(control) { it.parent }.firstOrNull { it.isClickable && it.isEnabled }
+                        ?: control.takeIf { it.isEnabled }
+                        ?: return@repeat
+                    target.click()
+                    device.waitForIdle()
+                    return
+                } catch (_: StaleObjectException) {
+                    device.waitForIdle()
+                }
+            }
+            error("Expected a visible archive picker control")
+        }
+
+        val resolver = app.contentResolver
+        val filename = "Genesis-QA-${UUID.randomUUID()}.genesisbackup"
+        val metadata = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        }
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, metadata))
+        try {
+            val archiveFile = File(app.filesDir, "qa-content-archive")
+            requireNotNull(resolver.openOutputStream(uri, "w")).use { output ->
+                archiveFile.inputStream().use { it.copyTo(output) }
+            }
+            assertTrue(archiveFile.delete())
+            host.scenario.onActivity { activity ->
+                activity.setContent {
+                    CompositionLocalProvider(LocalGenesisLanguage provides "en") {
+                        MaterialTheme {
+                            PrivateBackupHandoffHost(account.ownerId)
+                            PrivateBackupDialog(account.ownerId, "Archive acceptance") {}
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("Keep imported content as history")
+                .performScrollTo().assertIsEnabled().performClick()
+            compose.waitUntil(20_000) {
+                PrivateBackupHandoff.state.value?.phase in setOf("picking", "failed")
+            }
+            assertEquals("The archive handoff must launch the document picker", "picking", PrivateBackupHandoff.state.value?.phase)
+            val pickerOpened = device.wait(Until.hasObject(documents), 30_000)
+            assertTrue(
+                "The system picker must open after the archive action. Foreground: ${device.currentPackageName}, " +
+                    "handoff: ${PrivateBackupHandoff.state.value?.phase ?: "none"}",
+                pickerOpened
+            )
+            if (!device.wait(Until.hasObject(By.text(filename)), 5_000)) {
+                val roots = By.desc("Show roots")
+                if (device.wait(Until.hasObject(roots), 3_000)) clickObserved(roots)
+                clickObserved(By.text("Downloads"))
+            }
+            clickObserved(By.text(filename))
+            assertTrue("The system picker must return the selected archive", device.wait(Until.gone(documents), 15_000))
+            compose.waitUntil(20_000) {
+                PrivateBackupHandoff.state.value?.phase in setOf("ready", "failed")
+            }
+            val job = requireNotNull(PrivateBackupHandoff.state.value)
+            assertEquals("ready", job.phase)
+
+            val guard = auth.privateUiOwnerGuard(account.ownerId)
+            return withContext(Dispatchers.IO) {
+                NativeBackupFileAccess(job) {
+                    guard()
+                    PrivateBackupHandoff.requireImport(job, account)
+                }.use { access ->
+                    val retained = access.read(app, GenesisBackupContainer.MAX_FILE) { bytes, size ->
+                        val sealed = String(bytes, 0, size, Charsets.UTF_8)
+                        val wrongKey = GenesisBackupContainer.newRecoveryKey()
+                        assertTrue(runCatching { GenesisBackupContainer.open(sealed, wrongKey) }.isFailure)
+                        val recovered = GenesisBackupContainer.open(sealed, key)
+                        E2eeContentArchive(account).retain(E2eeContentArchive.contentOnlyInput(recovered))
+                    }
+                    access.current()
+                    PrivateBackupHandoff.imported(app, job, account)
+                    assertEquals("complete", PrivateBackupHandoff.state.value?.phase)
+                    retained
+                }
+            }
+        } finally {
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    private fun seedSharedAutomationRun(projectId: String, statusId: String, canary: String): Triple<String, String, String> {
+        val path = "/api/shared/projects/$projectId/automations"
+        val calendar = JSONObject().put("version", 2).put("timeZone", "UTC").put("gregorianYearStart", "march")
+        val definition = JSONObject().put("schemaVersion", 1).put("trigger", JSONObject().put("type", "created"))
+            .put("conditions", JSONArray()).put("actions", JSONArray().put(JSONObject().put("type", "priority").put("value", 2)))
+            .put("calendarMode", "profane").put("calendarContext", calendar)
+        val rule = request(path, "POST", JSONObject().put("title", "RULE $canary").put("enabled", true)
+            .put("operationId", UUID.randomUUID().toString()).put("definition", definition), expected = 201).getJSONObject("rule")
+        val task = request("/api/shared/projects/$projectId/tasks", "POST", JSONObject().put("title", "HISTORIC RUN TASK $canary")
+            .put("statusId", statusId).put("requestId", UUID.randomUUID().toString()), expected = 201).getJSONObject("task")
+        val ruleId = rule.getString("id")
+        val runs = request("$path/$ruleId/runs").getJSONArray("runs")
+        assertEquals(1, runs.length())
+        val run = runs.getJSONObject(0)
+        assertEquals(task.getString("id"), run.getString("taskId"))
+        assertEquals("pending", run.getString("state"))
+        assertTrue(rule.getBoolean("enabled"))
+        return Triple(ruleId, run.getString("id"), task.getString("id"))
+    }
+
+    private suspend fun verifySharedAutomationRun(
+        auth: AuthController,
+        accountScope: String,
+        projectId: String,
+        automation: Triple<String, String, String>,
+        canary: String,
+    ) {
+        val (ruleId, runId, historicalTaskId) = automation
+        suspend fun priority(taskId: String): Int =
+            NativePrivateProducts.sharedRequest(accountScope, "GET", "/shared/projects/$projectId/tasks/$taskId", null)
+                .getJSONObject("task").getInt("priority")
+
+        auth.flushSharedOfflineTasks()
+        val prior = auth.sharedAutomationRuns(projectId, ruleId, null).getJSONArray("runs")
+        assertEquals(1, prior.length())
+        val archived = prior.getJSONObject(0)
+        assertEquals(runId, archived.getString("id"))
+        assertEquals("pending", archived.getString("state"))
+        assertTrue(archived.getBoolean("historyOnly"))
+        assertEquals(0, priority(historicalTaskId))
+
+        val task = auth.createSharedTask(projectId, JSONObject().put("title", "NEW $canary").put("statusId", "")).getJSONObject("task")
+        val taskId = task.getString("id")
+        delay(31_000)
+        auth.flushSharedOfflineTasks()
+        assertEquals(2, priority(taskId))
+        val updated = auth.sharedAutomationRuns(projectId, ruleId, null).getJSONArray("runs")
+        assertEquals(2, updated.length())
+        val runs = (0 until updated.length()).map(updated::getJSONObject)
+        assertEquals("succeeded", runs.single { it.getString("taskId") == taskId }.getString("state"))
+        assertEquals("pending", runs.single { it.getString("id") == runId }.getString("state"))
+        assertEquals(0, priority(historicalTaskId))
     }
 
     private fun seedSharedMaps(spaceId: String, projectId: String, canary: String): List<Pair<MindmapDocument, MindmapDocument>> =
@@ -559,6 +1092,7 @@ class NativePrivateProductHttpsTest {
         owner: String,
         resources: Map<String, String>,
         savedDrafts: Map<String, JSONObject>,
+        templateLibraryId: String?,
     ) {
         fun rows(array: JSONArray) = (0 until array.length()).map(array::getJSONObject)
         val section = rows(archive.getJSONArray("sections")).single { it.getString("id") == "shared-drafts" }
@@ -578,13 +1112,20 @@ class NativePrivateProductHttpsTest {
                 val kind = path.substringBefore('.')
                 assertEquals(owner, scope.getString("ownerId"))
                 assertEquals(kind, scope.getString("kind"))
-                assertEquals(resources.getValue(kind), scope.getString("resourceId"))
+                val resourceId = scope.getString("resourceId")
+                assertTrue(
+                    "Each archived draft must belong to a migrated scope",
+                    resourceId == resources.getValue(kind) || kind == "project" && resourceId == templateLibraryId,
+                )
                 for (row in rows(document.getJSONArray("entries"))) {
                     val value = row.getJSONObject("content")
                     assertEquals("history-only", value.getString("execution"))
                     val record = org.json.JSONTokener(value.getString("rawDocument")).nextValue() as? JSONObject ?: continue
                     for ((expectedPath, expectedRecord) in savedDrafts) {
-                        if (E2eeProductJson.same(expectedRecord, record)) appearances.add(expectedPath to path)
+                        if (E2eeProductJson.same(expectedRecord, record)) {
+                            assertEquals(resources.getValue(expectedPath.substringBefore('.')), resourceId)
+                            appearances.add(expectedPath to path)
+                        }
                     }
                 }
             } finally {

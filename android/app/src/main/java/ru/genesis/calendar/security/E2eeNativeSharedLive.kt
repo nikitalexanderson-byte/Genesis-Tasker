@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicReference
 import ru.genesis.calendar.ui.NativeAdviceProductRuntime
 
 /** Same bundled content model as web, backed only by native authenticated
@@ -37,16 +38,117 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
         fun request(id:String):E2eeDeviceDocument{E2eeKeys.technical(id);return E2eeDeviceDocument(account.device,prefix+id,::validateRequest,::current)}
         private val metadata=E2eeDeviceDocument(account.device,"shared-context:${binding.scopeId}",{value->E2eeKeys.exact(value,setOf("scopeId","context"));check(value.getString("scopeId")==binding.scopeId){"E2EE_SCOPE_BINDING_MISMATCH"};value.getJSONObject("context");value},::current)
         private val eventStore=E2eeDeviceDocument(account.device,"shared-events:${binding.scopeId}",{value->E2eeKeys.exact(value,setOf("scopeId","events"));check(value.getString("scopeId")==binding.scopeId&&value.getJSONArray("events").length()<=10000){"E2EE_SHARED_DOMAIN_INVALID"};value},::current)
+        private fun readContext():JSONObject{
+            val saved=metadata.load()
+            if(account.offline)return saved?.value?.getJSONObject("context")?:error("E2EE_OFFLINE_CONTENT_UNAVAILABLE")
+            val result=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client.readProductContext()
+            current()
+            E2eeKeys.exact(result,setOf("context","checkpointHash","directoryRevision"))
+            val observed=result.getJSONObject("context")
+            metadata.save(JSONObject().put("scopeId",binding.scopeId).put("context",observed),saved?.serial)
+            return observed
+        }
+        private fun workspaceFields(payload:JSONObject,verifiedSpaceId:String?):Any{
+            E2eeKeys.exact(payload,setOf("spaceId"))
+            val spaceId=E2eeKeys.technical(payload.getString("spaceId"))
+            check(binding.scopeKind=="project"&&spaceId==verifiedSpaceId){"E2EE_SCOPE_BINDING_MISMATCH"}
+            val candidate=trustedResource("space",spaceId)?:return JSONObject.NULL
+            val scopeId=candidate.getString("scopeId")
+            try {
+                account.openSharedScope(scopeId,"space",spaceId,candidate.getString("ownerId"),candidate.getJSONObject("authority"))
+            } catch(error:IllegalStateException) {
+                current()
+                // The optional space fields require their own device grant.
+                if(error.message!="E2EE_REVOKED_DEVICE")throw error
+                return JSONObject.NULL
+            }
+            current()
+            val workspace=opened.getOrPut(scopeId){Live(E2eeSharedRecords(context,account,scopeId,"space",spaceId))}.records
+            val versions=workspace.product.versionsOfKind("custom-field",account.offline)
+            current()
+            return JSONObject().put("binding",JSONObject().put("scopeId",workspace.domain.scopeId)
+                .put("kind","space").put("resourceId",spaceId)).put("versions",versions)
+        }
         suspend fun execute(method:String,path:String,body:JSONObject,resumeId:String?=null):JSONObject{
             val heads=linkedMapOf<String,JSONObject>()
+            val templateAudits=mutableMapOf<String,JSONObject>()
+            val verifiedSpaceId=AtomicReference<String>()
+            val templateRead=AtomicReference<E2eeScopeClient.TemplateReadBatch>()
             suspend fun call(name:String,payload:JSONObject):Any{current();return when(name){
-                "context"->{E2eeKeys.exact(payload,emptySet());val saved=metadata.load();if(account.offline)saved?.value?.getJSONObject("context")?:error("E2EE_OFFLINE_CONTENT_UNAVAILABLE")
-                    else{val result=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client.readProductContext();current();E2eeKeys.exact(result,setOf("context","checkpointHash","directoryRevision"));val value=result.getJSONObject("context");metadata.save(JSONObject().put("scopeId",binding.scopeId).put("context",value),saved?.serial);value}}
+                "context"->{
+                    E2eeKeys.exact(payload,emptySet())
+                    readContext().also{verifiedSpaceId.set(E2eeKeys.technical(it.getString("spaceId")))}
+                }
+                "workspaceFields"->workspaceFields(payload,verifiedSpaceId.get())
+                "templateAccess"->{
+                    E2eeKeys.exact(payload,emptySet())
+                    check(!account.offline&&binding.scopeKind=="project"){"E2EE_ONLINE_REQUIRED"}
+                    val response=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client.readProductTemplateAccess()
+                    current();E2eeKeys.exact(response,setOf("templateAccess","checkpointHash","directoryRevision"))
+                    response.getJSONObject("templateAccess")
+                }
+                "authorizeProtectedTemplateBatch"->{
+                    E2eeKeys.exact(payload,setOf("templateIds","spaceId"))
+                    check(!account.offline&&binding.scopeKind=="project"){"E2EE_ONLINE_REQUIRED"}
+                    val spaceId=E2eeKeys.technical(payload.getString("spaceId"))
+                    check(spaceId==verifiedSpaceId.get()){"E2EE_SCOPE_BINDING_MISMATCH"}
+                    val ids=payload.getJSONArray("templateIds")
+                    check(ids.length() in 1..10000){"E2EE_SHARED_DOMAIN_INVALID"}
+                    val templateIds=(0 until ids.length()).map{at->ids.get(at) as? String?:error("E2EE_SHARED_DOMAIN_INVALID")}
+                    val client=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client
+                    templateRead.set(client.productTemplateReadBatch(binding.resourceId,spaceId,templateIds))
+                    current();JSONObject().put("authorized",true)
+                }
+                "openProtectedTemplate"->{
+                    val fields=setOf("templateId","spaceId","revision","record")
+                    E2eeKeys.exact(payload,if(payload.has("eventId"))fields+"eventId" else fields)
+                    check(!account.offline&&binding.scopeKind=="project"){"E2EE_ONLINE_REQUIRED"}
+                    val spaceId=E2eeKeys.technical(payload.getString("spaceId"))
+                    val batch=templateRead.get()?:error("E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH")
+                    check(spaceId==verifiedSpaceId.get()&&spaceId==batch.spaceId){"E2EE_SCOPE_BINDING_MISMATCH"}
+                    val templateId=E2eeKeys.technical(payload.getString("templateId"))
+                    val revision=E2eeCommands.integer(payload.get("revision"),1)
+                    val eventId=if(payload.has("eventId"))E2eeKeys.technical(payload.getString("eventId"))else null
+                    val reference=if(eventId==null){
+                        val head=heads["template:$templateId"]?:error("E2EE_PRODUCT_ENTITY_MISSING")
+                        check(head.get("kind")=="template"&&!head.getBoolean("deleted")&&head.getLong("revision")==revision){
+                            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+                        }
+                        val stored=head.getJSONObject("body").getJSONObject("record")
+                        check(stored.get("space_id")==spaceId&&stored.get("project_id")==binding.resourceId){"E2EE_SCOPE_BINDING_MISMATCH"}
+                        JSONObject(stored.getString("manifest_json"))
+                    }else{
+                        val stored=templateAudits[eventId]?:error("E2EE_PRODUCT_ENTITY_MISSING")
+                        check(stored.get("object_id")==templateId&&stored.get("project_id")==binding.resourceId){
+                            "E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"
+                        }
+                        JSONObject(stored.getString("details_json"))
+                    }
+                    check(E2eeProductJson.same(reference,payload.getJSONObject("record"))){"E2EE_TEMPLATE_SOURCE_CONTEXT_MISMATCH"}
+                    val client=account.sharedScope(binding.scopeId,binding.scopeKind,binding.resourceId).client
+                    val opened=client.openProductProtectedTemplate(batch,templateId,revision,reference,eventId)
+                    current();opened?:JSONObject.NULL
+                }
                 "heads"->{E2eeKeys.exact(payload,emptySet());check(heads.isEmpty()){"E2EE_PRODUCT_INDEX_INVALID"};val (rows,bootstrapTaskIds)=records.product.versionSnapshot(account.offline);val ids=JSONArray();for(at in 0 until rows.length()){val row=rows.getJSONObject(at);val id=row.getString("entityId");check(heads.put(id,row)==null){"E2EE_PRODUCT_INDEX_INVALID"};ids.put(JSONObject().put("entityId",id).put("bootstrapTask",id in bootstrapTaskIds))};ids}
                 "version"->{E2eeKeys.exact(payload,setOf("entityId"));JSONObject((heads[payload.getString("entityId")]?:error("E2EE_PRODUCT_ENTITY_MISSING")).toString())}
                 "localVersions"->{E2eeKeys.exact(payload,emptySet());records.product.localVersions()}
                 "history"->{E2eeKeys.exact(payload,setOf("entityId","before"));check(!account.offline){"E2EE_ONLINE_REQUIRED"};records.product.history(payload.getString("entityId"),E2eeCommands.integer(payload.get("before"),1))}
-                "sourceTable"->{E2eeKeys.exact(payload,setOf("table"));check(payload.getString("table") in setOf("shared_audit_events","shared_mindmap_versions","shared_project_workflow_versions","shared_data_import_records","shared_automation_runs")){"E2EE_SOURCE_PATH_FORBIDDEN"};records.sourceTable(payload.getString("table"))}
+                "sourceTable"->{
+                    E2eeKeys.exact(payload,setOf("table"))
+                    val table=payload.getString("table")
+                    check(table in setOf("shared_audit_events","shared_mindmap_versions","shared_project_workflow_versions","shared_data_import_records","shared_automation_runs")){"E2EE_SOURCE_PATH_FORBIDDEN"}
+                    val rows=records.sourceTable(table)
+                    if(table=="shared_audit_events"){
+                        check(rows.length()<=10000){"E2EE_SHARED_QUERY_TOO_LARGE"}
+                        templateAudits.clear()
+                        for(at in 0 until rows.length()){
+                            val row=rows.getJSONObject(at)
+                            if(row.getString("action").startsWith("template."))
+                                check(templateAudits.put(row.getString("id"),row)==null){"E2EE_SHARED_DOMAIN_INVALID"}
+                        }
+                    }
+                    rows
+                }
                 "eventLoad"->{E2eeKeys.exact(payload,emptySet());eventStore.load()?.value?.getJSONArray("events")?:JSONObject.NULL}
                 "eventSave"->{E2eeKeys.exact(payload,setOf("events"));val old=eventStore.load();eventStore.save(JSONObject().put("scopeId",binding.scopeId).put("events",payload.getJSONArray("events")),old?.serial);JSONObject().put("saved",true)}
                 "completionProposals"->{E2eeKeys.exact(payload,emptySet());records.product.completionProposals()}
@@ -94,10 +196,18 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
             check(scopes.all{scope->known.any{it.get("scopeId")==scope.get("scopeId")}}){"E2EE_SHARED_SCOPE_REVALIDATION_REQUIRED"}}
         return scopes
     }
-    private fun open(kind:String,resourceId:String):Live{
-        val rows=trust.list();val candidate=(0 until rows.length()).map{rows.getJSONObject(it)}.singleOrNull{it.getString("kind")==kind&&it.getString("resourceId")==resourceId}?:error("E2EE_SHARED_FINGERPRINT_REQUIRED")
-        val id=candidate.getString("scopeId");trust.open(id);current();return opened.getOrPut(id){Live(E2eeSharedRecords(context,account,id,kind,resourceId))}
+    private fun trustedResource(kind:String,resourceId:String):JSONObject?{
+        val rows=trust.list();current()
+        val candidates=(0 until rows.length()).map{rows.getJSONObject(it)}.filter{it.getString("kind")==kind&&it.getString("resourceId")==resourceId}
+        check(candidates.size<=1){"E2EE_SHARED_FINGERPRINT_REQUIRED"}
+        return candidates.singleOrNull()
     }
+    private fun openTrusted(candidate:JSONObject):Live{
+        val id=candidate.getString("scopeId");val kind=candidate.getString("kind");val resourceId=candidate.getString("resourceId")
+        trust.open(id);current();return opened.getOrPut(id){Live(E2eeSharedRecords(context,account,id,kind,resourceId))}
+    }
+    private fun open(kind:String,resourceId:String):Live=
+        openTrusted(trustedResource(kind,resourceId)?:error("E2EE_SHARED_FINGERPRINT_REQUIRED"))
     private val bulkRuntime=NativeAdviceProductRuntime(context,"shared-bulk")
     private fun bulkDocument(id:String):E2eeDeviceDocument{E2eeKeys.technical(id);return E2eeDeviceDocument(account.device,"shared-bulk-private:$id",{value->E2eeKeys.exact(value,setOf("format","ownerId","id","input","createdAt","expiresAt","planned","state","items","errorCode"));check(value.get("format")=="genesis-private-bulk-v1"&&value.get("ownerId")==account.ownerId&&value.get("id")==id&&value.get("planned") is Boolean&&value.getJSONArray("items").length()<=100000){"E2EE_PRIVATE_BULK_INVALID"};JSONObject(value.toString())},::current)}
     private fun transferDocument(id:String):E2eeDeviceDocument{E2eeKeys.technical(id);return E2eeDeviceDocument(account.device,"shared-transfer-private:$id",{value->E2eePrivateTransferValues.validate(context,value,account.ownerId,id)},::current)}
@@ -161,6 +271,8 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
         current();val uri=Uri.parse(path);val parts=uri.pathSegments;check(parts.firstOrNull()=="shared"){"E2EE_SHARED_REQUEST_INVALID"};val query=uri.encodedQuery?.let{"?$it"}?:"";val input=body?.let{JSONObject(it.toString())}?:JSONObject()
         if(parts.getOrNull(1)=="bulk")return@withLock bulk(method,path,input)
         if(parts.getOrNull(1)=="invitations"){val recipient=E2eeInvitationRecipient(account,::current);if(method=="GET"&&parts.size==2)return@withLock JSONObject().put("invitations",recipient.list());if(method=="POST"&&parts.size==3){if(parts[2]=="accept"){E2eeKeys.exact(input,setOf("id"));return@withLock recipient.respond(E2eeKeys.technical(input.getString("id")),true)};E2eeKeys.exact(input,emptySet());return@withLock recipient.respond(E2eeKeys.technical(parts[2]),false)};error("E2EE_SHARED_OPERATION_REVIEW_REQUIRED")}
+        if(method=="GET"&&(parts.size==4&&parts[1]=="spaces"&&parts[3]=="templates"||parts.size==3&&parts[1]=="templates"))
+            return@withLock aggregate(method,path,input)
         if(parts.getOrNull(1) in setOf("views","overview","inbox","notifications")||parts.getOrNull(1)=="spaces"&&(parts.getOrNull(3)=="mindmaps"||parts.getOrNull(3)=="ui"&&parts.size==4)||parts.size==6&&parts[1]=="projects"&&parts[3]=="tasks"&&parts[5] in setOf("read","watch")||method=="GET"&&(parts.size==2&&parts[1]=="tasks"||parts.size==4&&parts[1]=="spaces"&&parts[3]=="search"))return@withLock aggregate(method,path,input)
         if(method=="GET"&&parts.getOrNull(1)=="tasks"&&(parts.size==4&&parts[3]=="image"||parts.size==5&&parts[3]=="attachments")){
             for(binding in bindings())if(binding.getString("kind")=="project"){val live=open("project",binding.getString("resourceId"));val entities=live.records.index()
@@ -170,6 +282,11 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
         }
         if(parts.size>=3&&parts[1] in setOf("projects","spaces")){
             val kind=if(parts[1]=="projects")"project"else"space";val id=E2eeKeys.technical(parts[2])
+            if(method=="GET"&&kind=="space"&&parts.size==4&&parts[3]=="custom-fields"){
+                val projectId=uri.getQueryParameter("projectId")
+                if(projectId!=null)return@withLock open("project",E2eeKeys.technical(projectId)).execute("GET",
+                    "custom-fields?spaceId="+Uri.encode(id)+"&archived="+(uri.getQueryParameter("archived")=="true"),input)
+            }
             if(method=="POST"&&kind=="project"&&parts.size==6&&parts[3]=="tasks"&&parts[5]=="move"&&input.optString("destinationProjectId")!=id)
                 return@withLock bulk("POST","/shared/bulk/transfer-task",JSONObject().put("projectId",id).put("taskId",parts[4]).put("input",JSONObject(input.toString())))
             if(method=="GET"&&kind=="space"&&parts.size==4&&parts[3] in setOf("projects","archived-projects")){

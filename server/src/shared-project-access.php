@@ -201,6 +201,18 @@ function genesisSharedSafeActivityRow(string $userId,string $projectId,array $ro
 {
     $project=genesisSharedProjectAccess($projectId,$userId,'read',true);$restricted=(bool)$project['project_access_restricted'];
     $details=$row['details'];
+    $action=$row['action']??null;$objectId=$row['objectId']??null;
+    if(is_string($action)&&str_starts_with($action,'template.')&&
+        !($action==='template.applied'&&in_array($objectId,['system:event','system:publication','system:launch','system:control'],true))){
+        require_once __DIR__.'/shared-templates.php';
+        try{
+            if(!is_string($objectId)||$objectId==='')throw new GenesisSharedAccessException();
+            $template=genesisSharedTemplateAccess($userId,$objectId,false,true);
+            if($action!=='template.applied'&&$template['project_id']!==$projectId)throw new GenesisSharedAccessException();
+        }catch(GenesisSharedAccessException){
+            $details=[];
+        }
+    }
     foreach($details['changes']??[] as $field=>$change){
         if(!in_array($field,['projectId','parentId','parentTaskId','dependsOnIds','statusId','boardStatusId'],true))continue;
         foreach(['from','to'] as $direction){

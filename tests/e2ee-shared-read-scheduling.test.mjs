@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {SharedLiveModel} from '../app/e2ee/shared-live.ts';
 import {SharedClientExecution} from '../app/e2ee/shared-client-execution.ts';
-import {sharedBodyMetadata,sharedBodyParent} from '../app/e2ee/shared-domain.ts';
+import {SharedContentRestore} from '../app/e2ee/shared-content-restore.ts';
+import {sharedRestoreArchiveSource} from '../app/e2ee/shared-content-restore-archive.ts';
+import {sharedBodyMetadata,sharedBodyParent,sharedRecordKey} from '../app/e2ee/shared-domain.ts';
 import {SharedAggregateModel,seedPersonalSharedLayouts,validatePersonalSharedState} from '../app/e2ee/shared-aggregate.ts';
+import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import sourceCatalogue from '../contracts/e2ee/private-path-sources-v1.json' with {type:'json'};
 
 const deferred=()=>{let resolve;const promise=new Promise(done=>{resolve=done;});return{promise,resolve};};
@@ -19,6 +23,63 @@ function liveFixture(){
   loadRequest:async()=>{order.push('write-load');return null;},saveRequest:async()=>{order.push('write-save');return 1;}};
  return{ports,model:new SharedLiveModel(ports),order,close(){open=false;},observations:()=>observations};
 }
+
+test('encrypted project, workflow and field catalogue keep trusted workspace definitions and falsy task values',async()=>{
+ const fixture=liveFixture();
+ const workspace={scopeId:'space:read-scheduling',kind:'space',resourceId:'space'};
+ function version(scope,kind,table,input,related={}){
+  const columns=sourceCatalogue.tables.find(row=>row.table===table).columns;
+  const record={...Object.fromEntries(columns.map(key=>[key,null])),revision:1,...input};
+  const body={format:'genesis-shared-record-v1',kind,scopeId:scope.scopeId,scopeKind:scope.kind,
+   resourceId:scope.resourceId,table,record,related,execution:'live'};
+  return{protocol:1,scopeId:scope.scopeId,entityId:sharedRecordKey(kind,record),kind,revision:1,
+   parentId:sharedBodyParent(body),metadata:sharedBodyMetadata(body),deleted:false,body};
+ }
+ const project=version(binding,'project','shared_projects',{id:'project',space_id:'space',title:'Project',tags_json:'[]',
+  kind:'project',layout:'board',is_inbox:0});
+ const field=(scope,id,type,position,archived_at=null)=>version(scope,'custom-field','shared_custom_fields',{
+  id,space_id:'space',project_id:scope.kind==='project'?'project':null,type,position,archived_at,
+  definition_json:JSON.stringify({title:id,options:[]}),required:0,show_card:1,show_list:0});
+ const projectField=field(binding,'local','text',3);
+ const zero=field(workspace,'zero','number',1),unchecked=field(workspace,'unchecked','checkbox',2);
+ const archived=field(workspace,'archived','number',4,'2026-12-03T10:00:00Z');
+ const task=version(binding,'task','shared_tasks',{id:'task',project_id:'project',entry_type:'task',
+  title:'Retained task',description:'',priority:0,position:0,tags_json:'[]',checklists_json:'[]'},
+  {shared_custom_field_values:[{task_id:'task',field_id:'zero',value_json:'0'},{task_id:'task',field_id:'unchecked',value_json:'false'}]});
+ fixture.ports.versions=async()=>[project,projectField,task];
+ fixture.ports.context=async()=>({...structuredClone(context),members:[{userId:'owner',displayName:'Owner'}]});
+ fixture.ports.workspaceFields=async spaceId=>{
+  assert.equal(spaceId,'space');
+  return{binding:workspace,versions:[unchecked,archived,zero]};
+ };
+ const snapshot=await fixture.model.request('GET','');
+ assert.deepEqual(snapshot.customFieldDefinitions.map(field=>field.id),['zero','unchecked','local','archived']);
+ assert.deepEqual(snapshot.tasks[0].customFields,{zero:0,unchecked:false});
+ const workflow=await fixture.model.request('GET','workflow');
+ assert.deepEqual(workflow.context.customFieldDefinitions,snapshot.customFieldDefinitions);
+ const active=await fixture.model.request('GET','custom-fields?spaceId=space');
+ assert.deepEqual(active.fields.map(field=>field.id),['zero','unchecked','local']);
+ const preview=await fixture.model.request('POST','automations/preview',{ownerId:'owner',taskId:'task',definition:{
+  schemaVersion:1,trigger:{type:'created'},conditions:[{field:'custom',fieldId:'unchecked',operator:'eq',value:true}],
+  actions:[{type:'custom',fieldId:'zero',value:1}],calendarMode:'profane',
+  calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}}});
+ assert.equal(preview.matches,false);
+ const capture=await fixture.model.request('GET','execution/capture');
+ assert.deepEqual(capture.versions.map(row=>row.scopeId),[binding.scopeId,binding.scopeId,binding.scopeId]);
+ await assert.rejects(fixture.model.request('GET','custom-fields?spaceId=other-space'),/E2EE_SCOPE_BINDING_MISMATCH/);
+ fixture.ports.workspaceFields=async()=>({binding:workspace,versions:[field(workspace,'local','number',0)]});
+ await assert.rejects(fixture.model.request('GET',''),/E2EE_SHARED_DOMAIN_INVALID/);
+ fixture.ports.workspaceFields=async()=>({binding:{...workspace,resourceId:'other-space'},versions:[zero]});
+ await assert.rejects(fixture.model.request('GET',''),/E2EE_SCOPE_BINDING_MISMATCH/);
+ fixture.ports.workspaceFields=async()=>{throw Error('E2EE_REFRESH_REQUIRED');};
+ await assert.rejects(fixture.model.request('GET',''),/E2EE_REFRESH_REQUIRED/);
+ fixture.ports.workspaceFields=async()=>{throw Error('E2EE_REVOKED_DEVICE');};
+ await assert.rejects(fixture.model.request('GET',''),/E2EE_REVOKED_DEVICE/);
+ fixture.ports.workspaceFields=async()=>null;
+ const projectOnly=await fixture.model.request('GET','');
+ assert.deepEqual(projectOnly.customFieldDefinitions.map(field=>field.id),['local']);
+ assert.equal(projectOnly.tasks[0].title,'Retained task');
+});
 
 test('overlapping shared queries use one freshly authorized observation and independent results',async()=>{
  const f=liveFixture();const [first,second]=await Promise.all([f.model.request('GET','tasks'),f.model.request('GET','tasks?sort=title')]);
@@ -200,6 +261,161 @@ function aggregateFixture(){
  return{ports,model:new SharedAggregateModel(ports),document:()=>structuredClone(document),writes:()=>writes,seedReads:()=>seedReads};
 }
 
+test('an encrypted workspace template library keeps its response contract and refuses blocked sources',async()=>{
+ const fixture=liveFixture();
+ const aggregate=aggregateFixture();
+ function version(kind,table,values){
+  const columns=sourceCatalogue.tables.find(row=>row.table===table).columns;
+  const record={...Object.fromEntries(columns.map(key=>[key,null])),revision:1,...values};
+  const body={format:'genesis-shared-record-v1',kind,scopeId:binding.scopeId,scopeKind:binding.kind,
+   resourceId:binding.resourceId,table,record,related:{},execution:'live'};
+  return{protocol:1,scopeId:binding.scopeId,entityId:sharedRecordKey(kind,record),kind,revision:1,
+   parentId:sharedBodyParent(body),metadata:sharedBodyMetadata(body),deleted:false,body};
+ }
+ const root=version('project','shared_projects',{id:'project',space_id:'space',title:'Project',tags_json:'[]',
+  kind:'project',layout:'board',is_inbox:0});
+ const {manifest}=sharedPublicTemplateStarters('ru')[1];
+ const template=(id,title,deleted_at=null)=>version('template','shared_templates',{id,title,owner_id:'owner',
+  project_id:'project',space_id:'space',kind:'task',project_count:1,task_count:3,deleted_at,updated_at:'2026-12-03T10:00:00Z',
+  manifest_json:JSON.stringify(manifest),source_notices_json:'[]'});
+ fixture.ports.versions=async()=>[root,template('kept','Kept template'),template('blocked','Blocked template'),
+  template('archived','Archived template','2026-12-03T10:00:00Z')];
+ fixture.ports.context=async()=>({...structuredClone(context),members:[{userId:'owner',displayName:'Owner'}]});
+ fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:['blocked']});
+ aggregate.ports.request=(_scope,method,path)=>fixture.model.request(method,path);
+ const list='/shared/spaces/space/templates?language=en&deleted=';
+ const page=await aggregate.model.request('GET',list+'false');
+ assert.deepEqual(page.templates.map(row=>row.id),['kept']);
+ assert.deepEqual([page.total,page.hasMore,page.nextCursor],[1,false,null]);
+ assert.equal(page.systemTemplates.length,4);
+ assert.equal(page.systemTemplates[1].id,'system:publication');
+ assert.notEqual(page.systemTemplates[1].title,sharedPublicTemplateStarters('ru')[1].title);
+ assert.equal(Object.hasOwn(page.templates[0],'manifest'),false);
+ const retained=await aggregate.model.request('GET','/shared/templates/kept?language=en&deleted=false');
+ assert.deepEqual(retained.template.manifest,manifest);
+ assert.deepEqual((await aggregate.model.request('GET',list+'true')).templates.map(row=>row.id),['archived']);
+ await assert.rejects(aggregate.model.request('GET','/shared/templates/blocked'),/E2EE_PRODUCT_ENTITY_MISSING/);
+ const blockedDefinition={
+  schemaVersion:1,trigger:{type:'created'},conditions:[],actions:[{type:'createTemplate',templateId:'blocked'}],
+  calendarMode:'profane',calendarContext:{version:2,timeZone:'UTC',gregorianYearStart:'march'}};
+ await assert.rejects(fixture.model.request('POST','automations/preview',{ownerId:'owner',taskId:'task',definition:blockedDefinition}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+ const rule=version('automation','shared_automation_rules',{id:'blocked-rule',project_id:'project',owner_id:'owner',
+  title:'Retained rule',enabled:1,definition_json:JSON.stringify(blockedDefinition)});
+ const previousVersions=fixture.ports.versions;
+ fixture.ports.versions=async()=>[...await previousVersions(),rule];
+ const edits=[];
+ fixture.ports.stage=async staged=>{edits.push(...staged);};
+ fixture.ports.flush=async()=>{};
+ const stopped=await fixture.model.request('PATCH','automations/blocked-rule',{expectedRevision:1,enabled:false});
+ assert.equal(stopped.rule.enabled,false);
+ assert.equal(edits[0].body.record.definition_json,rule.body.record.definition_json);
+ await assert.rejects(fixture.model.request('PATCH','automations/blocked-rule',{expectedRevision:1,enabled:true}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+ await assert.rejects(fixture.model.request('PATCH','automations/blocked-rule',{
+  expectedRevision:1,enabled:false,definition:blockedDefinition}),/AUTOMATION_TASK_TEMPLATE_REQUIRED/);
+ assert.equal(edits.length,1);
+ await assert.rejects(aggregate.model.request('GET','/shared/spaces/foreign/templates'),/E2EE_SHARED_SCOPE_FORBIDDEN/);
+ fixture.ports.templateAccess=async()=>({spaceId:'foreign',blockedTemplateIds:[]});
+ await assert.rejects(aggregate.model.request('GET',list+'false'),/E2EE_SCOPE_BINDING_MISMATCH/);
+ const encoded={format:'genesis-protected-shared-template-ref-v1',objectId:'protected-template:synthetic',size:1,sha256:'A'.repeat(43)};
+ const restricted=version('template','shared_templates',{id:'restricted',title:'',owner_id:'owner',
+  project_id:'project',space_id:'space',kind:manifest.kind,project_count:manifest.projects.length,
+  task_count:manifest.tasks.length,manifest_json:JSON.stringify(encoded),source_notices_json:'[]'});
+ const originalVersions=fixture.ports.versions;
+ fixture.ports.versions=async()=>[...await originalVersions(),restricted];
+ fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:[]});
+ await assert.rejects(fixture.model.request('GET','templates/restricted'),/E2EE_TEMPLATE_KEY_UNAVAILABLE/);
+ let opened=0;
+ fixture.ports.openProtectedTemplate=async(id,spaceId,revision,record)=>{
+  assert.deepEqual([id,spaceId,revision,record],['restricted','space',1,encoded]);
+  opened++;
+  return{title:'Restricted title',manifest,notices:[]};
+ };
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.title,'Restricted title');
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.canEdit,false);
+ fixture.ports.openProtectedTemplates=async(entries,spaceId)=>{
+  assert.deepEqual([entries,spaceId],[[{templateId:'restricted',revision:1,record:encoded}],'space']);
+  return[{title:'Batch title',manifest,notices:[]}];
+ };
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.title,'Batch title');
+ fixture.ports.versions=async()=>[...await originalVersions(),{...restricted,revision:2}];
+ await assert.rejects(fixture.model.request('GET','templates/restricted'),/E2EE_SHARED_HEADER_MISMATCH/);
+ const updatedReference={...encoded,format:'genesis-protected-shared-template-ref-v2',revision:2};
+ const updated=structuredClone({...restricted,revision:2});
+ updated.body.record.manifest_json=JSON.stringify(updatedReference);
+ fixture.ports.versions=async()=>[...await originalVersions(),updated];
+ const originalBatch=fixture.ports.openProtectedTemplates;
+ fixture.ports.openProtectedTemplates=async(entries)=>{
+  assert.deepEqual(entries,[{templateId:'restricted',revision:2,record:updatedReference}]);
+  return[{title:'Updated template',manifest,notices:[]}];
+ };
+ assert.equal((await fixture.model.request('GET','templates/restricted')).template.title,'Updated template');
+ fixture.ports.openProtectedTemplates=originalBatch;
+ fixture.ports.versions=async()=>[...await originalVersions(),restricted];
+ await assert.rejects(fixture.model.request('PATCH','templates/restricted',{expectedRevision:1,title:'New title'}),
+  /E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
+ fixture.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:['restricted']});
+ await assert.rejects(fixture.model.request('GET','templates/restricted'),/E2EE_PRODUCT_ENTITY_MISSING/);
+ assert.equal(opened,2);
+});
+
+test('a protected template in an archive requires review before any record can be restored',async()=>{
+ const manifest=sharedPublicTemplateStarters('en')[1].manifest;
+ const columns=sourceCatalogue.tables.find(row=>row.table==='shared_templates').columns;
+ const archiveValue=(id,bytes)=>({id,encoding:'base64url',bytes:bytes.toString('base64url'),
+  sha256:createHash('sha256').update(bytes).digest('base64url'),size:bytes.length,filename:'',mediaType:'application/json'});
+ const originalPayload=archiveValue('original',Buffer.from('original protected ciphertext'));
+ const reference={format:'genesis-protected-shared-template-ref-v1',objectId:'protected-template:archive',
+  size:originalPayload.size,sha256:originalPayload.sha256};
+ const body={format:'genesis-shared-record-v1',kind:'template',scopeId:binding.scopeId,scopeKind:'project',
+  resourceId:'project',table:'shared_templates',execution:'history-only',related:{},record:{
+   ...Object.fromEntries(columns.map(name=>[name,null])),id:'archive-template',title:'',owner_id:'owner',space_id:'space',
+   project_id:'project',kind:manifest.kind,project_count:manifest.projects.length,task_count:manifest.tasks.length,
+   revision:1,manifest_json:JSON.stringify(reference),source_notices_json:'[]',
+  }};
+ const ordinary=structuredClone(body);
+ Object.assign(ordinary.record,{id:'ordinary-template',title:'Ordinary template',manifest_json:JSON.stringify(manifest)});
+ const scope={...binding,ownerId:'owner'},at='2026-12-03T00:00:00Z';
+ const selected={scope,placement:'remote',domain:'shared-project',objectId:'private-shared-record',pending:false,
+  current:archiveValue('current',Buffer.from(JSON.stringify({records:[ordinary,body]}))),history:[]};
+ const file={...selected,objectId:reference.objectId,history:[originalPayload],
+  current:archiveValue('current',Buffer.from('different protected ciphertext'))};
+ const foreign={...file,scope:{...scope,ownerId:'other'}};
+ const archive={schema:1,backupId:'e247c904-b011-4601-8c48-3c7f781f9340',source:'server_snapshot',ownerId:'owner',
+  createdAt:at,client:'web',billingEvidence:null,sections:[{id:'shared-drafts',source:'server',count:3,pending:0,
+   notices:[],completeness:'available',capturedAt:at,revision:null,
+   data:{format:'genesis-content-only-v1',execution:'history-only',entries:[selected,foreign,file]}}]};
+ const {source}=await sharedRestoreArchiveSource('owner',archive,0,0,'current',()=>{});
+ assert.deepEqual(source.files,[{objectId:reference.objectId,value:originalPayload}]);
+ const withoutBoundFile=structuredClone(archive);
+ withoutBoundFile.sections[0].data.entries[2].history=[];
+ const incomplete=(await sharedRestoreArchiveSource('owner',withoutBoundFile,0,0,'current',()=>{})).source;
+ assert.deepEqual(incomplete.files,[]);
+ const saved=new Map();
+ let writes=0;
+ const restore=new SharedContentRestore({ownerId:'owner',current:()=>{},
+  load:async id=>saved.get(id)??null,
+  save:async (id,value,expected)=>{
+   assert.equal(saved.get(id)?.serial??null,expected);
+   const serial=(expected??0)+1;
+   saved.set(id,{value:structuredClone(value),serial});return serial;
+  },
+  list:async()=>[...saved.keys()],
+  capture:async()=>({binding,context,versions:[]}),
+  request:async()=>{writes++;throw new Error('Unexpected shared write');},
+ });
+ const id=await restore.create(archive.backupId,source);
+ await assert.rejects(restore.preview(id),/E2EE_TEMPLATE_WRITE_REVIEW_REQUIRED/);
+ await assert.rejects(restore.apply(id),/E2EE_RESTORE_REVIEW_REQUIRED/);
+ const incompleteId=await restore.create(archive.backupId,incomplete);
+ await assert.rejects(restore.preview(incompleteId),/E2EE_RESTORE_FILE_REQUIRED/);
+ assert.deepEqual((await restore.inspect(incompleteId)).source.records,[ordinary,body]);
+ const retained=await restore.inspect(id);
+ assert.deepEqual(retained.source.records,[ordinary,body]);
+ assert.deepEqual(retained.source.files,source.files);
+ assert.equal(retained.proposal,null);
+ assert.equal(writes,0);
+});
+
 test('independent shared queries overlap while an intervening write remains a barrier',{timeout:5000},async()=>{
  const f=aggregateFixture(),both=deferred(),release=deferred();let calls=0,bindings=0;
  const list=f.ports.bindings;f.ports.bindings=async()=>{bindings++;return list();};
@@ -342,6 +558,36 @@ test('private activity pages project events and preserves role changes without c
  await assert.rejects(f.model.request('GET','activity?before=missing'),/INVALID_ACTIVITY_CURSOR/);
  rows[0].project_id='foreign-project';
  await assert.rejects(f.model.request('GET','activity'),/E2EE_SCOPE_BINDING_MISMATCH/);
+});
+
+test('protected activity opens only authorized events on the visible page and caches no protected details',async()=>{
+ const f=liveFixture(),reference={format:'genesis-protected-shared-template-ref-v1',
+  objectId:'protected-template:history',size:1,sha256:'A'.repeat(43)};
+ const rows=Array.from({length:51},(_,index)=>({id:'protected-event-'+index,project_id:'project',
+  actor_id:'owner',action:'template.updated',object_id:'protected-template',
+  created_at:new Date(1795500000000+index*1000).toISOString(),task_id:null,board_id:null,
+  details_json:JSON.stringify(index===50?{...reference,format:'genesis-protected-shared-template-ref-v2',revision:2}:reference)}));
+ let cached,blocked=[],opened=[];
+ f.ports.eventCache={load:async()=>cached,save:async events=>{cached=structuredClone(events);}};
+ f.ports.history=async()=>({versions:[],origins:[],nextBefore:null});
+ f.ports.sourceTable=async()=>rows;
+ f.ports.templateAccess=async()=>({spaceId:'space',blockedTemplateIds:blocked});
+ f.ports.openProtectedTemplates=async(entries,spaceId)=>{
+  assert.equal(spaceId,'space');
+  opened=entries;
+  return entries.map(()=>({objectTitle:'Private title'}));
+ };
+ const first=await f.model.request('GET','activity');
+ assert.equal(first.events[0].details.objectTitle,'Private title');
+ assert.equal(opened.length,50);
+ assert.equal(opened[0].eventId,'protected-event-50');
+ assert.deepEqual(opened.slice(0,2).map(row=>row.revision),[2,1]);
+ assert(!JSON.stringify(cached).includes('Private title'));
+ assert(!cached.some(event=>event.protectedAudit));
+ blocked=['protected-template'];opened=[];
+ const denied=await f.model.request('GET','activity');
+ assert.deepEqual(denied.events[0].details,{});
+ assert.equal(opened.length,0);
 });
 
 test('private month and year counts include every open task and preview ranks three tasks per date', async () => {

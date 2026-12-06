@@ -51,6 +51,9 @@ function genesisMembershipAtomicSeal(string $actor,array $input):array
 {
     genesisE2eeExactFields($input,['intentId','planHash','packetPages','authorization']);$intent=genesisE2eeIdentifier($input['intentId']);$hash=$input['planHash'];genesisE2eeDecode($hash,32);
     $refs=genesisMembershipAtomicRefs($input['packetPages'],true);if(!$refs)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ATOMIC_INVALID');
+    $kinds=array_column($refs,'kind');
+    if(in_array('template-replacements',$kinds,true)&&!in_array('template-consents',$kinds,true))
+        throw new DomainException('E2EE_TEMPLATE_OWNER_CONSENT_INCOMPLETE');
     $db=genesisDb();genesisBeginWriteTransaction($db);
     try{
         $stored=genesisE2eeRow($db,'SELECT * FROM e2ee_membership_atomic_plans WHERE actor_id=? AND intent_id=?',[$actor,$intent]);

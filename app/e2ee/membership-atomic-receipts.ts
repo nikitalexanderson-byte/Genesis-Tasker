@@ -2,7 +2,7 @@ import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {canonicalE2eeValue,type SignedE2eeCommand,type WireValue} from './commands.ts';
 import {membershipAtomicDigest,membershipAtomicPlanHash,membershipAtomicBatchHash,membershipAtomicChangeHash,
- type MembershipAtomicPlan,type MembershipAtomicPageRef} from './membership-atomic-contract.ts';
+ type MembershipAtomicPlan,type MembershipAtomicPageRef,type MembershipAtomicPacketContext} from './membership-atomic-contract.ts';
 
 export type MembershipAtomicApplyAction='membership-atomic-commit'|'membership-atomic-receipt'|'membership-atomic-receipt-page';
 export type MembershipAtomicApplyInput={intentId:string;planHash:string;batchHash:string;authorization:SignedE2eeCommand};
@@ -25,14 +25,14 @@ export function membershipAtomicApplyPayload(action:MembershipAtomicApplyAction,
  exactKeys(input,['intentId','planHash','batchHash',...(action==='membership-atomic-receipt-page'?['index']:[])]);assertTechnical(input.intentId);decodeE2eeBytes(input.planHash,32);decodeE2eeBytes(input.batchHash,32);
  if(action==='membership-atomic-receipt-page')integer(input.index,0,9999);return structuredClone(input) as Record<string,WireValue>;
 }
-export function validateMembershipAtomicReceipt(input:unknown,plan:MembershipAtomicPlan,packetPages:MembershipAtomicPageRef[]):MembershipAtomicReceipt{
+export function validateMembershipAtomicReceipt(input:unknown,plan:MembershipAtomicPlan,packetPages:MembershipAtomicPageRef[],context?:MembershipAtomicPacketContext):MembershipAtomicReceipt{
  exactKeys(input,['format','actorId','intentId','planHash','batchHash','changeHash','pages','signInRequired']);
  if(input.format!=='genesis-membership-atomic-receipt-v2'||input.actorId!==plan.actorId||input.intentId!==plan.intentId||input.planHash!==membershipAtomicPlanHash(plan)
-  ||input.batchHash!==membershipAtomicBatchHash(plan,packetPages)||input.changeHash!==membershipAtomicChangeHash(plan)||input.signInRequired!==true
+  ||input.batchHash!==membershipAtomicBatchHash(plan,packetPages)||input.changeHash!==(context?.changeHash??membershipAtomicChangeHash(plan))||input.signInRequired!==true
   ||!Array.isArray(input.pages)||input.pages.length<1||input.pages.length>10000)invalid();
  let scopes=0;for(const [index,row]of input.pages.entries()){
   exactKeys(row,['index','kind','count','pageHash']);if(row.index!==index||!['scopes','products'].includes(String(row.kind)))invalid();integer(row.count,1,200);decodeE2eeBytes(row.pageHash,32);if(row.kind==='scopes')scopes+=row.count as number;
- }if(scopes!==plan.scopeIds.length)invalid();return structuredClone(input) as MembershipAtomicReceipt;
+ }if(scopes!==(context?.scopeIds.length??plan.scopeIds.length))invalid();return structuredClone(input) as MembershipAtomicReceipt;
 }
 export function validateMembershipAtomicReceiptPage(input:unknown):MembershipAtomicReceiptPage{
  exactKeys(input,['format','kind','items']);if(input.format!=='genesis-membership-receipt-page-v2'||!['scopes','products'].includes(String(input.kind))||!Array.isArray(input.items)||input.items.length<1||input.items.length>200)invalid();
