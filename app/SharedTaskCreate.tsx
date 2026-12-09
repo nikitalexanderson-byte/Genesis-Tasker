@@ -4,7 +4,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { SharedTaskAttachmentsInput, taskFileError, type TaskFileDraft } from "./SharedTaskAttachments";
 import { TaskLinkPreviews } from "./TaskDescriptionLinks";
 import { extraMessageTaskReaders, messageTaskTitle, type MessageTaskSource } from "./message-task-source";
-import { loadSharedProjectForMessageTask } from "./cloud-sync";
+import { captureAccountSessionGuard, loadSharedProjectForMessageTask } from "./cloud-sync";
 import { translateText } from "./i18n";
 import "./shared-updates.css";
 import type { CalendarMode } from "./calendar-data";
@@ -115,6 +115,7 @@ export function SharedTaskCreate({ language, enabledCalendars,
     saving.current = true;
     setBusy(true); setMessage("");
     try {
+      const current = messageSource ? captureAccountSessionGuard() : undefined;
       const payload = {
         ...(snapshot.project.planning?.enabled?estimateInput(estimates.projectId===projectId?estimates.value:estimateDraft()):{}),
         ...(mindmapSource ? {mindmapSource} : {}),
@@ -129,6 +130,7 @@ export function SharedTaskCreate({ language, enabledCalendars,
         const destination = await loadSharedProjectForMessageTask(projectId);
         if (!(destination.project.permissions?.editTasks ?? ["owner", "manager", "member"].includes(destination.project.role))) throw new Error("SHARED_PROJECT_FORBIDDEN");
         const readers = await messageSource.readers();
+        current?.();
         const additional = extraMessageTaskReaders(readers, destination.members);
         const audienceKey = JSON.stringify([projectId, additional.map(member => member.userId), payload.title, payload.description]);
         if (additional.length && audience?.key !== audienceKey) {
@@ -143,7 +145,9 @@ export function SharedTaskCreate({ language, enabledCalendars,
         const key = JSON.stringify([projectId, payload]);
         if (operation.current?.key !== key) operation.current = { key, id: crypto.randomUUID() };
       }
+      current?.();
       const created = await createSharedTask(snapshot.project.id, payload, messageSource ? operation.current?.id : undefined);
+      current?.();
       setTitle(""); setDescription(""); setTags(""); setDueDate(""); setFiles([]);
       setEstimates({projectId,value:estimateDraft()});
       await onSaved?.(created);
