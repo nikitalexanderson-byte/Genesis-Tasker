@@ -2458,13 +2458,17 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         categoryId: String?): JSONObject =
         createSharedTask(projectId, JSONObject().put("title", title).put("statusId", statusId)
             .put("categoryId", categoryId ?: JSONObject.NULL))
+    override suspend fun sharedProjectForMessageTask(projectId: String): JSONObject =
+        sharedOnlineCall { api, generation -> api.sharedProject(generation, projectId) }
+    override suspend fun createSharedTaskFromMessage(projectId: String, fields: JSONObject, requestId: String): JSONObject =
+        sharedOnlineCall { api, generation -> api.createSharedTask(generation, projectId, JSONObject(fields.toString()).put("requestId", requestId)) }
     override suspend fun createSharedTask(projectId: String, fields: JSONObject): JSONObject = sharedTaskCall { api, generation ->
+        val requestId = UUID.randomUUID().toString()
         val privateOwner=mutableState.value.user?.uid?:throw AuthFailure(AuthFailure.Kind.UNAUTHORIZED)
-        if(ru.genesis.calendar.security.NativePrivateProducts.isProtected(CloudAccountSnapshot.scopeFor(privateOwner)))return@sharedTaskCall (api?:error("E2EE_UNLOCK_REQUIRED")).createSharedTask(generation,projectId,JSONObject(fields.toString()).put("requestId",UUID.randomUUID().toString()))
+        if(ru.genesis.calendar.security.NativePrivateProducts.isProtected(CloudAccountSnapshot.scopeFor(privateOwner)))return@sharedTaskCall (api?:error("E2EE_UNLOCK_REQUIRED")).createSharedTask(generation,projectId,JSONObject(fields.toString()).put("requestId",requestId))
         if (fields.has("sourceTaskId") || fields.has("mindmapSource")) return@sharedTaskCall api?.createSharedTask(generation, projectId, fields)
             ?: throw AuthFailure(AuthFailure.Kind.NETWORK)
         val userId = mutableState.value.user?.uid ?: throw AuthFailure(AuthFailure.Kind.UNAUTHORIZED)
-        val requestId = UUID.randomUUID().toString()
         val body = JSONObject(fields.toString()).put("requestId", requestId)
         sharedOffline.enqueue(userId, JSONObject().put("requestId", requestId).put("projectId", projectId)
             .put("kind", "create")

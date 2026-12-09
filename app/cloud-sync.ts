@@ -2946,6 +2946,13 @@ export async function loadSharedProject(projectId: string, filter?: SharedTaskFi
   if (sort !== "position") query.set("sort", sort);
   return sharedCachedRequest<SharedProjectSnapshot>(`/shared/projects/${encodeURIComponent(projectId)}${query.size ? `?${query}` : ""}`, signal);
 }
+export function loadSharedProjectForMessageTask(projectId: string) {
+  const owner = confirmedTransportOwnerId;
+  if (owner && usesPrivateProductStorage(owner) && requirePrivateAccount(owner).mode !== "online") {
+    throw new Error("E2EE_ONLINE_REQUIRED");
+  }
+  return api<SharedProjectSnapshot>(`/shared/projects/${encodeURIComponent(projectId)}`);
+}
 export async function loadSharedGoogleSettings(projectId: string) {
   return (await api<{ settings: SharedGoogleSettings }>(
     `/shared/projects/${encodeURIComponent(projectId)}/google`)).settings;
@@ -3049,10 +3056,15 @@ export async function createSharedTask(projectId: string, input: { title: string
   attachments?: SharedTaskFileInput[];
   labelIds?: string[]; startDate?: string | null; startTime?: string | null; endTime?: string | null; dependsOnIds?: string[];
   categoryId?: string | null; assigneeId?: string | null; dueDate?: string | null; description?: string;
-  sourceTaskId?: string; mindmapSource?: {mapId:string;nodeId:string}; tags?: string[] } & Partial<SharedTaskDetailsDraft>) {
+  sourceTaskId?: string; mindmapSource?: {mapId:string;nodeId:string}; tags?: string[] } & Partial<SharedTaskDetailsDraft>, operationId?: string) {
   const path = `/shared/projects/${encodeURIComponent(projectId)}/tasks`;
   if (input.sourceTaskId || input.mindmapSource) {
     return (await api<{ task: SharedTask }>(path, { method: "POST", body: JSON.stringify(input) })).task;
+  }
+  if (operationId) {
+    // A reviewed message audience must be checked at the next explicit attempt
+    // after a connection failure. It must not be replayed by the offline queue.
+    return (await api<{ task: SharedTask }>(path, { method: "POST", body: JSON.stringify({ ...input, requestId: operationId }) })).task;
   }
   const requestId = crypto.randomUUID();
   const body = JSON.stringify({ ...input, requestId });

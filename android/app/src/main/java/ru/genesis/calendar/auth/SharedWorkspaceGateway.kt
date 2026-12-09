@@ -10,6 +10,8 @@ fun interface SharedBulkInputWriter {
 
 /** Shared workspace operations implemented by the authenticated controller. */
 interface SharedWorkspaceGateway : SharedTaskLifecycleGateway, SharedTaskFilesGateway, SharedTaskReviewGateway, SharedTaskSeriesGateway, SharedMindmapGateway {
+    suspend fun sharedProjectForMessageTask(projectId: String): JSONObject = sharedProject(projectId)
+    suspend fun createSharedTaskFromMessage(projectId: String, fields: JSONObject, requestId: String): JSONObject = createSharedTask(projectId, fields)
     suspend fun sharedSavedViews(cursor: String? = null): JSONObject = throw UnsupportedOperationException("sharedSavedViews")
     suspend fun sharedSavedView(id: String): JSONObject = throw UnsupportedOperationException("sharedSavedView")
     suspend fun sharedSavedViewFields(space: String): JSONObject = throw UnsupportedOperationException("sharedSavedViewFields")

@@ -819,6 +819,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                         MessengerScreen(messenger, prefs.language, initialProjectId=messagingProjectId,
                             onInitialProjectOpened={messagingProjectId=null},
                             legacy = if(sharedProjectsEnabled) ({ back -> MessagingScreen(repository, messagingSpaceId, back) }) else null,
+                            taskGateway=authController.takeIf { sharedProjectsEnabled },
                             onClose=::navigateBack)
                     }
                     "Задачи" -> personalAffairsContent(visibleSwipeState)

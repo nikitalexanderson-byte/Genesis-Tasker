@@ -4,6 +4,9 @@ import "./shared-dialog-ui.css";
 import {PrivateTaskCompletionReview} from './PrivateTaskCompletionReview';
 import {usesPrivateProductStorage} from './cloud-sync';
 import { TaskDescriptionText, TaskLinkPreviews } from "./TaskDescriptionLinks";
+import { MessageTaskCreateDialog } from "./MessageTaskCreateDialog";
+import { loadSharedProjectForMessageTask } from "./cloud-sync";
+import type { MessageTaskSource } from "./message-task-source";
 import { SharedBoardColor } from "./SharedBoardColor";
 import { DialogCloseButton } from "./DialogCloseButton";
 import { foregroundRefresh } from "./foreground-refresh";
@@ -95,7 +98,7 @@ import { SharedActivity } from "./SharedActivity";
 import { SharedTaskImage } from "./SharedTaskImage";
 import { SharedTaskAttachmentsInput, SharedTaskAttachmentList, taskFileError, type TaskFileDraft } from "./SharedTaskAttachments";
 import { SharedWorkspaceSummary } from "./SharedUpdates";
-import { initialSharedPlace, recordSharedPlace, sharedPlaceFromUrl } from "./shared-navigation";
+import { initialSharedPlace, recordSharedPlace, sharedPlaceFromUrl, sharedPlaceUrl } from "./shared-navigation";
 import { SharedGantt } from "./SharedGantt";
 import { boardDisplay, boardTaskGroups } from "./shared-board-display";
 import { SharedBoardTaskTitle } from "./SharedBoardTaskTitle";
@@ -261,6 +264,8 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
   const [taskSection, setTaskSection] = useState<"task" | "comments">("task");
   const [taskSnapshot, setTaskSnapshot] = useState<SharedProjectSnapshot | null>(null);
   const [comments, setComments] = useState<SharedComment[]>([]);
+  const [resolvedComments, setResolvedComments] = useState("");
+  const [messageTask, setMessageTask] = useState<{spaceId:string;projectId:string;source:MessageTaskSource} | null>(null);
   const [editingSpaceId, setEditingSpaceId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const searchMoreController = useRef<AbortController | null>(null);
@@ -544,7 +549,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
   useEffect(() => {
     if (!taskProjectId || !taskId) return;
     let live = true;
-    void listSharedComments(taskProjectId, taskId).then((items) => { if (live) setComments(items); })
+    void listSharedComments(taskProjectId, taskId).then((items) => { if (live) { setComments(items); setResolvedComments(`${taskProjectId}:${taskId}`); } })
       .catch((error: unknown) => { if (live) setMessage(error instanceof Error ? error.message : String(error)); });
     return () => { live = false; };
   }, [taskProjectId, taskId]);
@@ -1826,7 +1831,19 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
         <SharedTaskAttachmentList files={selectedTask.attachments ?? []} english={english} language={language} />
         </div>
         <div id="shared-task-discussion" role="tabpanel" aria-labelledby="shared-comments-tab" hidden={taskSection !== "comments"}>
-        <SharedComments key={`comments-${selectedTask.id}`} comments={comments} members={taskSnapshot.members} english={english} canComment={Boolean(canCommentTask)} busy={busy} onSubmit={submitComment} highlightedId={commentId} active={taskSection === "comments"}/>
+        <SharedComments key={`comments-${selectedTask.id}`} comments={comments} members={taskSnapshot.members} english={english} canComment={Boolean(canCommentTask)} busy={busy} onSubmit={submitComment} highlightedId={commentId} active={taskSection === "comments"}
+          sourceResolved={resolvedComments===`${taskSnapshot.project.id}:${selectedTask.id}`}
+          onCreateTask={writeEnabled && !selectedTask.pending ? comment => {
+            const { spaceId, id: projectId } = taskSnapshot.project;
+            const taskId = selectedTask.id;
+            const href = sharedPlaceUrl(new URL("/", window.location.origin), { spaceId, projectId, taskId,
+              view: null, taskAction: "comments", commentId: comment.id }).href;
+            setMessageTask({ spaceId, projectId, source: { text: comment.body, href, readers: async () => {
+              const [project, latest] = await Promise.all([loadSharedProjectForMessageTask(projectId), listSharedComments(projectId, taskId)]);
+              if (!latest.some(item => item.id === comment.id)) throw new Error(translateText("Исходное сообщение недоступно."));
+              return project.members.map(member => member.userId);
+            } } });
+          } : undefined}/>
         <SharedActivity key={`activity-${selectedTask.id}`} projectId={taskSnapshot.project.id} taskId={selectedTask.id} english={english} refreshKey={activityKey}/>
         </div>
         </div>
@@ -1835,6 +1852,9 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
         })} title={translateText("Архивировать задачу и подзадачи")}><ExperimentalIcon name="archive"/>{translateText("Архивировать")}</button><button type="button" className="danger-button shared-task-delete-button" disabled={busy || selectedTask.pending} onClick={() => removeTask(selectedTask, taskSnapshot)}><ExperimentalIcon name="delete" />{english ? "Delete task" : "Удалить задачу"}</button></> : null}</footer> : null}
       </> : null}
     </dialog>
+    {messageTask && <MessageTaskCreateDialog source={messageTask.source} language={language} enabledCalendars={enabledCalendars}
+      timeFormat={timeFormat} initialSpaceId={messageTask.spaceId} initialProjectId={messageTask.projectId}
+      onClose={() => setMessageTask(null)} onCreated={() => { setMessageTask(null); window.dispatchEvent(new Event("genesis:shared-updates")); }} />}
     <dialog ref={calendarAgendaRef} className="shared-projects-modal shared-calendar-day-modal" aria-labelledby="shared-calendar-day-title"
       onClose={() => setCalendarAgendaProjectId(null)}>
       {calendarAgendaOpen ? <>

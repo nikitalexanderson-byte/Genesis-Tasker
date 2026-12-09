@@ -25,10 +25,11 @@ const PrivateNotices = lazy(() => import("./SharedSpaceCollaboration").then(modu
 const Messenger = lazy(() => import("./Messenger"));
 const emptyActivity: NoticeActivity = { count: 0, tokens: [], title: "" };
 type Props = { userId: string; guidanceUser?:GenesisUser|null; language: Language; mode:CalendarMode; appBase: string; sharedEnabled: boolean; invitationsEnabled: boolean; messengerEnabled?: boolean;
+  enabledCalendars?: CalendarMode[]; timeFormat?: import("./time-format").TimeFormat;
   layout: AccountLayout; onLayoutChange: (patch: Partial<AccountLayout>) => void; headerTarget: HTMLElement | null;
   onOpen: (destination: SharedTaskDestination) => void; onAccepted: (destination: SharedInvitationDestination) => void };
 
-export default function NotificationDock({ userId, guidanceUser=null, language, mode, appBase, sharedEnabled, invitationsEnabled, messengerEnabled=true, layout, onLayoutChange, headerTarget, onOpen, onAccepted }: Props) {
+export default function NotificationDock({ userId, guidanceUser=null, language, mode, appBase, sharedEnabled, invitationsEnabled, messengerEnabled=true, enabledCalendars, timeFormat, layout, onLayoutChange, headerTarget, onOpen, onAccepted }: Props) {
   const { notifications, overview, nextCursor, loadingMore, moreError, error, refresh, loadMore, markRead,markUnread,unreadOnly,setUnreadOnly,loading } = useSharedUpdates();
   const { notes, dismiss } = useReminderNotices(appBase);
   const [privateActivity, setPrivateActivity] = useState(emptyActivity), [invitationActivity, setInvitationActivity] = useState(emptyActivity);
@@ -211,7 +212,7 @@ export default function NotificationDock({ userId, guidanceUser=null, language, 
           {nextCursor ? <button type="button" className="secondary-button notification-load-more" disabled={loadingMore} onClick={() => void loadMore()}>{t(loadingMore ? "Загрузка…" : "Показать ещё")}</button> : null}
           {invitationsEnabled ? <SharedInvitationNotices userId={userId} english={language === "en"} language={language} persistent onActivity={setInvitationActivity} onAccepted={destination => { collapse(); onAccepted(destination); }} /> : null}
           </div>
-          {userId&&messengerEnabled?<Suspense fallback={null}><Messenger key={userId} userId={userId} language={language} active={expanded} view={activePane==='messages'?'contacts':'notices'} onActivity={setPrivateActivity} onConversationOpen={openMessages} legacyEnabled={sharedEnabled}/></Suspense>:null}
+          {userId&&messengerEnabled?<Suspense fallback={null}><Messenger key={userId} userId={userId} language={language} enabledCalendars={enabledCalendars} timeFormat={timeFormat} active={expanded} view={activePane==='messages'?'contacts':'notices'} onActivity={setPrivateActivity} onConversationOpen={openMessages} legacyEnabled={sharedEnabled}/></Suspense>:null}
           {sharedEnabled&&messengerEnabled&&activePane==='updates'?<Suspense fallback={null}><PrivateNotices userId={userId} language={language} embedded active={expanded} view="notices" onConversationOpen={openMessages}/></Suspense>:null}
         </div>
         {!mobile?<button type="button" className="notification-resize-handle" aria-label={t("Изменить размер уведомлений")} title={t("Потяните угол или используйте стрелки")} onPointerDown={startResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={resizeWithKeyboard}><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 13 13 4M9 13l4-4"/></svg></button>:null}

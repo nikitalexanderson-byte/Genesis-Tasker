@@ -87,13 +87,18 @@ internal fun taskDescriptionLinks(description: String): List<TaskDescriptionLink
 @Composable
 internal fun TaskDescriptionText(description: String) {
     val links = remember(description) { taskDescriptionLinks(description) }
-    val text = remember(description, links) {
+    val messageLabel = genesisTranslate("К сообщению")
+    val text = remember(description, links, messageLabel) {
         buildAnnotatedString {
             var offset = 0
             for (link in links) {
                 append(description.substring(offset, link.start))
                 withLink(LinkAnnotation.Url(link.href, TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline)))) {
-                    append(link.text)
+                    val url = android.net.Uri.parse(link.href)
+                    val message = url.host?.trimEnd('.')?.matches(Regex("(^|.*\\.)genesiscalendar\\.(com|ru)")) == true &&
+                        url.getQueryParameter("affairs") == "shared" && url.getQueryParameter("taskAction") == "comments" &&
+                        listOf("space", "project", "task", "comment").all { url.getQueryParameter(it)?.matches(Regex("[A-Za-z0-9_-]{1,100}")) == true }
+                    append(if (message) messageLabel else link.text)
                 }
                 offset = link.start + link.text.length
             }

@@ -231,6 +231,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
     var inviteEmail by rememberSaveable { mutableStateOf("") }
     var inviteRole by rememberSaveable { mutableStateOf("member") }
     var commentBody by rememberSaveable { mutableStateOf("") }
+    var commentTaskSource by remember(spaceId, projectId, taskId) { mutableStateOf<MessageTaskSource?>(null) }
     var editTaskTitle by rememberSaveable { mutableStateOf("") }
     var editTaskDescription by rememberSaveable { mutableStateOf("") }
     var editTaskDueDate by rememberSaveable { mutableStateOf("") }
@@ -2083,7 +2084,9 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                 }
                 Spacer(Modifier.height(20.dp))
                 SharedTaskDiscussion(controller, projectId, taskId, pageActive, canComment, busy || taskPending,
-                    commentBody, { commentBody = it }, actions = {
+                    commentBody, { commentBody = it }, onCreateTask = { comment ->
+                        commentTaskSource = commentMessageTaskSource(controller, spaceId, projectId, taskId, comment)
+                    }, actions = {
                         if (canOrganize) {
                             if (!taskArchived) AffairsIconButton("В архив", AffairsAction.ARCHIVE,
                                 { taskExtensions.lifecycleAction = "archive" to selectedTask }, enabled = !busy && !taskPending && !taskDraftChanged, outlined = false)
@@ -2095,6 +2098,12 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
             }
         }
     }
+    }
+    commentTaskSource?.let { source ->
+        SharedTaskCreateDialog(controller, language, { commentTaskSource = null }, {}, source) {
+            commentTaskSource = null
+            run { refreshProject(projectId) }
+        }
     }
     if(project!=null&&project.optInt("isInbox")==0&&taskId.isBlank()) WorkspaceSearchDock(taskSearch,{taskSearch=it},"Поиск задач","shared-task-search",
         Modifier.align(androidx.compose.ui.Alignment.BottomCenter),controls={

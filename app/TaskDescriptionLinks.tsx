@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { ExperimentalIcon } from "./ExperimentalIcon";
 import { translateText, type Language } from "./i18n";
-import { isGenesisLink, taskDescriptionLinks, type TaskDescriptionLink, type TaskLinkMetadata } from "./task-description-links";
+import { isGenesisLink, isTaskMessageLink, taskDescriptionLinks, type TaskDescriptionLink, type TaskLinkMetadata } from "./task-description-links";
 import { requestTaskLinkMetadata, taskLinkPreviewSession } from "./cloud-sync";
 import "./task-description-links.css";
 
@@ -14,7 +14,9 @@ export function TaskDescriptionText({ description, className }: { description: s
   const links = taskDescriptionLinks(description);
   return <p className={className} data-no-translate>{links.map((link, index) => (
     <Fragment key={link.start}>{description.slice(links[index - 1]?.end ?? 0, link.start)}
-      <a className="task-description-url" href={link.href} target="_blank" rel="noopener noreferrer" title={link.text}>{link.text}</a>
+      <a className="task-description-url" href={link.href} target="_blank" rel="noopener noreferrer" title={link.text}>
+        {isTaskMessageLink(link.href) ? <span data-no-translate="false">{translateText("К сообщению")}</span> : link.text}
+      </a>
     </Fragment>
   ))}{description.slice(links.at(-1)?.end ?? 0)}</p>;
 }
