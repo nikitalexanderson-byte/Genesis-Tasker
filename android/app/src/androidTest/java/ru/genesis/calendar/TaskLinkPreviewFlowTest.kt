@@ -8,7 +8,6 @@ import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import ru.genesis.calendar.ui.dismissValidationKeyboard
 
 class TaskLinkPreviewFlowTest {
     @get:Rule val compose = createAndroidComposeRule<TestWorkspaceActivity>()
@@ -21,12 +20,14 @@ class TaskLinkPreviewFlowTest {
         val url = "https://example.com/old-task"
         val field = compose.onNode(hasSetTextAction() and (hasText("Описание") or hasText("Description")))
         val preview = compose.onNodeWithText("example.com", substring = false)
-        field.performScrollTo().performTextReplacement("Source $url")
-        compose.dismissValidationKeyboard()
-        preview.performScrollTo().assertExists()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val picture = File(instrumentation.targetContext.getExternalFilesDir(null), "genesis-342-android-link-preview.png")
-        assertTrue(UiDevice.getInstance(instrumentation).takeScreenshot(picture))
+        val directory = instrumentation.targetContext.getExternalFilesDir(null)
+        val device = UiDevice.getInstance(instrumentation)
+        field.performScrollTo()
+        assertTrue(device.takeScreenshot(File(directory, "genesis-342-android-link-before.png")))
+        field.performScrollTo().performTextReplacement("Source $url")
+        preview.performScrollTo().assertExists()
+        assertTrue(device.takeScreenshot(File(directory, "genesis-342-android-link-preview.png")))
         compose.onNode(hasContentDescription("Скрыть") or hasContentDescription("Hide"))
             .performScrollTo().performClick()
         preview.assertDoesNotExist()
