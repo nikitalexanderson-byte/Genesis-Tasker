@@ -119,6 +119,7 @@ internal fun SharedTaskCreateDialog(controller: AuthController, language: String
                             OutlinedTextField(description, { description = it.take(20000) },
                                 label = { Text(if (en) "Description" else "Описание") },
                                 modifier = Modifier.fillMaxWidth())
+                            TaskLinkPreviews(description)
                             Text(if (en) "Calendar for project view and task dates" else "Календарь проекта и дат задач",
                                 style = MaterialTheme.typography.labelMedium)
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

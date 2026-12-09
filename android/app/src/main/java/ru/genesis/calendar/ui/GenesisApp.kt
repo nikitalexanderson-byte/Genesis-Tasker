@@ -1527,6 +1527,7 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
 
                     OutlinedTextField(title,{title=it},label={Text("Название")},modifier=Modifier.fillMaxWidth().testTag("task-title"))
                     OutlinedTextField(description,{description=it},label={Text("Описание")},modifier=Modifier.fillMaxWidth())
+                    TaskLinkPreviews(description, task?.id)
                     if (yandex) {
                         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             FilterChip(yandexEntryType=="task", { yandexEntryType="task" }, label={Text("Задача")})

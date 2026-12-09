@@ -2,6 +2,7 @@
 
 import { type FormEvent, useEffect, useState } from "react";
 import { SharedTaskAttachmentsInput, taskFileError, type TaskFileDraft } from "./SharedTaskAttachments";
+import { TaskLinkPreviews } from "./TaskDescriptionLinks";
 import "./shared-updates.css";
 import type { CalendarMode } from "./calendar-data";
 import { RecordCalendarChoice } from "./RecordCalendarChoice";
@@ -141,6 +142,7 @@ export function SharedTaskCreate({ language, enabledCalendars,
         onChange={(event) => setTitle(event.target.value)} /></label>
       <label>{english ? "Description" : "Описание"}<textarea rows={2} value={description} maxLength={20000}
         onChange={(event) => setDescription(event.target.value)} /></label>
+      <TaskLinkPreviews description={description} language={language} />
       <SharedTaskSchedule part="primary" plan={plan} onChange={setPlan} dueDate={dueDate} onDueDate={setDueDate} mode={calendarMode} timeFormat={timeFormat} english={english} projectId={projectId} tasks={snapshot?.tasks ?? []}/>
       <details className="task-advanced-fields" open={!projectId||!snapshot||undefined} onInvalidCapture={event => { event.currentTarget.open = true; }}><summary>{english ? "Details and settings" : "Подробности и настройки"}</summary>
       <label>{english ? "Workspace" : "Пространство"}<select value={spaceId} onChange={(event) => {

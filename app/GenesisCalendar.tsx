@@ -60,6 +60,7 @@ import { useHabitAutoDeletion } from "./use-habit-auto-deletion";
 import { habitTimerEpoch } from "./habit-timer";
 import { habitReminderTime } from "./habit-reminder-time";
 const HabitReminderBridge = lazy(() => import("./HabitReminderBridge"));
+const TaskLinkPreviews=lazy(()=>import("./TaskDescriptionLinks").then(module=>({default:module.TaskLinkPreviews})));
 const PersonalEntityPreview=lazy(()=>import("./PersonalEntityPreview"));
 const WorkspaceConflictReview=lazy(()=>import("./WorkspaceConflictReview"));
 import type { MindmapTaskRequest } from "./Mindmaps";
@@ -5190,6 +5191,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           <span>Дополнительная информация</span>
           <textarea rows={2} value={taskDescription} onChange={(event) => setTaskDescription(event.target.value)} placeholder="Подробности, ожидаемый результат и заметки" />
         </label>
+        {taskDescription && <Suspense fallback={null}><TaskLinkPreviews description={taskDescription} language={language}/></Suspense>}
           {personalMindmapsEnabled && newEntryType === "task" && cloudUser?.authProvider !== "yandex" ? <label className="record-undated-choice">
             <input type="checkbox" checked={taskUndated} onChange={event => {
               setTaskUndated(event.target.checked);
@@ -7773,6 +7775,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               <span>Описание</span>
               <textarea rows={4} value={editingTask.description} onChange={(event) => setEditingTask((current) => current ? { ...current, description: event.target.value } : current)} placeholder="Подробности, результат и заметки" />
             </label>
+            {editingTask.description && <Suspense fallback={null}><TaskLinkPreviews key={editingTask.id} description={editingTask.description} language={language}/></Suspense>}
             {(personalMindmapsEnabled || !editingTask.dueDate) && (editingTask.entryType ?? "task") === "task" && cloudUser?.authProvider !== "yandex" ? <label className="record-undated-choice">
               <input type="checkbox" checked={!editingTask.dueDate} disabled={Boolean(cloudUser?.calendarConnected && !editingTask.googleTaskListId) || taskHasSeries(editingTask)} onChange={event => setEditingTask(current => current ? {
                 ...current, dueDate: event.target.checked ? "" : todayDateValue, endDate: event.target.checked ? "" : todayDateValue,

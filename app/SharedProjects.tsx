@@ -3,6 +3,7 @@
 import "./shared-dialog-ui.css";
 import {PrivateTaskCompletionReview} from './PrivateTaskCompletionReview';
 import {usesPrivateProductStorage} from './cloud-sync';
+import { TaskDescriptionText, TaskLinkPreviews } from "./TaskDescriptionLinks";
 import { SharedBoardColor } from "./SharedBoardColor";
 import { DialogCloseButton } from "./DialogCloseButton";
 import { foregroundRefresh } from "./foreground-refresh";
@@ -1772,6 +1773,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
         {taskEditing && canEditTask ? <form id="shared-task-edit-form" onSubmit={submitTaskEdit}>
           <label>{english ? "Name" : "Название"}<textarea rows={2} value={editTaskTitle} onChange={(event) => setEditTaskTitle(event.target.value)} maxLength={160} placeholder={entryTypeTitlePlaceholder(editEntryType)} required /></label>
           <label>{english ? "Description" : "Описание"}<textarea value={editTaskDescription} onChange={(event) => setEditTaskDescription(event.target.value)} maxLength={20000} /></label>
+          <TaskLinkPreviews key={selectedTask.id} description={editTaskDescription} language={language} />
           <SharedCustomFieldInputs fields={taskSnapshot.customFieldDefinitions??[]} values={editCustomFields} onChange={setEditCustomFields} language={language as import("./i18n").Language} mode={editTaskCalendarMode} disabled={busy}/>
           {taskSnapshot.project.planning?.enabled?<SharedEstimateInputs value={editEstimates} onChange={setEditEstimates} language={language as import('./i18n').Language} disabled={busy||selectedTask.revision!==editTaskRevision}/>:null}
           <SharedTaskSchedule part="primary" plan={editPlan} onChange={setEditPlan} dueDate={editTaskDueDate} onDueDate={setEditTaskDueDate} mode={editTaskCalendarMode} timeFormat={timeFormat} english={english} tasks={taskSnapshot.tasks} projectId={selectedTask.projectId} taskId={selectedTask.id}/>
@@ -1802,7 +1804,8 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
           {selectedTask.revision !== editTaskRevision ? <p role="status">{english ? "This task changed elsewhere. Your draft is kept. Reload its fields before saving." : "Задача изменилась у другого участника. Черновик сохранён; обновите поля перед сохранением."}
             <button type="button" onClick={() => openTask(selectedTask, taskSnapshot, true)}>{english ? "Reload fields" : "Обновить поля"}</button></p> : null}
 
-        </form> : <>{selectedTask.description ? <p data-no-translate>{selectedTask.description}</p> : null}
+        </form> : <><TaskDescriptionText description={selectedTask.description} />
+          <TaskLinkPreviews key={selectedTask.id} description={selectedTask.description} language={language} />
           <SharedTaskReadOnlyMetadata task={selectedTask} snapshot={taskSnapshot} labels={labels} statusName={statusLabel(taskSnapshot.statuses.find(status=>status.id===selectedTask.statusId)?.title ?? "")} mode={editTaskCalendarMode} timeFormat={timeFormat}
             onOpen={(projectId, taskId)=>void run(async()=>{const [context,task]=await Promise.all([loadSharedProject(projectId),loadSharedTask(projectId,taskId,true)]);openTask(task,context);})}/>
           <SharedCustomFieldValues fields={taskSnapshot.customFieldDefinitions??[]} values={selectedTask.customFields??{}} language={language as import("./i18n").Language} mode={editTaskCalendarMode}/>
@@ -2041,6 +2044,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
           <SharedTaskAttachmentsInput value={newTaskFiles} onChange={setNewTaskFiles} onReadingChange={setNewTaskImageReading} english={english} disabled={busy} />
           </section>
           <label>{english ? "Description" : "Описание"}<textarea maxLength={20000} value={newTaskDescription} onChange={(event) => setNewTaskDescription(event.target.value)} /></label>
+          <TaskLinkPreviews description={newTaskDescription} language={language} />
           <label>{english ? "Tags" : "Теги"}<input value={newTaskTags} onChange={(event) => setNewTaskTags(event.target.value)} placeholder="работа, запуск" /></label>
           <SharedLabelPicker labels={labels} value={newTaskLabelIds} onChange={setNewTaskLabelIds} english={english} onManage={canManageLabels ? ()=>setLabelsOpen(true) : undefined}/>
           </details>

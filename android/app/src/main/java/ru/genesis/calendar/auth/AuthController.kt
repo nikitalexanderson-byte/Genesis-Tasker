@@ -1398,6 +1398,51 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         return withContext(Dispatchers.IO) { client.todayAds(generation, language, country) }
     }
 
+    internal suspend fun taskLinkPreview(uid: String, href: String, explicit: Boolean): JSONObject? {
+        val generation = client.currentGeneration()
+        val protectedAccount = mutableState.value.user?.privateVault == true
+        val owner = if (protectedAccount) privateUiOwnerGuard(uid) else null
+        val visit = NativeActivityVisit.foregroundVisitId() ?: return null
+        val url = android.net.Uri.parse(href)
+        fun checkCurrent() {
+            val current = mutableState.value
+            if (!client.isCurrent(generation) || !current.ready || current.requiresSignIn ||
+                current.user?.uid != uid || current.user.privateVault != protectedAccount ||
+                app.workspaceScope != CloudAccountSnapshot.scopeFor(uid) || NativeActivityVisit.foregroundVisitId() != visit) {
+                throw CancellationException("Link preview account changed")
+            }
+            owner?.invoke()
+        }
+        checkCurrent()
+        if (url.host?.trimEnd('.')?.matches(Regex("(^|.*\\.)genesiscalendar\\.(com|ru)")) == true) {
+            val project = url.getQueryParameter("project")?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,100}")) }
+            if (url.getQueryParameter("affairs") != "shared" || project == null) return null
+            val task = url.getQueryParameter("task")
+            if (task != null && !task.matches(Regex("[A-Za-z0-9_-]{1,100}"))) return null
+            val entry = sharedOnlineCall { api, expected ->
+                if (task == null) api.sharedProject(expected, project).optJSONObject("project")
+                else api.sharedTask(expected, project, task).optJSONObject("task")
+            }
+            checkCurrent()
+            return entry?.let { JSONObject().put("title", it.getString("title")) }
+        }
+        if (protectedAccount && !explicit) return null
+        return withContext(Dispatchers.IO) {
+            suspendCancellableCoroutine { continuation ->
+                val call = ForegroundAccountCall(visit)
+                continuation.invokeOnCancellation { call.cancel() }
+                try {
+                    checkCurrent()
+                    val result = client.taskLinkPreview(generation, uid, href, protectedAccount, call)
+                    checkCurrent()
+                    if (continuation.isActive) continuation.resumeWith(Result.success(result.optJSONObject("preview")))
+                } catch (failure: Exception) {
+                    if (continuation.isActive) continuation.resumeWith(Result.failure(failure))
+                }
+            }
+        }
+    }
+
     /** Only a real foreground visit may fetch; responses cannot cross account or session generations. */
     internal suspend fun weather(uid: String, location: ru.genesis.calendar.domain.WeatherRequestV1): ru.genesis.calendar.domain.WeatherSnapshotV1 {
         val generation = client.currentGeneration()

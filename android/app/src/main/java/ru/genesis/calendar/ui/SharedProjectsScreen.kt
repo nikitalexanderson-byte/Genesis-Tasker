@@ -914,6 +914,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                             { createCustom.change(it) }, { run { refreshProject(projectId) } }) }
                         OutlinedTextField(newTaskDescription, { newTaskDescription = it },
                             label = { Text(if (en) "Description" else "Описание") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                        TaskLinkPreviews(newTaskDescription)
                         Text(if (en) "Due date" else "Срок", style = MaterialTheme.typography.titleSmall)
                         if (newTaskDueDate.isBlank()) TextButton(onClick = { newTaskDueDate = LocalDate.now().toString() }) {
                             Text(if (en) "Set due date" else "Установить срок")
@@ -1990,6 +1991,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                             modifier = Modifier.fillMaxWidth().testTag("shared-task-title-input"))
                         OutlinedTextField(editTaskDescription, { editTaskDescription = it },
                             label = { Text(if (en) "Description" else "Описание") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                        TaskLinkPreviews(editTaskDescription, selectedTask.optString("id"))
                         SharedTaskEstimates(selectedTask, editTaskDetails, planningEnabled, canEditTask,
                             busy || taskPending || taskArchived, { editTaskDetails = it })
                         customDraft?.let { custom -> SharedTaskCustomFields(selectedTask, editTaskDetails, custom, preferences, true,
@@ -2047,7 +2049,8 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                     } else {
                         SharedTaskReadSummary(selectedTask, members, statuses, calendarMode)
                         Text("Описание", style = MaterialTheme.typography.titleSmall)
-                        if (selectedTask.optString("description").isNotBlank()) UntranslatedText(selectedTask.getString("description"))
+                        TaskDescriptionText(selectedTask.optString("description"))
+                        TaskLinkPreviews(selectedTask.optString("description"), selectedTask.optString("id"))
                         SharedTaskEstimates(selectedTask, editTaskDetails, planningEnabled, false,
                             busy || taskPending || taskArchived, { editTaskDetails = it })
                         customDraft?.let { custom -> SharedTaskCustomFields(selectedTask, editTaskDetails, custom, preferences, false,
