@@ -67,6 +67,8 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
           packages: platform-tools
+      - name: Provision memory for Kotlin and Compose
+        run: bash scripts/android/prepare-runner-memory.sh
       - name: Build with the existing Android release identity
         env:
           SIGNING_KEYSTORE_B64: ${{ secrets.GENESIS_ANDROID_RELEASE_KEYSTORE_B64 }}
@@ -93,7 +95,7 @@ jobs:
           bash ./gradlew "${tasks[@]}" \
             --no-daemon --console=plain --max-workers=1 \
             -Pkotlin.compiler.execution.strategy=in-process \
-            '-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8' \
+            '-Dorg.gradle.jvmargs=-Xmx11264m -Dfile.encoding=UTF-8' \
             '-Pandroid.builder.sdkDownload=false'
       - name: Verify certificates, package, version and Play permissions
         run: |

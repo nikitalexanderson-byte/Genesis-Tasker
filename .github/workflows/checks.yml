@@ -82,11 +82,13 @@ jobs:
           packages: platform-tools
       - name: Prepare Android SDK
         run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - name: Provision memory for Kotlin and Compose
+        run: bash scripts/android/prepare-runner-memory.sh
       - name: Test and build isolated debug app
         working-directory: android
         run: >-
           bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
           -PgenesisUrl=https://localhost.invalid/
           -Pkotlin.compiler.execution.strategy=in-process
-          '-Dorg.gradle.jvmargs=-Xmx6144m -Dfile.encoding=UTF-8'
-          --max-workers=2 --no-daemon --console=plain --info
+          '-Dorg.gradle.jvmargs=-Xmx11264m -Dfile.encoding=UTF-8'
+          --max-workers=1 --no-daemon --console=plain --info
