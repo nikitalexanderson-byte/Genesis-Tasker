@@ -2946,6 +2946,13 @@ export async function loadSharedProject(projectId: string, filter?: SharedTaskFi
   if (sort !== "position") query.set("sort", sort);
   return sharedCachedRequest<SharedProjectSnapshot>(`/shared/projects/${encodeURIComponent(projectId)}${query.size ? `?${query}` : ""}`, signal);
 }
+export function loadSharedProjectForMessageTask(projectId: string) {
+  const owner = confirmedTransportOwnerId;
+  if (owner && usesPrivateProductStorage(owner) && requirePrivateAccount(owner).mode !== "online") {
+    throw new Error("E2EE_ONLINE_REQUIRED");
+  }
+  return api<SharedProjectSnapshot>(`/shared/projects/${encodeURIComponent(projectId)}`);
+}
 export async function loadSharedGoogleSettings(projectId: string) {
   return (await api<{ settings: SharedGoogleSettings }>(
     `/shared/projects/${encodeURIComponent(projectId)}/google`)).settings;
@@ -3049,10 +3056,15 @@ export async function createSharedTask(projectId: string, input: { title: string
   attachments?: SharedTaskFileInput[];
   labelIds?: string[]; startDate?: string | null; startTime?: string | null; endTime?: string | null; dependsOnIds?: string[];
   categoryId?: string | null; assigneeId?: string | null; dueDate?: string | null; description?: string;
-  sourceTaskId?: string; mindmapSource?: {mapId:string;nodeId:string}; tags?: string[] } & Partial<SharedTaskDetailsDraft>) {
+  sourceTaskId?: string; mindmapSource?: {mapId:string;nodeId:string}; tags?: string[] } & Partial<SharedTaskDetailsDraft>, operationId?: string) {
   const path = `/shared/projects/${encodeURIComponent(projectId)}/tasks`;
   if (input.sourceTaskId || input.mindmapSource) {
     return (await api<{ task: SharedTask }>(path, { method: "POST", body: JSON.stringify(input) })).task;
+  }
+  if (operationId) {
+    // A reviewed message audience must be checked at the next explicit attempt
+    // after a connection failure. It must not be replayed by the offline queue.
+    return (await api<{ task: SharedTask }>(path, { method: "POST", body: JSON.stringify({ ...input, requestId: operationId }) })).task;
   }
   const requestId = crypto.randomUUID();
   const body = JSON.stringify({ ...input, requestId });
@@ -3706,6 +3718,50 @@ export async function saveStoicheionDraw(kind: StoicheionDrawKind, seed: number)
     method: "POST",
     body: JSON.stringify({ kind, seed: seed >>> 0 }),
   });
+}
+
+export function taskLinkPreviewSession() {
+  const owner = confirmedTransportOwnerId;
+  return owner ? { owner, protectedAccount: usesPrivateProductStorage(owner) } : null;
+}
+
+export async function requestTaskLinkMetadata(href: string, owner: string, explicit: boolean, signal: AbortSignal) {
+  type Metadata = import("./task-description-links").TaskLinkMetadata;
+  const current = captureMessagingSessionGuard(owner);
+  const protectedAccount = usesPrivateProductStorage(owner);
+  const account = protectedAccount ? requirePrivateAccount(owner) : null;
+  const guard = () => {
+    current();
+    if (protectedAccount !== usesPrivateProductStorage(owner)) throw new Error("E2EE_ACCOUNT_CHANGED");
+    account?.requireOpen();
+  };
+  account?.requireOpen();
+  if (account?.mode === "offline") return null;
+  const url = new URL(href);
+  const { isGenesisLink } = await import("./task-description-links");
+  if (signal.aborted) throw signal.reason;
+  guard();
+  if (isGenesisLink(href)) {
+    const { sharedPlaceFromUrl } = await import("./shared-navigation");
+    const place = sharedPlaceFromUrl(url);
+    if (!place?.projectId || signal.aborted) return null;
+    guard();
+    const path = `/shared/projects/${encodeURIComponent(place.projectId)}`;
+    const title = place.taskId
+      ? (await api<{ task: SharedTask }>(`${path}/tasks/${encodeURIComponent(place.taskId)}`, {signal})).task.title
+      : (await api<SharedProjectSnapshot>(path, {signal})).project.title;
+    guard();
+    return { title, description: "", image: null } satisfies Metadata;
+  }
+  if (protectedAccount && !explicit) return null;
+  const result = await apiOverHttp<{ preview: Metadata | null }>("/private-services/task-link-preview", {
+    method: "POST",
+    body: JSON.stringify({ url: href, mode: protectedAccount ? "private-v1" : "public" }),
+    redirect: "error",
+    signal,
+  }, {}, owner);
+  guard();
+  return result.preview;
 }
 
 export async function requestPrivateGoogleCopy(owner:string,input:import('./e2ee/google-copy-product').GoogleCopyPayload,consent:import('./e2ee/external-copy').ExternalCopyConsent){

@@ -9,10 +9,16 @@ import {MessengerCompositions,serializeMessengerCompose,type MessengerCompose} f
 import { encryptPrivateMessage, decryptPrivateMessage } from './private-message-crypto';
 import type { NoticeActivity } from './notification-dock-model';
 import copy from './messenger-copy.json';
-import {GenesisApiError} from './cloud-sync';
+import {GenesisApiError, loadSharedProjectForMessageTask} from './cloud-sync';
 import './messenger.css';
 import {privateAccountIsRequired,privateAccountView,subscribePrivateAccount} from './e2ee/product-session';
 import {captureMessagingAccess} from './e2ee/message-lifetime';
+import type {CalendarMode} from './calendar-data';
+import type {TimeFormat} from './time-format';
+import {MessageTaskCreateDialog} from './MessageTaskCreateDialog';
+import type {MessageTaskSource} from './message-task-source';
+import {messengerLocationFromUrl, messengerLocationUrl} from './messenger-location';
+import {translateText, type Language} from './i18n';
 const Legacy = lazy(() => import('./SharedSpaceCollaboration').then(m => ({ default: m.SharedPrivateNotices })));
 type CopyKey = keyof typeof copy.ru;
 type DisplayMessage = MessengerMessage & {
@@ -49,15 +55,21 @@ type MessengerProps = {
     onActivity?: (activity: NoticeActivity) => void;
     onConversationOpen?: () => void;
     legacyEnabled?: boolean;
+    enabledCalendars?: CalendarMode[];
+    timeFormat?: TimeFormat;
 };
+const defaultTaskCalendars: CalendarMode[] = ["profane"];
 /** A different identity gets fresh component state and its own local journal. */
 export default function Messenger(props:MessengerProps){return <OwnedMessenger key={props.userId} {...props}/>;}
-function OwnedMessenger({ userId, language, active = true, view = 'contacts', onActivity, onConversationOpen, legacyEnabled = false }:MessengerProps) {
+function OwnedMessenger({ userId, language, active = true, view = 'contacts', onActivity, onConversationOpen, legacyEnabled = false, enabledCalendars = defaultTaskCalendars, timeFormat = '24h' }:MessengerProps) {
     const c = (key: CopyKey) => ((copy as Record<string, Record<string, string>>)[language] ?? copy.en)[key] ?? copy.en[key];
     const [blocked,setBlocked]=useState<MessengerContact[]>([]);
     const [chats, setChats] = useState<MessengerChat[]>([]), [contacts, setContacts] = useState<MessengerContact[]>([]);
     const [hiddenChats,setHiddenChats]=useState<MessengerChat[]>([]),[showHidden,setShowHidden]=useState(false);
     const [selected, setSelected] = useState<MessengerChat | null>(null), [messages, setMessages] = useState<DisplayMessage[]>([]), [cursor, setCursor] = useState<number | null>(null);
+    const [taskDraft, setTaskDraft] = useState<{chat:string;spaceId?:string;projectId?:string;source:MessageTaskSource} | null>(null);
+    const [messageAction, setMessageAction] = useState("");
+    const [focusedMessage, setFocusedMessage] = useState("");
     const [tab, setTab] = useState<'chats' | 'contacts' | 'legacy'>('chats'), [modal, setModal] = useState<'new' | 'members' | 'devices' | 'security' | null>(null);
     const [kind, setKind] = useState<ChatKind>('direct'), [email, setEmail] = useState(''), [title, setTitle] = useState(''), [project, setProject] = useState('');
     const [projects, setProjects] = useState<{
@@ -90,7 +102,7 @@ function OwnedMessenger({ userId, language, active = true, view = 'contacts', on
         await compareMessengerPending(userId,`draft:${id}:command-history:${mid}:${command.method}:${command.body.expectedRevision??0}`,null,raw,current);current();
         await compareMessengerPending(userId,id,raw,null,current);current();
     }
-    useEffect(()=>subscribePrivateAccount(()=>{if(!privateAccountIsRequired(userId))return;const view=privateAccountView();if(view.ownerId!==userId||view.phase!=='ready'){generation.current++;selection.current=null;device.current=null;composition.current=null;compositions.forget();setSelected(null);setMessages([]);setDraft('');setCode('');setSecretError('');setPending(null);setEditing(null);}}),[userId,compositions]);
+    useEffect(()=>subscribePrivateAccount(()=>{if(!privateAccountIsRequired(userId))return;const view=privateAccountView();if(view.ownerId!==userId||view.phase!=='ready'){generation.current++;selection.current=null;device.current=null;composition.current=null;compositions.forget();setSelected(null);setMessages([]);setDraft('');setCode('');setSecretError('');setPending(null);setEditing(null);setTaskDraft(null);}}),[userId,compositions]);
     const path = (id: string, suffix = '') => '/conversations/' + encodeURIComponent(id) + suffix;
     function failure(e: unknown) { const msg = e instanceof Error ? e.message : ''; return msg.includes('CONTACT_UNAVAILABLE') ? c('contactUnavailable') : msg.includes('RATE_LIMIT') ? c('requestLimit') : c('failure'); }
     async function run(action: () => Promise<void>) { if (working.current)
@@ -187,13 +199,14 @@ function OwnedMessenger({ userId, language, active = true, view = 'contacts', on
         if (active && view === 'contacts' && document.visibilityState === 'visible' && rows.length && !rows.some(r => r.failed))
             await messengerRequest(path(id, '/read'), 'POST', { seq: rows.at(-1)!.seq, ...(secret ? { deviceId: device.current!.id } : {}) });
     }
-    async function choose(chat: MessengerChat) {
+    async function choose(chat: MessengerChat, sequence = 0) {
         const current=captureMessagingAccess(userId);
         await compositions.flush();current();
         generation.current++;
         earlierLoaded.current=false;
         selection.current = chat.id;
         setSelected(chat);
+        setTaskDraft(null); setMessageAction(""); setFocusedMessage("");
         setMessages([]);
         setCursor(null);
         setDraft('');
@@ -218,12 +231,61 @@ function OwnedMessenger({ userId, language, active = true, view = 'contacts', on
             if (selection.current !== chat.id) return;
             presentComposition(recovered);
             draftFailed.current=false;
-            await load(chat.id);
+            await load(chat.id, sequence ? sequence + 1 : 0);
         }
         finally {
             if (selection.current === chat.id)
                 setLoading(false);
         }
+    }
+    const linkedMessageOpened = useRef(false);
+    useEffect(() => {
+        if (!userId || linkedMessageOpened.current) return;
+        const target = messengerLocationFromUrl(new URL(location.href));
+        if (!target) return;
+        const timer = window.setTimeout(() => {
+            linkedMessageOpened.current = true;
+            onConversationOpen?.();
+            void run(async () => {
+                const chat = await messengerChat(target.chat);
+                if (!["project", "group"].includes(chat.kind)) throw new Error("MESSENGER_SOURCE_UNAVAILABLE");
+                await choose(chat, target.sequence);
+                setFocusedMessage(target.message);
+            });
+        }, 0);
+        return () => window.clearTimeout(timer);
+        // One attempt per owner and document.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [userId]);
+    useEffect(() => {
+        if (!focusedMessage) return;
+        const frame = requestAnimationFrame(() => {
+            const message = list.current?.querySelector<HTMLElement>(`[data-messenger-message="${CSS.escape(focusedMessage)}"]`);
+            message?.scrollIntoView({ block: "center" });
+            message?.focus({ preventScroll: true });
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [focusedMessage, view]);
+    async function draftMessageTask(chat: MessengerChat, message: DisplayMessage) {
+        const current = captureMessagingAccess(userId);
+        const project = chat.projectId ? await loadSharedProjectForMessageTask(chat.projectId) : null;
+        current();
+        if (selection.current !== chat.id) return;
+        const source:MessageTaskSource = {
+            text: message.displayText,
+            href: messengerLocationUrl(location.origin, chat.id, message.id, message.seq),
+            readers: async () => {
+                const current = captureMessagingAccess(userId);
+                const [fresh, history] = await Promise.all([
+                    messengerChat(chat.id),
+                    messengerRequest<{messages:MessengerMessage[]}>(path(chat.id, `/messages?before=${message.seq + 1}`)),
+                ]);
+                current();
+                if (!history.messages.some(row => row.id === message.id && !row.deletedAt)) throw new Error("MESSENGER_SOURCE_UNAVAILABLE");
+                return fresh.members.filter(member => member.status === "active").map(member => member.userId);
+            },
+        };
+        setTaskDraft({ chat: chat.id, spaceId: project?.project.spaceId, projectId: chat.projectId ?? undefined, source });
     }
     useEffect(() => {
         if (!selected?.id || !active || view !== 'contacts')
@@ -346,12 +408,22 @@ function OwnedMessenger({ userId, language, active = true, view = 'contacts', on
     </> : <><details className="messenger-help"><summary>{c(selected.kind)}</summary><p>{c(selected.kind === 'secret' ? 'secretHelp' : 'cloudHelp')}</p>{selected.kind === 'project' ? <p>{c('projectHelp')}</p> : null}</details>
       {own?.status === 'pending' ? <div className="messenger-invitation"><p>{c('invitation')}</p><div className="messenger-actions"><button type="button" disabled={busy} onClick={() => void run(() => membership('accept'))}>{c('accept')}</button><button type="button" disabled={busy} onClick={() => void run(() => membership('decline'))}>{c('decline')}</button></div></div> : null}
       {secretError ? <p role="status">{secretError}</p> : null}
-      <ol ref={list} className="messenger-messages" aria-live="polite">{cursor ? <li><button type="button" disabled={busy} onClick={() => void run(() => load(selected.id, cursor))}>{c('older')}</button></li> : null}{messages.map(m => <li key={m.id} data-self={m.senderId === userId || undefined}><header><strong>{m.senderId === userId ? c('you') : selected.members.find(member => member.userId === m.senderId)?.name ?? ''}</strong><time dateTime={m.createdAt}>{new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(m.createdAt))}</time></header><p>{m.displayText}</p>{!m.deletedAt && m.senderId === userId ? <div className="messenger-message-actions">{<MessengerIcon label={c('edit')} name={'edit'} onClick={() => changeComposition(m.displayText,m,true)} disabled={busy || !!pending || !!m.failed}/>}{<MessengerIcon label={c('delete')} name={'trash'} onClick={() => { if (confirm(c('confirmDelete')))
+      {focusedMessage && !messages.some(row => row.id === focusedMessage && !row.deletedAt) &&
+        <p role="status">{translateText("Исходное сообщение недоступно.", language as Language)}</p>}
+      <ol ref={list} className="messenger-messages" aria-live="polite">{cursor ? <li><button type="button" disabled={busy} onClick={() => void run(() => load(selected.id, cursor))}>{c('older')}</button></li> : null}{messages.map(m => <li key={m.id} data-messenger-message={m.id} tabIndex={-1} className={m.id===focusedMessage||m.id===messageAction?"task-location-highlight":undefined} data-self={m.senderId === userId || undefined}><header><strong>{m.senderId === userId ? c('you') : selected.members.find(member => member.userId === m.senderId)?.name ?? ''}</strong><time dateTime={m.createdAt}>{new Intl.DateTimeFormat(language, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(m.createdAt))}</time></header><p>{m.displayText}</p>
+        {legacyEnabled && ["group", "project"].includes(selected.kind) && !m.deletedAt && !m.failed && m.displayText.trim() && <>
+          <MessengerIcon label={c('actions')} name="ellipsis" disabled={busy} onClick={() => setMessageAction(current => current === m.id ? "" : m.id)} />
+          {messageAction === m.id && <button className="secondary-button" type="button" disabled={busy} onClick={() => void run(() => draftMessageTask(selected, m))}>{translateText("Создать задачу", language as Language)}</button>}
+        </>}
+        {!m.deletedAt && m.senderId === userId ? <div className="messenger-message-actions">{<MessengerIcon label={c('edit')} name={'edit'} onClick={() => changeComposition(m.displayText,m,true)} disabled={busy || !!pending || !!m.failed}/>}{<MessengerIcon label={c('delete')} name={'trash'} onClick={() => { if (confirm(c('confirmDelete')))
             void run(async () => { const body = { expectedRevision: m.revision, ...(selected.kind === 'secret' ? { deviceId: (await localDevice()).id } : {}) }; await messengerRequest(path(selected.id, '/messages/' + m.id), 'DELETE', body); await load(selected.id); }); }} disabled={busy || !!pending}/>}</div> : null}</li>)}</ol>
       {pending ? <p role="status">{c('pending')}</p> : null}
       {pending && pendingConflict ? <button type="button" disabled={busy} onClick={() => void run(recoverPendingConflict)}>{c('recoverPending')}</button> : null}
       {ready ? <form className="messenger-compose" onSubmit={e => { e.preventDefault(); void run(submit); }}><label className="sr-only" htmlFor="messenger-draft">{c('message')}</label><textarea id="messenger-draft" maxLength={12000} value={draft} disabled={busy || !!pending} placeholder={c('message')} onChange={e => changeComposition(e.target.value)}/><button type="submit" className="messenger-icon" aria-label={c(pending ? 'retry' : editing ? 'save' : 'send')} title={c(pending ? 'retry' : editing ? 'save' : 'send')} disabled={busy || (!pending && !draft.trim())}><ExperimentalIcon name="send"/></button>{editing && !pending ? <MessengerIcon label={c('cancel')} name={'close'} onClick={() => changeComposition('',null,true)} disabled={busy}/> : null}</form> : null}
     </>}
+    {taskDraft && selected?.id === taskDraft.chat && <MessageTaskCreateDialog source={taskDraft.source}
+      language={language} enabledCalendars={enabledCalendars} timeFormat={timeFormat} initialSpaceId={taskDraft.spaceId} initialProjectId={taskDraft.projectId}
+      onClose={() => setTaskDraft(null)} onCreated={() => { setTaskDraft(null); window.dispatchEvent(new Event("genesis:shared-updates")); }} />}
     {modal === 'new' ? <MessengerDialog closeLabel={c('close')} title={c('newChat')} close={() => setModal(null)}><form onSubmit={e => { e.preventDefault(); void run(create); }}><div className="messenger-kind" role="group" aria-label={c('newChat')}>{(['direct', 'group', 'project', 'secret'] as const).map(k => <button type="button" key={k} aria-label={c(k)} title={c(k)} aria-pressed={kind === k} onClick={() => { setKind(k); createId.current = ''; }}>{k === 'project' ? 'PRO' : <ExperimentalIcon name={k === 'direct' ? 'account' : k === 'group' ? 'team' : 'eye'}/>}</button>)}</div>
       {kind === 'project' ? <label>{c('chooseProject')}<select value={project} required onChange={e => setProject(e.target.value)}><option value="">{c(projects.length ? 'chooseProject' : 'noProjects')}</option>{projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label> : <><label>{c(kind === 'group' ? 'emails' : 'email')}<input type={kind === 'group' ? 'text' : 'email'} required value={email} maxLength={12000} onChange={e => setEmail(e.target.value)}/></label>{kind === 'group' ? <label>{c('groupName')}<input value={title} required maxLength={120} onChange={e => setTitle(e.target.value)}/></label> : null}</>}
       <p>{c(kind === 'secret' ? 'secretHelp' : 'cloudHelp')}</p><div className="messenger-actions"><button type="button" onClick={() => setModal(null)}>{c('cancel')}</button><button type="submit" disabled={busy}>{c('create')}</button></div>{error ? <p role="alert">{error}</p> : null}</form></MessengerDialog> : null}

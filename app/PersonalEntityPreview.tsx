@@ -6,6 +6,7 @@ import {translateText,type Language} from './i18n';
 import type {SharedComment,GenesisTask,GenesisProject,GoogleTaskList} from './cloud-sync';
 import './shared-projects-layout.css';
 import {PersonalTaskListContents,type PersonalListContentActions} from './PersonalTaskListContents';
+import {TaskDescriptionText, TaskLinkPreviews} from './TaskDescriptionLinks';
 
 export type PersonalPreviewData={title:string;description?:string;kind:string;tags?:string[];fields:[string,string][];comments:SharedComment[]};
 export default function PersonalEntityPreview({task,project,list,listContents,schedule,projectTitle,taskCount,language,onClose,onEdit,onComment,onCommentsRead}:{task?:GenesisTask;project?:GenesisProject;list?:GoogleTaskList;listContents?:PersonalListContentActions;schedule:string;projectTitle:string;taskCount:number;language:string;onClose:()=>void;onEdit:()=>void;onComment:(body:string)=>Promise<void>;onCommentsRead?:(ids:string[])=>void}){
@@ -40,7 +41,8 @@ export default function PersonalEntityPreview({task,project,list,listContents,sc
     <header><h2 id="personal-preview-title" data-no-translate>{data.title}</h2><DialogCloseButton type="button" className="icon-button" aria-label={t('Закрыть')} onClick={onClose} /></header>
     <div className="entity-preview-columns"><div className="personal-preview-main"><section className={`entity-information${task?' personal-preview-description':''}`}>
       {list||task?<header><h3>{t(data.kind)}</h3>{editButton}</header>:<h3>{t(data.kind)}</h3>}
-      {data.description?<p data-no-translate>{data.description}</p>:null}
+      {task ? <><TaskDescriptionText description={task.description}/><TaskLinkPreviews key={task.id} description={task.description} language={language}/></>
+        : data.description ? <p data-no-translate>{data.description}</p> : null}
       {!task?fields:null}
       {data.tags?.length?<p data-no-translate>{data.tags.map(tag=>`#${tag}`).join(' ')}</p>:null}
       {!list&&!task?editButton:null}

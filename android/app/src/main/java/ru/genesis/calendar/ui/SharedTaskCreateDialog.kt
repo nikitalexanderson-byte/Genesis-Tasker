@@ -15,16 +15,39 @@ import ru.genesis.calendar.ui.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
-import ru.genesis.calendar.auth.AuthController
+import ru.genesis.calendar.auth.SharedWorkspaceGateway
 import ru.genesis.calendar.domain.CalendarMode
 import java.time.LocalDate
+import java.util.UUID
+
+internal data class MessageTaskSource(
+    val text: String, val href: String, val initialSpaceId: String?, val initialProjectId: String?,
+    val readers: suspend () -> Set<String>
+)
+
+internal fun commentMessageTaskSource(gateway: SharedWorkspaceGateway, space: String, project: String, task: String, comment: JSONObject): MessageTaskSource {
+    val href = android.net.Uri.parse("https://genesiscalendar.com/").buildUpon()
+        .appendQueryParameter("affairs", "shared").appendQueryParameter("space", space)
+        .appendQueryParameter("project", project).appendQueryParameter("task", task)
+        .appendQueryParameter("taskAction", "comments").appendQueryParameter("comment", comment.getString("id"))
+        .fragment("projects").build().toString()
+    return MessageTaskSource(comment.getString("body"), href, space, project) {
+        val members = gateway.sharedProjectForMessageTask(project).getJSONArray("members")
+        (0 until members.length()).map { members.getJSONObject(it).getString("userId") }.toSet()
+    }
+}
+
+private data class AdditionalTaskReaders(val key: String, val names: List<String>)
 
 /** A team task is created on GENESIS, independently of each member's optional Google copy. */
 @Composable
-internal fun SharedTaskCreateDialog(controller: AuthController, language: String,
-    onDismiss: () -> Unit, onSwitchToPersonal: () -> Unit) {
+internal fun SharedTaskCreateDialog(controller: SharedWorkspaceGateway, language: String,
+    onDismiss: () -> Unit, onSwitchToPersonal: () -> Unit,
+    messageSource: MessageTaskSource? = null, onMessageTaskCreated: () -> Unit = {}) {
     val en = language == "en"
+    val tooLong = genesisTranslate("Сократите описание задачи.")
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("genesis-shared-projects", 0) }
@@ -34,17 +57,21 @@ internal fun SharedTaskCreateDialog(controller: AuthController, language: String
     var spaces by remember { mutableStateOf(emptyList<JSONObject>()) }
     var projects by remember { mutableStateOf(emptyList<JSONObject>()) }
     var snapshot by remember { mutableStateOf<JSONObject?>(null) }
-    var spaceId by rememberSaveable { mutableStateOf("") }
+    var spaceId by rememberSaveable { mutableStateOf(messageSource?.initialSpaceId.orEmpty()) }
     var projectId by rememberSaveable { mutableStateOf("") }
     var statusId by rememberSaveable { mutableStateOf("") }
     var categoryId by rememberSaveable { mutableStateOf("") }
     var assigneeId by rememberSaveable { mutableStateOf("") }
-    var title by rememberSaveable { mutableStateOf("") }
-    var description by rememberSaveable { mutableStateOf("") }
+    var title by if (messageSource == null) rememberSaveable { mutableStateOf("") } else remember(messageSource) {
+        mutableStateOf(messageSource.text.trim().lineSequence().firstOrNull()?.trim()?.take(160).orEmpty())
+    }
+    var description by if (messageSource == null) rememberSaveable { mutableStateOf("") } else remember(messageSource) { mutableStateOf(messageSource.text) }
     var dueDate by rememberSaveable { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    var audience by remember { mutableStateOf<AdditionalTaskReaders?>(null) }
+    var operation by remember { mutableStateOf<Pair<String,String>?>(null) }
     var optionsExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -65,7 +92,7 @@ internal fun SharedTaskCreateDialog(controller: AuthController, language: String
             projects = (0 until rows.length()).map(rows::getJSONObject).filter {
                 it.optInt("isInbox") == 0 && it.optString("role") in setOf("owner", "manager", "member")
             }
-            projectId = projects.firstOrNull()?.optString("id").orEmpty()
+            projectId = (projects.find { it.optString("id") == messageSource?.initialProjectId } ?: projects.firstOrNull())?.optString("id").orEmpty()
         } catch (error: CancellationException) { throw error }
         catch (error: Exception) { message = error.message ?: if (en) "Could not load projects." else "Не удалось загрузить проекты." }
     }
@@ -95,7 +122,7 @@ internal fun SharedTaskCreateDialog(controller: AuthController, language: String
                 }
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (messageSource == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(selected = false, enabled = !busy, onClick = onSwitchToPersonal,
                             label = { Text(if (en) "Personal task" else "Личная задача") })
                         FilterChip(selected = true, onClick = {}, label = { Text(if (en) "Team task" else "Общая задача") })
@@ -119,6 +146,7 @@ internal fun SharedTaskCreateDialog(controller: AuthController, language: String
                             OutlinedTextField(description, { description = it.take(20000) },
                                 label = { Text(if (en) "Description" else "Описание") },
                                 modifier = Modifier.fillMaxWidth())
+                            TaskLinkPreviews(description)
                             Text(if (en) "Calendar for project view and task dates" else "Календарь проекта и дат задач",
                                 style = MaterialTheme.typography.labelMedium)
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -183,6 +211,10 @@ internal fun SharedTaskCreateDialog(controller: AuthController, language: String
                         style = MaterialTheme.typography.bodySmall)
                     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.testTag("shared-task-message"))
+                    audience?.let { notice ->
+                        Text("Сообщение станет доступно этим участникам", style = MaterialTheme.typography.titleSmall)
+                        notice.names.forEach { name -> UntranslatedText(name) }
+                    }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(enabled = !busy, onClick = onDismiss) { Text(if (en) "Close" else "Закрыть") }
@@ -198,18 +230,46 @@ internal fun SharedTaskCreateDialog(controller: AuthController, language: String
                             busy = true; message = ""
                             scope.launch {
                                 try {
-                                    val created = controller.createSharedTask(destination, fields)
+                                    val created = if (messageSource == null) controller.createSharedTask(destination, fields) else {
+                                        val current = controller.sharedProjectForMessageTask(destination)
+                                        val project = current.getJSONObject("project")
+                                        val canWrite = project.optJSONObject("permissions")?.optBoolean("editTasks")
+                                            ?: (project.optString("role") in setOf("owner", "manager", "member"))
+                                        check(canWrite) { "SHARED_PROJECT_FORBIDDEN" }
+                                        val readers = messageSource.readers()
+                                        val members = current.getJSONArray("members")
+                                        val additional = (0 until members.length()).map(members::getJSONObject)
+                                            .filterNot { it.getString("userId") in readers }.sortedBy { it.getString("userId") }
+                                        val audienceKey = JSONArray().put(destination).put(JSONArray(additional.map { it.getString("userId") }))
+                                            .put(fields.getString("title")).put(fields.getString("description")).toString()
+                                        if (additional.isNotEmpty() && audience?.key != audienceKey) {
+                                            audience = AdditionalTaskReaders(audienceKey, additional.map { it.getString("displayName") })
+                                            return@launch
+                                        }
+                                        val body = listOf(fields.getString("description"), messageSource.href).filter { it.isNotBlank() }.joinToString("\n\n")
+                                        if (body.length > 20000) {
+                                            message = tooLong
+                                            return@launch
+                                        }
+                                        fields.put("description", body)
+                                        val key = destination + ":" + fields
+                                        val requestId = operation?.takeIf { it.first == key }?.second ?: UUID.randomUUID().toString()
+                                        operation = key to requestId
+                                        controller.createSharedTaskFromMessage(destination, fields, requestId)
+                                    }
                                     title = ""; description = ""; dueDate = ""
                                     message = if (created.getJSONObject("task").optBoolean("pending")) {
                                         if (en) "Task saved on this device and waiting for the connection."
                                         else "Задача сохранена на устройстве и ожидает подключения к сети."
                                     } else if (en) "Team task created." else "Общая задача создана."
+                                    if (messageSource != null) onMessageTaskCreated()
                                 } catch (error: CancellationException) { throw error }
                                 catch (error: Exception) {
                                     message = error.message ?: if (en) "Could not create task." else "Не удалось создать задачу."
                                 } finally { busy = false }
                             }
                         }) { Text(if (busy) (if (en) "Saving…" else "Сохраняем…")
+                            else if (audience != null) "Подтвердить и создать задачу"
                             else if (en) "Create team task" else "Создать общую задачу") }
                 }
             }

@@ -20,7 +20,7 @@ import java.util.UUID
 
 internal data class MessengerMember(val userId: String, val name: String, val role: String, val status: String,
     val deviceId: String? = null, val keyId: String? = null, val publicKey: String? = null, val revoked: Boolean = false)
-internal data class MessengerChat(val id: String, val kind: String, val title: String, val members: List<MessengerMember>, val unread: Int = 0)
+internal data class MessengerChat(val id: String, val kind: String, val title: String, val members: List<MessengerMember>, val unread: Int = 0, val projectId: String? = null)
 internal data class MessengerContact(val userId: String, val name: String, val email: String)
 internal data class MessengerRow(val id: String, val seq: Long, val senderId: String, val revision: Int, val text: String, val deleted: Boolean, val failed: Boolean = false) {
     override fun toString() = "MessengerRow([redacted])"
@@ -63,7 +63,18 @@ internal class MessengerRepository(val owner: String, private val gateway: Messa
         return MessengerChat(id(row.getString("id")), kind, row.getString("title"), (0 until members.length()).map { i -> members.getJSONObject(i).let {
             val public = it.optJSONObject("publicKey")
             MessengerMember(it.getString("userId"), it.getString("name"), it.getString("role"), it.getString("status"), text(it,"deviceId"), text(it,"keyId"), public?.let(MessagingCrypto::canonicalPublicKey), text(it,"revokedAt") != null)
-        } }, row.optInt("unread").coerceAtLeast(0))
+        } }, row.optInt("unread").coerceAtLeast(0), text(row,"projectId"))
+    }
+    suspend fun messageTaskReaders(chatId: String, row: MessengerRow): Set<String> = mutex.withLock {
+        val path = "/conversations/${id(chatId)}"
+        val current = chat(request("GET", path))
+        require(current.kind in setOf("group", "project") && row.seq > 0 && row.seq < Long.MAX_VALUE)
+        val messages = request("GET", "$path/messages?before=${row.seq + 1}").getJSONArray("messages")
+        check((0 until messages.length()).any { index ->
+            val item = messages.getJSONObject(index)
+            item.optString("id") == row.id && item.isNull("deletedAt")
+        }) { "MESSENGER_SOURCE_UNAVAILABLE" }
+        current.members.filter { it.status == "active" }.map { it.userId }.toSet()
     }
     private suspend fun inboxLocked() {
         val result = request("GET", "/conversations")

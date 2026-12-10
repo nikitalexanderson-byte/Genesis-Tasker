@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "schemaThrough": 146,
+  "schemaThrough": 147,
   "productionEnabled": false,
   "meaning": "Complete schema disposition is not complete E2EE product integration. New tables or columns require deliberate reclassification before acceptance.",
   "groups": [
@@ -22,7 +22,7 @@
     },
     {
       "id": "public-content",
-      "boundary": "Owner-managed public artwork/catalogue or advertising content, not a personal-content encryption scope."
+      "boundary": "Public artwork, catalogues, advertising and expiring metadata fetched from public web pages for unprotected accounts. Explicit previews requested by protected accounts do not enter the cache."
     },
     {
       "id": "external-provider-copy",
@@ -277,6 +277,7 @@
     {"table":"subscription_trials","columns":["user_id","grant_id","plan","starts_at","ends_at","revoked_at"],"disposition":"billing-authority"},
     {"table":"support_notices","columns":["user_id","surface","shown_at","next_at"],"disposition":"technical-metadata"},
     {"table":"task_deletions","columns":["user_id","task_id","deleted_at"],"disposition":"legacy-private"},
+    {"table":"task_link_preview_cache","columns":["cache_key","expires_at","preview_json"],"disposition":"public-content"},
     {"table":"task_links","columns":["user_id","task_id","depends_on_task_id","created_at"],"disposition":"legacy-private"},
     {"table":"tasks","columns":["id","user_id","project_id","category_id","sacred_year","month_index","sacred_day","due_date","title","description","time_value","project_label","tags_json","done","completed_at","reminder_minutes","recurrence","recurrence_interval","sync_to_google","google_event_id","created_at","updated_at"],"disposition":"legacy-private"},
     {"table":"today_ads","columns":["id","title","description","image_data","image_url","link_url","languages","countries","platforms","starts_at","ends_at","repeat_hours","priority","enabled","created_at","updated_at"],"disposition":"public-content"},

@@ -1,5 +1,6 @@
 import type { SharedProjectSnapshot, SharedTask } from './cloud-sync';
 import { translateText, type Language } from './i18n';
+import { TaskDescriptionText, TaskLinkPreviews } from './TaskDescriptionLinks';
 
 export function SharedTaskDetails({task,context,language}:{task:SharedTask;context:SharedProjectSnapshot;language:Language}) {
   const t=(text:string)=>translateText(text,language);
@@ -7,7 +8,8 @@ export function SharedTaskDetails({task,context,language}:{task:SharedTask;conte
   const category=context.categories.find(item=>item.id===task.categoryId);
   const updated=new Date(task.updatedAt);
   return <div className="shared-task-details">
-    {task.description ? <p className="shared-task-description" data-no-translate>{task.description}</p> : null}
+    <TaskDescriptionText className="shared-task-description" description={task.description} />
+    <TaskLinkPreviews key={task.id} description={task.description} language={language} />
     <dl className="shared-task-metadata">
       {task.createdBy ? <div><dt>{t('Создатель задачи')}</dt><dd data-no-translate>{memberName(task.createdBy)}</dd></div> : null}
       {task.assigneeId ? <div><dt>{t('Исполнитель')}</dt><dd data-no-translate>{memberName(task.assigneeId)}</dd></div> : null}

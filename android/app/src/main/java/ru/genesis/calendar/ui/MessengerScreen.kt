@@ -1,5 +1,7 @@
 package ru.genesis.calendar.ui
 
+import androidx.compose.foundation.combinedClickable
+import ru.genesis.calendar.auth.SharedWorkspaceGateway
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -46,7 +48,8 @@ import java.util.UUID
 }
 
 @Composable internal fun MessengerScreen(repository: MessengerRepository, language: String, initialProjectId: String? = null,
-    onInitialProjectOpened: () -> Unit = {}, legacy: (@Composable (() -> Unit) -> Unit)? = null, onClose: () -> Unit) {
+    onInitialProjectOpened: () -> Unit = {}, legacy: (@Composable (() -> Unit) -> Unit)? = null,
+    taskGateway: SharedWorkspaceGateway? = null, onClose: () -> Unit) {
     val context=LocalContext.current
     val copy=remember(language,context){context.assets.open("originals/i18n/messenger-copy.json").bufferedReader().use{JSONObject(it.readText()).let{root->root.optJSONObject(language)?:root.getJSONObject("en")}}}
     fun c(key: String)=copy.getString(key)
@@ -70,6 +73,19 @@ import java.util.UUID
     LaunchedEffect(state.selected?.id,state.draftToken,state.editing?.id,state.pending){draft=state.draft}
     if(legacyOpen&&legacy!=null){Column(Modifier.fillMaxSize()){TextButton({legacyOpen=false},Modifier.heightIn(min=48.dp)){Text(c("back"))};legacy{legacyOpen=false}};return}
     val current=state.selected;val own=current?.members?.firstOrNull{it.userId==repository.owner}
+    var messageTask by remember(current?.id) { mutableStateOf<MessageTaskSource?>(null) }
+    fun draftMessageTask(chat: MessengerChat, row: MessengerRow) {
+        val gateway = taskGateway ?: return
+        run {
+            val space = chat.projectId?.let { gateway.sharedProjectForMessageTask(it).getJSONObject("project").getString("spaceId") }
+            val href = android.net.Uri.parse("https://genesiscalendar.com/").buildUpon()
+                .appendQueryParameter("messageChat", chat.id).appendQueryParameter("messageId", row.id)
+                .appendQueryParameter("messageSeq", row.seq.toString()).build().toString()
+            if (repository.state.value.selected?.id == chat.id) {
+                messageTask = MessageTaskSource(row.text, href, space, chat.projectId) { repository.messageTaskReaders(chat.id, row) }
+            }
+        }
+    }
     val inboxActions: @Composable () -> Unit = {
         Box {
             var menu by remember { mutableStateOf(false) }
@@ -177,9 +193,25 @@ import java.util.UUID
                 if(state.before!=null)item{TextButton({run{repository.older()}},enabled=!busy){Text(c("older"))}}
                 items(state.rows,key={it.id}){row->Row(Modifier.fillMaxWidth(),horizontalArrangement=if(row.senderId==repository.owner)Arrangement.End else Arrangement.Start){Surface(color=if(row.senderId==repository.owner)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,shape=RoundedCornerShape(10.dp),modifier=Modifier.fillMaxWidth(.94f)){
                     Column(Modifier.padding(12.dp)){
-                        Row(verticalAlignment=Alignment.CenterVertically){Text(if(row.senderId==repository.owner)c("you")else current.members.firstOrNull{it.userId==row.senderId}?.name?:"",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
-                            if(!row.deleted&&row.senderId==repository.owner){var more by remember{mutableStateOf(false)};Box{AffairsIconButton(c("actions"),AffairsAction.MORE,{more=true},enabled=!busy&&!state.pending,outlined=false,menuOpen=more);DropdownMenu(more,{more=false}){DropdownMenuItem(text={Text(c("edit"))},onClick={more=false;run{repository.edit(row)}},enabled=!row.failed);DropdownMenuItem(text={Text(c("delete"))},onClick={more=false;delete=row})}}}}
-                        SelectionContainer{UntranslatedText(if(row.deleted)c("deleted")else if(row.failed)c("decryptError")else row.text,style=MaterialTheme.typography.bodyLarge)}
+                        var more by remember { mutableStateOf(false) }
+                        val ownRow = row.senderId == repository.owner
+                        val canCreateTask = taskGateway != null && current.kind in setOf("group", "project") && !row.failed && row.text.isNotBlank()
+                        Row(verticalAlignment=Alignment.CenterVertically){Text(if(ownRow)c("you")else current.members.firstOrNull{it.userId==row.senderId}?.name?:"",Modifier.weight(1f),style=MaterialTheme.typography.labelMedium)
+                            if(!row.deleted && (ownRow || canCreateTask)) Box {
+                                AffairsIconButton(c("actions"),AffairsAction.MORE,{more=true},enabled=!busy&&!state.pending,outlined=false,menuOpen=more)
+                                DropdownMenu(more,{more=false}) {
+                                    if (canCreateTask) DropdownMenuItem(text={Text("Создать задачу")},onClick={more=false;draftMessageTask(current,row)},enabled=!busy)
+                                    if (ownRow) {
+                                        DropdownMenuItem(text={Text(c("edit"))},onClick={more=false;run{repository.edit(row)}},enabled=!row.failed)
+                                        DropdownMenuItem(text={Text(c("delete"))},onClick={more=false;delete=row})
+                                    }
+                                }
+                            }
+                        }
+                        val text = if(row.deleted)c("deleted")else if(row.failed)c("decryptError")else row.text
+                        if (!row.deleted && canCreateTask) {
+                            UntranslatedText(text, Modifier.fillMaxWidth().combinedClickable(enabled=!busy,onClick={},onLongClick={more=true}),style=MaterialTheme.typography.bodyLarge)
+                        } else SelectionContainer { UntranslatedText(text,style=MaterialTheme.typography.bodyLarge) }
                     }
                 }}}
             }
@@ -196,6 +228,9 @@ import java.util.UUID
         }
     }
 
+    if (taskGateway != null) messageTask?.let { source ->
+        SharedTaskCreateDialog(taskGateway, language, { messageTask = null }, {}, source) { messageTask = null }
+    }
     if (modal == "new") AlertDialog(
         onDismissRequest = { modal = null },
         title = { Text(c("newChat")) },

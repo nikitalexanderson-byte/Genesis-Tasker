@@ -8,6 +8,12 @@
 .shared-board-color > label { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; width:100%; }
 .shared-board-color input[type="color"] { width:100%; min-height:44px; }
 html[data-genesis-theme] .genesis-app :is(.shared-projects-modal,.shared-templates-dialog,.notification-preferences-dialog):not(.shared-private-dialog) { height:fit-content; max-height:calc(100dvh - 32px); margin:auto; }
+html[data-genesis-theme] .genesis-app .shared-projects-modal.message-task-create-modal {
+  width: min(38rem, calc(100vw - 1rem));
+}
+html[data-genesis-theme] .genesis-app .message-task-create-modal .shared-task-create > label {
+  flex: 0 1 auto;
+}
 html[data-genesis-theme] .genesis-app :is(.shared-projects-modal,.shared-templates-dialog,.notification-preferences-dialog) button:not(.icon-action-button):not(.dialog-close-button) {
   min-height:var(--ui-control-height,44px); min-width:0; max-width:100%;
   padding:10px 12px; border:1px solid var(--line); border-radius:var(--ui-radius); background:var(--surface); color:var(--ink);

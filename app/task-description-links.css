@@ -1,0 +1,105 @@
+.task-description-url {
+  display: inline-block;
+  vertical-align: bottom;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-link-previews {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 6px 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.task-link-previews > li {
+  display: flex;
+  align-items: start;
+  border: 1px solid currentColor;
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 12px;
+  min-inline-size: 0;
+}
+
+.task-link-previews a,
+.task-link-previews button {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: inherit;
+}
+
+.task-link-previews a {
+  flex: 1;
+  gap: 8px;
+  padding-inline: 12px;
+  min-inline-size: 0;
+}
+
+.task-link-card {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.task-link-card > :is(small, .task-link-consent) {
+  margin: 0 12px 8px;
+}
+
+.task-link-consent {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.task-link-consent button {
+  justify-content: center;
+  max-inline-size: 100%;
+}
+
+.task-link-card img {
+  flex: none;
+  inline-size: 64px;
+  block-size: 64px;
+  margin-block: 6px;
+  border-radius: 8px;
+  object-fit: cover;
+}
+
+.task-link-copy {
+  display: grid;
+  min-inline-size: 0;
+  gap: 2px;
+  padding-block: 6px;
+}
+
+.task-link-copy > :is(strong, small, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-link-previews svg {
+  inline-size: 18px;
+  block-size: 18px;
+  flex: none;
+}
+
+.task-link-previews .task-link-hide {
+  justify-content: center;
+  min-inline-size: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  cursor: pointer;
+}
+
+.task-link-previews :is(a, button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}

@@ -423,6 +423,12 @@ try {
     if($method==='POST'&&$path==='private-services/google/copy'){
         $userId=genesisRequireUserId();genesisRequireCsrf();require_once __DIR__.'/../../src/private-google-copy.php';genesisJson(genesisPrivateGoogleCopy($userId,genesisReadJson()));
     }
+    if ($method === 'POST' && $path === 'private-services/task-link-preview') {
+        $userId = genesisSharedRequestUserId($method);
+        require_once $serverRoot . '/src/task-link-preview.php';
+        header('Cache-Control: no-store');
+        genesisJson(genesisTaskLinkPreview($userId, genesisReadJson()));
+    }
     if ($method === 'POST' && $path === 'private-services/assistant/plan') {
         $userId=genesisRequireUserId();genesisRequireCsrf();$user=genesisFindUser($userId);
         if($user===null)genesisJson(['error'=>'AUTH_REQUIRED'],401);

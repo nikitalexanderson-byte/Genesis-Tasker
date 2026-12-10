@@ -231,6 +231,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
     var inviteEmail by rememberSaveable { mutableStateOf("") }
     var inviteRole by rememberSaveable { mutableStateOf("member") }
     var commentBody by rememberSaveable { mutableStateOf("") }
+    var commentTaskSource by remember(spaceId, projectId, taskId) { mutableStateOf<MessageTaskSource?>(null) }
     var editTaskTitle by rememberSaveable { mutableStateOf("") }
     var editTaskDescription by rememberSaveable { mutableStateOf("") }
     var editTaskDueDate by rememberSaveable { mutableStateOf("") }
@@ -914,6 +915,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                             { createCustom.change(it) }, { run { refreshProject(projectId) } }) }
                         OutlinedTextField(newTaskDescription, { newTaskDescription = it },
                             label = { Text(if (en) "Description" else "Описание") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                        TaskLinkPreviews(newTaskDescription)
                         Text(if (en) "Due date" else "Срок", style = MaterialTheme.typography.titleSmall)
                         if (newTaskDueDate.isBlank()) TextButton(onClick = { newTaskDueDate = LocalDate.now().toString() }) {
                             Text(if (en) "Set due date" else "Установить срок")
@@ -1990,6 +1992,7 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                             modifier = Modifier.fillMaxWidth().testTag("shared-task-title-input"))
                         OutlinedTextField(editTaskDescription, { editTaskDescription = it },
                             label = { Text(if (en) "Description" else "Описание") }, enabled = !busy, modifier = Modifier.fillMaxWidth())
+                        TaskLinkPreviews(editTaskDescription, selectedTask.optString("id"))
                         SharedTaskEstimates(selectedTask, editTaskDetails, planningEnabled, canEditTask,
                             busy || taskPending || taskArchived, { editTaskDetails = it })
                         customDraft?.let { custom -> SharedTaskCustomFields(selectedTask, editTaskDetails, custom, preferences, true,
@@ -2047,7 +2050,8 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                     } else {
                         SharedTaskReadSummary(selectedTask, members, statuses, calendarMode)
                         Text("Описание", style = MaterialTheme.typography.titleSmall)
-                        if (selectedTask.optString("description").isNotBlank()) UntranslatedText(selectedTask.getString("description"))
+                        TaskDescriptionText(selectedTask.optString("description"))
+                        TaskLinkPreviews(selectedTask.optString("description"), selectedTask.optString("id"))
                         SharedTaskEstimates(selectedTask, editTaskDetails, planningEnabled, false,
                             busy || taskPending || taskArchived, { editTaskDetails = it })
                         customDraft?.let { custom -> SharedTaskCustomFields(selectedTask, editTaskDetails, custom, preferences, false,
@@ -2080,7 +2084,9 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                 }
                 Spacer(Modifier.height(20.dp))
                 SharedTaskDiscussion(controller, projectId, taskId, pageActive, canComment, busy || taskPending,
-                    commentBody, { commentBody = it }, actions = {
+                    commentBody, { commentBody = it }, onCreateTask = { comment ->
+                        commentTaskSource = commentMessageTaskSource(controller, spaceId, projectId, taskId, comment)
+                    }, actions = {
                         if (canOrganize) {
                             if (!taskArchived) AffairsIconButton("В архив", AffairsAction.ARCHIVE,
                                 { taskExtensions.lifecycleAction = "archive" to selectedTask }, enabled = !busy && !taskPending && !taskDraftChanged, outlined = false)
@@ -2092,6 +2098,12 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
             }
         }
     }
+    }
+    commentTaskSource?.let { source ->
+        SharedTaskCreateDialog(controller, language, { commentTaskSource = null }, {}, source) {
+            commentTaskSource = null
+            run { refreshProject(projectId) }
+        }
     }
     if(project!=null&&project.optInt("isInbox")==0&&taskId.isBlank()) WorkspaceSearchDock(taskSearch,{taskSearch=it},"Поиск задач","shared-task-search",
         Modifier.align(androidx.compose.ui.Alignment.BottomCenter),controls={

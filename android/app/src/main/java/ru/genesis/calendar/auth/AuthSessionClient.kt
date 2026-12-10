@@ -33,6 +33,7 @@ internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     (path == "/donations/methods" && method == "GET") ||
     (path == "/weather/v1/current" && method == "POST") ||
     (path == "/private-services/google/copy" && method == "POST") ||
+    (path == "/private-services/task-link-preview" && method == "POST") ||
     (path == "/account/plan-guidance" && method == "GET") ||
     (method=="GET"&&(path=="/private-services/dream-voice"||path.matches(Regex("/private-services/dream-clock\\?timeZone=[A-Za-z0-9_%+./-]{1,384}")))) ||
     (path in setOf("/account/plan-guidance/claim", "/account/plan-guidance/shown", "/account/plan-guidance/read", "/account/plan-guidance/release") && method == "POST") ||
@@ -298,6 +299,10 @@ internal class AuthSessionClient(context: Context,
     fun donationMethods(expected: Long): JSONObject = request(expected, "/donations/methods", null)
     fun weather(expected: Long, location: ru.genesis.calendar.domain.WeatherRequestV1, call: ForegroundAccountCall): JSONObject =
         request(expected, "/weather/v1/current", location.json(), foregroundCall = call)
+    fun taskLinkPreview(expected: Long, owner: String, url: String, protectedAccount: Boolean, call: ForegroundAccountCall): JSONObject =
+        request(expected, "/private-services/task-link-preview",
+            JSONObject().put("url", url).put("mode", if (protectedAccount) "private-v1" else "public"),
+            persist = false, foregroundCall = call, boundOwner = owner)
     fun planGuidance(expected: Long, path: String, body: JSONObject?, call: ForegroundAccountCall): JSONObject {
         require(path == "/account/plan-guidance" && body == null ||
             path in setOf("/account/plan-guidance/claim", "/account/plan-guidance/shown", "/account/plan-guidance/read") && body != null)
@@ -822,7 +827,7 @@ internal class AuthSessionClient(context: Context,
             if(owner!=null && confirmedPersonalOwnerId!=owner) throw CancellationException("Authentication operation superseded")
             if(owner!=null && owner in serverProtectedOwners)throw AuthApiError("E2EE_UPGRADE_REQUIRED")
         }
-        if(boundOwner!=null)require(E2eeTransportProtocol.driveRoute(method,path))
+        if(boundOwner!=null)require(E2eeTransportProtocol.driveRoute(method,path) || method == "POST" && path == "/private-services/task-link-preview")
         val operation={ requestOverHttps(expected,path,requestBody,secret,persist,method,responseReader,importBody,timeZone,foregroundCall,owner,e2eeObservation,boundOwner) }
         return if(owner==null)operation() else legacyTransportGate.request(CloudAccountSnapshot.scopeFor(owner),::current,operation)
     }

@@ -3,6 +3,10 @@
 import "./shared-dialog-ui.css";
 import {PrivateTaskCompletionReview} from './PrivateTaskCompletionReview';
 import {usesPrivateProductStorage} from './cloud-sync';
+import { TaskDescriptionText, TaskLinkPreviews } from "./TaskDescriptionLinks";
+import { MessageTaskCreateDialog } from "./MessageTaskCreateDialog";
+import { loadSharedProjectForMessageTask } from "./cloud-sync";
+import type { MessageTaskSource } from "./message-task-source";
 import { SharedBoardColor } from "./SharedBoardColor";
 import { DialogCloseButton } from "./DialogCloseButton";
 import { foregroundRefresh } from "./foreground-refresh";
@@ -94,7 +98,7 @@ import { SharedActivity } from "./SharedActivity";
 import { SharedTaskImage } from "./SharedTaskImage";
 import { SharedTaskAttachmentsInput, SharedTaskAttachmentList, taskFileError, type TaskFileDraft } from "./SharedTaskAttachments";
 import { SharedWorkspaceSummary } from "./SharedUpdates";
-import { initialSharedPlace, recordSharedPlace, sharedPlaceFromUrl } from "./shared-navigation";
+import { initialSharedPlace, recordSharedPlace, sharedPlaceFromUrl, sharedPlaceUrl } from "./shared-navigation";
 import { SharedGantt } from "./SharedGantt";
 import { boardDisplay, boardTaskGroups } from "./shared-board-display";
 import { SharedBoardTaskTitle } from "./SharedBoardTaskTitle";
@@ -260,6 +264,8 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
   const [taskSection, setTaskSection] = useState<"task" | "comments">("task");
   const [taskSnapshot, setTaskSnapshot] = useState<SharedProjectSnapshot | null>(null);
   const [comments, setComments] = useState<SharedComment[]>([]);
+  const [resolvedComments, setResolvedComments] = useState("");
+  const [messageTask, setMessageTask] = useState<{spaceId:string;projectId:string;source:MessageTaskSource} | null>(null);
   const [editingSpaceId, setEditingSpaceId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const searchMoreController = useRef<AbortController | null>(null);
@@ -543,7 +549,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
   useEffect(() => {
     if (!taskProjectId || !taskId) return;
     let live = true;
-    void listSharedComments(taskProjectId, taskId).then((items) => { if (live) setComments(items); })
+    void listSharedComments(taskProjectId, taskId).then((items) => { if (live) { setComments(items); setResolvedComments(`${taskProjectId}:${taskId}`); } })
       .catch((error: unknown) => { if (live) setMessage(error instanceof Error ? error.message : String(error)); });
     return () => { live = false; };
   }, [taskProjectId, taskId]);
@@ -1772,6 +1778,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
         {taskEditing && canEditTask ? <form id="shared-task-edit-form" onSubmit={submitTaskEdit}>
           <label>{english ? "Name" : "Название"}<textarea rows={2} value={editTaskTitle} onChange={(event) => setEditTaskTitle(event.target.value)} maxLength={160} placeholder={entryTypeTitlePlaceholder(editEntryType)} required /></label>
           <label>{english ? "Description" : "Описание"}<textarea value={editTaskDescription} onChange={(event) => setEditTaskDescription(event.target.value)} maxLength={20000} /></label>
+          <TaskLinkPreviews key={selectedTask.id} description={editTaskDescription} language={language} />
           <SharedCustomFieldInputs fields={taskSnapshot.customFieldDefinitions??[]} values={editCustomFields} onChange={setEditCustomFields} language={language as import("./i18n").Language} mode={editTaskCalendarMode} disabled={busy}/>
           {taskSnapshot.project.planning?.enabled?<SharedEstimateInputs value={editEstimates} onChange={setEditEstimates} language={language as import('./i18n').Language} disabled={busy||selectedTask.revision!==editTaskRevision}/>:null}
           <SharedTaskSchedule part="primary" plan={editPlan} onChange={setEditPlan} dueDate={editTaskDueDate} onDueDate={setEditTaskDueDate} mode={editTaskCalendarMode} timeFormat={timeFormat} english={english} tasks={taskSnapshot.tasks} projectId={selectedTask.projectId} taskId={selectedTask.id}/>
@@ -1802,7 +1809,8 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
           {selectedTask.revision !== editTaskRevision ? <p role="status">{english ? "This task changed elsewhere. Your draft is kept. Reload its fields before saving." : "Задача изменилась у другого участника. Черновик сохранён; обновите поля перед сохранением."}
             <button type="button" onClick={() => openTask(selectedTask, taskSnapshot, true)}>{english ? "Reload fields" : "Обновить поля"}</button></p> : null}
 
-        </form> : <>{selectedTask.description ? <p data-no-translate>{selectedTask.description}</p> : null}
+        </form> : <><TaskDescriptionText description={selectedTask.description} />
+          <TaskLinkPreviews key={selectedTask.id} description={selectedTask.description} language={language} />
           <SharedTaskReadOnlyMetadata task={selectedTask} snapshot={taskSnapshot} labels={labels} statusName={statusLabel(taskSnapshot.statuses.find(status=>status.id===selectedTask.statusId)?.title ?? "")} mode={editTaskCalendarMode} timeFormat={timeFormat}
             onOpen={(projectId, taskId)=>void run(async()=>{const [context,task]=await Promise.all([loadSharedProject(projectId),loadSharedTask(projectId,taskId,true)]);openTask(task,context);})}/>
           <SharedCustomFieldValues fields={taskSnapshot.customFieldDefinitions??[]} values={selectedTask.customFields??{}} language={language as import("./i18n").Language} mode={editTaskCalendarMode}/>
@@ -1823,7 +1831,19 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
         <SharedTaskAttachmentList files={selectedTask.attachments ?? []} english={english} language={language} />
         </div>
         <div id="shared-task-discussion" role="tabpanel" aria-labelledby="shared-comments-tab" hidden={taskSection !== "comments"}>
-        <SharedComments key={`comments-${selectedTask.id}`} comments={comments} members={taskSnapshot.members} english={english} canComment={Boolean(canCommentTask)} busy={busy} onSubmit={submitComment} highlightedId={commentId} active={taskSection === "comments"}/>
+        <SharedComments key={`comments-${selectedTask.id}`} comments={comments} members={taskSnapshot.members} english={english} canComment={Boolean(canCommentTask)} busy={busy} onSubmit={submitComment} highlightedId={commentId} active={taskSection === "comments"}
+          sourceResolved={resolvedComments===`${taskSnapshot.project.id}:${selectedTask.id}`}
+          onCreateTask={writeEnabled && !selectedTask.pending ? comment => {
+            const { spaceId, id: projectId } = taskSnapshot.project;
+            const taskId = selectedTask.id;
+            const href = sharedPlaceUrl(new URL("/", window.location.origin), { spaceId, projectId, taskId,
+              view: null, taskAction: "comments", commentId: comment.id }).href;
+            setMessageTask({ spaceId, projectId, source: { text: comment.body, href, readers: async () => {
+              const [project, latest] = await Promise.all([loadSharedProjectForMessageTask(projectId), listSharedComments(projectId, taskId)]);
+              if (!latest.some(item => item.id === comment.id)) throw new Error(translateText("Исходное сообщение недоступно."));
+              return project.members.map(member => member.userId);
+            } } });
+          } : undefined}/>
         <SharedActivity key={`activity-${selectedTask.id}`} projectId={taskSnapshot.project.id} taskId={selectedTask.id} english={english} refreshKey={activityKey}/>
         </div>
         </div>
@@ -1832,6 +1852,9 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
         })} title={translateText("Архивировать задачу и подзадачи")}><ExperimentalIcon name="archive"/>{translateText("Архивировать")}</button><button type="button" className="danger-button shared-task-delete-button" disabled={busy || selectedTask.pending} onClick={() => removeTask(selectedTask, taskSnapshot)}><ExperimentalIcon name="delete" />{english ? "Delete task" : "Удалить задачу"}</button></> : null}</footer> : null}
       </> : null}
     </dialog>
+    {messageTask && <MessageTaskCreateDialog source={messageTask.source} language={language} enabledCalendars={enabledCalendars}
+      timeFormat={timeFormat} initialSpaceId={messageTask.spaceId} initialProjectId={messageTask.projectId}
+      onClose={() => setMessageTask(null)} onCreated={() => { setMessageTask(null); window.dispatchEvent(new Event("genesis:shared-updates")); }} />}
     <dialog ref={calendarAgendaRef} className="shared-projects-modal shared-calendar-day-modal" aria-labelledby="shared-calendar-day-title"
       onClose={() => setCalendarAgendaProjectId(null)}>
       {calendarAgendaOpen ? <>
@@ -2041,6 +2064,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
           <SharedTaskAttachmentsInput value={newTaskFiles} onChange={setNewTaskFiles} onReadingChange={setNewTaskImageReading} english={english} disabled={busy} />
           </section>
           <label>{english ? "Description" : "Описание"}<textarea maxLength={20000} value={newTaskDescription} onChange={(event) => setNewTaskDescription(event.target.value)} /></label>
+          <TaskLinkPreviews description={newTaskDescription} language={language} />
           <label>{english ? "Tags" : "Теги"}<input value={newTaskTags} onChange={(event) => setNewTaskTags(event.target.value)} placeholder="работа, запуск" /></label>
           <SharedLabelPicker labels={labels} value={newTaskLabelIds} onChange={setNewTaskLabelIds} english={english} onManage={canManageLabels ? ()=>setLabelsOpen(true) : undefined}/>
           </details>

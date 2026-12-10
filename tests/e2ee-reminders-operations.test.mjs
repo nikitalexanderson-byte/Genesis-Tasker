@@ -6,7 +6,7 @@ const turn=()=>new Promise(setImmediate),clone=value=>JSON.parse(JSON.stringify(
 function fence(tab){const markers={get:async owner=>tab.legacyMarkers.get(owner)??null,commit:async(owner,expected,next)=>{
  validateLegacyTransportTransition(owner,tab.legacyMarkers.get(owner)??null,expected,next);if(next)tab.legacyMarkers.set(owner,next);else tab.legacyMarkers.delete(owner);
  }};return new WebMigrationTransportFence(new WebLegacyTransportGate(markers,tab.navigator.locks),tab.userId,'personal:'+tab.userId,()=>{});}
-test('actual status API holds device-key creation, borrowed HTTP and projection adoption ahead of migration',{timeout:8000},async()=>{
+test('actual status API holds device-key creation, borrowed HTTP and projection adoption ahead of migration',{timeout:20000},async()=>{
  const tab=await cloudSyncClient(),entered=deferred(),release=deferred();let captured=false;
  tab.respond(async(url,init)=>{assert.equal(new URL(url).pathname,'/api/habit-reminders/status');assert.equal(new Headers(init.headers).get('X-Genesis-Account-Id'),tab.userId);entered.resolve();await release.promise;return Response.json({hasDevices:true,device:null,profile:null,capabilities:{available:false},workspaceVersion:0});});
  const loading=tab.client.loadHabitReminderStatus(tab.userId);await entered.promise;

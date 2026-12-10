@@ -1,5 +1,6 @@
 package ru.genesis.calendar.ui
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
@@ -27,7 +28,7 @@ import java.util.Locale
 
 @Composable internal fun SharedTaskDiscussion(gateway: SharedWorkspaceGateway, project: String, task: String,
     active: Boolean, canComment: Boolean, disabled: Boolean, draft: String, onDraft: (String) -> Unit,
-    actions: @Composable RowScope.() -> Unit = {}) {
+    actions: @Composable RowScope.() -> Unit = {}, onCreateTask: ((org.json.JSONObject) -> Unit)? = null) {
     val account = LocalGenesisUserId.current
     val state = remember(gateway, account, project, task) { SharedDiscussionState(gateway, project, task) }
     DisposableEffect(state) { onDispose { state.close() } }
@@ -80,14 +81,14 @@ import java.util.Locale
                     Text("Загрузить более ранние комментарии")
                 }
                 history.forEach { comment -> key(comment.getString("id")) {
-                    SharedComment(comment, account, root.height.toFloat() - footer, onVisible)
+                    SharedComment(comment, account, root.height.toFloat() - footer, onVisible, onCreateTask?.takeUnless { disabled })
                 } }
                 HorizontalDivider()
             }
         }
         if (recent.isNotEmpty()) Text("Свежие комментарии", style = MaterialTheme.typography.titleSmall)
         recent.forEach { comment -> key(comment.getString("id")) {
-            SharedComment(comment, account, root.height.toFloat() - footer, onVisible)
+            SharedComment(comment, account, root.height.toFloat() - footer, onVisible, onCreateTask?.takeUnless { disabled })
         } }
         if (canComment) {
             HorizontalDivider()
@@ -111,11 +112,12 @@ import java.util.Locale
 }
 
 @Composable private fun SharedComment(comment: org.json.JSONObject, account: String, viewportBottom: Float,
-    onVisible: (String, Boolean) -> Unit) {
+    onVisible: (String, Boolean) -> Unit, onCreateTask: ((org.json.JSONObject) -> Unit)?) {
     val id = comment.getString("id")
     val visibility by rememberUpdatedState(onVisible)
     DisposableEffect(id) { onDispose { visibility(id, false) } }
     val own = comment.optString("authorId") == account
+    var actionsOpen by remember(id) { mutableStateOf(false) }
     val locale = Locale.forLanguageTag(LocalGenesisLanguage.current)
     val timestamp = remember(comment.optString("createdAt"), locale) {
         runCatching { DateTimeFormatter.ofPattern("d MMM yyyy · HH:mm", locale).withZone(ZoneId.systemDefault())
@@ -124,15 +126,31 @@ import java.util.Locale
     Surface(Modifier.fillMaxWidth().testTag("shared-comment-$id").onGloballyPositioned {
         val bounds = it.boundsInWindow()
         visibility(id, bounds.width > 0 && bounds.height > 0 && bounds.top < viewportBottom && bounds.bottom > 0)
-    }, shape = AffairsLayout.shape, color = if (own) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
+    }, shape = AffairsLayout.shape, color = if (own || actionsOpen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 UntranslatedText(comment.optString("authorName").ifBlank { if (own) genesisTranslate("Вы") else genesisTranslate("Участник") },
                     style = MaterialTheme.typography.titleSmall)
                 if (timestamp.isNotBlank()) UntranslatedText(timestamp, style = MaterialTheme.typography.labelSmall,
                     color = if (own) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            SelectionContainer { UntranslatedText(comment.getString("body"), style = MaterialTheme.typography.bodyMedium) }
+            if (onCreateTask != null) Box {
+                WorkspaceHeaderButton("Действия", "shared-comment-actions-$id", onClick = { actionsOpen = true }, menuOpen = actionsOpen) {
+                    GenesisLucideIcon("ellipsis")
+                }
+                DropdownMenu(expanded = actionsOpen, onDismissRequest = { actionsOpen = false }) {
+                    DropdownMenuItem(text = { Text("Создать задачу") }, onClick = { actionsOpen = false; onCreateTask(comment) })
+                }
+            }
+            }
+            if (onCreateTask == null) {
+                SelectionContainer { UntranslatedText(comment.getString("body"), style = MaterialTheme.typography.bodyMedium) }
+            } else {
+                UntranslatedText(comment.getString("body"), Modifier.fillMaxWidth().combinedClickable(
+                    onClick = {}, onLongClick = { actionsOpen = true }
+                ), style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
