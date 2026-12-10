@@ -29,7 +29,12 @@ jobs:
     if: github.repository == 'nikitalexanderson-byte/Genesis-Tasker' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 270
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ${{ fromJSON(inputs.phone_only && '["play"]' || '["native", "play"]') }}
     env:
+      GENESIS_ANDROID_VARIANT: ${{ matrix.variant }}
       CI: 'true'
       GENESIS_DEPLOY_TARGET: ${{ vars.GENESIS_DEPLOY_TARGET }}
       GENESIS_DEPLOY_ANDROID: 'false'
@@ -87,9 +92,13 @@ jobs:
           trap 'rm -f -- "$GENESIS_ANDROID_SIGNING_STORE"' EXIT
           printf '%s' "$SIGNING_KEYSTORE_B64" | base64 --decode > "$GENESIS_ANDROID_SIGNING_STORE"
           export GENESIS_YANDEX_CLIENT_ID=''
-          tasks=(:app:testDebugUnitTest :app:lintRelease :app:lintPlay :app:assembleRelease :app:assemblePlay :app:bundlePlay)
-          if [[ "$GENESIS_SIGN_PHONE_ONLY" == "true" ]]; then
+          if [[ "$GENESIS_ANDROID_VARIANT" == "native" ]]; then
+            tasks=(:app:testDebugUnitTest :app:lintRelease :app:assembleRelease)
+          else
             tasks=(:app:lintPlay :app:assemblePlay)
+            if [[ "$GENESIS_SIGN_PHONE_ONLY" != "true" ]]; then
+              tasks+=(:app:bundlePlay)
+            fi
           fi
           cd android
           bash ./gradlew "${tasks[@]}" \
@@ -101,43 +110,89 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-artifact
-          APK=android/app/build/outputs/apk/release/app-release.apk
-          PLAY_APK=android/app/build/outputs/apk/play/app-play.apk
-          AAB=android/app/build/outputs/bundle/play/app-play.aab
-          if [[ "$GENESIS_SIGN_PHONE_ONLY" == "true" ]]; then
-            APK="$PLAY_APK"
+          if [[ "$GENESIS_ANDROID_VARIANT" == "native" ]]; then
+            BUILD_TYPE=release
+            CHANNEL=Native
+          else
+            BUILD_TYPE=play
+            CHANNEL=Play
           fi
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$APK" \
-            > release-artifact/signing-certificate.txt
+          OUTPUTS=android/app/build/outputs
+          APK="$OUTPUTS/apk/$BUILD_TYPE/app-$BUILD_TYPE.apk"
+          TOOLS="$ANDROID_HOME/build-tools/37.0.0"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" \
+            > "release-artifact/signing-certificate-$BUILD_TYPE.txt"
           grep -qi 'certificate SHA-256 digest: 1e161d36f574b0560d808c7ee95e1abe98165b3385336d0276fb381dfd901cb8' \
-            release-artifact/signing-certificate.txt
-          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 "$APK"
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" > release-artifact/apk-metadata.txt
-          grep -Fq "package: name='ru.genesis.calendar' versionCode='156' versionName='3.4.2'" release-artifact/apk-metadata.txt
-          ! grep -q '^application-debuggable' release-artifact/apk-metadata.txt
+            "release-artifact/signing-certificate-$BUILD_TYPE.txt"
+          "$TOOLS/zipalign" -c -P 16 4 "$APK"
+          "$TOOLS/aapt" dump badging "$APK" > "release-artifact/apk-metadata-$BUILD_TYPE.txt"
+          grep -Fq "package: name='ru.genesis.calendar' versionCode='156' versionName='3.4.2'" "release-artifact/apk-metadata-$BUILD_TYPE.txt"
+          ! grep -q '^application-debuggable' "release-artifact/apk-metadata-$BUILD_TYPE.txt"
+          cp "$APK" "release-artifact/GENESIS-Android-$CHANNEL-3.4.2.apk"
           if [[ "$GENESIS_SIGN_PHONE_ONLY" != "true" ]]; then
-            jarsigner -verify "$AAB" | grep -q 'jar verified'
-            keytool -printcert -jarfile "$AAB" > release-artifact/play-signing-certificate.txt
-            grep -qi '1E:16:1D:36:F5:74:B0:56:0D:80:8C:7E:E9:5E:1A:BE:98:16:5B:33:85:33:6D:02:76:FB:38:1D:FD:90:1C:B8' \
-              release-artifact/play-signing-certificate.txt
-            cp "$APK" release-artifact/GENESIS-Android-Native-3.4.2.apk
-            cp "$AAB" release-artifact/GENESIS-Android-Play-3.4.2.aab
-            cp android/app/build/outputs/mapping/release/mapping.txt release-artifact/mapping-release.txt
-            cp android/app/build/outputs/mapping/play/mapping.txt release-artifact/mapping-play.txt
+            cp "$OUTPUTS/mapping/$BUILD_TYPE/mapping.txt" "release-artifact/mapping-$BUILD_TYPE.txt"
           fi
-          MANIFEST=android/app/build/intermediates/merged_manifest/play/processPlayMainManifest/AndroidManifest.xml
-          test -s "$MANIFEST"
-          ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$MANIFEST"
-          ! grep -q 'android:debuggable="true"' "$MANIFEST"
-          cp "$MANIFEST" release-artifact/play-manifest.xml
-          cp "$PLAY_APK" release-artifact/GENESIS-Android-Play-3.4.2.apk
+          if [[ "$BUILD_TYPE" == "play" ]]; then
+            MANIFEST=android/app/build/intermediates/merged_manifest/play/processPlayMainManifest/AndroidManifest.xml
+            test -s "$MANIFEST"
+            ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$MANIFEST"
+            ! grep -q 'android:debuggable="true"' "$MANIFEST"
+            cp "$MANIFEST" release-artifact/play-manifest.xml
+            if [[ "$GENESIS_SIGN_PHONE_ONLY" != "true" ]]; then
+              AAB="$OUTPUTS/bundle/play/app-play.aab"
+              jarsigner -verify "$AAB" > "$RUNNER_TEMP/play-aab-verification.txt"
+              grep -q 'jar verified' "$RUNNER_TEMP/play-aab-verification.txt"
+              keytool -printcert -jarfile "$AAB" > release-artifact/play-signing-certificate.txt
+              grep -qi '1E:16:1D:36:F5:74:B0:56:0D:80:8C:7E:E9:5E:1A:BE:98:16:5B:33:85:33:6D:02:76:FB:38:1D:FD:90:1C:B8' \
+                release-artifact/play-signing-certificate.txt
+              cp "$AAB" release-artifact/GENESIS-Android-Play-3.4.2.aab
+            fi
+          fi
+          if [[ "$GENESIS_SIGN_PHONE_ONLY" == "true" ]]; then
+            cp release-artifact/signing-certificate-play.txt release-artifact/signing-certificate.txt
+            cp release-artifact/apk-metadata-play.txt release-artifact/apk-metadata.txt
+            jq -n --arg commit "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" \
+              '{commit:$commit,repository:$repository,versionName:"3.4.2",versionCode:156}' > release-artifact/source.json
+            (cd release-artifact && sha256sum GENESIS-Android-* > SHA256SUMS)
+          fi
+      - name: Save signed variant artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ inputs.phone_only && 'genesis-android-phone' || format('genesis-android-part-{0}', matrix.variant) }}-3.4.2-156-${{ github.sha }}
+          path: release-artifact/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: ${{ inputs.phone_only && 14 || 2 }}
+          overwrite: ${{ !inputs.phone_only }}
+
+  release-artifact:
+    if: ${{ !inputs.phone_only }}
+    needs: signed-artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download both verified release variants
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: genesis-android-part-*-3.4.2-156-${{ github.sha }}
+          path: release-artifact/
+          merge-multiple: true
+      - name: Confirm both variants and record immutable release provenance
+        working-directory: release-artifact
+        run: |
+          set -euo pipefail
+          test -s GENESIS-Android-Native-3.4.2.apk
+          test -s GENESIS-Android-Play-3.4.2.apk
+          test -s GENESIS-Android-Play-3.4.2.aab
+          cp signing-certificate-release.txt signing-certificate.txt
+          cp apk-metadata-release.txt apk-metadata.txt
           jq -n --arg commit "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" \
-            '{commit:$commit,repository:$repository,versionName:"3.4.2",versionCode:156}' > release-artifact/source.json
-          (cd release-artifact && sha256sum GENESIS-Android-* > SHA256SUMS)
+            '{commit:$commit,repository:$repository,versionName:"3.4.2",versionCode:156}' > source.json
+          sha256sum GENESIS-Android-* > SHA256SUMS
       - name: Save immutable release artifacts for acceptance
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ inputs.phone_only && 'genesis-android-phone' || 'genesis-android' }}-3.4.2-156-${{ github.sha }}
+          name: genesis-android-3.4.2-156-${{ github.sha }}
           path: release-artifact/
           if-no-files-found: error
           compression-level: 0
