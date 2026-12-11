@@ -50,6 +50,17 @@ function assertRetainedOwnership(owner,client,clientState){
 }
 const privateFixture = suite === 'private-product' ? ['--e2ee'] : [];
 let apiRoot=root;
+const pinnedApiCommit=args['api-commit'];
+function verifyPinnedApi() {
+  const sha=spawnSync('git',['rev-parse','HEAD'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
+  const changes=spawnSync('git',['status','--porcelain','--','server','scripts/qa/backend-fixture.php','scripts/qa/backend-router.php'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
+  if(sha.status!==0||sha.stdout.trim()!==pinnedApiCommit||changes.status!==0||changes.stdout.trim())throw new Error('Pinned API revision or source files changed');
+}
+if(args['api-tree']||pinnedApiCommit){
+  if(suite!=='private-product'||!args['api-tree']||args['previous-api-tree']||!/^[a-f0-9]{40}$/.test(pinnedApiCommit??''))throw new Error('An isolated private-product API checkout and full SHA are required');
+  apiRoot=path.resolve(args['api-tree']);
+  verifyPinnedApi();
+}
 if(args['previous-api-tree']){
   if(suite!=='private-product'||args.focus!=='enrollment-old-api')throw new Error('Prior API checkout requires its compatibility scenario');
   apiRoot=path.resolve(args['previous-api-tree']);
@@ -127,10 +138,11 @@ finally {
     if(existsSync(clientState))cleanupBackendRuntime(clientState,output);
   }
   try{checkFrozenApi();}catch(error){runError=error.message;process.exitCode=1;}
+  if(pinnedApiCommit)verifyPinnedApi();
   const buildAfter = bundleIdentity();
   if (buildAfter.sha256 !== build.sha256) { runError = 'Compiled web bundle changed during the test run'; process.exitCode = 1; }
   writeFileSync(path.join(output, 'run.json'), JSON.stringify({ runId: id, origin, ...(frozenApi?{apiRevision:frozenApi}:{}), featureExitCode: featureExitCode ?? null,
     ...(suite === 'private-product' ? { enrollment: args.enrollment ?? 'pilot-list' } : {}),
-    build, buildAfterSha256: buildAfter.sha256, startupGate: startupGate ?? null,membershipRootGate:membershipRootGate??null, externalNetwork: 'browser allows only local origin; PHP curl/mail disabled; no provider credentials', cleanup, error: runError ?? null }, null, 2));
+    ...(pinnedApiCommit?{apiCommit:pinnedApiCommit}:{}), build, buildAfterSha256: buildAfter.sha256, startupGate: startupGate ?? null,membershipRootGate:membershipRootGate??null, externalNetwork: 'browser allows only local origin; PHP curl/mail disabled; no provider credentials', cleanup, error: runError ?? null }, null, 2));
   if (runError) console.error(runError);
 }
