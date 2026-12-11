@@ -52,15 +52,17 @@ compiler = [jar(name) for name in ("kotlin-compiler-embeddable-2.2.10", "kotlin-
 runtime = [jar("json-20250517"), stdlib, coroutines, jar("junit-4.13.2"), jar("hamcrest-core-1.3"),
            jar("annotations-13.0"), jar("bcprov-jdk18on-1.87"), classes, android]
 sources = [repo / "android/app/src/main/java/ru/genesis/calendar/security" / (f+".kt")
-           for f in ("E2eeDirectory", "E2eeScopeClient", "E2eeFiles", "E2eeContentPlan", "E2eeRecordStorage")]
+           for f in ("E2eeDirectory", "E2eeScopeClient", "E2eeFiles", "E2eeContentPlan", "E2eeRecordStorage",
+                     "E2eeMigration", "E2eeRetainedMigrationProof")]
 sources += [repo / "android/app/src/test/java/ru/genesis/calendar/security" / (f+".kt")
-            for f in ("E2eeScopeClientTest", "E2eeContentPlanTest")]
+            for f in ("E2eeScopeClientTest", "E2eeContentPlanTest", "E2eeMigrationTest")]
 cases = ("E2eeScopeClientTest#signedInitialCatalogueReopensTheOriginalThroughFortyPages",
          "E2eeScopeClientTest#pagedCatalogueRestoresHistoricalAttachmentAndLatestEditAfterColdReopen",
          "E2eeContentPlanTest#pagedLocalManifestRecoversTheReferenceAfterALostResponseAndRequiresEveryPage",
          "E2eeContentPlanTest#capacityFailureDuringPagedPublicationPreservesOriginalAndWritingJournal",
          "E2eeContentPlanTest#journalPageAndOutboxShareTheirTransactionAcrossDeliveryLoss",
-         "E2eeContentPlanTest#exactReservedInspectionAccountsMissingWritingAndCompleteAttemptsWithoutWrites")
+         "E2eeContentPlanTest#exactReservedInspectionAccountsMissingWritingAndCompleteAttemptsWithoutWrites",
+         "E2eeMigrationTest#cancellationResolvesBothPendingCommitOutcomesWithoutResendingIt")
 
 with tempfile.TemporaryDirectory(dir=output) as tmp:
     temp = Path(tmp)
