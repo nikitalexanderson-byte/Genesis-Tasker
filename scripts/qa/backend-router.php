@@ -38,6 +38,26 @@ if (is_string($path) && str_starts_with($path, '/__fixture/') && is_file($direct
 }
 if (!is_string($path) || !str_starts_with($path, '/api/')) { http_response_code(404); exit; }
 $_GET['path'] = substr($path, 5);
+if (getenv('GENESIS_QA_PHONE_PREVIEWS') === '1' && in_array($_GET['path'], ['private-services/task-link-preview', 'qa/preview-count'], true)) {
+    require dirname(__DIR__, 2) . '/server/src/bootstrap.php';
+    require dirname(__DIR__, 2) . '/server/src/repository.php';
+    $userId = genesisRequireUserId();
+    if ($userId !== 'qa-' . $owner['runId'] . '-business') genesisJson(['error' => 'UNKNOWN_FIXTURE_ACCOUNT'], 403);
+    $events = $directory . '/phone-previews.jsonl';
+    header('Cache-Control: no-store');
+    if ($_GET['path'] === 'qa/preview-count' && $_SERVER['REQUEST_METHOD'] === 'GET') {
+        genesisJson(['count' => is_file($events) ? count(file($events, FILE_IGNORE_NEW_LINES)) : 0]);
+    }
+    if ($_GET['path'] !== 'private-services/task-link-preview' || $_SERVER['REQUEST_METHOD'] !== 'POST') genesisJson(['error' => 'METHOD_NOT_ALLOWED'], 405);
+    genesisRequireCsrf();
+    $input = genesisReadJson();
+    $matches = ($input['url'] ?? null) === 'https://example.invalid/a%23b?q=%23part';
+    $mode = $input['mode'] ?? null;
+    $validMode = in_array($mode, ['public', 'private-v1'], true);
+    file_put_contents($events, json_encode(['matches' => $matches, 'mode' => $validMode ? $mode : 'invalid'], JSON_THROW_ON_ERROR) . "\n", FILE_APPEND | LOCK_EX);
+    if (!$matches || !$validMode) genesisJson(['error' => 'PREVIEW_REQUEST_MISMATCH'], 422);
+    genesisJson(['preview' => ['title' => 'Fixture ' . $mode]]);
+}
 if ($_GET['path'] === 'qa/login') {
     require dirname(__DIR__, 2) . '/server/src/bootstrap.php';
     require dirname(__DIR__, 2) . '/server/src/repository.php';

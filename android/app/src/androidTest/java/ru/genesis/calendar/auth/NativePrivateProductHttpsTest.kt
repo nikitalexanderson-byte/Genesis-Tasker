@@ -140,18 +140,22 @@ class NativePrivateProductHttpsTest {
         val fixture = request("/api/qa/identity")
         check(fixture.getBoolean("synthetic") && fixture.getString("runId") == runId)
     }
-    private suspend fun fixtureColdUnlock(auth:AuthController,owner:String,attempt:Int,secret:String="",kit:JSONObject?=null){
+    private suspend fun fixtureColdUnlock(auth:AuthController,owner:String,attempt:Int,secret:String="",kit:JSONObject?=null,manual:Boolean=false){
         val outcome=CompletableDeferred<Exception?>()
         val credential=NativeMigrationCredential.captureVault(owner,"controller-cold-$attempt",attempt.toLong(),secret,kit,
             false,false,SystemClock.elapsedRealtime(),auth.privateUiOwnerGuard(owner))
         try {
             host.scenario.onActivity{activity->activity.setContent{
-                CompositionLocalProvider(LocalGenesisLanguage provides "en"){
-                    RecoveryCredentialActivity(credential,"GENESIS cold unlock QA","Unlock the retained private account",
+                CompositionLocalProvider(LocalGenesisLanguage provides if (manual) "ru" else "en"){
+                    RecoveryCredentialActivity(credential,if (manual) "Проверка GENESIS" else "GENESIS cold unlock QA",if (manual) "Откройте защищённую тестовую задачу" else "Unlock the retained private account",
                         operation={_,held,admit->admit();auth.unlockPrivateVault(held.secret.takeIf{it.isNotEmpty()}?.let(E2eeEnvelope::encode),held.kit);admit()},
                         finished={_,error->outcome.complete(error)})
                 }
             }}
+            if (manual) {
+                withTimeout(120000) { outcome.await() }?.let { throw it }
+                return
+            }
             compose.waitForIdle()
             val ui=UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             val pin=By.text(Pattern.compile(Pattern.quote("Use device screen lock"),Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE))
@@ -188,6 +192,32 @@ class NativePrivateProductHttpsTest {
             (0 until tasks.length()).map(tasks::getJSONObject).single{it.getString("id")==taskId}.getJSONObject("value")
         } finally { remote.bytes.fill(0) }
     }
+    private suspend fun confirmPhoneUnlock(auth: AuthController, owner: String, secret: ByteArray? = null, kit: JSONObject? = null) {
+        try {
+            auth.unlockPrivateVaultMaterial(secret, kit, false, false, auth.privateUiOwnerGuard(owner))
+        } catch (reason: IllegalStateException) {
+            if (reason.message != "E2EE_UNLOCK_REQUIRED") throw reason
+            fixtureColdUnlock(auth, owner, 1, secret?.let(E2eeEnvelope::encode).orEmpty(), kit, manual = true)
+        }
+    }
+
+    private suspend fun verifyPhonePrivatePreview(auth: AuthController, owner: String, task: LocalTask) {
+        val href = "https://example.invalid/a%23b?q=%23part#reader-section"
+        assertEquals(href, app.repository.get(task.id)?.description)
+        host.scenario.onActivity { NativeActivityVisit.onResume() }
+        assertEquals(1, request("/api/qa/preview-count").getInt("count"))
+        assertNull(auth.taskLinkPreview(owner, href, false))
+        assertEquals(1, request("/api/qa/preview-count").getInt("count"))
+        assertEquals("Fixture private-v1", auth.taskLinkPreview(owner, href, true)?.getString("title"))
+        assertEquals(2, request("/api/qa/preview-count").getInt("count"))
+        auth.onTrialBackground()
+        assertFalse(NativePrivateProducts.isOpen(CloudAccountSnapshot.scopeFor(owner)))
+        InstrumentationRegistry.getInstrumentation().sendStatus(2, Bundle().apply {
+            putString("genesisPhoneRetainedTask", task.id)
+            putString("genesisPhonePreviousPid", android.os.Process.myPid().toString())
+        })
+    }
+
     private fun queueContinuation()=File(app.noBackupFilesDir,"genesis-synthetic-queue-continuation.json")
     private fun requireQueueFixture(args:Bundle,phase:String){
         check(BuildConfig.DEBUG&&AUTH_ORIGIN=="https://localhost:4443"&&app.packageName=="ru.genesis.calendar.qa1103.debug")
@@ -205,6 +235,27 @@ class NativePrivateProductHttpsTest {
         try {
             if (seedRecovery) assertRecoveryFixture(args)
             val owner = signInFixtureAccount()
+            val retainedTask = args.getString("genesisPhoneRetainedTask")
+            if (retainedTask != null || args.getString("genesisPhoneResume") == "true") {
+                check(args.getString("genesisPhonePreviews") == "true")
+                val auth = AuthController.get(app)
+                controller = auth
+                auth.onTrialForeground()
+                auth.checkSession()
+                withTimeout(120000) { auth.state.first { it.user?.uid == owner && it.user?.privateVault == true && !it.busy && !it.requiresSignIn } }
+                assertFalse(NativePrivateProducts.isOpen(CloudAccountSnapshot.scopeFor(owner)))
+                confirmPhoneUnlock(auth, owner)
+                if (retainedTask == null) {
+                    val task = app.repository.tasks.first().single { it.title == "Phone preview" }
+                    verifyPhonePrivatePreview(auth, owner, task)
+                } else {
+                    UUID.fromString(retainedTask)
+                    assertNotEquals(args.getString("genesisPhonePreviousPid")!!.toInt(), android.os.Process.myPid())
+                    assertEquals("https://example.invalid/a%23b?q=%23part#reader-section", app.repository.get(retainedTask)?.description)
+                    assertEquals(2, request("/api/qa/preview-count").getInt("count"))
+                }
+                return@runBlocking
+            }
             val canary="NATIVE PRIVATE ${UUID.randomUUID()}"
             val verifySharedRecords = args.getString("genesisVerifyRetainedSharedRecords") == "true"
             val verifyProtectedTemplate = args.getString("genesisVerifyProtectedTemplate") == "true"
@@ -251,6 +302,20 @@ class NativePrivateProductHttpsTest {
             val auth=AuthController.get(app);controller=auth;auth.onTrialForeground();auth.checkSession()
             withTimeout(120000){auth.state.first{it.user?.uid==owner&&it.ready&&!it.busy&&!it.requiresSignIn}}
             val accountScope=CloudAccountSnapshot.scopeFor(owner);assertEquals(accountScope,app.workspaceScope)
+            val phonePreviewTask = if (args.getString("genesisPhonePreviews") == "true") {
+                val directory = request("/api/e2ee/v1/status")
+                assertTrue(directory.getBoolean("pilotAllowed"))
+                assertEquals(0, directory.getJSONArray("scopes").length())
+                // PagerTestActivity hosts this controller test in the foreground.
+                host.scenario.onActivity { NativeActivityVisit.onResume() }
+                val href = "https://example.invalid/a%23b?q=%23part#reader-section"
+                val task = app.repository.save(LocalTask(title = "Phone preview", description = href))
+                assertEquals(href, app.repository.get(task.id)?.description)
+                assertEquals(0, request("/api/qa/preview-count").getInt("count"))
+                assertEquals("Fixture public", auth.taskLinkPreview(owner, href, false)?.getString("title"))
+                assertEquals(1, request("/api/qa/preview-count").getInt("count"))
+                task
+            } else null
             val savedDrafts = if (args.getString("genesisVerifySharedDraftArchive") == "true") {
                 val workflow = WorkflowLifecycle.newEdit(auth.sharedWorkflow(projectId))
                 workflow.getJSONObject("draft").getJSONArray("statuses").getJSONObject(0).put("wipLimit", 7)
@@ -340,6 +405,11 @@ class NativePrivateProductHttpsTest {
             }
             assertFalse("The migrated account still requires a cold credential unlock",NativePrivateProducts.isOpen(accountScope))
             assertFalse("The locked private identity must not expose ready content",auth.state.value.ready)
+            if (phonePreviewTask != null) {
+                confirmPhoneUnlock(auth, owner, material.secret, material.kit)
+                verifyPhonePrivatePreview(auth, owner, phonePreviewTask)
+                return@runBlocking
+            }
             val sharedScopes=buildList {
                 add("project" to project)
                 if(library!=null)add("project" to library)
@@ -503,6 +573,7 @@ class NativePrivateProductHttpsTest {
             }
         } finally {
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
+            if (args.getString("genesisPhonePreviews") == "true") NativeActivityVisit.onPause()
             controller?.onTrialBackground();recovery?.secret?.fill(0);HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
     }
