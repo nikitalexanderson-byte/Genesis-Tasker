@@ -1,6 +1,6 @@
 import {sha256} from '@noble/hashes/sha2.js';
 import {snapshotE2eeValue} from './commands.ts';
-import {E2EE_DOMAINS,E2EE_SUITE,decodeE2eeBytes,encodeE2eeBytes,e2eeAdditionalData,openE2eeEnvelope,sealE2eeEnvelope,verifyE2eeEnvelope,validateE2eeEnvelope,type E2eeContext,type E2eeEnvelope} from './envelope.ts';
+import {E2EE_DOMAINS,E2EE_SUITE,E2EE_MAX_PLAINTEXT,decodeE2eeBytes,encodeE2eeBytes,e2eeAdditionalData,openE2eeEnvelope,sealE2eeEnvelope,verifyE2eeEnvelope,validateE2eeEnvelope,type E2eeContext,type E2eeEnvelope} from './envelope.ts';
 import {E2EE_CHUNK_BYTES,E2EE_MAX_FILE_BYTES,envelopePayloadHash,openE2eeFileStream,sealE2eeFileStream} from './files.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
@@ -20,13 +20,14 @@ type Manifest={protocol:1;attemptId:string;migrationId:string;sourceHash:string;
  paths:string[];coverage:MigrationCoverage[];plan:PlanEnvelope[];logical:Logical[];local:MigrationLocalEntry[]};
 type Journal=Omit<Manifest,'coverage'>&{phase:'writing';pending:Pending|null;bytes:number;localParts:number};
 export type MigrationContentPlanReference=Readonly<{attemptId:string;manifestHash:string}>;
-export type MigrationContentPlanCapacity=Readonly<{maximumBytes:number;maximumEnvelopes:number;maximumLocalParts:number}>;
+export type MigrationContentPlanCapacity=Readonly<{maximumBytes:number;maximumEnvelopes:number;maximumLocalParts:number;pagedManifest?:boolean}>;
 export type MigrationContentPlanAdmission=Readonly<{bytes:number;envelopes:number;localParts:number;metadataBytes:number;additionalStorageBytes:number}>;
 type Common={vault:SourceStageReadVault;root:CryptoKey;signer:CryptoKey;context:E2eeContext;target:Target;migrationId:string;sourceHash:string;paths:readonly string[];assertCurrent:()=>void};
 export type MigrationContentPlanOptions=Common&{vault:UnlockedE2eeVault;signingKey:CryptoKey;capacity:MigrationContentPlanCapacity;admit:(request:MigrationContentPlanAdmission)=>Promise<void>;
  ensureDurableKeys:()=>Promise<void>;assertSourceComplete:()=>Promise<void>;attemptId?:string};
 export type MigrationContentStream={placement:Placement;domain:E2eeContext['domain'];objectId:string;size:number;source:AsyncIterable<Uint8Array>;filename?:string;mediaType?:string};
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),MAX_METADATA=16*1024*1024;
+const MANIFEST_PAGE_BYTES=64*1024, PAGED_MANIFEST='genesis-migration-plan-pages-v1';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function invalid():never{throw new Error('E2EE_CORRUPT_CONTENT_PLAN');}
 async function digest(bytes:Uint8Array){return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes))));}
@@ -45,11 +46,48 @@ function equal(left:unknown,right:unknown){return JSON.stringify(left)===JSON.st
 function fields(value:unknown,expected:Record<string,unknown>){exactKeys(value,Object.keys(expected));return Object.keys(expected).every(key=>value[key]===expected[key]);}
 async function commit(options:Common&{vault:UnlockedE2eeVault},changes:LocalWrite[]){try{current(options);await options.vault.write(changes,()=>current(options));current(options);}finally{changes.forEach(row=>row.value.fill(0));}}
 function write(objectId:string,value:unknown,expected:number|null):LocalWrite{return{domain:'local-snapshot',objectId,value:encode(value),expected};}
+function manifestPageIds(attempt:string,size:number){
+ return Array.from({length:Math.ceil(size/MANIFEST_PAGE_BYTES)},(_,index)=>id(attempt,'manifest:'+index));
+}
+function manifestWrites(attempt:string,bytes:Uint8Array,paged:boolean):LocalWrite[]{
+ const root=id(attempt,'manifest');
+ if(!paged&&bytes.length<=E2EE_MAX_PLAINTEXT)return[{domain:'local-snapshot',objectId:root,value:bytes,expected:null}];
+ const pages=manifestPageIds(attempt,bytes.length).map((objectId,index):LocalWrite=>({
+  domain:'local-snapshot',objectId,value:bytes.subarray(index*MANIFEST_PAGE_BYTES,(index+1)*MANIFEST_PAGE_BYTES),expected:null
+ }));
+ return [...pages,write(root,{format:PAGED_MANIFEST,size:bytes.length},null)];
+}
 async function metadata(options:Common,objectId:string){
  current(options);const row=await options.vault.read('local-snapshot',objectId);if(!row)invalid();
  try{current(options);if(row.value.length>MAX_METADATA)invalid();const value=parseE2eeContentPlanJson(row.value);
   return{serial:row.serial,bytes:new Uint8Array(row.value),value};}
  finally{row.value.fill(0);}
+}
+async function manifestMetadata(options:Common,attempt:string,expectedHash:string){
+ const stored=await metadata(options,id(attempt,'manifest'));
+ let allocated:Uint8Array|undefined;
+ try{
+  if(stored.serial!==1)invalid();
+  const descriptor=stored.value as {format?:unknown;size?:unknown}|null;
+  if(descriptor?.format!==PAGED_MANIFEST){
+   if(await digest(stored.bytes)!==expectedHash)invalid();
+   return{value:stored.value,pages:[] as string[]};
+  }
+  exactKeys(descriptor,['format','size']);
+  const size=descriptor.size;
+  if(typeof size!=='number'||!Number.isSafeInteger(size)||size<1||size>MAX_METADATA)invalid();
+  const pages=manifestPageIds(attempt,size);
+  allocated=new Uint8Array(size);
+  for(const [index,name] of pages.entries()){
+   current(options);const row=await options.vault.read('local-snapshot',name);if(!row)invalid();
+   try{current(options);const offset=index*MANIFEST_PAGE_BYTES;
+    if(row.serial!==1||row.value.length!==Math.min(MANIFEST_PAGE_BYTES,size-offset))invalid();
+    allocated.set(row.value,offset);
+   }finally{row.value.fill(0);}
+  }
+  if(await digest(allocated)!==expectedHash)invalid();current(options);
+  return{value:parseE2eeContentPlanJson(allocated),pages};
+ }finally{allocated?.fill(0);stored.bytes.fill(0);}
 }
 async function sealed(options:Common,item:PlanEnvelope){
  current(options);const row=await options.vault.read('outbox',item.recordId);if(!row)invalid();
@@ -118,14 +156,14 @@ async function verifyRecords(options:Common,value:Pick<Manifest,'attemptId'|'pla
   const result=hash.digest();try{if(size!==local.size||encodeE2eeBytes(result)!==local.plaintextHash)invalid();}finally{result.fill(0);}current(options);
  }finally{hash.destroy();}}
 }
-async function inventory(options:Common,value:Pick<Manifest,'attemptId'|'plan'|'local'>,complete:boolean){
+async function inventory(options:Common,value:Pick<Manifest,'attemptId'|'plan'|'local'>,complete:boolean,manifestPages:readonly string[]=[]){
  const exact=async(domain:E2eeContext['domain'],prefix:string,expected:string[])=>{
   current(options);const actual=await options.vault.listLocal(domain,prefix);current(options);
   const names=new Set(expected);if(actual.length!==names.size||actual.some(name=>!names.has(name)))invalid();
  };
  await exact('outbox',`${value.attemptId}:`,value.plan.map(row=>row.recordId));
  await exact('local-snapshot',`${value.attemptId}:`,value.local.flatMap(row=>Array.from({length:row.parts},(_,part)=>`${row.recordId}:${part}`)));
- await exact('local-snapshot',`content-plan:${value.attemptId}:`,[id(value.attemptId,'journal'),...(complete?[id(value.attemptId,'manifest')]:[])]);
+ await exact('local-snapshot',`content-plan:${value.attemptId}:`,[id(value.attemptId,'journal'),...(complete?[id(value.attemptId,'manifest'),...manifestPages]:[])]);
 }
 
 /** A complete local quarantine manifest is still inert. The coordinator must
@@ -224,9 +262,10 @@ export class ProtectedMigrationContentPlan {
    validate(this.#options,manifest,this.attemptId);await this.#options.assertSourceComplete();this.#current();await inventory(this.#options,manifest,false);await verifyRecords(this.#options,manifest);this.#current();
    const bytes=encode(manifest);try{
     const manifestHash=await digest(bytes);this.#current();const complete={protocol:1,attemptId:this.attemptId,phase:'complete',manifestHash};
-    const changes=[{domain:'local-snapshot' as const,objectId:id(this.attemptId,'manifest'),value:bytes,expected:null},write(id(this.attemptId,'journal'),complete,this.#serial)];
-    try{await this.#options.admit({bytes:this.#journal.bytes,envelopes:manifest.plan.length,localParts:this.#journal.localParts,metadataBytes:bytes.length+changes[1].value.length,
-     additionalStorageBytes:(bytes.length+changes[1].value.length)*2+16384});this.#current();await this.#options.assertSourceComplete();this.#current();await commit({...this.#options,assertCurrent:()=>this.#current()},changes);this.#finished=true;
+    const changes=[...manifestWrites(this.attemptId,bytes,this.#options.capacity.pagedManifest===true),write(id(this.attemptId,'journal'),complete,this.#serial)];
+    const metadataBytes=changes.reduce((total,row)=>total+row.value.length,0);
+    try{await this.#options.admit({bytes:this.#journal.bytes,envelopes:manifest.plan.length,localParts:this.#journal.localParts,metadataBytes,
+     additionalStorageBytes:metadataBytes*2+8192*changes.length});this.#current();await this.#options.assertSourceComplete();this.#current();await commit({...this.#options,assertCurrent:()=>this.#current()},changes);this.#finished=true;
     }finally{changes.forEach(row=>row.value.fill(0));}
     return Object.freeze({attemptId:this.attemptId,manifestHash});
    }finally{bytes.fill(0);}
@@ -318,13 +357,11 @@ export async function openMigrationContentPlan(input:Common&{reference:Migration
  const marker=await metadata(options,id(reference.attemptId,'journal'));
  try{exactKeys(marker.value,['protocol','attemptId','phase','manifestHash']);const row=marker.value;if(row.protocol!==1||row.phase!=='complete'||row.attemptId!==reference.attemptId||row.manifestHash!==reference.manifestHash)invalid();}
  finally{marker.bytes.fill(0);}
- const stored=await metadata(options,id(reference.attemptId,'manifest'));
- try{
-  if(stored.serial!==1||await digest(stored.bytes)!==reference.manifestHash)invalid();current(options);const manifest=validate(options,stored.value,reference.attemptId);
-  await inventory(options,manifest,true);await verifyRecords(options,manifest);await inventory(options,manifest,true);current(options);
+ const stored=await manifestMetadata(options,reference.attemptId,reference.manifestHash);
+ current(options);const manifest=validate(options,stored.value,reference.attemptId);
+  await inventory(options,manifest,true,stored.pages);await verifyRecords(options,manifest);await inventory(options,manifest,true,stored.pages);current(options);
   const result=structuredClone(manifest);for(const rows of [result.plan,result.logical,result.local,result.coverage]){rows.forEach(Object.freeze);Object.freeze(rows);}Object.freeze(result.paths);Object.freeze(result.target);Object.freeze(result.actor);Object.freeze(result.context);
   return Object.freeze(result);
- }finally{stored.bytes.fill(0);}
 }
 
 /** Readable user values of an authenticated retained attempt. A writing

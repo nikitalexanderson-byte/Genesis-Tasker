@@ -11,10 +11,12 @@ import java.util.UUID
 class E2eeContentPlanTest {
     private class Memory:E2eeRecordStorage {
         val rows=mutableMapOf<String,E2eeLocalRecord>();var writes=0
+        var beforeCommit:((List<E2eeStorageChange>)->Unit)?=null
+        var afterCommit:((List<E2eeStorageChange>)->Unit)?=null
         override fun get(key:String)=rows[key]
         override fun list(prefix:String)=rows.keys.filter{it.startsWith(prefix)}
-        override fun commit(changes:List<E2eeStorageChange>,requireOpen:()->Unit){requireOpen();for(row in changes)check(rows[row.key]?.serial==row.expected){"E2EE_LOCAL_CONFLICT"}
-            for(row in changes)if(row.value==null)rows.remove(row.key)else rows[row.key]=row.value;writes++}
+        override fun commit(changes:List<E2eeStorageChange>,requireOpen:()->Unit){requireOpen();beforeCommit?.invoke(changes);for(row in changes)check(rows[row.key]?.serial==row.expected){"E2EE_LOCAL_CONFLICT"}
+            for(row in changes)if(row.value==null)rows.remove(row.key)else rows[row.key]=row.value;writes++;afterCommit?.invoke(changes)}
     }
     private val inventory by lazy{val file=generateSequence(File(requireNotNull(System.getProperty("user.dir")))){it.parentFile}.map{File(it,"contracts/e2ee/private-paths-v1.json")}.first{it.isFile};E2eePrivatePaths(JSONObject(file.readText()))}
     private inner class Rig {
@@ -31,6 +33,36 @@ class E2eeContentPlanTest {
         fun record(bytes:ByteArray,id:String="record",placement:String="remote",source:InputStream=bytes.inputStream())=E2eeContentPlan.Record(placement,"workspace",id,bytes.size,source,"\uFEFF\uD800-\uDFFF-α","application/json")
     }
     private fun refuses(body:()->Unit){try{body()}catch(error:Exception){assertTrue(error.message.orEmpty().contains("E2EE_"));return};fail("Incomplete or foreign content plan accepted")}
+    @Test fun pagedLocalManifestRecoversTheReferenceAfterALostResponseAndRequiresEveryPage(){
+        val f=Rig();val opts=f.options()
+        val writer=E2eeContentPlan.create(E2eeContentPlan.Options(opts.read,opts.signingKey,opts.capacity.copy(pagedManifest=true),opts.admit,opts.ensureDurableKeys,opts.assertSourceComplete))
+        val original=byteArrayOf(9,8,7)
+        repeat(72){index->
+            writer.append("personal.local-work",E2eeContentPlan.Record("local","workspace","entry-$index",original.size,original.inputStream(),"Ж".repeat(480),"application/json"))
+        }
+        f.memory.afterCommit={changes->if(changes.any{it.key.endsWith(":manifest:1")})error("E2EE_LOST_RESPONSE")}
+        refuses{writer.finish(f.coverage)}
+        f.memory.afterCommit=null
+        val found=E2eeContentPlan.inspect(f.read,writer.attemptId,null);val ref=requireNotNull(found.reference)
+        assertEquals("complete",found.phase);assertEquals(72,E2eeContentPlan.open(f.read,ref).manifest.getJSONArray("local").length())
+        val page=f.memory.rows.keys.single{it.endsWith(":manifest:1")};val kept=requireNotNull(f.memory.rows.remove(page))
+        refuses{E2eeContentPlan.open(f.read,ref)};refuses{E2eeContentPlan.inspect(f.read,writer.attemptId,ref)}
+        f.memory.rows[page]=kept;assertEquals(ref,E2eeContentPlan.inspect(f.read,writer.attemptId,ref).reference)
+        assertArrayEquals(byteArrayOf(9,8,7),original)
+    }
+
+    @Test fun capacityFailureDuringPagedPublicationPreservesOriginalAndWritingJournal(){
+        val f=Rig();val opts=f.options()
+        val writer=E2eeContentPlan.create(E2eeContentPlan.Options(opts.read,opts.signingKey,opts.capacity.copy(pagedManifest=true),opts.admit,opts.ensureDurableKeys,opts.assertSourceComplete))
+        val original=byteArrayOf(5,4,3);writer.append("personal.local-work",f.record(original,"waiting","local"))
+        val before=f.memory.rows.toMap()
+        f.memory.beforeCommit={changes->if(changes.any{it.key.endsWith(":manifest:0")})error("E2EE_STORAGE_CAPACITY")}
+        refuses{writer.finish(f.coverage)}
+        assertEquals(before,f.memory.rows)
+        assertEquals("writing",E2eeContentPlan.inspect(f.read,writer.attemptId,null).phase)
+        assertArrayEquals(byteArrayOf(5,4,3),original)
+    }
+
     @Test fun exactReservedInspectionAccountsMissingWritingAndCompleteAttemptsWithoutWrites(){
         val f=Rig();val attempt=UUID.randomUUID().toString();assertEquals("missing",E2eeContentPlan.inspect(f.read,attempt,null).phase)
         val writer=E2eeContentPlan.create(f.options(),attempt);val writes=f.memory.writes;val empty=E2eeContentPlan.inspect(f.read,attempt,null)

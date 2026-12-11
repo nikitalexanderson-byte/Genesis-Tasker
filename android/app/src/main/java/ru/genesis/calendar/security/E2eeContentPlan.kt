@@ -16,7 +16,9 @@ import kotlinx.coroutines.ensureActive
  * restore, enrollment or replay authority; the coordinator owns source/lease/CAS. */
 internal object E2eeContentPlan {
     private const val MAX_METADATA=16*1024*1024
-    data class Capacity(val maximumBytes:Long,val maximumEnvelopes:Int,val maximumLocalParts:Int)
+    private const val MANIFEST_PAGE_BYTES=64*1024
+    private const val PAGED_MANIFEST="genesis-migration-plan-pages-v1"
+    data class Capacity @JvmOverloads constructor(val maximumBytes:Long,val maximumEnvelopes:Int,val maximumLocalParts:Int,val pagedManifest:Boolean=false)
     data class Admission(val bytes:Long,val envelopes:Int,val localParts:Int,val metadataBytes:Int,val additionalStorageBytes:Long)
     data class Reference(val attemptId:String,val manifestHash:String)
     class Inspection(val phase:String,val reference:Reference?,val records:Int,val bytes:Long,val metadataBytes:Int,val metadataIds:List<String>) {
@@ -74,11 +76,49 @@ internal object E2eeContentPlan {
         val bytes=safe.toByteArray(Charsets.UTF_8);if(bytes.size>MAX_METADATA){bytes.fill(0);error("E2EE_CONTENT_PLAN_METADATA_LIMIT")};return bytes
     }
     private fun write(objectId:String,value:JSONObject,expected:Long?)=UnlockedE2eeVault.Write("local-snapshot",objectId,encoded(value),expected)
+    private fun manifestPageIds(attempt:String,size:Int)=List((size+MANIFEST_PAGE_BYTES-1)/MANIFEST_PAGE_BYTES){index->id(attempt,"manifest:$index")}
+    private fun manifestWrites(attempt:String,bytes:ByteArray,paged:Boolean):List<UnlockedE2eeVault.Write>{
+        val name=id(attempt,"manifest")
+        if(!paged&&bytes.size<=E2eeEnvelope.MAX_PLAINTEXT)return listOf(UnlockedE2eeVault.Write("local-snapshot",name,bytes,null))
+        val writes=manifestPageIds(attempt,bytes.size).mapIndexed{index,page->
+            val offset=index*MANIFEST_PAGE_BYTES
+            UnlockedE2eeVault.Write("local-snapshot",page,bytes.copyOfRange(offset,minOf(bytes.size,offset+MANIFEST_PAGE_BYTES)),null)
+        }
+        return writes+write(name,JSONObject().put("format",PAGED_MANIFEST).put("size",bytes.size),null)
+    }
     private fun commit(vault:UnlockedE2eeVault,writes:List<UnlockedE2eeVault.Write>,assertCurrent:()->Unit){try{assertCurrent();vault.write(writes,assertCurrent);assertCurrent()}finally{writes.forEach{it.bytes.fill(0)}}}
     private fun metadata(binding:Binding,objectId:String):Pair<Long,Pair<ByteArray,JSONObject>> {
         binding.current();val row=binding.vault.read("local-snapshot",objectId)?:invalid()
         try{binding.current();if(row.bytes.size>MAX_METADATA)invalid();val value=try{E2eeFileManifestJson.readContentPlan(row.bytes)}catch(_:Exception){invalid()};return row.serial to(row.bytes.copyOf() to value)}
         finally{row.bytes.fill(0)}
+    }
+    private fun manifestMetadata(binding:Binding,reference:Reference):Pair<JSONObject,List<String>> {
+        val stored=metadata(binding,id(reference.attemptId,"manifest"))
+        try{
+            if(stored.first!=1L)invalid()
+            val descriptor=stored.second.second
+            if(descriptor.opt("format")!=PAGED_MANIFEST){
+                if(hash(stored.second.first)!=reference.manifestHash)invalid()
+                return descriptor to emptyList()
+            }
+            E2eeKeys.exact(descriptor,setOf("format","size"))
+            val size=integer(descriptor,"size",1)
+            if(size>MAX_METADATA)invalid()
+            val pages=manifestPageIds(reference.attemptId,size.toInt())
+            val bytes=ByteArray(size.toInt())
+            try{
+                for((index,name) in pages.withIndex()){
+                    binding.current();val row=binding.vault.read("local-snapshot",name)?:invalid()
+                    try{
+                        binding.current();val offset=index*MANIFEST_PAGE_BYTES
+                        if(row.serial!=1L||row.bytes.size!=minOf(MANIFEST_PAGE_BYTES,bytes.size-offset))invalid()
+                        row.bytes.copyInto(bytes,offset)
+                    }finally{row.bytes.fill(0)}
+                }
+                if(hash(bytes)!=reference.manifestHash)invalid();binding.current()
+                return E2eeFileManifestJson.readContentPlan(bytes) to pages
+            }finally{bytes.fill(0)}
+        }finally{stored.second.first.fill(0)}
     }
     private fun sealed(binding:Binding,item:JSONObject):E2eeEnvelope.Envelope {
         binding.current();val row=binding.vault.read("outbox",text(item,"recordId"))?:invalid()
@@ -139,20 +179,19 @@ internal object E2eeContentPlan {
             val bytes=digest.digest();try{if(size!=integer(row,"size")||E2eeEnvelope.encode(bytes)!=text(row,"plaintextHash"))invalid()}finally{bytes.fill(0)};binding.current()
         }
     }
-    private fun inventory(binding:Binding,value:JSONObject,complete:Boolean){
+    private fun inventory(binding:Binding,value:JSONObject,complete:Boolean,manifestPages:List<String> = emptyList()){
         val attempt=text(value,"attemptId");val plan=value.getJSONArray("plan");val local=value.getJSONArray("local")
         fun exact(domain:String,prefix:String,expected:Set<String>){binding.current();val actual=binding.vault.listLocal(domain,prefix);binding.current();if(actual.size!=expected.size||actual.any{it !in expected})invalid()}
         exact("outbox","$attempt:",(0 until plan.length()).map{plan.getJSONObject(it).getString("recordId")}.toSet())
         val parts=mutableSetOf<String>();for(index in 0 until local.length()){val row=local.getJSONObject(index);for(part in 0 until integer(row,"parts").toInt())parts+="${text(row,"recordId")}:$part"}
-        exact("local-snapshot","$attempt:",parts);exact("local-snapshot","content-plan:$attempt:",setOf(id(attempt,"journal"))+if(complete)setOf(id(attempt,"manifest"))else emptySet())
+        exact("local-snapshot","$attempt:",parts);exact("local-snapshot","content-plan:$attempt:",setOf(id(attempt,"journal"))+if(complete)setOf(id(attempt,"manifest"))+manifestPages else emptySet())
     }
     fun open(input:ReadOptions,reference:Reference):Opened {
         val binding=Binding(input);if(runCatching{UUID.fromString(reference.attemptId).toString()==reference.attemptId}.getOrDefault(false)!=true)invalid();E2eeEnvelope.decode(reference.manifestHash,32)
         val marker=metadata(binding,id(reference.attemptId,"journal"));try{val row=marker.second.second;E2eeKeys.exact(row,setOf("protocol","attemptId","phase","manifestHash"));if(integer(row,"protocol",1)!=1L||row.get("attemptId")!=reference.attemptId||row.get("phase")!="complete"||row.get("manifestHash")!=reference.manifestHash)invalid()}finally{marker.second.first.fill(0)}
-        val stored=metadata(binding,id(reference.attemptId,"manifest"));try{
-            if(stored.first!=1L||hash(stored.second.first)!=reference.manifestHash)invalid();binding.current();val value=validate(binding,stored.second.second,reference.attemptId)
-            inventory(binding,value,true);verifyRecords(binding,value);inventory(binding,value,true);binding.current();return Opened(copy(value))
-        }finally{stored.second.first.fill(0)}
+        val (stored,pages)=manifestMetadata(binding,reference)
+        binding.current();val value=validate(binding,stored,reference.attemptId)
+        inventory(binding,value,true,pages);verifyRecords(binding,value);inventory(binding,value,true,pages);binding.current();return Opened(copy(value))
     }
     /** User values of a retained attempt, without source-opening/control data.
      * A writing journal contributes only its completed records. Its encrypted
@@ -370,8 +409,8 @@ internal object E2eeContentPlan {
                 validate(binding,manifest,attemptId);assertSourceComplete();current();inventory(binding,manifest,false);verifyRecords(binding,manifest);current()
                 val bytes=encoded(manifest);try{
                     val manifestHash=hash(bytes);current();val marker=JSONObject().put("protocol",1).put("attemptId",attemptId).put("phase","complete").put("manifestHash",manifestHash)
-                    val writes=listOf(UnlockedE2eeVault.Write("local-snapshot",id(attemptId,"manifest"),bytes,null),write(id(attemptId,"journal"),marker,serial))
-                    try{val metadataBytes=writes.sumOf{it.bytes.size};admit(Admission(integer(journal,"bytes"),manifest.getJSONArray("plan").length(),integer(journal,"localParts").toInt(),metadataBytes,metadataBytes*2L+16384));current();assertSourceComplete();current();commit(vault,writes,::current);finished=true}finally{writes.forEach{it.bytes.fill(0)}}
+                    val writes=manifestWrites(attemptId,bytes,capacity.pagedManifest)+write(id(attemptId,"journal"),marker,serial)
+                    try{val metadataBytes=writes.sumOf{it.bytes.size};admit(Admission(integer(journal,"bytes"),manifest.getJSONArray("plan").length(),integer(journal,"localParts").toInt(),metadataBytes,metadataBytes*2L+8192L*writes.size));current();assertSourceComplete();current();commit(vault,writes,::current);finished=true}finally{writes.forEach{it.bytes.fill(0)}}
                     return Reference(attemptId,manifestHash)
                 }finally{bytes.fill(0)}
             }catch(error:Exception){broken=true;throw error}finally{busy=false}

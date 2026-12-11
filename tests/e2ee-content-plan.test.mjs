@@ -91,6 +91,42 @@ test('late source authentication failure preserves inert encrypted prefixes and 
  await assert.rejects(stage.append('personal.workspace',{...record(bytes),source:source(bytes,'E2EE_OLD_TAG_INVALID')}),/OLD_TAG_INVALID/);
  assert.ok(f.storage.rows.size>1);await assert.rejects(stage.finish(f.coverage),/E2EE_/);assert.ok(bytes.every(value=>value===31));bytes.fill(0);
 });
+test('paged local manifests survive a lost commit response and reject a missing authenticated page',async()=>{
+ const f=await fixture(),stage=await ProtectedMigrationContentPlan.create({...f.options,capacity:{...f.options.capacity,pagedManifest:true}});
+ const original=new Uint8Array([9,8,7]);
+ for(let index=0;index<72;index++){
+  await stage.append('personal.local-work',{...record(original,'entry-'+index,'local'),filename:'Ж'.repeat(480)});
+ }
+ const commit=f.storage.commit.bind(f.storage);
+ f.storage.commit=async(changes,...rest)=>{
+  await commit(changes,...rest);
+  if(changes.some(row=>row.key.endsWith(':manifest:1')))throw new Error('SYNTHETIC_REPLY_LOST');
+ };
+ await assert.rejects(stage.finish(f.coverage),/SYNTHETIC_REPLY_LOST/);
+ f.storage.commit=commit;
+ const found=await inspect(f,stage.attemptId);
+ assert.equal(found.phase,'complete');assert.equal((await reopen(f,found.reference)).local.length,72);
+ assert.deepEqual(original,new Uint8Array([9,8,7]));
+ const page=[...f.storage.rows.keys()].find(key=>key.endsWith(':manifest:1'));assert.ok(page);
+ const saved=f.storage.rows.get(page);f.storage.rows.delete(page);
+ await assert.rejects(reopen(f,found.reference),/E2EE_/);
+ await assert.rejects(inspect(f,stage.attemptId,found.reference),/E2EE_/);
+ f.storage.rows.set(page,saved);
+ assert.equal((await inspect(f,stage.attemptId,found.reference)).reference.manifestHash,found.reference.manifestHash);
+});
+
+test('a failed paged local publication leaves the writing journal and original accessible',async()=>{
+ const f=await fixture(),stage=await ProtectedMigrationContentPlan.create({...f.options,capacity:{...f.options.capacity,pagedManifest:true}});
+ const bytes=new Uint8Array([5,4,3]);await stage.append('personal.local-work',record(bytes,'pending-local','local'));
+ const before=structuredClone(f.storage.rows);f.storage.beforeCommit=async changes=>{
+  if(changes.some(row=>row.key.endsWith(':manifest:0')))throw new Error('E2EE_STORAGE_CAPACITY');
+ };
+ await assert.rejects(stage.finish(f.coverage),/E2EE_STORAGE_CAPACITY/);
+ assert.deepEqual(f.storage.rows,before);
+ assert.equal((await inspect(f,stage.attemptId)).phase,'writing');
+ assert.deepEqual(bytes,new Uint8Array([5,4,3]));
+});
+
 test('quota refusal retains protected originals and no partial attempt becomes a complete source',async()=>{
  const f=await fixture(),original=new Uint8Array([3,2,1]);await f.vault.write([{domain:'local-snapshot',objectId:'original-source',value:original,expected:null}]);
  const before=structuredClone(f.storage.rows);let admitted=0;f.options.admit=async()=>{if(++admitted===3)throw new Error('E2EE_NO_SPACE');};

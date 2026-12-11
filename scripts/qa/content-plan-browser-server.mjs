@@ -5,7 +5,9 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 const root=resolve(import.meta.dirname,'../..');
-const result=await build({root,configFile:false,logLevel:'warn',build:{write:false,minify:false,target:'es2022',lib:{entry:resolve(root,'scripts/qa/content-plan-browser-check.ts'),formats:['es'],fileName:'check'},rolldownOptions:{output:{codeSplitting:false}}}});
+const entry=process.argv.includes('--paged-initial')?'large-initial-plan-browser.ts':'content-plan-browser-check.ts';
+const define={'process.env.NODE_ENV':JSON.stringify('production'),'process.env':JSON.stringify({NODE_ENV:'production',NEXT_PUBLIC_GENESIS_API_URL:'/api'})};
+const result=await build({root,configFile:false,logLevel:'warn',define,build:{write:false,minify:false,target:'es2022',lib:{entry:resolve(root,'scripts/qa',entry),formats:['es'],fileName:'check'},rolldownOptions:{output:{codeSplitting:false}}}});
 const output=Array.isArray(result)?result.flatMap(row=>row.output):result.output,script=output.find(row=>row.type==='chunk'&&row.isEntry)?.code;if(!script)throw new Error('Synthetic entry missing');
 const size=9*1024*1024+7,block=Buffer.alloc(65536),expected=[];
 try{for(let path=0;path<2;path++){const digest=createHash('sha256');for(let index=0;index<block.length;index++)block[index]=(index*31+path*17)&255;for(let at=0;at<size;at+=block.length)digest.update(block.subarray(0,Math.min(block.length,size-at)));expected.push(digest.digest('base64url'));}}finally{block.fill(0);}
