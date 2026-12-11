@@ -20,7 +20,7 @@ type Manifest={protocol:1;attemptId:string;migrationId:string;sourceHash:string;
  paths:string[];coverage:MigrationCoverage[];plan:PlanEnvelope[];logical:Logical[];local:MigrationLocalEntry[]};
 type Journal=Omit<Manifest,'coverage'>&{phase:'writing';pending:Pending|null;bytes:number;localParts:number};
 export type MigrationContentPlanReference=Readonly<{attemptId:string;manifestHash:string}>;
-export type MigrationContentPlanCapacity=Readonly<{maximumBytes:number;maximumEnvelopes:number;maximumLocalParts:number;pagedManifest?:boolean}>;
+export type MigrationContentPlanCapacity=Readonly<{maximumBytes:number;maximumEnvelopes:number;maximumLocalParts:number;pagedManifest?:boolean;pagedJournal?:boolean}>;
 export type MigrationContentPlanAdmission=Readonly<{bytes:number;envelopes:number;localParts:number;metadataBytes:number;additionalStorageBytes:number}>;
 type Common={vault:SourceStageReadVault;root:CryptoKey;signer:CryptoKey;context:E2eeContext;target:Target;migrationId:string;sourceHash:string;paths:readonly string[];assertCurrent:()=>void};
 export type MigrationContentPlanOptions=Common&{vault:UnlockedE2eeVault;signingKey:CryptoKey;capacity:MigrationContentPlanCapacity;admit:(request:MigrationContentPlanAdmission)=>Promise<void>;
@@ -28,6 +28,10 @@ export type MigrationContentPlanOptions=Common&{vault:UnlockedE2eeVault;signingK
 export type MigrationContentStream={placement:Placement;domain:E2eeContext['domain'];objectId:string;size:number;source:AsyncIterable<Uint8Array>;filename?:string;mediaType?:string};
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),MAX_METADATA=16*1024*1024;
 const MANIFEST_PAGE_BYTES=64*1024, PAGED_MANIFEST='genesis-migration-plan-pages-v1';
+const JOURNAL_PAGE_ROWS=64, MAX_JOURNAL_PAGE_BYTES=512*1024, JOURNAL_STREAMS=['plan','logical','local'] as const;
+type JournalStream=typeof JOURNAL_STREAMS[number];
+type JournalPages={format:'genesis-migration-journal-pages-v1'}&Record<JournalStream,string[]>;
+function emptyJournalPages():JournalPages{return{format:'genesis-migration-journal-pages-v1',plan:[],logical:[],local:[]};}
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function invalid():never{throw new Error('E2EE_CORRUPT_CONTENT_PLAN');}
 async function digest(bytes:Uint8Array){return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes))));}
@@ -57,11 +61,56 @@ function manifestWrites(attempt:string,bytes:Uint8Array,paged:boolean):LocalWrit
  }));
  return [...pages,write(root,{format:PAGED_MANIFEST,size:bytes.length},null)];
 }
-async function metadata(options:Common,objectId:string){
+async function metadata(options:Common,objectId:string,maximum=MAX_METADATA){
  current(options);const row=await options.vault.read('local-snapshot',objectId);if(!row)invalid();
- try{current(options);if(row.value.length>MAX_METADATA)invalid();const value=parseE2eeContentPlanJson(row.value);
+ try{current(options);if(row.value.length>maximum)invalid();const value=parseE2eeContentPlanJson(row.value);
   return{serial:row.serial,bytes:new Uint8Array(row.value),value};}
  finally{row.value.fill(0);}
+}
+function journalPages(value:unknown):JournalPages{
+ exactKeys(value,['format',...JOURNAL_STREAMS]);
+ if(value.format!=='genesis-migration-journal-pages-v1')invalid();
+ for(const stream of JOURNAL_STREAMS){
+  const hashes=value[stream],limit=stream==='plan'?8000:10000;
+  if(!Array.isArray(hashes)||hashes.length>Math.floor(limit/JOURNAL_PAGE_ROWS))invalid();
+  for(const hash of hashes){if(typeof hash!=='string')invalid();decodeE2eeBytes(hash,32);}
+ }
+ return value as JournalPages;
+}
+function journalPageId(attempt:string,stream:JournalStream,index:number){return id(attempt,`journal:${stream}:${index}`);}
+async function readJournalPages(options:Common,attempt:string,directory:JournalPages){
+ const prefixes:Record<JournalStream,unknown[]>={plan:[],logical:[],local:[]},names:string[]=[];
+ let bytes=0;
+ for(const stream of JOURNAL_STREAMS)for(const [index,hash] of directory[stream].entries()){
+  const name=journalPageId(attempt,stream,index),page=await metadata(options,name,Math.min(MAX_JOURNAL_PAGE_BYTES,MAX_METADATA-bytes));
+  try{
+   exactKeys(page.value,['rows']);
+   if(page.serial!==1||await digest(page.bytes)!==hash||!Array.isArray(page.value.rows)||page.value.rows.length!==JOURNAL_PAGE_ROWS)invalid();
+   current(options);prefixes[stream].push(...page.value.rows);names.push(name);bytes+=page.bytes.length;
+  }finally{page.bytes.fill(0);}
+ }
+ return{prefixes,names};
+}
+async function writingJournal(options:Common,attempt:string,row:unknown){
+ const stored=row as Record<string,unknown>;
+ if(!Object.hasOwn(stored,'journalPages'))return{value:stored as unknown as Journal,names:[] as string[]};
+ const {journalPages:description,...rest}=stored;
+ const {prefixes,names}=await readJournalPages(options,attempt,journalPages(description));
+ for(const stream of JOURNAL_STREAMS){
+  const tail=rest[stream];
+  if(!Array.isArray(tail)||tail.length>=JOURNAL_PAGE_ROWS)invalid();
+  rest[stream]=prefixes[stream].concat(tail);
+ }
+ return{value:rest as unknown as Journal,names};
+}
+async function verifyJournalPrefix(options:Common,manifest:Manifest,directory:JournalPages|undefined){
+ if(!directory)return[];
+ const {prefixes,names}=await readJournalPages(options,manifest.attemptId,directory);
+ for(const stream of JOURNAL_STREAMS){
+  const prefix=prefixes[stream],expected=manifest[stream];
+  if(prefix.length!==Math.floor(expected.length/JOURNAL_PAGE_ROWS)*JOURNAL_PAGE_ROWS||prefix.some((row,i)=>!equal(row,expected[i])))invalid();
+ }
+ return names;
 }
 async function manifestMetadata(options:Common,attempt:string,expectedHash:string){
  const stored=await metadata(options,id(attempt,'manifest'));
@@ -111,18 +160,18 @@ function validate(options:Common,value:unknown,attempt:string,allowEmpty=false):
  exactKeys(row.context,Object.keys(options.context));for(const key of Object.keys(options.context) as (keyof E2eeContext)[])if(row.context[key]!==options.context[key])invalid();
  if(!Array.isArray(row.plan)||row.plan.length>8000||!Array.isArray(row.logical)||!Array.isArray(row.local)||!allowEmpty&&row.logical.length+row.local.length<1||row.logical.length+row.local.length>10000)invalid();
  if(!Array.isArray(row.coverage)||row.coverage.length!==options.paths.length||row.coverage.some((entry,index)=>{exactKeys(entry,['domain','complete']);return entry.domain!==options.paths[index]||entry.complete!==true;}))invalid();
- const seen=new Set<string>(),envelopes=new Set<string>(),records=new Set<string>();
+ const seen=new Set<string>(),envelopes=new Set<string>(),records=new Map<string,PlanEnvelope>();
  for(const[itemIndex,item]of row.plan.entries()){
   exactKeys(item,['recordId','domain','objectId','hash']);assertTechnical(item.objectId);decodeE2eeBytes(item.hash,32);
   if(item.recordId!==`${attempt}:upload:${itemIndex}`||!E2EE_DOMAINS.includes(item.domain)||envelopes.has(item.domain+'\0'+item.objectId))invalid();
-  envelopes.add(item.domain+'\0'+item.objectId);records.add(item.recordId);
+  envelopes.add(item.domain+'\0'+item.objectId);records.set(item.recordId,item);
  }
  for(const logical of row.logical){
   exactKeys(logical,['domain','objectId','plaintextHash','size','filename','mediaType','manifestRecordId']);assertTechnical(logical.objectId);decodeE2eeBytes(logical.plaintextHash,32);
   if(!options.paths.some(path=>requiredPrivatePaths(options.target.kind).find(row=>row.id===path)?.domains.includes(logical.domain))||!Number.isSafeInteger(logical.size)||logical.size<0||logical.size>E2EE_MAX_FILE_BYTES
    ||logical.domain==='shared-comment'&&logical.size>65536||typeof logical.filename!=='string'||logical.filename.length>512||typeof logical.mediaType!=='string'||logical.mediaType.length>128
    ||seen.has(logical.domain+'\0'+logical.objectId))invalid();
-  const manifest=row.plan.find(item=>item.recordId===logical.manifestRecordId);if(!manifest||manifest.domain!==logical.domain||manifest.objectId!==logical.objectId)invalid();
+  const manifest=records.get(logical.manifestRecordId);if(!manifest||manifest.domain!==logical.domain||manifest.objectId!==logical.objectId)invalid();
   seen.add(logical.domain+'\0'+logical.objectId);
  }
  const allowed=[...new Set(requiredPrivatePaths(options.target.kind).flatMap(path=>path.domains))] as E2eeContext['domain'][];
@@ -132,8 +181,9 @@ function validate(options:Common,value:unknown,attempt:string,allowEmpty=false):
 }
 async function verifyRecords(options:Common,value:Pick<Manifest,'attemptId'|'plan'|'logical'|'local'>,load:(item:PlanEnvelope)=>Promise<E2eeEnvelope>=item=>sealed(options,item)){
  const byId=new Map(value.plan.map(item=>[item.domain+'\0'+item.objectId,item]));const used=new Set<string>();
+ const byRecord=new Map(value.plan.map(item=>[item.recordId,item]));
  for(const logical of value.logical){
-  const descriptor=value.plan.find(item=>item.recordId===logical.manifestRecordId);if(!descriptor)invalid();const manifest=await load(descriptor),hash=sha256.create();let size=0;
+  const descriptor=byRecord.get(logical.manifestRecordId);if(!descriptor)invalid();const manifest=await load(descriptor),hash=sha256.create();let size=0;
   try{
    if(logical.domain==='shared-comment'){
     const bytes=await openE2eeEnvelope(options.root,options.signer,manifest.context,manifest);try{current(options);hash.update(bytes);size=bytes.length;}finally{bytes.fill(0);}
@@ -163,7 +213,7 @@ async function inventory(options:Common,value:Pick<Manifest,'attemptId'|'plan'|'
  };
  await exact('outbox',`${value.attemptId}:`,value.plan.map(row=>row.recordId));
  await exact('local-snapshot',`${value.attemptId}:`,value.local.flatMap(row=>Array.from({length:row.parts},(_,part)=>`${row.recordId}:${part}`)));
- await exact('local-snapshot',`content-plan:${value.attemptId}:`,[id(value.attemptId,'journal'),...(complete?[id(value.attemptId,'manifest'),...manifestPages]:[])]);
+ await exact('local-snapshot',`content-plan:${value.attemptId}:`,[id(value.attemptId,'journal'),...(complete?[id(value.attemptId,'manifest')]:[]),...manifestPages]);
 }
 
 /** A complete local quarantine manifest is still inert. The coordinator must
@@ -171,7 +221,9 @@ async function inventory(options:Common,value:Pick<Manifest,'attemptId'|'plan'|'
  * transport. No source, legacy key, accepted prefix or failed attempt is erased. */
 export class ProtectedMigrationContentPlan {
  #options:MigrationContentPlanOptions;#journal:Journal;#serial=1;#busy=false;#broken=false;#finished=false;
- private constructor(options:MigrationContentPlanOptions,journal:Journal){this.#options=options;this.#journal=journal;}
+ #pages?:JournalPages;#pageBytes=0;
+ #completedIds=new Set<string>();
+ private constructor(options:MigrationContentPlanOptions,journal:Journal){this.#options=options;this.#journal=journal;if(options.capacity.pagedJournal)this.#pages=emptyJournalPages();}
  get attemptId(){return this.#journal.attemptId;}
  static async create(input:MigrationContentPlanOptions){
   const options={...captured(input),capacity:{...input.capacity}};current(options);context(options);
@@ -186,20 +238,37 @@ export class ProtectedMigrationContentPlan {
  async #store(next:Journal,extra:LocalWrite[]=[],initial=false){
   const changes=[...extra];
   try{
-   changes.push(write(id(next.attemptId,'journal'),next,initial?null:this.#serial));
-   const metadataBytes=changes.at(-1)!.value.length,newBytes=changes.reduce((total,row)=>total+row.value.length,0);
+   let root:unknown=next;
+   let pageBytes=this.#pageBytes;
+   const pages=this.#pages&&structuredClone(this.#pages);
+   if(pages){
+    const tails:Record<JournalStream,unknown[]>={plan:[],logical:[],local:[]};
+    for(const stream of JOURNAL_STREAMS){
+     const start=pages[stream].length*JOURNAL_PAGE_ROWS,rows=next[stream].slice(start);
+     if(rows.length>JOURNAL_PAGE_ROWS)invalid();
+     if(rows.length===JOURNAL_PAGE_ROWS){
+      const page=write(journalPageId(next.attemptId,stream,pages[stream].length),{rows},null);
+      changes.push(page);if(page.value.length>MAX_JOURNAL_PAGE_BYTES)throw new Error('E2EE_CONTENT_PLAN_METADATA_LIMIT');
+      pageBytes+=page.value.length;pages[stream].push(await digest(page.value));this.#current();
+     }else tails[stream]=rows;
+    }
+    root={...next,...tails,journalPages:pages};
+   }
+   changes.push(write(id(next.attemptId,'journal'),root,initial?null:this.#serial));
+   if(pageBytes+changes.at(-1)!.value.length>MAX_METADATA)throw new Error('E2EE_CONTENT_PLAN_METADATA_LIMIT');
+   const metadataBytes=changes.slice(extra.length).reduce((total,row)=>total+row.value.length,0),newBytes=changes.reduce((total,row)=>total+row.value.length,0);
    await this.#options.admit({bytes:next.bytes,envelopes:next.plan.length,localParts:next.localParts,metadataBytes,additionalStorageBytes:newBytes*2+8192*changes.length});this.#current();
-   await commit({...this.#options,assertCurrent:()=>this.#current()},changes);this.#journal=next;if(!initial)this.#serial++;
+   await commit({...this.#options,assertCurrent:()=>this.#current()},changes);this.#journal=next;this.#pages=pages;this.#pageBytes=pageBytes;if(!initial)this.#serial++;
   }finally{changes.forEach(row=>row.value.fill(0));}
  }
  async #remote(envelope:E2eeEnvelope){
-  this.#current();const next=structuredClone(this.#journal);if(next.plan.length>=this.#options.capacity.maximumEnvelopes)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
+  this.#current();const next={...this.#journal,plan:[...this.#journal.plan]};if(next.plan.length>=this.#options.capacity.maximumEnvelopes)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
   const value=snapshotE2eeValue(envelope),recordId=`${this.attemptId}:upload:${next.plan.length}`,hash=await envelopePayloadHash(value);this.#current();
   next.plan.push({recordId,domain:value.context.domain,objectId:value.context.objectId,hash});
   await this.#store(next,[{domain:'outbox',objectId:recordId,value:encode(value),expected:null}]);return recordId;
  }
  async #local(bytes:Uint8Array){
-  this.#current();const next=structuredClone(this.#journal),pending=next.pending;if(!pending||next.localParts>=this.#options.capacity.maximumLocalParts)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
+  this.#current();const pending=this.#journal.pending&&{...this.#journal.pending},next={...this.#journal,pending};if(!pending||next.localParts>=this.#options.capacity.maximumLocalParts)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
   const recordId=`${pending.recordId}:${pending.parts++}`;next.localParts++;
   await this.#store(next,[{domain:'local-snapshot',objectId:recordId,value:new Uint8Array(bytes),expected:null}]);
  }
@@ -209,17 +278,17 @@ export class ProtectedMigrationContentPlan {
   assertTechnical(record.objectId);
   if(!allowed||!this.#options.paths.includes(path)||!allowed.domains.includes(record.domain)||!['remote','local'].includes(record.placement)||!Number.isSafeInteger(record.size)||record.size<0||record.size>E2EE_MAX_FILE_BYTES
    ||record.domain==='shared-comment'&&record.size>65536||typeof record.filename!=='string'||record.filename.length>512||typeof record.mediaType!=='string'||record.mediaType.length>128
-   ||[...this.#journal.logical,...this.#journal.local].some(row=>row.domain===record.domain&&row.objectId===record.objectId)||this.#journal.logical.length+this.#journal.local.length>=10000)throw new Error('E2EE_INVALID_SOURCE_RESULT');
+   ||this.#completedIds.has(record.domain+'\0'+record.objectId)||this.#completedIds.size>=10000)throw new Error('E2EE_INVALID_SOURCE_RESULT');
   if(this.#journal.bytes+record.size>this.#options.capacity.maximumBytes)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
   const iterator=record.source[Symbol.asyncIterator](),pull=iterator.next.bind(iterator),stop=iterator.return?.bind(iterator);this.#current();
-  this.#busy=true;const hash=sha256.create(),check=()=>this.#current();let total=0,ended=false,closed=false,failed=false,failure:unknown;
+  this.#busy=true;const firstEnvelope=this.#journal.plan.length,hash=sha256.create(),check=()=>this.#current();let total=0,ended=false,closed=false,failed=false,failure:unknown;
   const close=async()=>{if(!ended&&!closed){closed=true;await stop?.();}};
   const source=(async function*(){try{while(true){check();const next=await pull();check();if(next.done){ended=true;break;}const value=next.value;
    if(!(value instanceof Uint8Array)||value.length<1||value.length>E2EE_CHUNK_BYTES||total+value.length>record.size)throw new Error('E2EE_INVALID_FILE_STREAM');
    const bytes=new Uint8Array(value);try{hash.update(bytes);total+=bytes.length;yield bytes;check();}finally{bytes.fill(0);}}
    check();if(total!==record.size)throw new Error('E2EE_INVALID_FILE_STREAM');}finally{await close();}})();
   try{
-   const next=structuredClone(this.#journal);next.pending={path,placement:record.placement,domain:record.domain,objectId:record.objectId,size:record.size,filename:record.filename,mediaType:record.mediaType,
+   const next={...this.#journal};next.pending={path,placement:record.placement,domain:record.domain,objectId:record.objectId,size:record.size,filename:record.filename,mediaType:record.mediaType,
     recordId:record.placement==='local'?`${this.attemptId}:private:${next.local.length}`:'',parts:0};next.bytes+=record.size;await this.#store(next);
    let manifestRecordId='';
    if(record.placement==='remote'){
@@ -237,18 +306,14 @@ export class ProtectedMigrationContentPlan {
      if(filled===buffer.length){await this.#local(buffer);buffer.fill(0);filled=0;}}}if(filled)await this.#local(buffer.subarray(0,filled));}finally{buffer.fill(0);}
    }
    this.#current();const result=hash.digest();let plaintextHash:string;try{plaintextHash=encodeE2eeBytes(result);}finally{result.fill(0);}
-   const completed=structuredClone(this.#journal),pending=completed.pending;if(!pending)invalid();completed.pending=null;
+   const completed={...this.#journal,pending:null,logical:[...this.#journal.logical],local:[...this.#journal.local]},pending=this.#journal.pending;if(!pending)invalid();
    if(record.placement==='remote')completed.logical.push({domain:record.domain,objectId:record.objectId,size:record.size,plaintextHash,filename:record.filename,mediaType:record.mediaType,manifestRecordId});
    else completed.local.push({domain:record.domain,objectId:record.objectId,recordId:pending.recordId,parts:pending.parts,size:record.size,plaintextHash,filename:record.filename,mediaType:record.mediaType});
    // Authenticate the newly completed record before its journal receipt.
    const just={attemptId:this.attemptId,plan:[] as PlanEnvelope[],
     logical:record.placement==='remote'?[completed.logical.at(-1)!]:[],local:record.placement==='local'?[completed.local.at(-1)!]:[]};
-   if(record.placement==='remote'){
-    // The start index was recorded by the last completed manifest, including
-    // shared comments (one envelope, no implicit attachment chunks).
-    const previous=this.#journal.logical.at(-1),start=previous?completed.plan.findIndex(row=>row.recordId===previous.manifestRecordId)+1:0;just.plan=completed.plan.slice(start);
-   }
-   await verifyRecords(this.#options,just);this.#current();await this.#store(completed);
+   if(record.placement==='remote')just.plan=completed.plan.slice(firstEnvelope);
+   await verifyRecords(this.#options,just);this.#current();await this.#store(completed);this.#completedIds.add(record.domain+'\0'+record.objectId);
   }catch(error){this.#broken=true;failed=true;failure=error;}
   finally{hash.destroy();try{await source.return(undefined);await close();}catch(error){this.#broken=true;if(!failed){failed=true;failure=error;}}this.#busy=false;}
   if(failed)throw failure;
@@ -259,9 +324,11 @@ export class ProtectedMigrationContentPlan {
   try{
    const manifest:Manifest={protocol:1,attemptId:this.attemptId,migrationId:this.#options.migrationId,sourceHash:this.#options.sourceHash,target:this.#options.target,actor:this.#journal.actor,context:this.#options.context,
     paths:[...this.#options.paths],coverage,plan:this.#journal.plan,logical:this.#journal.logical,local:this.#journal.local};
-   validate(this.#options,manifest,this.attemptId);await this.#options.assertSourceComplete();this.#current();await inventory(this.#options,manifest,false);await verifyRecords(this.#options,manifest);this.#current();
+   validate(this.#options,manifest,this.attemptId);await this.#options.assertSourceComplete();this.#current();
+   const pages=await verifyJournalPrefix(this.#options,manifest,this.#pages);
+   await inventory(this.#options,manifest,false,pages);await verifyRecords(this.#options,manifest);this.#current();
    const bytes=encode(manifest);try{
-    const manifestHash=await digest(bytes);this.#current();const complete={protocol:1,attemptId:this.attemptId,phase:'complete',manifestHash};
+    const manifestHash=await digest(bytes);this.#current();const complete={protocol:1,attemptId:this.attemptId,phase:'complete',manifestHash,...(this.#pages?{journalPages:this.#pages}:{})};
     const changes=[...manifestWrites(this.attemptId,bytes,this.#options.capacity.pagedManifest===true),write(id(this.attemptId,'journal'),complete,this.#serial)];
     const metadataBytes=changes.reduce((total,row)=>total+row.value.length,0);
     try{await this.#options.admit({bytes:this.#journal.bytes,envelopes:manifest.plan.length,localParts:this.#journal.localParts,metadataBytes,
@@ -296,14 +363,15 @@ export async function inspectMigrationContentPlanAttempt(input:Common&{attemptId
  const marker=await metadata(options,id(attempt,'journal'));let reference:MigrationContentPlanReference|null=null;
  try{
   if((marker.value as {phase?:unknown}|null)?.phase==='complete'){
-   exactKeys(marker.value,['protocol','attemptId','phase','manifestHash']);
+   const complete=marker.value as Record<string,unknown>;
+   exactKeys(complete,['protocol','attemptId','phase','manifestHash',...(Object.hasOwn(complete,'journalPages')?['journalPages']:[])]);
    const row=marker.value as unknown as {protocol:number;attemptId:string;manifestHash:string};
    if(row.protocol!==1||row.attemptId!==attempt||marker.serial<2)invalid();decodeE2eeBytes(row.manifestHash,32);
    reference=Object.freeze({attemptId:attempt,manifestHash:row.manifestHash});
    if(expectedReference&&reference.manifestHash!==expectedReference.manifestHash)invalid();await openMigrationContentPlan({...options,reference});current(options);
   }else{
-   const value=marker.value as unknown as Journal;
    if(expectedReference)invalid();
+   const {value,names:pageNames}=await writingJournal(options,attempt,marker.value);
    exactKeys(value,['protocol','attemptId','migrationId','sourceHash','target','actor','context','paths','phase','pending','bytes','localParts','plan','logical','local']);
    if(value.phase!=='writing')invalid();
    const {pending,bytes:total,localParts}=value,common={protocol:value.protocol,attemptId:value.attemptId,migrationId:value.migrationId,sourceHash:value.sourceHash,
@@ -325,7 +393,7 @@ export async function inspectMigrationContentPlanAttempt(input:Common&{attemptId
     expectedBytes+=pending.size;
    }
    if(total!==expectedBytes||localParts!==expectedParts)invalid();
-   await inventory(options,{attemptId:attempt,plan:value.plan,local},false);current(options);
+   await inventory(options,{attemptId:attempt,plan:value.plan,local},false,pageNames);current(options);
    const last=value.logical.at(-1),end=last?value.plan.findIndex(row=>row.recordId===last.manifestRecordId)+1:0;
    if(!pending||pending.placement!=='remote'){if(end!==value.plan.length)invalid();}
    await verifyRecords(options,{attemptId:attempt,plan:value.plan.slice(0,end),logical:value.logical,local:value.local});current(options);
@@ -345,6 +413,10 @@ export async function inspectMigrationContentPlanAttempt(input:Common&{attemptId
   // charged by the mandatory provider admission.
   const outbox=await options.vault.listLocal('outbox',attempt+':'),local=await options.vault.listLocal('local-snapshot',attempt+':');current(options);
   await count('outbox',outbox);await count('local-snapshot',local);await count('local-snapshot',names,true);current(options);
+  const latest=await metadata(options,id(attempt,'journal'));
+  try{if(latest.serial!==marker.serial||!equal(latest.value,marker.value))invalid();}finally{latest.bytes.fill(0);}
+  const finalNames=await options.vault.listLocal('local-snapshot',`content-plan:${attempt}:`);current(options);
+  if(!equal([...names].sort(),[...finalNames].sort()))invalid();
   return Object.freeze({phase:reference?'complete':'writing',reference,records,bytes,metadataBytes,metadataIds:Object.freeze([...names])});
  }finally{marker.bytes.fill(0);}
 }
@@ -355,11 +427,17 @@ export async function inspectMigrationContentPlanAttempt(input:Common&{attemptId
 export async function openMigrationContentPlan(input:Common&{reference:MigrationContentPlanReference}){
  const options=captured(input),reference={...input.reference};current(options);context(options);exactKeys(reference,['attemptId','manifestHash']);if(!uuid.test(reference.attemptId))invalid();decodeE2eeBytes(reference.manifestHash,32);
  const marker=await metadata(options,id(reference.attemptId,'journal'));
- try{exactKeys(marker.value,['protocol','attemptId','phase','manifestHash']);const row=marker.value;if(row.protocol!==1||row.phase!=='complete'||row.attemptId!==reference.attemptId||row.manifestHash!==reference.manifestHash)invalid();}
+ let directory:JournalPages|undefined;
+ try{const row=marker.value as Record<string,unknown>,paged=Object.hasOwn(row,'journalPages');
+  exactKeys(row,['protocol','attemptId','phase','manifestHash',...(paged?['journalPages']:[])]);
+  if(marker.serial<2||row.protocol!==1||row.phase!=='complete'||row.attemptId!==reference.attemptId||row.manifestHash!==reference.manifestHash)invalid();
+  if(paged)directory=journalPages(row.journalPages);
+ }
  finally{marker.bytes.fill(0);}
  const stored=await manifestMetadata(options,reference.attemptId,reference.manifestHash);
  current(options);const manifest=validate(options,stored.value,reference.attemptId);
-  await inventory(options,manifest,true,stored.pages);await verifyRecords(options,manifest);await inventory(options,manifest,true,stored.pages);current(options);
+  const pages=stored.pages.concat(await verifyJournalPrefix(options,manifest,directory));
+  await inventory(options,manifest,true,pages);await verifyRecords(options,manifest);await inventory(options,manifest,true,pages);current(options);
   const result=structuredClone(manifest);for(const rows of [result.plan,result.logical,result.local,result.coverage]){rows.forEach(Object.freeze);Object.freeze(rows);}Object.freeze(result.paths);Object.freeze(result.target);Object.freeze(result.actor);Object.freeze(result.context);
   return Object.freeze(result);
 }
@@ -369,14 +447,20 @@ export async function openMigrationContentPlan(input:Common&{reference:Migration
  * cipher suffix remains protected evidence, never invented plaintext or a
  * complete-plan/activation proof. Control/source-opening metadata is excluded. */
 export async function retainedMigrationPlanValues(input:Common&{attemptId:string;reference:MigrationContentPlanReference|null}){
- const options=captured(input),inspection=await inspectMigrationContentPlanAttempt(options);current(options);
- if(inspection.reference){const opened=await openMigrationContentPlan({...options,reference:inspection.reference});return{plan:opened.plan,logical:opened.logical,local:opened.local};}
- if(inspection.phase==='missing')return{plan:[],logical:[],local:[]};
- const raw=await metadata(options,id(input.attemptId,'journal'));
- try{const journal=raw.value as unknown as Journal;
-  if(journal.phase!=='writing')invalid();const last=journal.logical.at(-1),end=last?journal.plan.findIndex(row=>row.recordId===last.manifestRecordId)+1:0;
+ const options=captured(input);current(options);context(options);if(!uuid.test(input.attemptId))invalid();
+ const name=id(input.attemptId,'journal'),before=await options.vault.read('local-snapshot',name);
+ try{
+  const inspection=await inspectMigrationContentPlanAttempt(options);current(options);
+  if(inspection.reference){const opened=await openMigrationContentPlan({...options,reference:inspection.reference});return{plan:opened.plan,logical:opened.logical,local:opened.local};}
+  if(inspection.phase==='missing'){if(before)invalid();return{plan:[],logical:[],local:[]};}
+  if(!before)invalid();
+  const {value:journal}=await writingJournal(options,input.attemptId,parseE2eeContentPlanJson(before.value));
+  const after=await metadata(options,name);
+  try{if(after.serial!==before.serial||await digest(after.bytes)!==await digest(before.value))invalid();}finally{after.bytes.fill(0);}
+  current(options);if(journal.phase!=='writing')invalid();
+  const last=journal.logical.at(-1),end=last?journal.plan.findIndex(row=>row.recordId===last.manifestRecordId)+1:0;
   return structuredClone({plan:journal.plan.slice(0,end),logical:journal.logical,local:journal.local});
- }finally{raw.bytes.fill(0);}
+ }finally{before?.value.fill(0);}
 }
 
 export type MigrationContentPlanReadback=Readonly<{

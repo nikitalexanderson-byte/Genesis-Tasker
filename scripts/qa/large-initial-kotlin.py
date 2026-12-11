@@ -59,6 +59,7 @@ cases = ("E2eeScopeClientTest#signedInitialCatalogueReopensTheOriginalThroughFor
          "E2eeScopeClientTest#pagedCatalogueRestoresHistoricalAttachmentAndLatestEditAfterColdReopen",
          "E2eeContentPlanTest#pagedLocalManifestRecoversTheReferenceAfterALostResponseAndRequiresEveryPage",
          "E2eeContentPlanTest#capacityFailureDuringPagedPublicationPreservesOriginalAndWritingJournal",
+         "E2eeContentPlanTest#journalPageAndOutboxShareTheirTransactionAcrossDeliveryLoss",
          "E2eeContentPlanTest#exactReservedInspectionAccountsMissingWritingAndCompleteAttemptsWithoutWrites")
 
 with tempfile.TemporaryDirectory(dir=output) as tmp:

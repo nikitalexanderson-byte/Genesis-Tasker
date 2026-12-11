@@ -35,7 +35,7 @@ class E2eeContentPlanTest {
     private fun refuses(body:()->Unit){try{body()}catch(error:Exception){assertTrue(error.message.orEmpty().contains("E2EE_"));return};fail("Incomplete or foreign content plan accepted")}
     @Test fun pagedLocalManifestRecoversTheReferenceAfterALostResponseAndRequiresEveryPage(){
         val f=Rig();val opts=f.options()
-        val writer=E2eeContentPlan.create(E2eeContentPlan.Options(opts.read,opts.signingKey,opts.capacity.copy(pagedManifest=true),opts.admit,opts.ensureDurableKeys,opts.assertSourceComplete))
+        val writer=E2eeContentPlan.create(E2eeContentPlan.Options(opts.read,opts.signingKey,opts.capacity.copy(pagedManifest=true,pagedJournal=true),opts.admit,opts.ensureDurableKeys,opts.assertSourceComplete))
         val original=byteArrayOf(9,8,7)
         repeat(72){index->
             writer.append("personal.local-work",E2eeContentPlan.Record("local","workspace","entry-$index",original.size,original.inputStream(),"Ж".repeat(480),"application/json"))
@@ -49,6 +49,36 @@ class E2eeContentPlanTest {
         refuses{E2eeContentPlan.open(f.read,ref)};refuses{E2eeContentPlan.inspect(f.read,writer.attemptId,ref)}
         f.memory.rows[page]=kept;assertEquals(ref,E2eeContentPlan.inspect(f.read,writer.attemptId,ref).reference)
         assertArrayEquals(byteArrayOf(9,8,7),original)
+        val oldPage=f.memory.rows.keys.single{it.endsWith(":journal:local:0")};f.memory.rows.remove(oldPage)
+        refuses{E2eeContentPlan.open(f.read,ref)}
+    }
+
+    @Test fun journalPageAndOutboxShareTheirTransactionAcrossDeliveryLoss(){
+        for(after in listOf(false,true)){
+            val f=Rig();val opts=f.options()
+            val writer=E2eeContentPlan.create(E2eeContentPlan.Options(opts.read,opts.signingKey,opts.capacity.copy(pagedJournal=true),opts.admit,opts.ensureDurableKeys,opts.assertSourceComplete))
+            val bytes=byteArrayOf(1)
+            // Each one-byte file has one encrypted chunk and one manifest.
+            repeat(31){i->writer.append("personal.workspace",f.record(bytes,"remote-$i"))}
+            val stop:(List<E2eeStorageChange>)->Unit={changes->
+                if(changes.any{it.key.endsWith(":journal:plan:0")}){
+                    assertTrue(changes.any{it.key.endsWith(":journal")});assertTrue(changes.any{it.key.endsWith(":upload:63")})
+                    error("E2EE_LOST_RESPONSE")
+                }
+            }
+            if(after)f.memory.afterCommit=stop else f.memory.beforeCommit=stop
+            refuses{writer.append("personal.workspace",f.record(bytes,"remote-31"))}
+            f.memory.beforeCommit=null;f.memory.afterCommit=null
+            val found=E2eeContentPlan.inspect(f.read,writer.attemptId,null);assertEquals("writing",found.phase);assertNull(found.reference)
+            assertEquals(after,found.metadataIds.any{it.endsWith(":journal:plan:0")})
+            assertEquals(if(after)64 else 63,f.vault.listLocal("outbox",writer.attemptId+":").size)
+            val retained=E2eeContentPlan.retainedValues(f.read,writer.attemptId,null)
+            assertEquals(31,retained.getJSONArray("logical").length());assertEquals(62,retained.getJSONArray("plan").length())
+            if(after){
+                f.memory.rows.remove(f.memory.rows.keys.single{it.endsWith(":journal:plan:0")})
+                refuses{E2eeContentPlan.inspect(f.read,writer.attemptId,null)}
+            }
+        }
     }
 
     @Test fun capacityFailureDuringPagedPublicationPreservesOriginalAndWritingJournal(){

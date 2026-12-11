@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {ProtectedMigrationContentPlan,openMigrationContentPlan,inspectMigrationContentPlanAttempt} from '../app/e2ee/content-plan.ts';
+import {ProtectedMigrationContentPlan,openMigrationContentPlan,inspectMigrationContentPlanAttempt,retainedMigrationPlanValues} from '../app/e2ee/content-plan.ts';
 import {UnlockedE2eeVault} from '../app/e2ee/storage.ts';
 import {freshSecret,generateDeviceKeys} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,encodeE2eeBytes,importE2eeRoot} from '../app/e2ee/envelope.ts';
@@ -92,7 +92,7 @@ test('late source authentication failure preserves inert encrypted prefixes and 
  assert.ok(f.storage.rows.size>1);await assert.rejects(stage.finish(f.coverage),/E2EE_/);assert.ok(bytes.every(value=>value===31));bytes.fill(0);
 });
 test('paged local manifests survive a lost commit response and reject a missing authenticated page',async()=>{
- const f=await fixture(),stage=await ProtectedMigrationContentPlan.create({...f.options,capacity:{...f.options.capacity,pagedManifest:true}});
+ const f=await fixture(),stage=await ProtectedMigrationContentPlan.create({...f.options,capacity:{...f.options.capacity,pagedManifest:true,pagedJournal:true}});
  const original=new Uint8Array([9,8,7]);
  for(let index=0;index<72;index++){
   await stage.append('personal.local-work',{...record(original,'entry-'+index,'local'),filename:'Ж'.repeat(480)});
@@ -113,6 +113,70 @@ test('paged local manifests survive a lost commit response and reject a missing 
  await assert.rejects(inspect(f,stage.attemptId,found.reference),/E2EE_/);
  f.storage.rows.set(page,saved);
  assert.equal((await inspect(f,stage.attemptId,found.reference)).reference.manifestHash,found.reference.manifestHash);
+ const journalPage=[...f.storage.rows.keys()].find(key=>key.endsWith(':journal:local:0'));assert.ok(journalPage);
+ f.storage.rows.delete(journalPage);await assert.rejects(reopen(f,found.reference),/E2EE_/);
+});
+
+test('a journal page and the encrypted outbox prefix share one CAS across either side of lost delivery',async()=>{
+ for(const side of ['before','after']){
+  const f=await fixture('project'),stage=await ProtectedMigrationContentPlan.create({...f.options,capacity:{...f.options.capacity,pagedJournal:true}});
+  const comment=i=>({domain:'shared-comment',placement:'remote',objectId:'comment-'+i,size:1,source:source(new Uint8Array([i]))});
+  for(let i=0;i<63;i++)await stage.append('project.content',comment(i));
+  const commit=f.storage.commit.bind(f.storage);
+  f.storage.commit=async(changes,...rest)=>{
+   const boundary=changes.some(row=>row.key.endsWith(':journal:plan:0'));
+   if(boundary){
+    assert.ok(changes.some(row=>row.key.endsWith(':journal')));assert.ok(changes.some(row=>row.key.endsWith(':upload:63')));
+    if(side==='before')throw new Error('SYNTHETIC_REPLY_LOST');
+   }
+   await commit(changes,...rest);
+   if(boundary)throw new Error('SYNTHETIC_REPLY_LOST');
+  };
+  await assert.rejects(stage.append('project.content',comment(63)),/SYNTHETIC_REPLY_LOST/);f.storage.commit=commit;
+  const found=await inspect(f,stage.attemptId);assert.equal(found.phase,'writing');assert.equal(found.reference,null);
+  assert.equal(found.metadataIds.filter(id=>id.endsWith(':journal:plan:0')).length,side==='after'?1:0);
+  assert.equal((await f.vault.listLocal('outbox',stage.attemptId+':')).length,side==='after'?64:63);
+  const retained=await retainedMigrationPlanValues({...f.options,attemptId:stage.attemptId,reference:null});
+  assert.equal(retained.logical.length,63);assert.equal(retained.plan.length,63);
+  if(side==='after'){
+   const pageKey=[...f.storage.rows.keys()].find(key=>key.endsWith(':journal:plan:0'));
+   f.storage.rows.delete(pageKey);await assert.rejects(inspect(f,stage.attemptId),/E2EE_/);
+  }
+ }
+});
+
+test('completed remote pages survive close and account for every retained row without admitting an extra page',async()=>{
+ const f=await fixture('project'),stage=await ProtectedMigrationContentPlan.create({...f.options,capacity:{...f.options.capacity,pagedJournal:true}});
+ for(let i=0;i<65;i++)await stage.append('project.content',{domain:'shared-comment',placement:'remote',objectId:'comment-'+i,size:1,source:source(new Uint8Array([i]))});
+ const binding={...f.options,attemptId:stage.attemptId,reference:null};
+ const writing=await inspect(f,stage.attemptId);assert.equal(writing.phase,'writing');assert.equal(writing.metadataIds.length,3);
+ assert.equal((await retainedMigrationPlanValues(binding)).logical.length,65);
+ const reference=await stage.finish(f.coverage),opened=await reopen(f,reference);assert.equal(opened.logical.length,65);
+ assert.ok((await inspect(f,stage.attemptId,reference)).metadataIds.some(id=>id.endsWith(':journal:logical:0')));
+ await f.vault.write([{domain:'local-snapshot',objectId:'content-plan:'+stage.attemptId+':journal:logical:1',value:new TextEncoder().encode('{"rows":[]}'),expected:null}]);
+ await assert.rejects(reopen(f,reference),/E2EE_/);
+});
+
+if(process.env.GENESIS_QA_LARGE_INITIAL_GUARD==='1')test('full initial envelope budget preserves eight thousand actual encrypted comments on refusal',async t=>{
+ const f=await fixture('project'),start=performance.now(),stage=await ProtectedMigrationContentPlan.create({...f.options,capacity:{...f.options.capacity,pagedJournal:true}});
+ const original=new Uint8Array([9,8,7]),baseline='large-initial-source';
+ await f.vault.write([{domain:'local-snapshot',objectId:baseline,value:original,expected:null}]);
+ const append=i=>stage.append('project.content',{domain:'shared-comment',placement:'remote',objectId:'comment-'+i,size:1,source:source(new Uint8Array([i%251]))});
+ for(let i=0;i<8000;i++){
+  await append(i);
+  if((i+1)%1000===0)process.stderr.write('Local encrypted comments recorded: '+(i+1)+'\n');
+ }
+ const writeMs=Math.round(performance.now()-start);
+ await assert.rejects(append(8000),/E2EE_CONTENT_PLAN_CAPACITY/);
+ await assert.rejects(stage.finish(f.coverage),/E2EE_CONTENT_PLAN_CLOSED/);
+ const found=await inspect(f,stage.attemptId);assert.equal(found.phase,'writing');assert.equal(found.reference,null);
+ assert.equal(found.metadataIds.length,251);assert.equal(found.records,8251);
+ const retained=await retainedMigrationPlanValues({...f.options,attemptId:stage.attemptId,reference:null});
+ assert.equal(retained.plan.length,8000);assert.equal(retained.logical.length,8000);
+ for(const i of [0,7999])assert.equal(retained.logical[i].plaintextHash,await digest(new Uint8Array([i%251])));
+ const kept=await f.vault.read('local-snapshot',baseline);try{assert.deepEqual(kept.value,original);}finally{kept.value.fill(0);}
+ t.diagnostic(JSON.stringify({plannedRemoteEnvelopes:8000,refusedOrdinal:8001,immutableJournalPages:250,phase:found.phase,metadataBytes:found.metadataBytes,
+  retainedRows:found.records,originalVerified:true,writeMs,totalMs:Math.round(performance.now()-start),peakRssKiB:process.resourceUsage().maxRSS,transport:'none, encrypted component quarantine'}));
 });
 
 test('a failed paged local publication leaves the writing journal and original accessible',async()=>{

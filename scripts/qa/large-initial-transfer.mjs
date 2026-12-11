@@ -1,4 +1,4 @@
-// One local run for the large initial checkpoint and completed-plan storage.
+// One local run for the initial checkpoint, atomic plan journal and manifest.
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createWriteStream,existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
@@ -10,7 +10,7 @@ import {chromium} from 'playwright';
 
 const root=resolve(import.meta.dirname,'../..');
 const options=Object.fromEntries(process.argv.slice(2).map(item=>{const at=item.indexOf('=');if(!item.startsWith('--')||at<3)throw new Error('Expected --name=value');return[item.slice(2,at),item.slice(at+1)];}));
-if(!options.php||!options.output)throw new Error('Usage: node scripts/qa/large-initial-transfer.mjs --php=PHP --output=FRESH_DIRECTORY [--kotlin-classes=COMPILED_DEBUG_CLASSES] [--python=PYTHON]');
+if(!options.php||!options.output)throw new Error('Usage: node scripts/qa/large-initial-transfer.mjs --php=PHP --output=FRESH_DIRECTORY [--kotlin-classes=COMPILED_DEBUG_CLASSES] [--python=PYTHON] [--full-guard=true]');
 const output=resolve(options.output);
 if(existsSync(output))throw new Error('A fresh evidence directory is required');
 mkdirSync(output,{recursive:true});
@@ -24,9 +24,9 @@ const report={gitCommit:git('rev-parse','HEAD'),cleanInputs:status==='',platform
   results:{}};
 const save=()=>writeFileSync(join(output,'results.json'),JSON.stringify(report,null,2)+'\n');
 const digest=path=>createHash('sha256').update(readFileSync(path)).digest('hex');
-async function run(id,command,args){
+async function run(id,command,args,env=process.env){
   const filename=id+'.log',log=createWriteStream(join(output,filename));
-  const child=spawn(command,args,{cwd:root,stdio:['ignore','pipe','pipe'],windowsHide:true});
+  const child=spawn(command,args,{cwd:root,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
   child.stdout.pipe(log,{end:false});child.stderr.pipe(log,{end:false});
   let code;
   try{[code]=await once(child,'close');}finally{const closed=once(log,'close');log.end();await closed;}
@@ -74,9 +74,14 @@ try{
       '--tests','*E2eeScopeClientTest.pagedCatalogueRestoresHistoricalAttachmentAndLatestEditAfterColdReopen',
       '--tests','*E2eeContentPlanTest.pagedLocalManifestRecoversTheReferenceAfterALostResponseAndRequiresEveryPage',
       '--tests','*E2eeContentPlanTest.capacityFailureDuringPagedPublicationPreservesOriginalAndWritingJournal',
+      '--tests','*E2eeContentPlanTest.journalPageAndOutboxShareTheirTransactionAcrossDeliveryLoss',
       '--tests','*E2eeContentPlanTest.exactReservedInspectionAccountsMissingWritingAndCompleteAttemptsWithoutWrites'];
     if(process.platform==='win32')await run('kotlin',process.env.ComSpec??'cmd.exe',['/d','/c','android\\gradlew.bat',...args]);
     else await run('kotlin',join(root,'android','gradlew'),args);
+  }
+  if(options['full-guard']==='true'){
+    await run('full-guard',process.execPath,['--experimental-transform-types','--import','./tests/helpers/resolve-app-modules.mjs','--test','--test-reporter=tap',
+      '--test-name-pattern=full initial envelope budget','tests/e2ee-content-plan.test.mjs'],{...process.env,GENESIS_QA_LARGE_INITIAL_GUARD:'1'});
   }
   report.status='PASS';save();console.log(JSON.stringify({output,commit:report.gitCommit,status:report.status,checks:Object.keys(report.results)}));
 } catch(error){report.status='FAIL';report.error=String(error.message).slice(0,180);save();throw error;}
