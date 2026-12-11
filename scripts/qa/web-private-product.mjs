@@ -8,6 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {trackPrivateMarkers} from './web-private-surfaces.mjs';
+import {interruptMigrationCommit} from './web-migration-commit-loss.mjs';
 import {openBackup} from '../../app/backup-format.ts';
 import {checkPrivateDeviceAccess} from './web-private-device-access.mjs';
 import {templateCutoverPeer} from './web-protected-template-peer.mjs';
@@ -521,6 +522,14 @@ try{
   });
  }else{
  let personalStart=migration.begin;
+ const commitLoss=['commit-before','commit-after'].includes(compatibility)?compatibility.slice('commit-'.length):null;
+ let cutCommit;
+ if(commitLoss)await check('a lost migration commit response survives a cold browser restart',async()=>{
+  const dialog=page.locator('.private-migration-dialog');
+  cutCommit=await interruptMigrationCommit({page,context,baseURL,when:commitLoss,dialog,
+   start:async()=>{await recoveryInput(dialog);await dialog.getByRole('button',{name:migration.begin,exact:true}).click();}});
+  if(commitLoss==='before')personalStart=migration.resume;
+ });
  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='interruption')await check('restart resumes a partially uploaded personal migration with the original recovery kit',async()=>{
   const endpoint=baseURL+'/api/e2ee/v1/command';
   const isPart=request=>request.url()===endpoint && request.postDataJSON()?.command?.action==='put';
@@ -558,7 +567,12 @@ try{
  await check('all personal sources transfer and activate through the mounted controller',async()=>{
   const dialog=page.locator('.private-migration-dialog');
   if(diagnostics)await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
-  if(await continueMigration(dialog,personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  const gate=page.locator('.private-vault-dialog');
+  if(commitLoss==='after')await page.locator('.private-vault-dialog:visible, .private-migration-dialog:visible').first().waitFor({timeout:60000});
+  if(commitLoss==='after'&&await gate.isVisible()){
+   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
+  }else if(await continueMigration(dialog,commitLoss==='after'?migration.resume:personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  if(cutCommit)report.commitRecovery=await cutCommit.acknowledge();
   await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
   const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.some(scope=>scope.kind==='personal'&&scope.state==='active'));
   const session=await(await context.request.get('/api/session')).json();assert.equal(session.user.privatePreferencesMode,'e2ee');
