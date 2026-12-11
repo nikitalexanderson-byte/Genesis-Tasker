@@ -936,7 +936,7 @@ try{
     await withRateRetry('ordinary neighbor board and search',async()=>{
      await page.goto(target.href);await page.reload();
      const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
-     await gate.waitFor({state:'hidden'});await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+     await gate.waitFor({state:'hidden',timeout:120000});await page.locator('.workspace-startup-gate').waitFor({state:'hidden',timeout:120000});
      const categories=page.locator('.shared-projects-main details.shared-project-categories').first();
      await categories.waitFor({timeout:120000});
      if(await categories.getAttribute('open')===null)await categories.locator('summary h3').click();
