@@ -28,7 +28,11 @@ async function stopServer(){
 async function startServer(tree,ownedDirectory){
   server=spawn(php,['-d','disable_functions=curl_exec,mail','-S','127.0.0.1:'+port,'scripts/qa/backend-router.php'],
     {cwd:tree,env:{...env,GENESIS_FULL_QA_DIR:ownedDirectory},stdio:'ignore',windowsHide:true});
-  for(let n=0;n<100;n++){try{const ready=await fetch(api+'qa/identity');if(ready.ok)return;}catch{}await new Promise(r=>setTimeout(r,60));}
+  for(let n=0;n<100;n++){
+    try {const ready=await fetch(api+'qa/identity');if(ready.ok)return;}
+    catch { /* The loopback server can still be binding its socket. */ }
+    await new Promise(r=>setTimeout(r,60));
+  }
   throw new Error('Isolated API startup timed out');
 }
 function policy(mode) {
