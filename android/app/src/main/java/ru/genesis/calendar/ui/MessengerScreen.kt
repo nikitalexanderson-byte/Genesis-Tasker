@@ -182,7 +182,9 @@ import java.util.UUID
             }
         }else{
             var help by remember(current.id){mutableStateOf(false)}
-            TextButton({help=!help},Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(c(current.kind));GenesisLucideIcon(if(help)"chevron-up" else "chevron-down")}
+            TextButton({help=!help},Modifier.fillMaxWidth().heightIn(min=48.dp)){
+                val label = if (current.kind == "group" || current.kind == "project") c(current.kind) + " · " + c("serverReadable") else c(current.kind)
+                Text(label, Modifier.weight(1f));GenesisLucideIcon(if(help)"chevron-up" else "chevron-down")}
             if(help)Text(c(if(current.kind=="secret")"secretHelp"else"cloudHelp")+(if(current.kind=="project")"\n"+c("projectHelp")else""),Modifier.padding(horizontal=12.dp),style=MaterialTheme.typography.bodySmall)
             if(own?.status=="pending")Column(Modifier.padding(12.dp)){Text(c("invitation"));Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Button({run{repository.membership("accept")}},enabled=!busy){Text(c("accept"))};OutlinedButton({run{repository.membership("decline")}},enabled=!busy){Text(c("decline"))}}}
             state.secretError?.let{Text(c(when(it){"MESSENGER_SECRET_DEVICE_ONLY"->"deviceOnly";"MESSENGER_DEVICE_CHANGED"->"keyChanged";else->"notReady"}),Modifier.padding(12.dp),color=MaterialTheme.colorScheme.onSurfaceVariant)}

@@ -13,8 +13,10 @@ require dirname(__DIR__) . '/src/shared-projects.php';
 require dirname(__DIR__) . '/src/shared-google.php';
 require dirname(__DIR__) . '/src/shared-maintenance.php';
 require dirname(__DIR__) . '/src/backups.php';
+require_once dirname(__DIR__) . '/src/task-link-preview.php';
 
 $inactiveBefore = gmdate('Y-m-d\TH:i:s\Z', time() - 86400 * 365 * 2);
+$expiredPreviews = genesisPruneExpiredTaskPreviews(genesisDb(), time());
 $prunedMetrics = genesisSharedPruneInactiveMetrics($inactiveBefore);
 $maintenance = genesisSharedMaintenance();
 $email = genesisAccountEmailRun();
@@ -35,6 +37,7 @@ echo json_encode([
     'accountRetention' => $accountRetention,
     'retentionEmail' => $retentionEmail,
     'securityOutbox' => $securityOutbox,
+    'expiredTaskPreviews' => $expiredPreviews,
     'prunedMetrics' => $prunedMetrics,
     'sharedGoogle' => $sharedGoogle,
     'time' => genesisNow(),

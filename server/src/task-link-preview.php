@@ -140,6 +140,24 @@ function genesisTaskPreviewMetadata(string $html, string $contentType): array
     ];
 }
 
+function genesisPruneExpiredTaskPreviews(PDO $db, int $now): int
+{
+    $prune = $db->prepare('DELETE FROM task_link_preview_cache WHERE expires_at <= ?');
+    $prune->execute([$now]);
+    return $prune->rowCount();
+}
+
+function genesisCachePublicTaskPreview(PDO $db, string $owner, string $key, int $expires, array $result): void
+{
+    // A transfer can commit while DNS, redirects or image fetching is in progress.
+    // Evaluate the final state in the same SQLite statement as the cache write.
+    $db->prepare("INSERT INTO task_link_preview_cache(cache_key,expires_at,preview_json,owner_id)
+        SELECT ?,?,?,? WHERE NOT EXISTS (
+            SELECT 1 FROM e2ee_scopes WHERE kind='personal' AND resource_id=? AND state IN ('active','retirement')
+        ) ON CONFLICT(cache_key) DO UPDATE SET expires_at=excluded.expires_at,preview_json=excluded.preview_json,owner_id=excluded.owner_id")
+        ->execute([$key, $expires, json_encode($result, JSON_THROW_ON_ERROR), $owner, $owner]);
+}
+
 function genesisTaskLinkPreview(string $user, array $input): array
 {
     $url = $input['url'] ?? null;
@@ -185,10 +203,8 @@ function genesisTaskLinkPreview(string $user, array $input): array
         }
     }
     if ($mode === 'public') {
-        $db->prepare('INSERT INTO task_link_preview_cache(cache_key,expires_at,preview_json) VALUES (?,?,?)
-            ON CONFLICT(cache_key) DO UPDATE SET expires_at=excluded.expires_at,preview_json=excluded.preview_json')
-            ->execute([$key, $now + ($result['preview'] === null ? 120 : 3600), json_encode($result, JSON_THROW_ON_ERROR)]);
-        $db->prepare('DELETE FROM task_link_preview_cache WHERE expires_at<=?')->execute([$now]);
+        genesisCachePublicTaskPreview($db, $user, $key, $now + ($result['preview'] === null ? 120 : 3600), $result);
+        genesisPruneExpiredTaskPreviews($db, $now);
         $db->exec('DELETE FROM task_link_preview_cache WHERE cache_key IN (
             SELECT cache_key FROM task_link_preview_cache ORDER BY expires_at DESC,cache_key LIMIT -1 OFFSET 256)');
     }

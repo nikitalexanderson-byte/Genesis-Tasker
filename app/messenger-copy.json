@@ -75,7 +75,8 @@
     "deleteChat": "Удалить чат",
     "confirmDeleteChat": "Удалить переписку только у вас? У других участников история сохранится. Новые сообщения снова появятся в списке.",
     "hiddenChats": "Скрытые чаты",
-    "hiddenEmpty": "Скрытых чатов нет."
+    "hiddenEmpty": "Скрытых чатов нет.",
+    "serverReadable": "Сервер может читать сообщения"
   },
   "en": {
     "title": "Messages",
@@ -153,7 +154,8 @@
     "deleteChat": "Delete chat",
     "confirmDeleteChat": "Delete this conversation only for you? Other participants keep their history. New messages will bring it back to your list.",
     "hiddenChats": "Hidden chats",
-    "hiddenEmpty": "No hidden chats."
+    "hiddenEmpty": "No hidden chats.",
+    "serverReadable": "The server can read these messages"
   },
   "el": {
     "title": "Μηνύματα",
@@ -231,7 +233,8 @@
     "deleteChat": "Διαγραφή συνομιλίας",
     "confirmDeleteChat": "Διαγραφή μόνο για εσάς; Οι άλλοι διατηρούν το ιστορικό τους. Νέα μηνύματα επαναφέρουν τη συνομιλία στη λίστα.",
     "hiddenChats": "Κρυφές συνομιλίες",
-    "hiddenEmpty": "Δεν υπάρχουν κρυφές συνομιλίες."
+    "hiddenEmpty": "Δεν υπάρχουν κρυφές συνομιλίες.",
+    "serverReadable": "Ο διακομιστής μπορεί να διαβάσει τα μηνύματα"
   },
   "de": {
     "title": "Nachrichten",
@@ -309,7 +312,8 @@
     "deleteChat": "Chat löschen",
     "confirmDeleteChat": "Diesen Chat nur für Sie löschen? Andere behalten ihren Verlauf. Neue Nachrichten bringen ihn zurück in Ihre Liste.",
     "hiddenChats": "Ausgeblendete Chats",
-    "hiddenEmpty": "Keine ausgeblendeten Chats."
+    "hiddenEmpty": "Keine ausgeblendeten Chats.",
+    "serverReadable": "Der Server kann diese Nachrichten lesen"
   },
   "fr": {
     "title": "Messages",
@@ -387,7 +391,8 @@
     "deleteChat": "Supprimer la discussion",
     "confirmDeleteChat": "Supprimer uniquement pour vous ? Les autres gardent leur historique. De nouveaux messages feront réapparaître la discussion.",
     "hiddenChats": "Discussions masquées",
-    "hiddenEmpty": "Aucune discussion masquée."
+    "hiddenEmpty": "Aucune discussion masquée.",
+    "serverReadable": "Le serveur peut lire ces messages"
   },
   "es": {
     "title": "Mensajes",
@@ -465,7 +470,8 @@
     "deleteChat": "Eliminar chat",
     "confirmDeleteChat": "¿Eliminar la conversación solo para ti? Los demás conservan su historial. Los mensajes nuevos la devolverán a tu lista.",
     "hiddenChats": "Chats ocultos",
-    "hiddenEmpty": "No hay chats ocultos."
+    "hiddenEmpty": "No hay chats ocultos.",
+    "serverReadable": "El servidor puede leer estos mensajes"
   },
   "it": {
     "title": "Messaggi",
@@ -543,7 +549,8 @@
     "deleteChat": "Elimina chat",
     "confirmDeleteChat": "Eliminare la conversazione solo per te? Gli altri mantengono la cronologia. I nuovi messaggi la faranno ricomparire.",
     "hiddenChats": "Chat nascoste",
-    "hiddenEmpty": "Nessuna chat nascosta."
+    "hiddenEmpty": "Nessuna chat nascosta.",
+    "serverReadable": "Il server può leggere questi messaggi"
   },
   "pt": {
     "title": "Mensagens",
@@ -621,7 +628,8 @@
     "deleteChat": "Eliminar conversa",
     "confirmDeleteChat": "Eliminar apenas para si? Os outros mantêm o histórico. Novas mensagens voltarão a mostrar a conversa.",
     "hiddenChats": "Conversas ocultas",
-    "hiddenEmpty": "Não há conversas ocultas."
+    "hiddenEmpty": "Não há conversas ocultas.",
+    "serverReadable": "O servidor pode ler estas mensagens"
   },
   "pl": {
     "title": "Wiadomości",
@@ -699,7 +707,8 @@
     "deleteChat": "Usuń czat",
     "confirmDeleteChat": "Usunąć rozmowę tylko u Ciebie? Inni zachowają historię. Nowe wiadomości przywrócą ją na liście.",
     "hiddenChats": "Ukryte czaty",
-    "hiddenEmpty": "Brak ukrytych czatów."
+    "hiddenEmpty": "Brak ukrytych czatów.",
+    "serverReadable": "Serwer może odczytać te wiadomości"
   },
   "sr": {
     "title": "Поруке",
@@ -777,7 +786,8 @@
     "deleteChat": "Обриши ћаскање",
     "confirmDeleteChat": "Обрисати разговор само код вас? Други задржавају историју. Нове поруке враћају разговор на листу.",
     "hiddenChats": "Скривена ћаскања",
-    "hiddenEmpty": "Нема скривених ћаскања."
+    "hiddenEmpty": "Нема скривених ћаскања.",
+    "serverReadable": "Сервер може да чита ове поруке"
   },
   "uk": {
     "title": "Повідомлення",
@@ -855,7 +865,8 @@
     "deleteChat": "Видалити чат",
     "confirmDeleteChat": "Видалити листування лише у вас? Інші учасники збережуть історію. Нові повідомлення повернуть чат до списку.",
     "hiddenChats": "Приховані чати",
-    "hiddenEmpty": "Прихованих чатів немає."
+    "hiddenEmpty": "Прихованих чатів немає.",
+    "serverReadable": "Сервер може читати ці повідомлення"
   },
   "zh": {
     "title": "留言",
@@ -933,7 +944,8 @@
     "deleteChat": "删除聊天",
     "confirmDeleteChat": "仅为您删除此对话？其他参与者保留聊天记录。新消息会使对话重新出现在列表中。",
     "hiddenChats": "隐藏的聊天",
-    "hiddenEmpty": "没有隐藏的聊天。"
+    "hiddenEmpty": "没有隐藏的聊天。",
+    "serverReadable": "服务器可读取这些消息"
   },
   "tr": {
     "title": "Mesajlar",
@@ -1011,7 +1023,8 @@
     "deleteChat": "Sohbeti sil",
     "confirmDeleteChat": "Sohbet yalnızca sizin için silinsin mi? Diğerleri geçmişini korur. Yeni mesajlar sohbeti listenize geri getirir.",
     "hiddenChats": "Gizli sohbetler",
-    "hiddenEmpty": "Gizli sohbet yok."
+    "hiddenEmpty": "Gizli sohbet yok.",
+    "serverReadable": "Sunucu bu iletileri okuyabilir"
   },
   "ja": {
     "title": "メッセージ",
@@ -1089,7 +1102,8 @@
     "deleteChat": "チャットを削除",
     "confirmDeleteChat": "自分の履歴だけを削除しますか？他の参加者の履歴は残ります。新しいメッセージが届くと一覧に再表示されます。",
     "hiddenChats": "非表示のチャット",
-    "hiddenEmpty": "非表示のチャットはありません。"
+    "hiddenEmpty": "非表示のチャットはありません。",
+    "serverReadable": "サーバーはこのチャットのメッセージを読めます"
   },
   "he": {
     "title": "הודעות",
@@ -1167,7 +1181,8 @@
     "deleteChat": "מחיקת שיחה",
     "confirmDeleteChat": "האם למחוק את השיחה הזו רק עבורך? משתתפים אחרים ישמרו על ההיסטוריה שלהם. הודעות חדשות יחזירו אותה לרשימה שלך.",
     "hiddenChats": "שיחות חבויות",
-    "hiddenEmpty": "אין צ'אטים חבויים."
+    "hiddenEmpty": "אין צ'אטים חבויים.",
+    "serverReadable": "השרת יכול לקרוא את ההודעות האלה"
   },
   "ar": {
     "title": "الرسائل",
@@ -1245,7 +1260,8 @@
     "deleteChat": "حذف الدردشة",
     "confirmDeleteChat": "هل تحذف هذه المحادثة من أجلك فقط؟ يحافظ المشاركون الآخرون على تاريخهم. الرسائل الجديدة ستعيدها إلى قائمتك.",
     "hiddenChats": "المحادثات المخفية",
-    "hiddenEmpty": "لا توجد محادثات خفية."
+    "hiddenEmpty": "لا توجد محادثات خفية.",
+    "serverReadable": "يمكن للخادم قراءة هذه الرسائل"
   },
   "ko": {
     "title": "메시지",
@@ -1323,7 +1339,8 @@
     "deleteChat": "채팅 삭제",
     "confirmDeleteChat": "당신만을 위한 대화를 삭제하시겠습니까? 다른 참가자들은 기록을 유지합니다. 새 메시지는 다시 당신의 목록으로 가져옵니다.",
     "hiddenChats": "숨겨진 대화",
-    "hiddenEmpty": "숨겨진 채팅 없음."
+    "hiddenEmpty": "숨겨진 채팅 없음.",
+    "serverReadable": "서버에서 이 메시지를 읽을 수 있습니다"
   },
   "nl": {
     "title": "Berichten",
@@ -1401,6 +1418,7 @@
     "deleteChat": "Chat verwijderen",
     "confirmDeleteChat": "Dit gesprek alleen voor jou verwijderen? Andere deelnemers behouden hun geschiedenis, nieuwe berichten zullen het weer terugbrengen naar je lijst.",
     "hiddenChats": "Verborgen chats",
-    "hiddenEmpty": "Geen verborgen chats."
+    "hiddenEmpty": "Geen verborgen chats.",
+    "serverReadable": "De server kan deze berichten lezen"
   }
 }

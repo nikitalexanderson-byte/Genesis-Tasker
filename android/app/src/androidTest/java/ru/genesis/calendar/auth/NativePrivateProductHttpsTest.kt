@@ -456,6 +456,13 @@ class NativePrivateProductHttpsTest {
                     reference.put("projectId", projectId).put("sharedTaskId", sharedTaskId)
                         .put("sharedTaskTitle", verifiedTask.getString("title"))
                 }
+                val attachmentId = UUID.randomUUID().toString()
+                val client = NativePrivateProducts.currentAccount(accountScope).client
+                withContext(Dispatchers.IO) {
+                    client.prepare("attachment", attachmentId, recoveryAttachmentBytes(), 0, "sample.bin", "application/octet-stream")
+                    assertEquals(1L, client.flush("attachment", attachmentId))
+                }
+                reference.put("attachmentId", attachmentId)
                 File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
                 File(app.filesDir, "qa-recovery-kit.json").writeText(reference.toString())
                 if (args.getString("genesisArchiveRestore") == "true") {
@@ -770,6 +777,8 @@ class NativePrivateProductHttpsTest {
         }
     }
 
+    private fun recoveryAttachmentBytes() = ByteArray(E2eeFiles.CHUNK_BYTES + 31) { (it * 17 + 3).toByte() }
+
     @Test fun cleanClientRecoversPrivateTaskWithSeparateSecret(): Unit = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         val previous = installFixtureTrust(args)
@@ -781,6 +790,8 @@ class NativePrivateProductHttpsTest {
             val scope = CloudAccountSnapshot.scopeFor(owner)
             val vault = E2eeDeviceVault(app, owner)
             assertFalse("No previously enrolled device vault", vault.exists())
+            val keystore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            assertFalse(keystore.aliases().toList().any { it.startsWith("genesis.e2ee.device.v1.") })
             val reference = JSONObject(File(app.filesDir, "qa-recovery-kit.json").readText())
             val secretFile = File(app.filesDir, "qa-recovery-secret")
             val recoverySecret = E2eeEnvelope.decode(secretFile.readText(), 32)
@@ -815,6 +826,15 @@ class NativePrivateProductHttpsTest {
             } finally {
                 wrong.fill(0)
             }
+            val damaged = JSONObject(kit.toString())
+            damaged.getJSONObject("protectedKeys").put("ciphertext", "")
+            val other = E2eeKeys.createRecoveryKit("synthetic-other-owner")
+            try {
+                for (invalid in listOf(damaged, other.kit)) {
+                    assertTrue(runCatching { controller.unlockPrivateVaultMaterial(recoverySecret, invalid, false, false, guard) }.isFailure)
+                    assertLocked()
+                }
+            } finally { other.secret.fill(0) }
             controller.unlockPrivateVaultMaterial(recoverySecret, kit, false, false, guard)
             suspend fun assertTask() {
                 assertTrue(controller.state.value.ready)
@@ -823,6 +843,12 @@ class NativePrivateProductHttpsTest {
                 val task = requireNotNull(app.repository.get(taskId))
                 assertEquals(reference.getString("title"), task.title)
                 assertEquals(reference.getString("description"), task.description)
+                val attachment = withContext(Dispatchers.IO) {
+                    requireNotNull(NativePrivateProducts.currentAccount(scope).client.read("attachment", reference.getString("attachmentId")))
+                }
+                assertEquals("sample.bin", attachment.filename)
+                assertEquals("application/octet-stream", attachment.mediaType)
+                assertArrayEquals(recoveryAttachmentBytes(), attachment.bytes)
                 assertTrue(task.done)
             }
             assertTask()
