@@ -232,6 +232,19 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
         suspend fun call(name:String,payload:JSONObject):Any{current();return when(name){
             "bindings"->{E2eeKeys.exact(payload,emptySet());val result=JSONArray();for(row in bindings())result.put(JSONObject().put("scopeId",row.get("scopeId")).put("kind",row.get("kind")).put("resourceId",row.get("resourceId")));result}
             "scopedRequest"->{E2eeKeys.exact(payload,setOf("binding","method","path","body"));val binding=payload.getJSONObject("binding");E2eeKeys.exact(binding,setOf("scopeId","kind","resourceId"));val live=open(binding.getString("kind"),binding.getString("resourceId"));check(live.binding.scopeId==binding.getString("scopeId")){"E2EE_SCOPE_BINDING_MISMATCH"};live.execute(payload.getString("method"),payload.getString("path"),payload.getJSONObject("body"))}
+            "visibleBindings"->{
+                E2eeKeys.exact(payload,emptySet());val pins=trust.list();val verified=if(account.offline)emptyList()else bindings(true)
+                val available=JSONArray();val pinned=JSONArray()
+                for(i in 0 until pins.length()){
+                    val pin=pins.getJSONObject(i)
+                    val row=JSONObject().put("scopeId",pin.get("scopeId")).put("kind",pin.get("kind")).put("resourceId",pin.get("resourceId"))
+                    pinned.put(row)
+                    if(!account.offline&&verified.none{it.get("scopeId")==pin.get("scopeId")})continue
+                    try{if(!account.offline)trust.open(pin.getString("scopeId"));current();available.put(row)}
+                    catch(error:Exception){current();if(error.message!="E2EE_REVOKED_DEVICE")throw error}
+                }
+                JSONObject().put("available",available).put("pinned",pinned)
+            }
             "ordinaryPage"->{E2eeKeys.exact(payload,setOf("collection","resource","page"))
                 ordinaryPage?.invoke(payload.getString("collection"),payload.getString("resource"),payload.getInt("page"))?:JSONObject.NULL}
             "personalRead"->{E2eeKeys.exact(payload,if(payload.has("seed"))setOf("seed")else emptySet());if(payload.has("seed"))aggregateSeed=validatePersonal(payload.getJSONObject("seed"));try{aggregatePersonal.read()}finally{aggregateSeed=null}}

@@ -39,6 +39,16 @@ function aggregate(ownerId:string){const account=requirePrivateAccount(ownerId);
   return seedPersonalSharedState({format:'genesis-private-table-v1',pathId:'personal.local-work',table:'shared_saved_views',rows,execution:'content-only'},ownerId,await account.personal().client.sharedReadHistory());
  }});
  value=new SharedAggregateModel({actorId:ownerId,current:()=>account.requireOpen(),personal,
+  visibleBindings:async()=>{
+   const trust=new E2eeSharedTrust(ownerId),pinned=await trust.list(),available:SharedDomainBinding[]=[];account.requireOpen();
+   const summaries=await account.scopeSummaries();account.requireOpen();
+   for(const pin of pinned){
+    if(!summaries.some(row=>row.scopeId===pin.scopeId&&row.kind===pin.kind&&row.resourceId===pin.resourceId&&row.state==='active'))continue;
+    try{await trust.open(pin.scopeId);account.requireOpen();available.push(pin);}
+    catch(error){account.requireOpen();if(!(error instanceof Error)||error.message!=='E2EE_REVOKED_DEVICE')throw error;}
+   }
+   return{available,pinned};
+  },
   layoutSeed:async()=>{if(account.mode==='offline')throw new Error('E2EE_OFFLINE_CONTENT_UNAVAILABLE');return readPrivateTable(async id=>{const row=await account.personal().client.readMigrationOriginal('local-snapshot',id);account.requireOpen();return row;},'private-table:personal.local-work:shared_space_ui','personal.local-work','shared_space_ui',()=>account.requireOpen());},
   bindings:async()=>(await bindings(ownerId)).map(row=>({scopeId:row.scopeId,kind:row.kind,resourceId:row.resourceId})),
   request:async(binding,method,path,body={})=>{const live=await open(ownerId,binding.kind,binding.resourceId);account.requireOpen();if(live.records.binding.scopeId!==binding.scopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');return live.model.request(method,path,body);},

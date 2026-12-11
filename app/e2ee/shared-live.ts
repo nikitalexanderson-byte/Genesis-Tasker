@@ -11,7 +11,7 @@ import {validateMindmap} from '../mindmaps-model.ts';
 import {encodeE2eeBytes,decodeE2eeBytes} from './envelope.ts';
 import type {VerifiedProductProposal,VerifiedProductOrigin} from './product-proofs.ts';
 import {prepareSharedTaskFiles,sharedRequestFileInputs,sharedFileReference,type SharedFileReference} from './shared-file-values.ts';
-import {privateSharedTaskPage,privateSharedCustomFieldMatch} from './shared-query.ts';
+import {privateSharedTaskPage,filterSharedTaskRows} from './shared-query.ts';
 import {sharedInvitationService,verifySharedInvitationResult,type SharedInvitationService} from './shared-invitation-request.ts';
 import {membershipOperationForSharedRequest} from './membership-operation-request.ts';
 import type {MembershipOperation} from './membership-operation-plan.ts';
@@ -296,24 +296,7 @@ export class SharedLiveModel{
  #edit(body:SharedRecordBody,expectedRevision:number,action:ProductEdit['action']='update'):ProductEdit{return{action,entityId:sharedRecordKey(body.kind,body.record),kind:body.kind,expectedRevision,parentId:sharedBodyParent(body),metadata:sharedBodyMetadata(body),body:action==='delete'?null:body};}
  #find(versions:ProductVersion[],kind:ProductKind,id:string){const row=versions.find(value=>value.kind===kind&&value.entityId===`${kind}:${id}`);if(!row)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');return row;}
  #tasks(versions:ProductVersion[],context:SharedLiveContext,filter:ObjectValue={}){
-  const allowed=['projectIds','statusIds','assigneeIds','priority','labelIds','tags','q','from','to','dueFrom','dueTo','undated','completion','archived','includeArchived','parentTaskId','ids','createdBy','spaceId','sprintId','backlog','unscheduled','scheduled','approvalPending','customFields'];
-  if(Object.keys(filter).some(key=>!allowed.includes(key)))throw new Error('E2EE_SHARED_FILTER_REVIEW_REQUIRED');
-  return versions.filter(row=>row.kind==='task'&&!row.deleted).map(row=>this.#task(row,versions,context)).filter(row=>{
-   for(const [key,field]of Object.entries({projectIds:'projectId',statusIds:'statusId',assigneeIds:'assigneeId',priority:'priority',ids:'id'}))if(filter[key]!==undefined){if(!Array.isArray(filter[key]))throw new Error('E2EE_SHARED_FILTER_INVALID');if((filter[key] as unknown[]).length&&!(filter[key] as unknown[]).includes(row[field]))return false;}
-   if(filter.spaceId!==undefined&&filter.spaceId!==context.spaceId||filter.createdBy!==undefined&&filter.createdBy!==row.createdBy||Object.hasOwn(filter,'parentTaskId')&&filter.parentTaskId!==row.parentTaskId)return false;
-   if(!filter.includeArchived&&!!row.archivedAt!==(filter.archived===true))return false;
-   if(filter.completion==='open'&&row.completedAt||filter.completion==='completed'&&!row.completedAt)return false;
-   if(filter.undated===true&&row.dueDate!==null)return false;
-   if(Object.hasOwn(filter,'sprintId')&&(row.sprintId??null)!==filter.sprintId||filter.backlog===true&&row.sprintId!==null&&row.sprintId!==undefined)return false;
-   const scheduledDate=typeof row.startDate==='string'||typeof row.dueDate==='string',scheduledTime=scheduledDate&&typeof row.startTime==='string'&&typeof row.endTime==='string';
-   if(filter.unscheduled==='date'&&scheduledDate||filter.unscheduled==='time'&&scheduledTime||filter.scheduled==='date'&&!scheduledDate||filter.scheduled==='time'&&!scheduledTime)return false;
-   if(filter.approvalPending===true&&(!row.approvalRequired||!!row.completedAt||!(row.approvals as ObjectValue[]).some(value=>!value.approvedAt)))return false;
-   if(filter.customFields!==undefined&&!privateSharedCustomFieldMatch(row.customFields,filter.customFields))return false;
-   for(const [key,lower]of [['from',true],['dueFrom',true],['to',false],['dueTo',false]] as const)if(filter[key]!==undefined&&(typeof filter[key]!=='string'||typeof row.dueDate!=='string'||(lower?row.dueDate<filter[key]:row.dueDate>filter[key])))return false;
-   for(const [key,field]of [['labelIds','labelIds'],['tags','tags']] as const)if(filter[key]!==undefined){if(!Array.isArray(filter[key]))throw new Error('E2EE_SHARED_FILTER_INVALID');if(!(filter[key] as unknown[]).every(value=>(row[field] as unknown[]).includes(value)))return false;}
-   if(filter.q!==undefined){if(typeof filter.q!=='string')throw new Error('E2EE_SHARED_FILTER_INVALID');const text=filter.q.trim().toLocaleLowerCase();if(text&&!`${row.title}\n${row.description}\n${(row.tags as string[]).join(' ')}`.toLocaleLowerCase().includes(text))return false;}
-   return true;
-  });
+  return filterSharedTaskRows(versions.filter(row=>row.kind==='task'&&!row.deleted).map(row=>this.#task(row,versions,context)),filter);
  }
  #page(tasks:ObjectValue[],url:URL){
   const cursor=url.searchParams.get('cursor');if(cursor)throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');

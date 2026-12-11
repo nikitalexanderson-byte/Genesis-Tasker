@@ -287,6 +287,13 @@ class NativePrivateProductHttpsTest {
             }
             val sharedTask = request("/api/shared/projects/${project.getString("id")}/tasks", "POST", taskInput,
                 expected = 201).getJSONObject("task")
+            val neighbor = if(args.getString("genesisVerifyMixedProjects")=="true"){
+                val otherSpace=request("/api/shared/spaces","POST",JSONObject().put("title","Ordinary neighbor workspace"),expected=201).getJSONObject("space").getString("id")
+                val other=request("/api/shared/spaces/$otherSpace/projects","POST",JSONObject().put("title","Ordinary neighbor project").put("layout","board"),expected=201).getJSONObject("project").getString("id")
+                val otherStatus=request("/api/shared/projects/$other").getJSONArray("statuses").getJSONObject(0).getString("id")
+                val otherTask=request("/api/shared/projects/$other/tasks","POST",JSONObject().put("title","Ordinary board task").put("statusId",otherStatus),expected=201).getJSONObject("task")
+                other to otherTask
+            }else null
             val spaceId=space.getString("id")
             val projectId=project.getString("id")
             val automation = if (verifyAutomation) seedSharedAutomationRun(projectId, status.getString("id"), canary) else null
@@ -443,6 +450,19 @@ class NativePrivateProductHttpsTest {
                     finally{auth.closePrivateMigration(shared)}
                     auth.finishSharedPrivateMigration(target)
                     NativeMigrationUiState.close(transfer.id)
+                }
+                if(neighbor!=null){
+                    val (other,original)=neighbor
+                    val id=original.getString("id")
+                    val filter=JSONObject().put("projectIds",JSONArray().put(other)).put("q","Ordinary board task")
+                    val listed=auth.querySharedTasks(filter,null).getJSONArray("tasks")
+                    assertEquals(1,listed.length());assertEquals(id,listed.getJSONObject(0).getString("id"))
+                    val before=auth.sharedProject(other).getJSONArray("tasks").getJSONObject(0)
+                    assertEquals(id,before.getString("id"))
+                    val next=auth.updateSharedTask(other,id,JSONObject().put("expectedRevision",before.getInt("revision")).put("title","Confirmed neighbor edit")).getJSONObject("task")
+                    assertEquals("Confirmed neighbor edit",next.getString("title"))
+                    assertEquals(next.getInt("revision"),next.getJSONObject("writeReceipt").getInt("acceptedRevision"))
+                    assertEquals(next.getString("title"),request("/api/shared/projects/$other/tasks/$id").getJSONObject("task").getString("title"))
                 }
             }
             if (seedRecovery) {

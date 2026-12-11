@@ -66,6 +66,20 @@ class SharedMutationReceiptTest {
         confirmedSharedReceipt("move", "project-a", "task-a", within, reply())
     }
 
+    @Test fun boundAcknowledgementSurvivesALaterRevision() {
+        val body=JSONObject().put("requestId","stable").put("expectedRevision",1).put("customFields",JSONObject().put("effort",9))
+        val receipt=JSONObject().put("state","committed").put("requestId","stable").put("projectId","project-a").put("taskId","task-a").put("acceptedRevision",2)
+        assertTrue(matchesSharedTaskReceipt(receipt,"project-a","task-a",body))
+        assertFalse(matchesSharedTaskReceipt(receipt,"project-b","task-a",body))
+        assertFalse(matchesSharedTaskReceipt(receipt,"project-a","task-b",body))
+        assertFalse(matchesSharedTaskReceipt(JSONObject(receipt.toString()).put("requestId","other"),"project-a","task-a",body))
+        assertFalse(matchesSharedTaskReceipt(JSONObject(receipt.toString()).put("acceptedRevision",3),"project-a","task-a",body))
+        val current=reply(revision=3).apply {getJSONObject("task").put("writeReceipt",receipt).put("customFields",JSONObject().put("effort",12))}
+        assertSame(current,confirmedSharedReceipt("update","project-a","task-a",body,current))
+        val first=reply(revision=2).apply {getJSONObject("task").put("writeReceipt",receipt).put("customFields",JSONObject().put("effort",12))}
+        assertThrows(AuthFailure::class.java){confirmedSharedReceipt("update","project-a","task-a",body,first)}
+    }
+
     @Test fun queuedPlaceholdersCannotMasqueradeAsConfirmedServerTasks() {
         val pending = reply().apply { getJSONObject("task").put("pending", true) }
         assertThrows(AuthFailure::class.java) { confirmedSharedReceipt("create", "project-a", null, JSONObject(), pending) }

@@ -1080,8 +1080,8 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
     const ordinaryPage:import('./e2ee/shared-aggregate').OrdinarySharedPage|undefined=account.mode==='online'?async(collection,resource,page)=>{
       current();account.requireOpen();
       if(!Number.isInteger(page)||page<0||page>=100)throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      if(collection==='search'?!/^[A-Za-z0-9_-]{1,160}$/.test(resource):collection!=='activity'||(page===0?resource!=='':!/^[a-f0-9-]{36}$/.test(resource)))throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      const query=collection==='search'?`search&spaceId=${resource}&page=${page}`:'activity'+(resource?'&before='+resource:'');
+      if(collection==='tasks'?resource!=='':collection==='search'?!/^[A-Za-z0-9_-]{1,160}$/.test(resource):collection!=='activity'||(page===0?resource!=='':!/^[a-f0-9-]{36}$/.test(resource)))throw new Error('E2EE_SHARED_REQUEST_INVALID');
+      const query=collection==='tasks'?'tasks&page='+page:collection==='search'?`search&spaceId=${resource}&page=${page}`:'activity'+(resource?'&before='+resource:'');
       try{
         return await apiOverHttp<Record<string,unknown>>(`/shared/storage-index?collection=${query}`,
           {signal:init.signal,redirect:'error',cache:'no-store'},{},owner);
@@ -2873,6 +2873,15 @@ async function flushSharedMutationQueue() {
     } catch (error) {
       if (workspaceUserId !== owner || !workspaceKey) return;
       if (sharedNetworkFailure(error)) return;
+      if(item.kind==='update'&&error instanceof GenesisApiError&&error.status===409&&error.payload?.error==='SHARED_TASK_RECEIPT_COMMITTED'){
+        const receipt=error.payload.details as Record<string,unknown>|null,original=JSON.parse(item.body) as {expectedRevision?:number;requestId?:string};
+        if(receipt&&receipt.state==='committed'&&receipt.projectId===item.projectId&&receipt.taskId===item.taskId&&
+           receipt.requestId===item.requestId&&original.requestId===item.requestId&&Number.isSafeInteger(original.expectedRevision)&&
+           Number(original.expectedRevision)>0&&receipt.acceptedRevision===Number(original.expectedRevision)+1){
+          await changeSharedOfflineStore(store=>{store.queue=store.queue.filter(entry=>entry.requestId!==item.requestId);});
+          continue;
+        }
+      }
       await changeSharedOfflineStore((store) => {
         const entry = store.queue.find((current) => current.requestId === item.requestId);
         if (entry) entry.error = error instanceof Error ? error.message : "SHARED_SYNC_FAILED";

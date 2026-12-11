@@ -1,7 +1,7 @@
 import {assertTechnical,exactKeys} from './keys.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {validateSharedSavedDefinition} from './shared-domain-values.ts';
-import {privateSharedTaskPage} from './shared-query.ts';
+import {filterSharedTaskRows,privateSharedTaskPage} from './shared-query.ts';
 import {calendarContext,todayCivilDate,addCivilDays,civilDateCarrier,civilDayNumber,isCivilDate} from '../calendar-context.ts';
 import {calendarPeriod} from '../calendar-astronomy.ts';
 import {samePrivateJson} from './product-json.ts';
@@ -14,10 +14,12 @@ import {sharedPublicTemplateStarters,sharedTemplatePage} from './shared-template
 type Row=Record<string,unknown>;
 type PersonalView=SharedSavedView&{deleted:boolean};
 export type PersonalSharedState={protocol:1;ownerId:string;views:PersonalView[];requests:{id:string;method:string;path:string;input:Row;result:Row}[];readFlags:Record<string,boolean>;watching:Record<string,boolean>;layouts?:Record<string,string[]>};
-export type OrdinarySharedPage=(collection:'search'|'activity',resource:string,page:number)=>Promise<Row|null>;
+export type OrdinarySharedPage=(collection:'search'|'activity'|'tasks',resource:string,page:number)=>Promise<Row|null>;
+type OrdinaryTasks={projects:Map<string,string>;tasks:Row[];version:string};
 type OrdinaryActivity={spaces:Set<string>;projects:Row[];notices:Row[]};
 export interface SharedAggregatePorts{
  actorId:string;current:()=>void;bindings:()=>Promise<SharedDomainBinding[]>;
+ visibleBindings?:()=>Promise<{available:SharedDomainBinding[];pinned:SharedDomainBinding[]}>;
  request:(binding:SharedDomainBinding,method:string,path:string,body?:Row)=>Promise<Row>;
  personal:FeatureDocumentPort<PersonalSharedState>;
  layoutSeed?:()=>Promise<unknown>;
@@ -84,7 +86,7 @@ export class SharedAggregateModel{
  async #projects(bindings:SharedDomainBinding[]){const all:{scope:SharedDomainBinding;project:Row;members:Row[]}[]=[];
   for(const scope of bindings.filter(row=>row.kind==='project')){const result=await this.ports.request(scope,'GET','');this.ports.current();object(result.project);all.push({scope,project:result.project,members:rows(result.members)});}return all;
  }
- async #tasks(bindings:SharedDomainBinding[],filter:Row,sort:string){const criteria=structuredClone(filter);let definition:SharedSavedViewDefinition|undefined;
+ async #tasks(bindings:SharedDomainBinding[],filter:Row,sort:string,ordinary?:OrdinaryTasks){const criteria=structuredClone(filter);let definition:SharedSavedViewDefinition|undefined;
   if(Object.hasOwn(criteria,'savedViewId')){assertTechnical(criteria.savedViewId);if(Object.hasOwn(criteria,'viewDefinition'))throw new Error('E2EE_SHARED_FILTER_INVALID');const view=(await this.#views(bindings)).find(row=>row.id===criteria.savedViewId);if(!view||view.invalid||!view.definition)throw new Error('E2EE_SHARED_VIEW_INVALID');definition=validateSharedSavedDefinition(view.definition) as SharedSavedViewDefinition;delete criteria.savedViewId;}
   if(Object.hasOwn(criteria,'viewDefinition')){definition=validateSharedSavedDefinition(criteria.viewDefinition) as SharedSavedViewDefinition;delete criteria.viewDefinition;}
   let overdue:{date:string;time:string}|undefined;
@@ -99,22 +101,30 @@ export class SharedAggregateModel{
   for(const scope of bindings.filter(row=>row.kind==='project')){const result=await this.ports.request(scope,'GET',`tasks?filter=${encodeURIComponent(JSON.stringify(criteria))}&sort=${encodeURIComponent(sort)}`);this.ports.current();
    for(const task of rows(result.tasks)){if(task.projectId!==scope.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');if(!overdue||typeof task.dueDate==='string'&&(task.dueDate<overdue.date||task.dueDate===overdue.date&&typeof task.endTime==='string'&&task.endTime<overdue.time))tasks.push(task);}
    sources.push({scopeId:scope.scopeId,queryVersion:result.queryVersion});if(tasks.length>10000)throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
-  }return privateSharedTaskPage(tasks,sort,sources);
+  }
+  if(ordinary){
+   for(const task of filterSharedTaskRows(ordinary.tasks,criteria)){
+    if(!overdue||typeof task.dueDate==='string'&&(task.dueDate<overdue.date||task.dueDate===overdue.date&&typeof task.endTime==='string'&&task.endTime<overdue.time))tasks.push(task);
+   }
+   sources.push({ordinaryVersion:ordinary.version});
+  }
+  return privateSharedTaskPage(tasks,sort,sources);
  }
- async #calendar(bindings:SharedDomainBinding[],url:URL,preview:boolean){
+ async #calendar(bindings:SharedDomainBinding[],url:URL,preview:boolean,read?:OrdinarySharedPage,pinned=bindings){
   const from=url.searchParams.get('from')??'',to=url.searchParams.get('to')??'';
   if(!isCivilDate(from)||!isCivilDate(to)||from>to||preview&&civilDayNumber(to)-civilDayNumber(from)>41)
    throw new Error('INVALID_SHARED_CALENDAR_RANGE');
   if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');
   const filter=parse(url.searchParams.get('filter')??'{}');object(filter);
   if(Object.keys(filter).some(key=>!preview||!['projectIds','priority','customFields'].includes(key)))throw new Error('INVALID_TASK_FILTER');
+  const ordinary=await this.#ordinaryTasks(pinned,read);
   const projects=bindings.filter(row=>row.kind==='project');
   let selected=projects;
   if(filter.projectIds!==undefined){
    if(!Array.isArray(filter.projectIds)||!filter.projectIds.length||filter.projectIds.length>100)throw new Error('INVALID_TASK_FILTER');
    const ids=new Set(filter.projectIds);
    selected=projects.filter(row=>ids.has(row.resourceId));
-   if(selected.length!==ids.size)throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
+   if([...ids].some(id=>!selected.some(row=>row.resourceId===id)&&!ordinary?.projects.has(String(id))))throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
   }
   const criteria={...filter,dueFrom:from,dueTo:to,completion:'open'};
   const path='?filter='+encodeURIComponent(JSON.stringify(criteria))+'&sort=dueDate';
@@ -129,6 +139,7 @@ export class SharedAggregateModel{
    }
    if(tasks.length>10000)throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
   }
+  if(ordinary)tasks.push(...filterSharedTaskRows(ordinary.tasks,criteria));
   const page=await privateSharedTaskPage(tasks,'dueDate');this.ports.current();
   const projectTask=(task:Row)=>({id:task.id,title:task.title,dueDate:task.dueDate,completedAt:null,
    entryType:task.entryType,projectId:task.projectId,projectTitle:task.projectTitle,spaceId:task.spaceId,isInbox:task.isInbox});
@@ -263,6 +274,32 @@ export class SharedAggregateModel{
   if(!owner)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');
   return this.ports.request(owner,'GET',`templates/${encodeURIComponent(id!)}?deleted=${deleted}`);
  }
+ async #ordinaryTasks(bindings:SharedDomainBinding[],read?:OrdinarySharedPage):Promise<OrdinaryTasks|undefined>{
+  if(!read)return;
+  const pinned=new Set(bindings.map(row=>row.kind+':'+row.resourceId)),projects=new Map<string,string>(),tasks:Row[]=[],seen=new Set<string>();
+  let version:string|undefined;
+  for(let page=0;page<100;page++){
+   const projection=await read('tasks','',page);this.ports.current();
+   if(projection===null&&page===0)return;
+   if(!projection||projection.ownerId!==this.ports.actorId||projection.page!==page||typeof projection.more!=='boolean'||typeof projection.version!=='string')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+   if(version!==undefined&&version!==projection.version)throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');
+   version=projection.version;
+   for(const row of rows(projection.projects)){
+    assertTechnical(row.id);assertTechnical(row.spaceId);
+    if(page!==0||projects.has(row.id)||pinned.has('project:'+row.id)||pinned.has('space:'+row.spaceId))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    projects.set(row.id,row.spaceId);
+   }
+   const batch=rows(projection.tasks);
+   if(batch.length>100||projection.more&&batch.length!==100)throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');
+   for(const row of batch){
+    assertTechnical(row.id);assertTechnical(row.projectId);assertTechnical(row.spaceId);
+    if(seen.has(row.id)||projects.get(row.projectId)!==row.spaceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+    seen.add(row.id);tasks.push(row);
+   }
+   if(!projection.more)return{projects,tasks,version};
+  }
+  throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
+ }
  async #ordinaryActivity(bindings:SharedDomainBinding[],read?:OrdinarySharedPage):Promise<OrdinaryActivity|undefined>{
   if(!read)return;
   const projects=new Map<string,Row>(),spaces=new Set<string>(),notices:Row[]=[],seen=new Set<string>();
@@ -329,13 +366,19 @@ export class SharedAggregateModel{
   throw new Error('E2EE_SHARED_QUERY_TOO_LARGE');
  }
  request(method:string,path:string,body:Row={},ordinaryPage?:OrdinarySharedPage){const input=structuredClone(body);return this.#run(async()=>{
-  const url=new URL(path,'https://private.invalid'),segments=url.pathname.split('/').filter(Boolean).map(decodeURIComponent),bindings=await this.#bindings();if(segments[0]!=='shared')throw new Error('E2EE_SHARED_REQUEST_INVALID');
-  if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2]))return this.#calendar(bindings,url,segments[2]==='previews');
-  if(['overview','inbox','notifications'].includes(segments[1])||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5]))return this.#notificationRequest(method,url,input,bindings,await this.#ordinaryActivity(bindings,ordinaryPage));
+  const url=new URL(path,'https://private.invalid'),segments=url.pathname.split('/').filter(Boolean).map(decodeURIComponent);if(segments[0]!=='shared')throw new Error('E2EE_SHARED_REQUEST_INVALID');
+  const mixed=ordinaryPage&&(['overview','notifications','inbox'].includes(segments[1])||
+   method==='GET'&&(segments[1]==='tasks'||segments[1]==='calendar'||segments[1]==='spaces'&&segments[3]==='search'));
+  const selection=mixed&&this.ports.visibleBindings?await this.ports.visibleBindings():null;this.ports.current();
+  const bindings=selection?.available??await this.#bindings(),pinned=selection?.pinned??bindings;
+  if(selection&&(pinned.length>4096||new Set(pinned.map(row=>row.scopeId)).size!==pinned.length||
+    bindings.some(active=>!pinned.some(row=>row.scopeId===active.scopeId&&row.kind===active.kind&&row.resourceId===active.resourceId))))throw new Error('E2EE_SHARED_CONTEXT_INVALID');
+  if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2]))return this.#calendar(bindings,url,segments[2]==='previews',ordinaryPage,pinned);
+  if(['overview','inbox','notifications'].includes(segments[1])||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5]))return this.#notificationRequest(method,url,input,bindings,await this.#ordinaryActivity(pinned,ordinaryPage));
   if(segments[1]==='spaces'&&segments[3]==='ui'&&segments.length===4)return this.#layout(method,segments[2],input,bindings);
   if(segments[1]==='spaces'&&segments[3]==='mindmaps'&&segments.length>=4&&segments.length<=6)return this.#maps(method,url,input,bindings);
   if(method==='GET'&&(segments[1]==='spaces'&&segments.length===4&&segments[3]==='templates'||segments[1]==='templates'&&segments.length===3))return this.#templates(bindings,segments,url.searchParams);
-  if(method==='GET'&&segments[1]==='tasks'&&segments.length===2){if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');const filter=parse(url.searchParams.get('filter')??'{}');object(filter);return this.#tasks(bindings,filter,url.searchParams.get('sort')??'position');}
+  if(method==='GET'&&segments[1]==='tasks'&&segments.length===2){if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');const filter=parse(url.searchParams.get('filter')??'{}');object(filter);return this.#tasks(bindings,filter,url.searchParams.get('sort')??'position',await this.#ordinaryTasks(pinned,ordinaryPage));}
   if(segments[1]==='views'){
    if(method!=='GET')return this.#saveView(method,segments.join('/'),input,bindings);if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');
    if(segments[2]==='options'){const kind=url.searchParams.get('kind'),filter=parse(url.searchParams.get('filter')??'{}');object(filter);if(!['projects','statuses','assignees','labels'].includes(kind??''))throw new Error('E2EE_SHARED_FILTER_INVALID');
@@ -349,7 +392,7 @@ export class SharedAggregateModel{
    const views=await this.#views(bindings);if(segments[2]){const view=views.find(row=>row.id===segments[2]);if(!view)throw new Error('E2EE_PRODUCT_ENTITY_MISSING');return{view};}return{views,total:views.length,hasMore:false,nextCursor:null};
   }
   if(method==='GET'&&segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4){assertTechnical(segments[2]);
-   const ordinary=await this.#ordinarySearch(segments[2],bindings,ordinaryPage);
+   const ordinary=await this.#ordinarySearch(segments[2],pinned,ordinaryPage);
    if(!ordinary.available&&!bindings.some(row=>row.kind==='space'&&row.resourceId===segments[2]))throw new Error('E2EE_SHARED_FINGERPRINT_REQUIRED');
    if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');
    const text=(url.searchParams.get('q')??'').trim();if(text.length>2000)throw new Error('E2EE_SHARED_FILTER_INVALID');const page=await this.#tasks(bindings,{spaceId:segments[2],q:text},'position'),projects=(await this.#projects(bindings)).map(row=>row.project).filter(row=>row.spaceId===segments[2]&&!row.archivedAt&&`${row.title}\n${row.description}\n${Array.isArray(row.tags)?row.tags.join(' '):''}`.toLocaleLowerCase().includes(text.toLocaleLowerCase()));

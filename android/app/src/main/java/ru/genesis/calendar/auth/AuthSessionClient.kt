@@ -25,6 +25,7 @@ internal fun taskLinkPreviewPayload(url: String, protectedAccount: Boolean): JSO
 internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     E2eeTransportProtocol.allowedRoute(method, path) || allowedReferralRoute(method, path) ||
     (method == "GET" && path.matches(Regex("/shared/projects/[A-Za-z0-9_-]{1,160}/storage-mode"))) ||
+    (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=tasks&page=(?:0|[1-9][0-9]?)"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=activity(?:&before=[a-f0-9-]{36})?"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=search&spaceId=[A-Za-z0-9_-]{1,160}&page=(?:0|[1-9][0-9]?)"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=(?:spaces|lists|(?:projects|archived-projects)&spaceId=[A-Za-z0-9_-]{1,160})"))) ||
@@ -856,6 +857,7 @@ internal class AuthSessionClient(context: Context,
                 val result=kotlinx.coroutines.runBlocking{products.sharedRequest(storage,method,path,requestBody){collection,resource,page->
                     require(page in 0..99)
                     val query=when(collection){
+                        "tasks"->{require(resource.isEmpty()); "tasks&page=$page"}
                         "search"->{require(resource.matches(Regex("[A-Za-z0-9_-]{1,160}"))); "search&spaceId=$resource&page=$page"}
                         "activity"->{require(if(page==0)resource.isEmpty() else resource.matches(Regex("[a-f0-9-]{36}"))); "activity"+(if(resource.isEmpty())"" else "&before=$resource")}
                         else->error("E2EE_SHARED_REQUEST_INVALID")
@@ -1065,7 +1067,10 @@ internal class AuthSessionClient(context: Context,
                         }
                         val payload = JSONObject(output.toString(Charsets.UTF_8.name()))
                         val code = payload.optString("error")
-                        if (path.contains("/templates") && code in SharedTemplateProtocol.errors && !code.startsWith("WORKFLOW_") && !code.startsWith("CUSTOM_FIELD_") ||
+                        if(status==409 && method in setOf("POST","PATCH") && code=="SHARED_TASK_RECEIPT_COMMITTED" &&
+                            path.matches(Regex("/shared/projects/[A-Za-z0-9_-]{1,160}/tasks/[A-Za-z0-9_-]{1,160}")) && payload.optJSONObject("details")!=null)
+                            SharedTaskCommitted(payload.getJSONObject("details"))
+                        else if (path.contains("/templates") && code in SharedTemplateProtocol.errors && !code.startsWith("WORKFLOW_") && !code.startsWith("CUSTOM_FIELD_") ||
                             path.startsWith("/shared/tasks?") && code in SavedViewProtocol.errors ||
                             path.startsWith("/shared/views") && code in SavedViewProtocol.errors ||
                             path.endsWith("/data-export") && code in DataExportProtocol.errors ||

@@ -2519,6 +2519,10 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             confirmedSharedReceipt(item.optString("kind", "create"), item.getString("projectId"), item.optString("taskId").takeIf { it.isNotBlank() }, item.getJSONObject("body"), response)
             sharedOffline.remove(userId, requestId)
             response
+        } catch (error: SharedTaskCommitted) {
+            if(item.optString("kind")!="update"||!matchesSharedTaskReceipt(error.receipt,item.getString("projectId"),item.optString("taskId"),item.getJSONObject("body")))throw AuthFailure(AuthFailure.Kind.PROTOCOL)
+            sharedOffline.remove(userId,requestId)
+            JSONObject().put("writeReceipt",error.receipt)
         } catch (error: AuthFailure) {
             if (error.kind != AuthFailure.Kind.NETWORK) sharedOffline.markError(userId, requestId, sharedFailureCode(error))
             throw error
@@ -2546,6 +2550,10 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
                 confirmedSharedReceipt(item.optString("kind", "create"), item.getString("projectId"), item.optString("taskId").takeIf { it.isNotBlank() }, item.getJSONObject("body"), response)
                 sharedOffline.remove(userId, item.getString("requestId"))
                 synced++
+            } catch (error: SharedTaskCommitted) {
+                if(item.optString("kind")=="update"&&matchesSharedTaskReceipt(error.receipt,item.getString("projectId"),item.optString("taskId"),item.getJSONObject("body"))){
+                    sharedOffline.remove(userId,item.getString("requestId"));synced++
+                }else sharedOffline.markError(userId,item.getString("requestId"),"SHARED_SYNC_FAILED")
             } catch (error: AuthFailure) {
                 if (error.kind == AuthFailure.Kind.NETWORK) break
                 sharedOffline.markError(userId, item.getString("requestId"), sharedFailureCode(error))
