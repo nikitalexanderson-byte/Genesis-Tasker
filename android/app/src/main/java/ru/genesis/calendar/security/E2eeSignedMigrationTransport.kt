@@ -173,14 +173,16 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
     }
     /** One bounded response, awaited sink, then the next request. The caller
      * still verifies exact expected hashes/context/signatures and plaintext. */
-    override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=walk(1,consume)
+    override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=walk(1,8000,consume)
+    override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=walk(1,maximum,consume)
     override suspend fun getEnvelope(domain:String,objectId:String):E2eeEnvelope.Envelope? {
         device.requireOpen();E2eeKeys.technical(objectId);check(domain in domains){"E2EE_SCOPE_BINDING_MISMATCH"}
         val page=read("get",JSONObject().put("domain",domain).put("objectId",objectId));val values=page.getJSONArray("envelopes");check(values.length()<=1){"E2EE_INVALID_RESPONSE"}
         if(values.length()==0)return null;val envelope=E2eeEnvelope.Envelope.fromJson(values.getJSONObject(0));val context=envelope.context.toJson()
         check(context.get("ownerId")==ownerId&&context.get("scopeId")==scopeId&&context.get("domain")==domain&&context.get("objectId")==objectId){"E2EE_INVALID_RESPONSE"};device.requireOpen();return envelope
     }
-    private suspend fun walk(limit:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {
+    private suspend fun walk(limit:Int,maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {
+        check(maximum in 0..E2eeContentPlan.pagedRows){"E2EE_CONTENT_PLAN_CAPACITY"}
         var count=0
         for (domain in domains) {
             var after = ""
@@ -189,7 +191,7 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
                 val page=read("read",JSONObject().put("domain",domain).put("after",after).put("limit",limit))
                 val envelopes = page.getJSONArray("envelopes"); check(envelopes.length() <= limit) { "E2EE_INVALID_RESPONSE" }
                 if (envelopes.length() == 0) break
-                check(count+envelopes.length()<=8000){"E2EE_MIGRATION_TOO_LARGE"}
+                check(count+envelopes.length()<=maximum){"E2EE_MIGRATION_TOO_LARGE"}
                 val bounded=(0 until envelopes.length()).map{E2eeEnvelope.Envelope.fromJson(envelopes.getJSONObject(it))};var cursor=after
                 for(envelope in bounded){val context=envelope.context.toJson()
                     check(context.get("ownerId")==ownerId&&context.get("scopeId")==scopeId&&context.get("domain")==domain&&context.getString("objectId")>cursor){"E2EE_INVALID_RESPONSE"};cursor=context.getString("objectId")}
@@ -203,7 +205,7 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
     }
     override suspend fun readAll(): List<E2eeEnvelope.Envelope> {
         val result=mutableListOf<E2eeEnvelope.Envelope>();var bytes=0L
-        walk(50){envelope->bytes+=envelope.toJson().toString().length;check(bytes<=256L*1024*1024){"E2EE_MIGRATION_TOO_LARGE"};result+=envelope};return result
+        walk(50,8000){envelope->bytes+=envelope.toJson().toString().length;check(bytes<=256L*1024*1024){"E2EE_MIGRATION_TOO_LARGE"};result+=envelope};return result
     }
     override fun toString() = "E2eeSignedMigrationTransport([redacted])"
 }

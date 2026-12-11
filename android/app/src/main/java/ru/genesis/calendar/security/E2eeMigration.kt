@@ -33,6 +33,7 @@ data class E2eeMigrationStartSource(val sourceHash: String, val templateReviewHa
 /** Explicit capability for streamed shadow verification. The aggregate
  * transport's fail-closed default methods do not grant this capability. */
 interface E2eeBoundedMigrationReadback {
+    suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=forEachEnvelope(consume)
     suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int
     suspend fun getEnvelope(domain:String,objectId:String):E2eeEnvelope.Envelope?
 }
@@ -96,7 +97,7 @@ class E2eeMigration(
     private fun number(value: JSONObject, key: String, minimum: Long = 0) = E2eeCommands.integer(value.get(key), minimum)
     private fun nullable(value: JSONObject, key: String) = if (value.isNull(key)) null else value.getJSONObject(key)
     private fun decode(bytes:ByteArray):JSONObject=E2eeMigrationStateCodec.read(bytes,vault,E2eeSourceStage.Target(ownerId,scopeId,kind),required,allowed)
-    private fun localEntries(state:JSONObject)=if(number(state,"protocol")!=1L)E2eeMigrationLocal.validate(state.getJSONArray("local"),if(number(state,"protocol")==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId"),allowed)else emptyList()
+    private fun localEntries(state:JSONObject)=if(number(state,"protocol")!=1L)E2eeMigrationLocal.validate(state.getJSONArray("local"),if(number(state,"protocol")==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId"),allowed,E2eeMigrationStateCodec.compact(state))else emptyList()
     private fun verifyLocal(state:JSONObject){for(entry in localEntries(state))E2eeMigrationLocal.open(vault,entry).bytes.fill(0)}
     /** No network/legacy fallback for missing local-only content. */
     fun readLocal(domain:String,objectId:String):E2eeMigrationContent? {
@@ -496,7 +497,7 @@ class E2eeMigration(
     internal suspend fun planStreamedContent(input:E2eeStreamedContentPlanningOptions,build:suspend(E2eeContentPlanningSession)->List<Pair<String,Boolean>>):E2eeStreamedContentPlanningReceipt {
         val ownerJob=currentCoroutineContext().job;val base=planningPolicy(input.planning);val current:()->Unit={ownerJob.ensureActive();base.current()}
         val policy=PlanningPolicy(base.options,current);val capacity=input.capacity.copy();val admit=input.admit
-        check(capacity.maximumBytes in 1..9007199254740991L&&capacity.maximumEnvelopes in 1..8000&&capacity.maximumLocalParts in 1..8000){"E2EE_CONTENT_PLAN_CAPACITY"}
+        check(capacity.maximumBytes in 1..9007199254740991L&&capacity.maximumEnvelopes in 1..(if(capacity.pagedJournal)E2eeContentPlan.pagedRows else 8000)&&capacity.maximumLocalParts in 1..(if(capacity.pagedJournal)E2eeContentPlan.pagedRows else 8000)){"E2EE_CONTENT_PLAN_CAPACITY"}
         return fenced {
             val(ticket,cell)=prepareStreamedPlanningLocked(policy);current();val history=preparedHistory(cell,policy)
             var writer:E2eeContentPlan.Writer?=null;var session:E2eeContentPlanningSession?=null;var rejected:Throwable?=null;val buffer=ByteArray(E2eeFiles.CHUNK_BYTES)

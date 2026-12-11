@@ -23,7 +23,7 @@ internal object E2eeProductMigration{
     }
     suspend fun run(options:Options,catalogue:E2eePrivatePathCatalogue){
         val target=options.target;val migration=options.migration;val sources=options.sources;val current=options.assertCurrent
-        sources.assertBinding(target.ownerId,target.scopeId,target.kind);val local=sources.stagedCapture();val reconciliation=sources.stagedReconciliation();current()
+        sources.assertBinding(target.ownerId,target.scopeId,target.kind);val local=sources.stagedCapture();val reconciliation=sources.stagedReconciliation(if(options.content.capacity.pagedJournal)options.content.capacity.maximumEnvelopes else 10000);current()
         var status=migration.status();current()
         if(status?.phase=="active"){options.finalizeClientDeny();current();options.progress("active");return}
         if(status==null||status.phase=="cancelled"){options.progress("snapshot");migration.prepareRetainedStaged(local,options.staged,options.planning);current();status=migration.status()}

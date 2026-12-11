@@ -32,6 +32,7 @@ return [
     // Scope IDs ready to exceed the legacy 10,000-head catalogue, or true
     // once all supported readers can verify paged retirement checkpoints.
     'e2ee_v1_paged_catalogue_scopes' => [],
+    'e2ee_paged_initial_plan_scopes' => [],
     // Separate appDataFolder grant. Enable only after Drive OAuth/API readiness
     // and encrypted upload/readback + clean-device restore acceptance.
     'private_drive_enabled' => false,

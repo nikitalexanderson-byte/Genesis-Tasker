@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // CLI-only synthetic users. Nothing in this harness is loaded by the production API.
 if (PHP_SAPI !== 'cli') exit(1);
-$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'e2ee-all-accounts', 'drive']);
+$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'e2ee-all-accounts', 'e2ee-large-initial', 'drive']);
 $directory = str_replace('\\', '/', (string)($options['dir'] ?? ''));
 $origin = (string)($options['origin'] ?? 'http://127.0.0.1:4380');
 $runId = (string)($options['run-id'] ?? ('run-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4))));
@@ -30,7 +30,12 @@ $config = [
     'admin_email' => 'no-admin-' . $runId . '@example.invalid',
     'notifications' => ['email' => ['transport' => 'disabled']], 'billing' => ['enabled' => false],
 ];
-file_put_contents($directory . '/config.php', '<?php return ' . var_export($config, true) . ';', LOCK_EX);
+$scopeList = '';
+if (array_key_exists('e2ee-large-initial', $options)) {
+    file_put_contents($directory.'/initial-plan-scopes.json', '[]', LOCK_EX);
+    $scopeList = " + ['e2ee_paged_initial_plan_scopes'=>json_decode(file_get_contents(__DIR__.'/initial-plan-scopes.json'),true,512,JSON_THROW_ON_ERROR)]";
+}
+file_put_contents($directory . '/config.php', '<?php return ' . var_export($config, true) . $scopeList . ';', LOCK_EX);
 file_put_contents($directory . '/owner.json', json_encode(['runId' => $runId, 'directory' => $directory,
     'configSha256' => hash_file('sha256', $directory . '/config.php'), 'origin' => $origin,
     'synthetic' => true], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), LOCK_EX);
@@ -50,6 +55,12 @@ foreach ($fixturePlans as $tier => $plan) {
     if (genesisIsAdminUser($user) || genesisSharedTester($user)) throw new RuntimeException('Ordinary tariff fixture acquired elevated role');
     $users[$tier] = ['id' => $id, 'plan' => $plan, 'role' => 'ordinary-user', 'validUntil' => $expiry,
         'loginPath' => '/api/qa/login?tier=' . $tier];
+}
+if (array_key_exists('e2ee-large-initial', $options)) {
+    require __DIR__.'/large-initial-mindmaps.php';
+    $seed = genesisQaLargeInitialMindmaps($users['business']['id']);
+    if ($seed['seededE2eeObjects'] !== 0) throw new RuntimeException('Expected an empty encrypted catalogue.');
+    file_put_contents($directory.'/initial-plan-source.json', json_encode($seed, JSON_THROW_ON_ERROR));
 }
 session_write_close();
 file_put_contents($directory . '/users.json', json_encode(['runId' => $runId, 'users' => $users], JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), LOCK_EX);

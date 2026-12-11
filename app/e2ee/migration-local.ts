@@ -11,8 +11,8 @@ export type MigrationLocalEntry={domain:E2eeContext['domain'];objectId:string;re
 const MAX_TOTAL=512*1024*1024;
 async function digest(bytes:Uint8Array){return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes))));}
 function invalid():never{throw new Error('E2EE_CORRUPT_LOCAL_CONTENT');}
-export function validateMigrationLocalEntries(value:unknown,migrationId:string,allowed:readonly E2eeContext['domain'][]):MigrationLocalEntry[]{
- assertTechnical(migrationId);if(!Array.isArray(value)||value.length>10000)invalid();const seen=new Set<string>();let total=0;
+export function validateMigrationLocalEntries(value:unknown,migrationId:string,allowed:readonly E2eeContext['domain'][],paged=false):MigrationLocalEntry[]{
+ assertTechnical(migrationId);if(!Array.isArray(value)||value.length>(paged?Math.floor(16*1024*1024/43):10000))invalid();const seen=new Set<string>();let total=0;
  for(const [index,row]of value.entries()){
   exactKeys(row,['domain','objectId','recordId','parts','size','plaintextHash','filename','mediaType']);assertTechnical(row.objectId);
   if(!allowed.includes(row.domain as E2eeContext['domain'])||row.recordId!==`${migrationId}:private:${index}`||!Number.isSafeInteger(row.size)

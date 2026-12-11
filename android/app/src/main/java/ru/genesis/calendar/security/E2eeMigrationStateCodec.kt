@@ -42,14 +42,15 @@ internal object E2eeMigrationStateCodec {
             (if(protocol>=3L)setOf("source")else setOf("snapshotParts","snapshotSize","snapshotHash"))+(if(protocol in setOf(4L,5L))setOf("ownership")else emptySet())+(if(protocol==5L)setOf("adopted")else emptySet())+(if(protocol==4L&&state.has("cancelReceipt"))setOf("cancelReceipt")else emptySet())+(if(state.has("startCancellation"))setOf("startCancellation")else emptySet())+(if(protocol!=1L)setOf("local","planned")else emptySet()))
         E2eeKeys.technical(state.getString("migrationId"))
         val plan = state.getJSONArray("plan"); val logical = state.getJSONArray("logical"); val ancestors = state.getJSONArray("ancestors")
-        check(plan.length() <= 10000 && logical.length() <= 10000 && number(state,"uploaded") <= plan.length()
+        val maximumRows=if(compact(state))E2eeContentPlan.pagedRows else 10000
+        check(plan.length() <= maximumRows && logical.length() <= maximumRows && number(state,"uploaded") <= plan.length()
             && (protocol>=3L||number(state,"snapshotParts") <= 256 && number(state,"snapshotSize") <= E2eeFiles.MAX_FILE_BYTES)
             && ancestors.length() <= 32) { "E2EE_CORRUPT_MIGRATION" }
         val seen = mutableSetOf<String>()
         for (index in 0 until ancestors.length()) check(seen.add(E2eeKeys.technical(ancestors.getString(index)))) { "E2EE_CORRUPT_MIGRATION" }
         if(protocol!=1L){
             check(state.get("planned") is Boolean){"E2EE_CORRUPT_MIGRATION"}
-            val local=E2eeMigrationLocal.validate(state.getJSONArray("local"),if(protocol==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId"),allowed)
+            val local=E2eeMigrationLocal.validate(state.getJSONArray("local"),if(protocol==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId"),allowed,compact(state))
             check(state.getBoolean("planned")||local.isEmpty()&&plan.length()==0&&logical.length()==0&&state.getString("phase") !in setOf("verified","active")){"E2EE_CORRUPT_MIGRATION"}
         }
         if(protocol>=3L)E2eeMigrationStage.validate(state.getJSONObject("source"),vault,target,required)

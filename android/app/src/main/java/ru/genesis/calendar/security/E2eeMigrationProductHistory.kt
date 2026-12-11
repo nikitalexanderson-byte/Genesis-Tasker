@@ -18,7 +18,7 @@ internal object E2eeMigrationProductHistory{
             check(protocol in setOf(3L,4L,5L)&&state.get("phase")=="active"&&state.getBoolean("planned")){"E2EE_MIGRATION_UNVERIFIED"}
             val lease=state.getJSONObject("lease");check(E2eeCommands.integer(lease.get("generation"))==directory.generation){"E2EE_SCOPE_BINDING_MISMATCH"}
             val attempt=if(protocol==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId")
-            val entry=E2eeMigrationLocal.validate(state.getJSONArray("local"),attempt,allowed).firstOrNull{it.domain==domain&&it.objectId==id}
+            val entry=E2eeMigrationLocal.validate(state.getJSONArray("local"),attempt,allowed,E2eeMigrationStateCodec.compact(state)).firstOrNull{it.domain==domain&&it.objectId==id}
             val content=entry?.let{E2eeMigrationLocal.open(device.vault,it)};device.requireOpen();return Result("present",content)
         }finally{row.bytes.fill(0)}
     }

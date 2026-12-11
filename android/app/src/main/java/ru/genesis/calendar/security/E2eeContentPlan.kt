@@ -16,6 +16,13 @@ import kotlinx.coroutines.ensureActive
  * restore, enrollment or replay authority; the coordinator owns source/lease/CAS. */
 internal object E2eeContentPlan {
     private const val MAX_METADATA=16*1024*1024
+    // Every plan row holds at least one SHA-256 digest encoded as 43 bytes.
+    // The full metadata/byte budget and physical storage admission remain binding.
+    val pagedRows=minOf(E2eeStorageAdmission.providerBudget.maximumRecords.toInt(),MAX_METADATA/43)
+    fun capacity(maximumBytes:Long,paged:Boolean):Capacity {
+        val records=if(paged)pagedRows else 8000
+        return Capacity(maximumBytes,records,records,pagedManifest=paged,pagedJournal=paged)
+    }
     private const val MANIFEST_PAGE_BYTES=64*1024
     private const val PAGED_MANIFEST="genesis-migration-plan-pages-v1"
     private const val JOURNAL_PAGE_ROWS=64
@@ -108,7 +115,7 @@ internal object E2eeContentPlan {
         val prefixes=JSONObject();val names=mutableListOf<String>();var bytes=0
         for(stream in streams){
             val rows=JSONArray();prefixes.put(stream,rows);val hashes=directory.getJSONArray(stream)
-            if(hashes.length()>(if(stream=="plan")8000 else 10000)/JOURNAL_PAGE_ROWS)invalid()
+            if(hashes.length()>pagedRows/JOURNAL_PAGE_ROWS)invalid()
             for(index in 0 until hashes.length()){
                 val digest=hashes.get(index) as? String?:invalid();E2eeEnvelope.decode(digest,32)
                 val name=journalPageId(attempt,stream,index);val page=metadata(binding,name,minOf(MAX_JOURNAL_PAGE_BYTES,MAX_METADATA-bytes))
@@ -180,7 +187,7 @@ internal object E2eeContentPlan {
             if(!fields(ctx,expected))invalid();binding.current();return value
         }finally{row.bytes.fill(0)}
     }
-    private fun validate(binding:IndexBinding,value:JSONObject,attempt:String,allowEmpty:Boolean=false):JSONObject {
+    private fun validate(binding:IndexBinding,value:JSONObject,attempt:String,allowEmpty:Boolean=false,paged:Boolean=false):JSONObject {
         E2eeKeys.exact(value,setOf("protocol","attemptId","migrationId","sourceHash","target","actor","context","paths","coverage","plan","logical","local"))
         if(integer(value,"protocol",1)!=1L||text(value,"attemptId")!=attempt||runCatching{UUID.fromString(attempt).toString()==attempt}.getOrDefault(false)!=true
             ||text(value,"migrationId")!=binding.migrationId||text(value,"sourceHash")!=binding.sourceHash||!fields(value.getJSONObject("target"),target(binding))
@@ -189,7 +196,7 @@ internal object E2eeContentPlan {
         val coverage=value.getJSONArray("coverage");if(coverage.length()!=binding.paths.size)invalid()
         for(index in binding.paths.indices){val row=coverage.getJSONObject(index);E2eeKeys.exact(row,setOf("domain","complete"));if(row.get("domain")!=binding.paths[index]||row.get("complete")!=true)invalid()}
         val plan=value.getJSONArray("plan");val logical=value.getJSONArray("logical");val local=value.getJSONArray("local")
-        if(plan.length()>8000||logical.length()+local.length() !in (if(allowEmpty)0 else 1)..10000)invalid()
+        if(plan.length()>(if(paged)pagedRows else 8000)||logical.length()+local.length() !in (if(allowEmpty)0 else 1)..(if(paged)pagedRows else 10000))invalid()
         val envelopes=mutableSetOf<String>();val identities=mutableSetOf<String>();val byRecord=mutableMapOf<String,JSONObject>()
         for(index in 0 until plan.length()){
             val row=plan.getJSONObject(index);E2eeKeys.exact(row,setOf("recordId","domain","objectId","hash"));val domain=text(row,"domain");val objectId=E2eeKeys.technical(text(row,"objectId"));E2eeEnvelope.decode(text(row,"hash"),32)
@@ -202,7 +209,7 @@ internal object E2eeContentPlan {
             if(domain !in allowed||size>E2eeFiles.MAX_FILE_BYTES||domain=="shared-comment"&&size>65536||text(row,"filename").length>512||text(row,"mediaType").length>128||!identities.add("$domain\u0000$objectId"))invalid()
             val manifest=byRecord[text(row,"manifestRecordId")]?:invalid();if(manifest.get("domain")!=domain||manifest.get("objectId")!=objectId)invalid()
         }
-        for(row in E2eeMigrationLocal.validate(local,attempt,allowed))if(!identities.add(row.domain+"\u0000"+row.objectId))invalid()
+        for(row in E2eeMigrationLocal.validate(local,attempt,allowed,paged))if(!identities.add(row.domain+"\u0000"+row.objectId))invalid()
         return value
     }
     private fun verifyRecords(binding:Binding,value:JSONObject) {
@@ -244,7 +251,7 @@ internal object E2eeContentPlan {
             if(row.has("journalPages"))row.getJSONObject("journalPages")else null
         }finally{marker.second.first.fill(0)}
         val (stored,pages)=manifestMetadata(binding,reference)
-        binding.current();val value=validate(binding,stored,reference.attemptId)
+        binding.current();val value=validate(binding,stored,reference.attemptId,paged=directory!=null)
         val allPages=pages+verifyJournalPrefix(binding,value,directory);binding.current();return value to allPages
     }
     fun open(input:ReadOptions,reference:Reference):Opened {
@@ -302,7 +309,7 @@ internal object E2eeContentPlan {
                 E2eeKeys.exact(value,setOf("protocol","attemptId","migrationId","sourceHash","target","actor","context","paths","phase","pending","bytes","localParts","plan","logical","local"))
                 if(value.get("phase")!="writing")invalid()
                 val manifest=copy(value);for(key in listOf("phase","pending","bytes","localParts"))manifest.remove(key)
-                manifest.put("coverage",JSONArray(binding.paths.map{JSONObject().put("domain",it).put("complete",true)}));validate(binding,manifest,attempt,true)
+                manifest.put("coverage",JSONArray(binding.paths.map{JSONObject().put("domain",it).put("complete",true)}));validate(binding,manifest,attempt,true,stored.has("journalPages"))
                 val plan=value.getJSONArray("plan");val logical=value.getJSONArray("logical");val local=value.getJSONArray("local")
                 val pending=if(value.isNull("pending"))null else value.getJSONObject("pending")
                 val countedLocal=JSONArray(local.toString());var expectedBytes=0L;var expectedParts=0L
@@ -320,7 +327,7 @@ internal object E2eeContentPlan {
                         countedLocal.put(copy(pending).put("plaintextHash",E2eeEnvelope.encode(ByteArray(32))));expectedParts+=parts
                     };expectedBytes+=size
                 }
-                if(integer(value,"bytes")!=expectedBytes||integer(value,"localParts")!=expectedParts||expectedParts>8000)invalid()
+                if(integer(value,"bytes")!=expectedBytes||integer(value,"localParts")!=expectedParts||expectedParts>(if(stored.has("journalPages"))pagedRows else 8000))invalid()
                 inventory(binding,copy(value).put("local",countedLocal),false,pageNames);binding.current()
                 val end=if(logical.length()==0)0 else (0 until plan.length()).single{plan.getJSONObject(it).get("recordId")==logical.getJSONObject(logical.length()-1).get("manifestRecordId")}+1
                 if((pending==null||pending.get("placement")!="remote")&&end!=plan.length())invalid()
@@ -363,7 +370,7 @@ internal object E2eeContentPlan {
         }
         val gate=Any();val seen=mutableSetOf<String>();var closed=false;var busy=false;var failure:Throwable?=null
         try{
-            val count=port.forEachEnvelope{raw->
+            val count=port.forEachPlannedEnvelope(plan.length()){raw->
                 var entered=false
                 try{
                     synchronized(gate){check(!closed){"E2EE_READBACK_CLOSED"};binding.current();failure?.let{throw it};check(!busy){"E2EE_READBACK_BUSY"};busy=true;entered=true}
@@ -400,7 +407,7 @@ internal object E2eeContentPlan {
     }
     fun create(input:Options,attemptId:String=UUID.randomUUID().toString()):Writer {
         val binding=Binding(input.read);val vault=binding.vault as? UnlockedE2eeVault?:error("E2EE_CONTENT_PLAN_WRITE_REQUIRED");val capacity=input.capacity.copy()
-        check(capacity.maximumBytes in 1..9007199254740991L&&capacity.maximumEnvelopes in 1..8000&&capacity.maximumLocalParts in 1..8000){"E2EE_CONTENT_PLAN_CAPACITY"}
+        check(capacity.maximumBytes in 1..9007199254740991L&&capacity.maximumEnvelopes in 1..(if(capacity.pagedJournal)pagedRows else 8000)&&capacity.maximumLocalParts in 1..(if(capacity.pagedJournal)pagedRows else 8000)){"E2EE_CONTENT_PLAN_CAPACITY"}
         check(runCatching{UUID.fromString(attemptId).toString()==attemptId}.getOrDefault(false)){"E2EE_CORRUPT_CONTENT_PLAN"}
         val attempt=attemptId;val journal=JSONObject().put("protocol",1).put("attemptId",attempt).put("migrationId",binding.migrationId).put("sourceHash",binding.sourceHash)
             .put("target",target(binding)).put("actor",actor(binding)).put("context",binding.context.toJson()).put("paths",JSONArray(binding.paths)).put("phase","writing").put("pending",JSONObject.NULL)
@@ -458,7 +465,7 @@ internal object E2eeContentPlan {
             check(record.domain in(binding.allowed[path]?:emptySet())&&path in binding.paths&&record.placement in setOf("remote","local")&&record.size in 0..E2eeFiles.MAX_FILE_BYTES
                 &&(record.domain!="shared-comment"||record.size<=65536)&&record.filename.length<=512&&record.mediaType.length<=128){"E2EE_INVALID_SOURCE_RESULT"}
             val identity=record.domain to record.objectId
-            check(completedIds.size<10000&&identity !in completedIds){"E2EE_INVALID_SOURCE_RESULT"}
+            check(completedIds.size<(if(capacity.pagedJournal)pagedRows else 10000)&&identity !in completedIds){"E2EE_INVALID_SOURCE_RESULT"}
             check(integer(journal,"bytes")+record.size<=capacity.maximumBytes){"E2EE_CONTENT_PLAN_CAPACITY"};busy=true
             val firstEnvelope=journal.getJSONArray("plan").length();val digest=MessageDigest.getInstance("SHA-256");var total=0;var ended=false
             val source=object:FilterInputStream(record.source){
@@ -499,7 +506,7 @@ internal object E2eeContentPlan {
             try{
                 val manifest=copy(journal);for(key in listOf("phase","pending","bytes","localParts"))manifest.remove(key)
                 manifest.put("coverage",JSONArray(coverage.map{(path,complete)->JSONObject().put("domain",path).put("complete",complete)}))
-                validate(binding,manifest,attemptId);assertSourceComplete();current();val pages=verifyJournalPrefix(binding,manifest,journalPages)
+                validate(binding,manifest,attemptId,paged=journalPages!=null);assertSourceComplete();current();val pages=verifyJournalPrefix(binding,manifest,journalPages)
                 inventory(binding,manifest,false,pages);verifyRecords(binding,manifest);current()
                 val bytes=encoded(manifest);try{
                     val manifestHash=hash(bytes);current();val marker=JSONObject().put("protocol",1).put("attemptId",attemptId).put("phase","complete").put("manifestHash",manifestHash)

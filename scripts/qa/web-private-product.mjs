@@ -26,6 +26,9 @@ report.keyBundleRefusals=[];
 const browser=await chromium.launch({headless:true});report.browser=browser.version();
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
+const largeInitial=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial';
+const largeWindow=4*60*60*1000;
+const initialPuts=new Set();
 const linkPreviewJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='link-previews';
 const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
@@ -154,7 +157,8 @@ const continueMigration=async(dialog,button,label)=>{
  for(let attempt=0;attempt<3;attempt++){
   const failures=report.networkFailures.length;await recoveryInput(dialog);
   await dialog.getByRole('button',{name:button,exact:true}).click();
-  const outcome=await Promise.race([dialog.waitFor({state:'hidden',timeout:1200000}).then(()=>'active'),dialog.getByRole('alert').waitFor({timeout:1200000}).then(()=>'refused')]);
+  const timeout=largeInitial?largeWindow:1200000;
+  const outcome=await Promise.race([dialog.waitFor({state:'hidden',timeout}).then(()=>'active'),dialog.getByRole('alert').waitFor({timeout}).then(()=>'refused')]);
   if(outcome==='active')return outcome;
   await page.waitForTimeout(100);const failure=report.networkFailures.at(-1),refusal=report.migrationRefusals.at(-1);
   if(attempt===2||report.networkFailures.length===failures||!failure||refusal&&refusal!=='NON_TECHNICAL_ERROR'
@@ -205,6 +209,28 @@ const proveSignedMembershipRetry=async(label,apply)=>{
 };
 try{
  await login(context);page=await context.newPage();page.setDefaultTimeout(20000);
+ if(largeInitial){
+  const runtime=path.resolve(process.env.GENESIS_QA_BACKEND_RUNTIME),owner=JSON.parse(readFileSync(path.join(runtime,'owner.json'),'utf8'));
+  assert.equal(owner.synthetic,true);assert.equal(path.resolve(owner.directory),runtime);assert.equal(owner.origin,baseURL);
+  const source=JSON.parse(readFileSync(path.join(runtime,'initial-plan-source.json'),'utf8'));assert.equal(source.seededE2eeObjects,0);
+  report.largeInitial={source,observedUniquePuts:0};
+  await page.route(baseURL+'/api/e2ee/v1/directory',async route=>{
+   const scopeId=route.request().postDataJSON()?.scopeId;
+   if(typeof scopeId==='string'&&/^personal:[a-f0-9-]{36}$/.test(scopeId)){
+    const file=path.join(runtime,'initial-plan-scopes.json'),allowed=JSON.parse(readFileSync(file,'utf8'));
+    if(!allowed.length)writeFileSync(file,JSON.stringify([scopeId]));else assert.deepEqual(allowed,[scopeId]);
+   }
+   await route.continue();
+  });
+  page.on('response',response=>{
+   if(!response.ok()||response.url()!==baseURL+'/api/e2ee/v1/command')return;
+   const command=response.request().postDataJSON()?.command;
+   if(command?.action==='put'){
+    initialPuts.add(command.operationId);
+    if(initialPuts.size%250===0){report.largeInitial.observedUniquePuts=initialPuts.size;save();}
+   }
+  });
+ }
  const debug=await context.newCDPSession(page);await debug.send('Debugger.enable');
  if(process.env.GENESIS_QA_DIAGNOSTIC_BUNDLE){
   // A false conditional logpoint observes only public refusal codes without
@@ -577,13 +603,13 @@ try{
    start:async()=>{await recoveryInput(dialog);await dialog.getByRole('button',{name:migration.begin,exact:true}).click();}});
   if(commitLoss==='before')personalStart=migration.resume;
  });
- if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='interruption')await check('restart resumes a partially uploaded personal migration with the original recovery kit',async()=>{
+ if(largeInitial||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='interruption')await check('restart resumes a partially uploaded personal migration with the original recovery kit',async()=>{
   const endpoint=baseURL+'/api/e2ee/v1/command';
   const isPart=request=>request.url()===endpoint && request.postDataJSON()?.command?.action==='put';
   let accepted=0,disconnected=false;
   const observe=response=>{if(response.ok() && isPart(response.request()))accepted++;};
   const cut=async route=>{
-   if(accepted>0 && !disconnected && isPart(route.request())){
+   if(accepted>(largeInitial?63:0) && !disconnected && isPart(route.request())){
     disconnected=true;
     await context.setOffline(true);
     await route.abort('internetdisconnected');
@@ -594,8 +620,12 @@ try{
   try{
    const dialog=page.locator('.private-migration-dialog');
    await recoveryInput(dialog);
-   const interrupted=page.waitForEvent('requestfailed',{predicate:r=>disconnected && isPart(r),timeout:180000});
-   await Promise.all([interrupted,dialog.getByRole('button',{name:migration.begin,exact:true}).click()]);
+   const interrupted=page.waitForEvent('requestfailed',{predicate:r=>disconnected && isPart(r),timeout:largeInitial?largeWindow:180000});
+   const earlyError=dialog.getByRole('alert').waitFor({timeout:largeInitial?largeWindow:180000}).then(async()=>{
+    if(!disconnected)throw new Error('Migration refused before the interruption: '+await dialog.getByRole('alert').innerText());
+    return interrupted;
+   });
+   await Promise.all([Promise.race([interrupted,earlyError]),dialog.getByRole('button',{name:migration.begin,exact:true}).click()]);
    await dialog.getByRole('alert').waitFor({timeout:60000});
   }finally{
    await page.unroute(endpoint,cut);
@@ -622,6 +652,7 @@ try{
   if(cutCommit)report.commitRecovery=await cutCommit.acknowledge();
   await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
   const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.some(scope=>scope.kind==='personal'&&scope.state==='active'));
+  if(largeInitial){assert(initialPuts.size>10000);report.largeInitial.observedUniquePuts=initialPuts.size;save();}
   const session=await(await context.request.get('/api/session')).json();assert.equal(session.user.privatePreferencesMode,'e2ee');
   // privateVault is a client-derived routing flag. The identity response is
   // deliberately not an independent cryptographic authority or key export.

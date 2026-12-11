@@ -76,6 +76,7 @@ for (const file of selected) {
   const accountRace = name === 'account-layout-concurrency';
   const config = { app_url: accountRace ? 'http://127.0.0.1:4338' : 'https://localhost.invalid', google_only: true,
     e2ee_v1_paged_catalogue_scopes: name === 'e2ee-catalogue-paged' ? ['personal:synthetic-e2ee-owner'] : [],
+    e2ee_paged_initial_plan_scopes: name === 'e2ee-initial-catalogue' ? ['personal:synthetic-initial-catalogue'] : [],
     google_client_id: '', google_client_secret: '', gigachat_enabled: false, gemini_enabled: false,
     crypto_key: randomBytes(32).toString('base64'), db_path: `${directory}/${mapFixture ? 'mindmaps-test' : accountRace ? 'improvements-test' : 'genesis'}.sqlite`,
     session_path: `${directory}/sessions`, cookie_secure: false, timezone: 'Europe/Moscow',

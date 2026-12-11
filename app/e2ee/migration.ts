@@ -11,7 +11,7 @@ import {openMigrationSourceHistory,type MigrationHistoryOptions} from './migrati
 import type {StagedSourceInput} from './staged-reconciliation.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {validateStreamedPlanningOwnership,type StreamedPlanningOwnership,type OwnedMigrationContentPlan} from './migration-ownership.ts';
-import {ProtectedMigrationContentPlan,inspectMigrationContentPlanAttempt,openMigrationContentPlan,readBoundMigrationPlanIndex,verifyMigrationContentPlanReadback,type MigrationContentPlanCapacity,type MigrationContentPlanAdmission,type MigrationContentPlanReference} from './content-plan.ts';
+import {PAGED_PLAN_ROWS,ProtectedMigrationContentPlan,inspectMigrationContentPlanAttempt,openMigrationContentPlan,readBoundMigrationPlanIndex,verifyMigrationContentPlanReadback,type MigrationContentPlanCapacity,type MigrationContentPlanAdmission,type MigrationContentPlanReference} from './content-plan.ts';
 import type {SourceStageReadVault} from './source-stage.ts';
 import {withOwnedContentPlanning,type MigrationContentPlanningSession} from './content-planning-session.ts';
 import {authenticateRemoteOriginalRegistration,describeRemoteOriginal,listRemoteOriginals,withRemoteOriginal,type RemoteOriginalReadOptions,type RemoteOriginalRegistration,type RemoteOriginalReference} from './remote-original.ts';
@@ -45,7 +45,7 @@ export async function readActiveMigrationLocalContent(device:UnlockedWebDevice,d
   if(state.protocol===4||state.protocol===5)validateStreamedPlanningOwnership(state.ownership,{migrationId:state.migrationId,target:state.source.target,actor:device.vault.localIdentity(),
    sourceHash:state.sourceHash,lease:state.lease,checkpointHash:state.protocol===5?state.adopted.checkpointHash:state.checkpointHash,directoryRevision:state.protocol===5?state.adopted.directoryRevision:state.directoryRevision});
   if(state.lease?.generation!==directory.generation)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
-  const entries=validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,allowed),entry=entries.find(row=>row.domain===domain&&row.objectId===objectId);
+  const entries=validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,allowed,compactState(state)),entry=entries.find(row=>row.domain===domain&&row.objectId===objectId);
   const content=entry?await openMigrationLocalContent(device.vault,entry):null;device.requireOpen();return{availability:'present',content};
  }finally{record.value.fill(0);}
 }
@@ -69,7 +69,7 @@ export interface MigrationTransport {
   readAll(): Promise<E2eeEnvelope[]>;
   /** Optional bounded shadow-read ports. A streamed coordinator must require
    * these explicitly; it must never emulate them with aggregate readAll(). */
-  forEachEnvelope?(consume:(envelope:E2eeEnvelope)=>Promise<void>):Promise<number>;
+  forEachEnvelope?(consume:(envelope:E2eeEnvelope)=>Promise<void>,maximum?:number):Promise<number>;
   getEnvelope?(domain:E2eeContext['domain'],objectId:string):Promise<E2eeEnvelope|null>;
 }
 type PlannedEnvelope = { recordId: string; domain: string; objectId: string; hash: string };
@@ -111,7 +111,7 @@ async function decodeStoredState(bytes:Uint8Array,vault:SourceStageReadVault,ass
 function validateState(state:MigrationState):MigrationState{
   try{exactKeys(state,['protocol','migrationId','phase',...(state.protocol>=3?['source']:['snapshotParts','snapshotSize','snapshotHash']),...(state.protocol===4||state.protocol===5?['ownership']:[]),...(state.protocol===5?['adopted']:[]),...(state.protocol===4&&'cancelReceipt'in state?['cancelReceipt']:[]),...('startCancellation'in state?['startCancellation']:[]),'ancestors','sourceHash','lease','plan','logical','uploaded','manifestHash','verifiedCheckpoint','pending','resuming','checkpointHash','directoryRevision',...(state.protocol!==1?['local','planned']:[])]);}catch{throw new Error('E2EE_CORRUPT_MIGRATION');}
   if (![1,2,3,4,5].includes(state.protocol) || !['preparing','uploading','verified','active','cancelled'].includes(state.phase)
-    || !Array.isArray(state.plan) || state.plan.length > 10000 || !Array.isArray(state.logical)
+    || !Array.isArray(state.plan) || state.plan.length > (compactState(state)?PAGED_PLAN_ROWS:10000) || !Array.isArray(state.logical)
     || !Number.isSafeInteger(state.uploaded) || state.uploaded < 0 || state.uploaded > state.plan.length
     || (state.protocol===1||state.protocol===2)&&(!Number.isSafeInteger(state.snapshotParts) || state.snapshotParts < 0 || state.snapshotParts > 256)
     || !Array.isArray(state.ancestors)||state.ancestors.length>32||new Set(state.ancestors).size!==state.ancestors.length
@@ -211,7 +211,7 @@ export class E2eeMigration {
     if(state.protocol===3||state.protocol===4||state.protocol===5)validateStagedMigrationSnapshot(state.source,{ownerId:this.#directory.ownerId,scopeId:this.#directory.scopeId,kind:this.#directory.kind},this.#vault.localIdentity(),this.#required);
     if(state.protocol===4||state.protocol===5)validateStreamedPlanningOwnership(state.ownership,{migrationId:state.migrationId,target:state.source.target,actor:this.#vault.localIdentity(),
       sourceHash:state.sourceHash,lease:state.lease,checkpointHash:state.protocol===5?state.adopted.checkpointHash:state.checkpointHash,directoryRevision:state.protocol===5?state.adopted.directoryRevision:state.directoryRevision});
-    return state.protocol!==1?validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,this.#allowed):[];
+    return state.protocol!==1?validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,this.#allowed,compactState(state)):[];
   }
   async #verifyLocal(state:MigrationState){for(const entry of this.#localEntries(state)){const content=await openMigrationLocalContent(this.#vault,entry);content.bytes.fill(0);}}
   /** Local-only content has no transport fallback. A missing/corrupt part is an
@@ -594,8 +594,8 @@ export class E2eeMigration {
   async planStreamedContent(build:(session:MigrationContentPlanningSession)=>Promise<readonly MigrationCoverage[]>,options:StreamedContentPlanningOptions):Promise<StreamedContentPlanningReceipt>{
     if(typeof build!=='function'||typeof options.admitPlan!=='function')throw new Error('E2EE_STREAMED_PLANNER_REQUIRED');
     const planCapacity={...options.planCapacity},admitPlan=options.admitPlan,{policy,current}=this.#planningPolicy(options);
-    if(!Number.isSafeInteger(planCapacity.maximumBytes)||planCapacity.maximumBytes<1||!Number.isSafeInteger(planCapacity.maximumEnvelopes)||planCapacity.maximumEnvelopes<1||planCapacity.maximumEnvelopes>8000
-      ||!Number.isSafeInteger(planCapacity.maximumLocalParts)||planCapacity.maximumLocalParts<1||planCapacity.maximumLocalParts>8000)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
+    if(!Number.isSafeInteger(planCapacity.maximumBytes)||planCapacity.maximumBytes<1||!Number.isSafeInteger(planCapacity.maximumEnvelopes)||planCapacity.maximumEnvelopes<1||planCapacity.maximumEnvelopes>(planCapacity.pagedJournal?PAGED_PLAN_ROWS:8000)
+      ||!Number.isSafeInteger(planCapacity.maximumLocalParts)||planCapacity.maximumLocalParts<1||planCapacity.maximumLocalParts>(planCapacity.pagedJournal?PAGED_PLAN_ROWS:8000))throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
     return this.#localFence(async()=>{
       const {ticket,loaded:cell}=await this.#prepareStreamedPlanningLocked(policy,current);current();
       const history=await this.#preparedHistory(cell,policy,current);let writer:ProtectedMigrationContentPlan|undefined,rejected=false;

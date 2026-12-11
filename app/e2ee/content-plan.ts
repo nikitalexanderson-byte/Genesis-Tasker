@@ -1,4 +1,5 @@
 import {sha256} from '@noble/hashes/sha2.js';
+import {E2EE_PROVIDER_STORAGE_BUDGET} from './storage-capacity.ts';
 import {snapshotE2eeValue} from './commands.ts';
 import {E2EE_DOMAINS,E2EE_SUITE,E2EE_MAX_PLAINTEXT,decodeE2eeBytes,encodeE2eeBytes,e2eeAdditionalData,openE2eeEnvelope,sealE2eeEnvelope,verifyE2eeEnvelope,validateE2eeEnvelope,type E2eeContext,type E2eeEnvelope} from './envelope.ts';
 import {E2EE_CHUNK_BYTES,E2EE_MAX_FILE_BYTES,envelopePayloadHash,openE2eeFileStream,sealE2eeFileStream} from './files.ts';
@@ -32,6 +33,12 @@ const MANIFEST_PAGE_BYTES=64*1024, PAGED_MANIFEST='genesis-migration-plan-pages-
 const JOURNAL_PAGE_ROWS=64, MAX_JOURNAL_PAGE_BYTES=512*1024, JOURNAL_STREAMS=['plan','logical','local'] as const;
 type JournalStream=typeof JOURNAL_STREAMS[number];
 type JournalPages={format:'genesis-migration-journal-pages-v1'}&Record<JournalStream,string[]>;
+// Actual UTF-8 metadata, source byte, provider record/quota and per-write reservations
+// are charged separately. Each plan row owns at least one 43-byte SHA-256 string.
+export const PAGED_PLAN_ROWS=Math.min(E2EE_PROVIDER_STORAGE_BUDGET.maximumRecords,Math.floor(MAX_METADATA/43));
+export function migrationPlanCapacity(maximumBytes:number,paged=false):MigrationContentPlanCapacity{
+ return {maximumBytes,maximumEnvelopes:paged?PAGED_PLAN_ROWS:8000,maximumLocalParts:paged?PAGED_PLAN_ROWS:8000,pagedJournal:paged,pagedManifest:paged};
+}
 function emptyJournalPages():JournalPages{return{format:'genesis-migration-journal-pages-v1',plan:[],logical:[],local:[]};}
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function invalid():never{throw new Error('E2EE_CORRUPT_CONTENT_PLAN');}
@@ -72,7 +79,7 @@ function journalPages(value:unknown):JournalPages{
  exactKeys(value,['format',...JOURNAL_STREAMS]);
  if(value.format!=='genesis-migration-journal-pages-v1')invalid();
  for(const stream of JOURNAL_STREAMS){
-  const hashes=value[stream],limit=stream==='plan'?8000:10000;
+  const hashes=value[stream],limit=PAGED_PLAN_ROWS;
   if(!Array.isArray(hashes)||hashes.length>Math.floor(limit/JOURNAL_PAGE_ROWS))invalid();
   for(const hash of hashes){if(typeof hash!=='string')invalid();decodeE2eeBytes(hash,32);}
  }
@@ -153,13 +160,13 @@ async function sealed(options:Common,item:PlanEnvelope){
   return value;
  }finally{row.value.fill(0);}
 }
-function validate(options:ManifestBinding,value:unknown,attempt:string,allowEmpty=false):Manifest{
+function validate(options:ManifestBinding,value:unknown,attempt:string,allowEmpty=false,paged=false):Manifest{
  exactKeys(value,['protocol','attemptId','migrationId','sourceHash','target','actor','context','paths','coverage','plan','logical','local']);
  const row=value as unknown as Manifest;
  if(row.protocol!==1||row.attemptId!==attempt||!uuid.test(attempt)||row.migrationId!==options.migrationId||row.sourceHash!==options.sourceHash
   ||!fields(row.target,options.target)||!fields(row.actor,options.vault.localIdentity())||!equal(row.paths,options.paths))invalid();
  exactKeys(row.context,Object.keys(options.context));for(const key of Object.keys(options.context) as (keyof E2eeContext)[])if(row.context[key]!==options.context[key])invalid();
- if(!Array.isArray(row.plan)||row.plan.length>8000||!Array.isArray(row.logical)||!Array.isArray(row.local)||!allowEmpty&&row.logical.length+row.local.length<1||row.logical.length+row.local.length>10000)invalid();
+ if(!Array.isArray(row.plan)||row.plan.length>(paged?PAGED_PLAN_ROWS:8000)||!Array.isArray(row.logical)||!Array.isArray(row.local)||!allowEmpty&&row.logical.length+row.local.length<1||row.logical.length+row.local.length>(paged?PAGED_PLAN_ROWS:10000))invalid();
  if(!Array.isArray(row.coverage)||row.coverage.length!==options.paths.length||row.coverage.some((entry,index)=>{exactKeys(entry,['domain','complete']);return entry.domain!==options.paths[index]||entry.complete!==true;}))invalid();
  const seen=new Set<string>(),envelopes=new Set<string>(),records=new Map<string,PlanEnvelope>();
  for(const[itemIndex,item]of row.plan.entries()){
@@ -176,7 +183,7 @@ function validate(options:ManifestBinding,value:unknown,attempt:string,allowEmpt
   seen.add(logical.domain+'\0'+logical.objectId);
  }
  const allowed=[...new Set(requiredPrivatePaths(options.target.kind).flatMap(path=>path.domains))] as E2eeContext['domain'][];
- validateMigrationLocalEntries(row.local,attempt,allowed);
+ validateMigrationLocalEntries(row.local,attempt,allowed,paged);
  for(const local of row.local){if(seen.has(local.domain+'\0'+local.objectId))invalid();seen.add(local.domain+'\0'+local.objectId);}
  if(records.size!==row.plan.length)invalid();return row;
 }
@@ -228,8 +235,8 @@ export class ProtectedMigrationContentPlan {
  get attemptId(){return this.#journal.attemptId;}
  static async create(input:MigrationContentPlanOptions){
   const options={...captured(input),capacity:{...input.capacity}};current(options);context(options);
-  const limit=options.capacity;if(!Number.isSafeInteger(limit.maximumBytes)||limit.maximumBytes<1||!Number.isSafeInteger(limit.maximumEnvelopes)||limit.maximumEnvelopes<1||limit.maximumEnvelopes>8000
-   ||!Number.isSafeInteger(limit.maximumLocalParts)||limit.maximumLocalParts<1||limit.maximumLocalParts>8000)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
+  const limit=options.capacity;if(!Number.isSafeInteger(limit.maximumBytes)||limit.maximumBytes<1||!Number.isSafeInteger(limit.maximumEnvelopes)||limit.maximumEnvelopes<1||limit.maximumEnvelopes>(limit.pagedJournal?PAGED_PLAN_ROWS:8000)
+   ||!Number.isSafeInteger(limit.maximumLocalParts)||limit.maximumLocalParts<1||limit.maximumLocalParts>(limit.pagedJournal?PAGED_PLAN_ROWS:8000))throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
   const attemptId=options.attemptId??crypto.randomUUID();if(!uuid.test(attemptId))invalid();
   const journal:Journal={protocol:1,attemptId,migrationId:options.migrationId,sourceHash:options.sourceHash,target:options.target,actor:options.vault.localIdentity(),
    context:options.context,paths:[...options.paths],phase:'writing',pending:null,bytes:0,localParts:0,plan:[],logical:[],local:[]};
@@ -279,7 +286,7 @@ export class ProtectedMigrationContentPlan {
   assertTechnical(record.objectId);
   if(!allowed||!this.#options.paths.includes(path)||!allowed.domains.includes(record.domain)||!['remote','local'].includes(record.placement)||!Number.isSafeInteger(record.size)||record.size<0||record.size>E2EE_MAX_FILE_BYTES
    ||record.domain==='shared-comment'&&record.size>65536||typeof record.filename!=='string'||record.filename.length>512||typeof record.mediaType!=='string'||record.mediaType.length>128
-   ||this.#completedIds.has(record.domain+'\0'+record.objectId)||this.#completedIds.size>=10000)throw new Error('E2EE_INVALID_SOURCE_RESULT');
+   ||this.#completedIds.has(record.domain+'\0'+record.objectId)||this.#completedIds.size>=(this.#pages?PAGED_PLAN_ROWS:10000))throw new Error('E2EE_INVALID_SOURCE_RESULT');
   if(this.#journal.bytes+record.size>this.#options.capacity.maximumBytes)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
   const iterator=record.source[Symbol.asyncIterator](),pull=iterator.next.bind(iterator),stop=iterator.return?.bind(iterator);this.#current();
   this.#busy=true;const firstEnvelope=this.#journal.plan.length,hash=sha256.create(),check=()=>this.#current();let total=0,ended=false,closed=false,failed=false,failure:unknown;
@@ -325,7 +332,7 @@ export class ProtectedMigrationContentPlan {
   try{
    const manifest:Manifest={protocol:1,attemptId:this.attemptId,migrationId:this.#options.migrationId,sourceHash:this.#options.sourceHash,target:this.#options.target,actor:this.#journal.actor,context:this.#options.context,
     paths:[...this.#options.paths],coverage,plan:this.#journal.plan,logical:this.#journal.logical,local:this.#journal.local};
-   validate(this.#options,manifest,this.attemptId);await this.#options.assertSourceComplete();this.#current();
+   validate(this.#options,manifest,this.attemptId,false,!!this.#pages);await this.#options.assertSourceComplete();this.#current();
    const pages=await verifyJournalPrefix(this.#options,manifest,this.#pages);
    await inventory(this.#options,manifest,false,pages);await verifyRecords(this.#options,manifest);this.#current();
    const bytes=encode(manifest);try{
@@ -377,8 +384,8 @@ export async function inspectMigrationContentPlanAttempt(input:Common&{attemptId
    if(value.phase!=='writing')invalid();
    const {pending,bytes:total,localParts}=value,common={protocol:value.protocol,attemptId:value.attemptId,migrationId:value.migrationId,sourceHash:value.sourceHash,
     target:value.target,actor:value.actor,context:value.context,paths:value.paths,plan:value.plan,logical:value.logical,local:value.local};
-   validate(options,{...common,coverage:options.paths.map(domain=>({domain,complete:true}))},attempt,true);
-   if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(localParts)||localParts<0||localParts>8000)invalid();
+   validate(options,{...common,coverage:options.paths.map(domain=>({domain,complete:true}))},attempt,true,Object.hasOwn(marker.value as object,'journalPages'));
+   if(!Number.isSafeInteger(total)||total<0||!Number.isSafeInteger(localParts)||localParts<0||localParts>(Object.hasOwn(marker.value as object,'journalPages')?PAGED_PLAN_ROWS:8000))invalid();
    const local=[...value.local];let expectedBytes=[...value.logical,...local].reduce((sum,row)=>sum+row.size,0),expectedParts=local.reduce((sum,row)=>sum+row.parts,0);
    if(pending!==null){
     exactKeys(pending,['path','placement','domain','objectId','size','filename','mediaType','recordId','parts']);assertTechnical(pending.objectId);
@@ -436,7 +443,7 @@ export async function readBoundMigrationPlanIndex(options:ManifestBinding,refere
  }
  finally{marker.bytes.fill(0);}
  const stored=await manifestMetadata(options,reference.attemptId,reference.manifestHash);
- current(options);const manifest=validate(options,stored.value,reference.attemptId);
+ current(options);const manifest=validate(options,stored.value,reference.attemptId,false,!!directory);
  const pages=stored.pages.concat(await verifyJournalPrefix(options,manifest,directory));
  current(options);return{manifest,pages};
 }
@@ -470,7 +477,7 @@ export async function retainedMigrationPlanValues(input:Common&{attemptId:string
 }
 
 export type MigrationContentPlanReadback=Readonly<{
- forEachEnvelope:(consume:(envelope:E2eeEnvelope)=>Promise<void>)=>Promise<number>;
+ forEachEnvelope:(consume:(envelope:E2eeEnvelope)=>Promise<void>,maximum?:number)=>Promise<number>;
  getEnvelope:(domain:E2eeContext['domain'],objectId:string)=>Promise<E2eeEnvelope|null>;
 }>;
 /** Full inventory/signature and original-byte readback of an inert plan. The
@@ -502,7 +509,7 @@ export async function verifyMigrationContentPlanReadback(input:Common&{reference
   }catch(error){if(!failed){failed=true;failure=error;}throw error;}finally{if(entered)busy=false;}
  };
  try{
-  const count=await each(consume);current(options);if(failed)throw failure;
+  const count=await each(consume,manifest.plan.length);current(options);if(failed)throw failure;
   if(busy||count!==manifest.plan.length||seen.size!==manifest.plan.length)mismatch();
  }finally{closed=true;}
  await verifyRecords(options,manifest,async item=>{current(options);const value=await fetch(item.domain,item.objectId);current(options);return checked(item,value);});current(options);

@@ -1,3 +1,4 @@
+import {migrationPlanCapacity} from './content-plan.ts';
 import {REMOTE_ORIGINAL_READ_CAPACITY} from './remote-original.ts';
 import {UnlockedWebDevice,IndexedDbDeviceKeyStorage,bindWebVaultLifecycle} from './device-vault.ts';
 import {IndexedDbE2eeStorage} from './storage.ts';
@@ -176,7 +177,8 @@ export class WebProductMigration{
     await fence.releaseCancelled(token,cancelled,()=>migration.status());current();
     if(this.target.kind==='personal')releaseCancelledLocalMigrationFence(this.target.ownerId,this.target.scopeId,token);current();this.directory=cancelled;return 'cancelled' as const;
    }
-   const content:StreamedContentPlanningOptions={...planning,planCapacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumEnvelopes:8000,maximumLocalParts:8000},admitPlan:admit};
+   const capacityDirectory=await this.ports.setup.directory(this.target.scopeId);current();
+   const content:StreamedContentPlanningOptions={...planning,planCapacity:migrationPlanCapacity(E2EE_MIGRATION_BYTE_BUDGET,capacityDirectory.pagedInitialPlanScope===this.target.scopeId),admitPlan:admit};
    await migratePrivateProductScope({target:this.target,migration,sources,router,assertCurrent:current,planning,content,
     staged:{capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000},admit,assertCurrent:current,beforePublish:retirement?.sealCapture.bind(retirement)},
     resumeCapture:retirement?.resumeCapture.bind(retirement),sealCapture:retirement?.sealCapture.bind(retirement),

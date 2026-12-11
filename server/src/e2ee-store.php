@@ -657,7 +657,8 @@ function genesisE2eeDirectory(string $actor,string $scopeId): array
     $events=array_map(static fn(array $r):array=>json_decode($r['signed_command'],true,512,JSON_THROW_ON_ERROR),$q->fetchAll());$q->closeCursor();
     return ['scopeId'=>$scopeId,'ownerId'=>$scope['owner_id'],'state'=>$scope['state'],'directoryRevision'=>(int)$scope['directory_revision'],
         'cryptoEpoch'=>(int)$scope['crypto_epoch'],'securityEpoch'=>(int)$scope['security_epoch'],'keyId'=>$scope['key_id'],'generation'=>(int)$scope['generation'],
-        'checkpointHash'=>$scope['checkpoint_hash'],'recoveryKit'=>json_decode($scope['recovery_kit'],true,512,JSON_THROW_ON_ERROR),'devices'=>$devices,'events'=>$events];
+        'checkpointHash'=>$scope['checkpoint_hash'],'recoveryKit'=>json_decode($scope['recovery_kit'],true,512,JSON_THROW_ON_ERROR),'devices'=>$devices,'events'=>$events]
+        + (genesisE2eePagedInitialPlan($scopeId) ? ['pagedInitialPlanScope'=>$scopeId] : []);
 }
 
 /** Read ciphertext only through a trusted device proof; owner login alone never returns a raw key. */

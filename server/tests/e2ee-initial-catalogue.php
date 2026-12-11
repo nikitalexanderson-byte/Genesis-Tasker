@@ -3,8 +3,8 @@ declare(strict_types=1);
 if (getenv('GENESIS_IMPROVEMENTS_TEST') !== 'isolated') throw new RuntimeException('Isolated synthetic environment required.');
 require __DIR__.'/e2ee-store.php';
 
-// Give a second synthetic owner an independent scope through the ordinary signed
-// bootstrap/start path. Keep the existing application's migration upload gate.
+// The real writer crosses the compatibility boundary on the final synthetic
+// row. The mounted fixture separately starts with only ordinary legacy maps.
 $owner='synthetic-initial-catalogue';
 $scopeId='personal:'.$owner;
 $db->prepare('INSERT INTO users(id,google_sub,email,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?)')
@@ -19,6 +19,8 @@ $c['payload']['recoveryKit']['protectedKeys']['ownerId']=$owner;
 $c['payload']['selfProof']=storeSign(genesisE2eeCommandBytes($c),$device['private']);
 $initialBootstrap=['command'=>$c,'signature'=>storeSign(genesisE2eeCommandBytes($c),$authority['private'])];
 storeCheck(genesisE2eeBootstrap($owner,$initialBootstrap)['state']==='preparing');
+storeCheck((genesisE2eeDirectory($owner,$scopeId)['pagedInitialPlanScope']??null)===$scopeId);
+storeCheck(!genesisE2eePagedInitialPlan('personal:synthetic-e2ee-owner'));
 $scope=genesisE2eeScope($owner,$scopeId);
 $sourceHash=genesisE2eeSourceHash($db,$scope);
 $migrationId='large-initial';
@@ -29,15 +31,16 @@ $fileReceipt=genesisE2eeExecute($owner,$file,$session);
 $scope=genesisE2eeScope($owner,$scopeId);
 $sample=$file['command']['payload']['envelope'];
 
-// Stage only synthetic head metadata to exercise finalization independently of
-// the 8,000-envelope client planner and 10,000-head server upload guard.
+// Stage synthetic head metadata up to the existing compatibility boundary.
 $insert=$db->prepare('INSERT INTO e2ee_objects VALUES(?,?,?,?,?,?,?)');
 genesisBeginWriteTransaction($db);
-for($i=0;$i<10000;$i++){
+for($i=0;$i<9999;$i++){
     $id=sprintf('shadow-%05d',$i);
     $insert->execute([$scopeId,$scope['generation'],'workspace',$id,1,storeB64(hash('sha256',$id,true)),genesisE2eeJson($sample)]);
 }
 $db->commit();
+$edge=storePut('initial-over-10000',0,$leaseRef,'attachment');
+storeCheck(genesisE2eeExecute($owner,$edge,$session)['revision']===1);
 $manifest=genesisE2eeManifest($db,$scope);
 storeCheck($manifest['objectCount']===10001);
 $checkpoint=storeB64(random_bytes(32));

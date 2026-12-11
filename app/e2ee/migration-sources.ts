@@ -81,13 +81,13 @@ export class E2eeMigrationSources implements MigrationSources {
   }
   /** Synchronous full preflight and callback capture, before source capture,
    * durable-key callbacks or a server lease. The returned runner stays inert. */
-  stagedReconciliation(){
+  stagedReconciliation(maximumRecords=10000){
     const reconcilers=new Map(this.#paths.map(path=>{
       const adapter=this.#stagedReconcilers.get(path.id);if(!adapter)throw new Error('E2EE_STAGED_RECONCILER_REQUIRED');
       return[path.id,Object.freeze({id:path.id,reconcile:adapter.reconcile.bind(adapter)})] as const;
     })),ownerId=this.#ownerId,scopeId=this.#scopeId,kind=this.#kind,paths=this.#paths;
     return Object.freeze({run(input:StagedSourceInput,context:MigrationSourceContext,emit:Parameters<typeof reconcileStagedPrivatePaths>[0]['emit'],assertCurrent:()=>void){
-      return reconcileStagedPrivatePaths({ownerId,scopeId,kind,paths,reconcilers,input,context,emit,assertCurrent});
+      return reconcileStagedPrivatePaths({ownerId,scopeId,kind,paths,reconcilers,input,context,emit,assertCurrent,maximumRecords});
     }});
   }
   async reconcileStaged(input:StagedSourceInput,context:MigrationSourceContext,emit:Parameters<typeof reconcileStagedPrivatePaths>[0]['emit'],assertCurrent:()=>void){

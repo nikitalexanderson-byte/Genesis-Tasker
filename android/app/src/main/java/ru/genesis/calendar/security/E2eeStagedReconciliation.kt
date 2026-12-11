@@ -60,7 +60,7 @@ internal object E2eeStagedReconciliation {
         failure?.let{throw it}
     }
     suspend fun run(ownerId:String,scopeId:String,kind:String,inventory:List<E2eePrivatePaths.Path>,registered:Map<String,E2eeStagedPathReconciler>,
-        input:E2eeStagedSourceInput,lease:E2eeMigrationSourceContext,emit:suspend(String,E2eeContentPlan.Record)->Unit,assertCurrent:()->Unit):List<Pair<String,Boolean>> {
+        input:E2eeStagedSourceInput,lease:E2eeMigrationSourceContext,emit:suspend(String,E2eeContentPlan.Record)->Unit,assertCurrent:()->Unit,maximumRecords:Int=10000):List<Pair<String,Boolean>> {
         assertCurrent();check(lease.ownerId==ownerId&&lease.scopeId==scopeId&&lease.fence>0&&lease.generation>0){"E2EE_SCOPE_BINDING_MISMATCH"}
         E2eeCommands.integer(lease.fence,1);E2eeCommands.integer(lease.generation,1);check(input.previous.size<=95){"E2EE_SOURCE_HISTORY_INVALID"}
         E2eeKeys.technical(lease.migrationId);E2eeEnvelope.decode(lease.sourceHash,32)
@@ -79,7 +79,7 @@ internal object E2eeStagedReconciliation {
                 val completion=synchronized(gate){
                     try{assertCurrent();check(active){"E2EE_STAGED_RECONCILIATION_CLOSED"};check(pending?.isCompleted!=false){"E2EE_SOURCE_OUTPUT_BUSY"}
                         E2eeKeys.technical(record.objectId);check(record.domain in path.domains&&record.placement in setOf("remote","local")&&record.size in 0..E2eeFiles.MAX_FILE_BYTES
-                        &&(record.domain!="shared-comment"||record.size<=65536)&&seen.add(record.domain+"\u0000"+record.objectId)&&++records<=10000){"E2EE_INVALID_SOURCE_RESULT"}}
+                        &&(record.domain!="shared-comment"||record.size<=65536)&&seen.add(record.domain+"\u0000"+record.objectId)&&++records<=maximumRecords){"E2EE_INVALID_SOURCE_RESULT"}}
                     catch(error:Throwable){if(failure==null)failure=error;throw error}
                     CompletableDeferred<Unit>().also{pending=it}
                 }
