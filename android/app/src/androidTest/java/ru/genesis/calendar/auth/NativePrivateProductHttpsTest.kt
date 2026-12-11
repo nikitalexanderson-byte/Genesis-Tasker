@@ -492,10 +492,12 @@ class NativePrivateProductHttpsTest {
                 expected = 201).getJSONObject("task")
             val neighbor = if(args.getString("genesisVerifyMixedProjects")=="true"){
                 val otherSpace=request("/api/shared/spaces","POST",JSONObject().put("title","Ordinary neighbor workspace"),expected=201).getJSONObject("space").getString("id")
-                val other=request("/api/shared/spaces/$otherSpace/projects","POST",JSONObject().put("title","Ordinary neighbor project").put("layout","board"),expected=201).getJSONObject("project").getString("id")
+                val category=request("/api/shared/spaces/$otherSpace/project-categories","POST",JSONObject().put("title","Ordinary B category"),expected=201).getJSONObject("category").getString("id")
+                val other=request("/api/shared/spaces/$otherSpace/projects","POST",JSONObject().put("title","Ordinary neighbor project").put("layout","board").put("categoryId",category),expected=201).getJSONObject("project").getString("id")
+                request("/api/shared/projects/$other/comments","POST",JSONObject().put("body","Ordinary B discussion").put("mentionIds",JSONArray()),expected=201)
                 val otherStatus=request("/api/shared/projects/$other").getJSONArray("statuses").getJSONObject(0).getString("id")
                 val otherTask=request("/api/shared/projects/$other/tasks","POST",JSONObject().put("title","Ordinary board task").put("statusId",otherStatus),expected=201).getJSONObject("task")
-                other to otherTask
+                Triple(otherSpace,category,otherTask)
             }else null
             val spaceId=space.getString("id")
             val projectId=project.getString("id")
@@ -655,7 +657,27 @@ class NativePrivateProductHttpsTest {
                     NativeMigrationUiState.close(transfer.id)
                 }
                 if(neighbor!=null){
-                    val (other,original)=neighbor
+                    val (ordinarySpace,category,original)=neighbor
+                    val ordinaryProjects=auth.sharedProjects(ordinarySpace).getJSONArray("projects")
+                    val categorized=(0 until ordinaryProjects.length()).map(ordinaryProjects::getJSONObject).single{it.optString("categoryId")==category}
+                    val other=categorized.getString("id")
+                    assertEquals(original.getString("projectId"),other)
+                    assertEquals("Ordinary neighbor project",categorized.getString("title"))
+                    // The native project list exposes categoryId. This APK has no
+                    // project discussion screen; exercise the same restricted session
+                    // transport on the selected project, retaining its normal guards.
+                    val read=AuthSessionClient::class.java.declaredMethods.single{it.name=="request"&&it.parameterTypes.size==12}
+                    read.isAccessible=true
+                    val discussion=try {
+                        read.invoke(diagnosticClient,diagnosticClient.currentGeneration(),"/shared/projects/$other/comments",
+                            null,null,true,"GET",null,null,null,null,null,owner) as JSONObject
+                    } catch(error:java.lang.reflect.InvocationTargetException){throw error.targetException}
+                    val comments=discussion.getJSONArray("comments")
+                    assertEquals(1,comments.length())
+                    assertEquals("Ordinary B discussion",comments.getJSONObject(0).getString("body"))
+                    InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{
+                        putString("stream","GENESIS_MIXED_CATEGORY_DISCUSSION_PASS\n")
+                    })
                     val id=original.getString("id")
                     val filter=JSONObject().put("projectIds",JSONArray().put(other)).put("q","Ordinary board task")
                     val listed=auth.querySharedTasks(filter,null).getJSONArray("tasks")
