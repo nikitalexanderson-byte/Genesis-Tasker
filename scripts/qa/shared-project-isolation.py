@@ -10,6 +10,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,6 +73,10 @@ def run():
                 snap = owner(f"shared/projects/{project}")
                 owner(f"shared/projects/{project}/tasks", {"title":"Synthetic task", "statusId":snap["statuses"][0]["id"]})
 
+            before = owner(f"shared/projects/{b}")["tasks"][0]
+            before_id = str(uuid.uuid4())
+            before_edit = {"requestId":before_id,"expectedRevision":before["revision"],"description":"Ordinary pre-transition update"}
+            original_task = owner(f"shared/projects/{b}/tasks/{before['id']}",before_edit)["task"]
             # Synthetic fixture state only. Signed migration, recovery and vault readback
             # have separate acceptance protocols. No keys are required for these HTTP reads.
             setup = """
@@ -87,7 +92,10 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
  VALUES(?,?,'project',?,'active',1,1,1,'fixture',1,'fixture','fixture','{}','{}','fixture',?,?)")->execute(['scope-'.$a,$owner,$a,genesisNow(),genesisNow()]);
 """
             subprocess.run(PHP_ARGS + ["-r",setup,space,a,b,run_id], env=env, cwd=ROOT, check=True)
-            checks = []
+            old_receipt = owner(f"shared/projects/{b}/task-write-receipts/{before_id}")["receipt"]
+            old_replay = owner(f"shared/projects/{b}/tasks/{before['id']}",before_edit)["task"]
+            assert old_receipt == old_replay["writeReceipt"] and old_receipt["acceptedRevision"] == original_task["revision"]
+            checks = ["a pre-cutover ordinary task receipt remains readable and resolves without replaying the old task snapshot"]
             for name, api in [("owner",owner),("overlap",overlap),("ordinary",ordinary)]:
                 assert api(f"shared/projects/{b}/storage-mode")["mode"] == "legacy"
                 snapshot = api(f"shared/projects/{b}")
@@ -121,6 +129,10 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
                     assert items
                 checks.append(name + " snapshot/list/search/counts/activity/inbox")
             assert owner(f"shared/projects/{a}/storage-mode")["mode"] == "protected"
+            for api in (owner,overlap):
+                assert api(f"shared/projects/{a}",expected_error=409)["error"] == "E2EE_UPGRADE_REQUIRED"
+            assert "error" in ordinary(f"shared/projects/{a}",expected_error=404)
+            checks.append("direct A read requires protected transport for members and preserves the outsider denial")
             task = overlap(f"shared/projects/{b}")["tasks"][0]
             task_route = f"shared/projects/{b}/tasks/{task['id']}"
             operation = str(uuid.uuid4())
@@ -172,6 +184,19 @@ $q->execute([$project,$task,$actor,$id,$revision]);if((int)$q->fetchColumn()!==1
             assert removed == {"error":"SHARED_TASK_RECEIPT_COMMITTED","details":receipt}
             assert overlap(f"shared/projects/{b}/task-write-receipts/{operation}")["receipt"] == receipt
             checks.append("technical receipt after recoverable deletion, no former task content returned")
+            personal_fixture = """
+define('GENESIS_LOCAL_TEST_CONFIG',getenv('GENESIS_FULL_QA_DIR').'/config.php');
+require 'server/src/bootstrap.php';
+$db=genesisDb();$actor=$argv[1];
+$db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,directory_revision,crypto_epoch,security_epoch,key_id,generation,recovery_signing_key,recovery_receiving_key,recovery_kit,recovery_capsule,checkpoint_hash,created_at,updated_at)
+ VALUES(?,?,'personal',?,'active',1,1,1,'fixture',1,'fixture','fixture','{}','{}','fixture',?,?)")->execute(['personal:'.$actor,$actor,$actor,genesisNow(),genesisNow()]);
+"""
+            subprocess.run(PHP_ARGS+["-r",personal_fixture,f"qa-{run_id}-premium"],cwd=ROOT,env=env,check=True)
+            index = ordinary("shared/storage-index?collection=tasks&page=0")
+            assert index["tasks"] == [] and b in {row["id"] for row in index["projects"]}
+            unscoped_filter = urllib.parse.urlencode({"filter":json.dumps({"projectIds":[b]})})
+            assert ordinary("shared/tasks?"+unscoped_filter,expected_error=409)["error"] == "E2EE_UPGRADE_REQUIRED"
+            checks.append("synthetic personally active B-only member reads the bounded index and uses the client for filters")
             print(json.dumps({"result":"PASS","scenarios":checks,"fixture":"SQLite synthetic active-state row; actual PHP HTTP"},indent=2))
         finally:
             server.terminate()
