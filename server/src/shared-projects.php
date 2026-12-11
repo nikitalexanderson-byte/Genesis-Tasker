@@ -2064,6 +2064,41 @@ function genesisSharedPrepareAccountDeletion(string $userId): void
     }
 }
 
+/** Read the space mode and the matching tree data from the same SQLite snapshot. */
+function genesisSharedSpaceTreeProjection(string $actor, string $space, string $collection): array
+{
+    genesisSharedRequireEnabled($actor);
+    $db = genesisDb();
+    $owns = !$db->inTransaction();
+    if ($owns) $db->beginTransaction();
+    try {
+        genesisSharedSpaceAccess($space,$actor);
+        $available = !genesisE2eeLegacyScopeBlocked('space',$space);
+        $rows = [];
+        if ($available) {
+            if ($collection === 'space-layout') {
+                $query = $db->prepare('SELECT p.id,p.parent_id AS parentId FROM shared_projects p
+                    JOIN shared_project_members m ON m.project_id=p.id
+                    WHERE p.space_id=? AND m.user_id=? AND p.archived_at IS NULL AND '.genesisE2eeLegacyAvailableSql('project','p.id').' ORDER BY p.id LIMIT 4097');
+                $query->execute([$space,$actor]);
+                $rows = $query->fetchAll();
+                if (count($rows)>4096) throw new InvalidArgumentException('E2EE_SHARED_QUERY_TOO_LARGE');
+            } else {
+                $rows = match($collection) {
+                    'space-labels' => genesisSharedLabels($actor,$space),
+                    'space-categories' => genesisSharedProjectCategories($actor,$space),
+                    default => throw new InvalidArgumentException('INVALID_SHARED_COLLECTION'),
+                };
+            }
+        }
+        if ($owns) $db->commit();
+        return ['ownerId'=>$actor,'spaceId'=>$space,'collection'=>$collection,'available'=>$available,'rows'=>$rows];
+    } catch (Throwable $error) {
+        if ($owns && $db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
+}
+
 /** Fetch a bounded search projection without learning a mixed-space query.
  * The version covers membership, project revisions and task query versions. */
 function genesisSharedSearchProjection(string $actor, string $space, int $page): array

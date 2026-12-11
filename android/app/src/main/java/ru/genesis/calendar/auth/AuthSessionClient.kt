@@ -28,7 +28,7 @@ internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=tasks&page=(?:0|[1-9][0-9]?)"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=activity(?:&before=[a-f0-9-]{36})?"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=search&spaceId=[A-Za-z0-9_-]{1,160}&page=(?:0|[1-9][0-9]?)"))) ||
-    (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=(?:spaces|lists|(?:projects|archived-projects)&spaceId=[A-Za-z0-9_-]{1,160})"))) ||
+    (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=(?:spaces|lists|(?:projects|archived-projects|space-layout|space-labels|space-categories)&spaceId=[A-Za-z0-9_-]{1,160})"))) ||
     (path == "/stoicheion/timeline/cards" && method in setOf("GET", "POST")) ||
     path in setOf("/session", "/auth/providers", "/workspace", "/bootstrap", "/stoicheion/draws", "/stoicheion/spread/cards", "/auth/google/native/challenge",
         "/auth/yandex/native", "/account/yandex-calendar/connect", "/account/yandex-calendar/disconnect",
@@ -859,6 +859,7 @@ internal class AuthSessionClient(context: Context,
                     val query=when(collection){
                         "tasks"->{require(resource.isEmpty()); "tasks&page=$page"}
                         "search"->{require(resource.matches(Regex("[A-Za-z0-9_-]{1,160}"))); "search&spaceId=$resource&page=$page"}
+                        "space-layout","space-labels","space-categories"->{require(page==0&&resource.matches(Regex("[A-Za-z0-9_-]{1,160}"))); "$collection&spaceId=$resource"}
                         "activity"->{require(if(page==0)resource.isEmpty() else resource.matches(Regex("[a-f0-9-]{36}"))); "activity"+(if(resource.isEmpty())"" else "&before=$resource")}
                         else->error("E2EE_SHARED_REQUEST_INVALID")
                     }

@@ -507,6 +507,31 @@ test('private layout reads preserve the captured source and explicit saves stay 
  assert.deepEqual(await f.model.request('GET','/shared/spaces/space/ui'),{expandedIds:['project']});assert.equal(f.seedReads(),2);
 });
 
+test('ordinary space tree uses verified workspace rows and stores expanded projects in personal E2EE',async()=>{
+ const f=aggregateFixture(),calls=[];
+ const a={scopeId:'scope-a',kind:'project',resourceId:'a'};
+ f.ports.visibleBindings=async()=>({available:[a],pinned:[a]});
+ f.ports.request=async()=>({project:{id:'a',spaceId:'s',archivedAt:null},members:[]});
+ const read=async(collection,spaceId,page)=>{
+  calls.push([collection,spaceId,page]);
+  const rows=collection==='space-layout'?[{id:'b',parentId:null}]:[{id:'tag-b',title:'Ordinary B',color:'#abcdef',position:0,revision:1}];
+  return {ownerId:'owner',spaceId,collection,available:true,rows};
+ };
+ for(const [path,key] of [['labels','labels'],['project-categories','categories']]){
+  assert.equal((await f.model.request('GET','/shared/spaces/s/'+path,{},read))[key][0].title,'Ordinary B');
+ }
+ const route='/shared/spaces/s/ui';
+ assert.deepEqual(await f.model.request('PATCH',route,{expandedIds:['a','b']},read),{expandedIds:['a','b']});
+ assert.deepEqual(f.document().layouts.s,['a','b']);
+ assert.deepEqual(await f.model.request('GET',route,{},read),{expandedIds:['a','b']});
+ assert.equal(calls.every(([,id,page])=>id==='s'&&page===0),true);
+ await assert.rejects(f.model.request('PATCH',route,{expandedIds:['foreign']},read),/INVALID_SHARED_UI_STATE/);
+ f.ports.visibleBindings=async()=>({available:[],pinned:[{scopeId:'scope-s',kind:'space',resourceId:'s'}]});
+ await assert.rejects(f.model.request('GET','/shared/spaces/s/labels',{},()=>assert.fail('read unavailable pin')),/E2EE_SHARED_SCOPE_FORBIDDEN/);
+ f.ports.visibleBindings=async()=>({available:[],pinned:[]});
+ await assert.rejects(f.model.request('GET','/shared/spaces/s/labels',{},async()=>({ownerId:'foreign',spaceId:'s',collection:'space-labels',available:true,rows:[]})),/E2EE_SCOPE_BINDING_MISMATCH/);
+});
+
 test('foreign or malformed layout history refuses without manufacturing an empty replacement',()=>{
  assert.throws(()=>seedPersonalSharedLayouts([{user_id:'other',space_id:'space',expanded_json:'[]',updated_at:'2026-11-23'}],'owner'),/E2EE_SCOPE_BINDING_MISMATCH/);
  assert.throws(()=>seedPersonalSharedLayouts([{user_id:'owner',space_id:'space',expanded_json:'["project","project"]',updated_at:'2026-11-23'}],'owner'),/INVALID_SHARED_UI_STATE/);

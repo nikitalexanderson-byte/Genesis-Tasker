@@ -1150,8 +1150,12 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
     const ordinaryPage:import('./e2ee/shared-aggregate').OrdinarySharedPage|undefined=account.mode==='online'?async(collection,resource,page)=>{
       current();account.requireOpen();
       if(!Number.isInteger(page)||page<0||page>=100)throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      if(collection==='tasks'?resource!=='':collection==='search'?!/^[A-Za-z0-9_-]{1,160}$/.test(resource):collection!=='activity'||(page===0?resource!=='':!/^[a-f0-9-]{36}$/.test(resource)))throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      const query=collection==='tasks'?'tasks&page='+page:collection==='search'?`search&spaceId=${resource}&page=${page}`:'activity'+(resource?'&before='+resource:'');
+      let query:string;
+      if(collection==='tasks'&&resource==='')query='tasks&page='+page;
+      else if(collection==='activity'&&(page===0?resource==='':/^[a-f0-9-]{36}$/.test(resource)))query='activity'+(resource?'&before='+resource:'');
+      else if(collection==='search'&&/^[A-Za-z0-9_-]{1,160}$/.test(resource))query=`search&spaceId=${resource}&page=${page}`;
+      else if(page===0&&['space-layout','space-labels','space-categories'].includes(collection)&&/^[A-Za-z0-9_-]{1,160}$/.test(resource))query=collection+'&spaceId='+resource;
+      else throw new Error('E2EE_SHARED_REQUEST_INVALID');
       try{
         return await apiOverHttp<Record<string,unknown>>(`/shared/storage-index?collection=${query}`,
           {signal:init.signal,redirect:'error',cache:'no-store'},{},owner);
