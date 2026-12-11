@@ -24,6 +24,11 @@ return [
     'boosty' => ['enabled'=>false,'profile_verified'=>false,'profile_url'=>''],
     // 3.2.2 preparation. Activate only after acceptance, legal review and an approved release.
     'backup_v1_enabled' => false,
+    // Eligibility to start a user-confirmed E2EE migration.
+    'e2ee_v1_enabled' => false,
+    'e2ee_v1_pilot_users' => [],
+    // With E2EE enabled, true also offers enrollment to accounts registered later.
+    'e2ee_v1_allow_all_authenticated' => false,
     // Separate appDataFolder grant. Enable only after Drive OAuth/API readiness
     // and encrypted upload/readback + clean-device restore acceptance.
     'private_drive_enabled' => false,

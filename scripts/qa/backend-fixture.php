@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // CLI-only synthetic users. Nothing in this harness is loaded by the production API.
 if (PHP_SAPI !== 'cli') exit(1);
-$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'drive']);
+$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'e2ee-all-accounts', 'drive']);
 $directory = str_replace('\\', '/', (string)($options['dir'] ?? ''));
 $origin = (string)($options['origin'] ?? 'http://127.0.0.1:4380');
 $runId = (string)($options['run-id'] ?? ('run-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4))));
@@ -15,7 +15,8 @@ $directory = str_replace('\\', '/', (string)realpath($directory));
 $config = [
     // Explicit synthetic-only opt-in; this file is never part of server/public.
     'e2ee_v1_enabled' => array_key_exists('e2ee', $options),
-    'e2ee_v1_pilot_users' => array_key_exists('e2ee', $options)
+    'e2ee_v1_allow_all_authenticated' => array_key_exists('e2ee-all-accounts', $options),
+    'e2ee_v1_pilot_users' => array_key_exists('e2ee', $options) && !array_key_exists('e2ee-all-accounts', $options)
         ? ['qa-' . $runId . '-business', ...(array_key_exists('e2ee-peer', $options) ? ['qa-' . $runId . '-premium4life'] : [])]
         : [],
     'backup_v1_enabled' => array_key_exists('backup',$options),

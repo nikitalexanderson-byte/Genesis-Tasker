@@ -49,6 +49,10 @@ function assertRetainedOwnership(owner,client,clientState){
     ||client.synthetic!==true||client.directory!==clientState.replaceAll('\\','/')||client.origin!==origin)throw new Error('Synthetic retention ownership check failed');
 }
 const privateFixture = suite === 'private-product' ? ['--e2ee'] : [];
+if (args.enrollment !== undefined) {
+  if (suite !== 'private-product' || args.enrollment !== 'all-accounts') throw new Error('Expected private-product --enrollment=all-accounts');
+  privateFixture.push('--e2ee-all-accounts');
+}
 if (suite === 'private-product' && args.focus === 'protected-membership') privateFixture.push('--e2ee-peer');
 const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...privateFixture], { cwd: root, encoding: 'utf8', windowsHide: true });
 if (prepared.status !== 0) throw new Error('Synthetic fixture preparation failed: ' + (prepared.stderr || prepared.error?.message));
@@ -106,6 +110,8 @@ finally {
   }
   const buildAfter = bundleIdentity();
   if (buildAfter.sha256 !== build.sha256) { runError = 'Compiled web bundle changed during the test run'; process.exitCode = 1; }
-  writeFileSync(path.join(output, 'run.json'), JSON.stringify({ runId: id, origin, featureExitCode: featureExitCode ?? null, build, buildAfterSha256: buildAfter.sha256, startupGate: startupGate ?? null,membershipRootGate:membershipRootGate??null, externalNetwork: 'browser allows only local origin; PHP curl/mail disabled; no provider credentials', cleanup, error: runError ?? null }, null, 2));
+  writeFileSync(path.join(output, 'run.json'), JSON.stringify({ runId: id, origin, featureExitCode: featureExitCode ?? null,
+    ...(suite === 'private-product' ? { enrollment: args.enrollment ?? 'pilot-list' } : {}),
+    build, buildAfterSha256: buildAfter.sha256, startupGate: startupGate ?? null,membershipRootGate:membershipRootGate??null, externalNetwork: 'browser allows only local origin; PHP curl/mail disabled; no provider credentials', cleanup, error: runError ?? null }, null, 2));
   if (runError) console.error(runError);
 }

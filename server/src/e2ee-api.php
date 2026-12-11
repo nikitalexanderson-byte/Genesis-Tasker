@@ -3,10 +3,12 @@ declare(strict_types=1);
 require_once __DIR__ . '/e2ee-policy.php';
 require_once __DIR__ . '/e2ee-store.php';
 
-function genesisE2eePilotAllowed(string $userId): bool
+function genesisE2eeEnrollmentAllowed(string $userId, array $config): bool
 {
-    $config=genesisConfig();
-    return ($config['e2ee_v1_enabled']??false)===true && in_array($userId,$config['e2ee_v1_pilot_users']??[],true);
+    if ($userId === '' || ($config['e2ee_v1_enabled'] ?? false) !== true) return false;
+    if (($config['e2ee_v1_allow_all_authenticated'] ?? false) === true) return true;
+    $pilotUsers = $config['e2ee_v1_pilot_users'] ?? [];
+    return is_array($pilotUsers) && in_array($userId, $pilotUsers, true);
 }
 function genesisE2eeRoute(string $method,string $path): never
 {
@@ -26,12 +28,12 @@ function genesisE2eeRoute(string $method,string $path): never
             catch(GenesisSharedAccessException|GenesisResourceLimitException $error){if(in_array($error->status,[403,404],true))continue;throw$error;}
             unset($row['known']);$scopes[]=$row;}
         if(count($scopes)>4096)throw new GenesisResourceLimitException(409,'E2EE_SCOPE_DIRECTORY_LIMIT');
-        genesisJson(['pilotAllowed'=>genesisE2eePilotAllowed($owner),'scopes'=>$scopes,'cryptoProtocol'=>1]);
+        genesisJson(['pilotAllowed'=>genesisE2eeEnrollmentAllowed($owner, genesisConfig()),'scopes'=>$scopes,'cryptoProtocol'=>1]);
     }
     if($method!=='POST')genesisJson(['error'=>'METHOD_NOT_ALLOWED'],405);
     genesisRequireCsrf();$body=genesisReadJson();
     if($path==='e2ee/v1/bootstrap') {
-        if(!genesisE2eePilotAllowed($owner))throw new GenesisResourceLimitException(503,'E2EE_PILOT_DISABLED');
+        if(!genesisE2eeEnrollmentAllowed($owner, genesisConfig()))throw new GenesisResourceLimitException(503,'E2EE_PILOT_DISABLED');
         if(!is_int($_SESSION['authenticated_at']??null) || $_SESSION['authenticated_at']<time()-300 || $_SESSION['authenticated_at']>time())
             throw new GenesisResourceLimitException(401,'E2EE_REAUTH_REQUIRED');
         genesisJson(genesisE2eeBootstrap($owner,$body));
@@ -57,7 +59,7 @@ function genesisE2eeRoute(string $method,string $path): never
     }
     if($path==='e2ee/v1/command') {
         $command=genesisE2eeCommand($body['command']??null);$scope=genesisE2eeScope($owner,$command['scopeId']);
-        if(!in_array($scope['state'],['active','retirement'],true)&&!in_array($command['action'],['migration-cancel','migration-cancel-start'],true)&&!genesisE2eePilotAllowed($owner))
+        if(!in_array($scope['state'],['active','retirement'],true)&&!in_array($command['action'],['migration-cancel','migration-cancel-start'],true)&&!genesisE2eeEnrollmentAllowed($owner, genesisConfig()))
             throw new GenesisResourceLimitException(503,'E2EE_PILOT_DISABLED');
         genesisJson(genesisE2eeExecute($owner,$body,$binding));
     }
