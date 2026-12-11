@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {ProtectedMigrationContentPlan,openMigrationContentPlan,inspectMigrationContentPlanAttempt,retainedMigrationPlanValues} from '../app/e2ee/content-plan.ts';
+import {ProtectedMigrationContentPlan,openMigrationContentPlan,inspectMigrationContentPlanAttempt,retainedMigrationPlanValues,migrationPlanCapacity} from '../app/e2ee/content-plan.ts';
 import {UnlockedE2eeVault} from '../app/e2ee/storage.ts';
 import {freshSecret,generateDeviceKeys} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,encodeE2eeBytes,importE2eeRoot} from '../app/e2ee/envelope.ts';
@@ -189,6 +189,26 @@ test('a failed paged local publication leaves the writing journal and original a
  assert.deepEqual(f.storage.rows,before);
  assert.equal((await inspect(f,stage.attemptId)).phase,'writing');
  assert.deepEqual(bytes,new Uint8Array([5,4,3]));
+});
+
+if(process.env.GENESIS_QA_SCOPED_LARGE_PLAN==='1')test('an opted-in scoped plan publishes and reopens ten thousand and one encrypted comments',async t=>{
+ const f=await fixture('project'),start=performance.now();
+ const plan=await ProtectedMigrationContentPlan.create({...f.options,capacity:migrationPlanCapacity(f.options.capacity.maximumBytes,true)});
+ const count=10001;
+ for(let i=0;i<count;i++){
+  await plan.append('project.content',{domain:'shared-comment',placement:'remote',objectId:'comment-'+i,size:1,source:source(Uint8Array.of(i%251))});
+  if((i+1)%1000===0)process.stderr.write('Local encrypted comments recorded: '+(i+1)+'\n');
+ }
+ const writeMs=Math.round(performance.now()-start),reference=await plan.finish(f.coverage);
+ const publishedMs=Math.round(performance.now()-start);plan.close();
+ const manifest=await reopen(f,reference);
+ assert.equal(manifest.plan.length,count);assert.equal(manifest.logical.length,count);assert.equal(manifest.local.length,0);
+ for(const i of [0,63,64,9999,10000]){
+  assert.equal(manifest.logical[i].objectId,'comment-'+i);
+  assert.equal(manifest.logical[i].plaintextHash,await digest(Uint8Array.of(i%251)));
+ }
+ t.diagnostic(JSON.stringify({plannedRemoteEnvelopes:count,verifiedLogicalRecords:manifest.logical.length,
+  writeMs,publishedMs,totalMs:Math.round(performance.now()-start),peakRssKiB:process.resourceUsage().maxRSS,transport:'none, encrypted component quarantine'}));
 });
 
 test('quota refusal retains protected originals and no partial attempt becomes a complete source',async()=>{
