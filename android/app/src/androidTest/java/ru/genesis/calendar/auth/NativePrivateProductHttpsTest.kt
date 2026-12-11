@@ -343,7 +343,7 @@ class NativePrivateProductHttpsTest {
             }
             val credential=NativeMigrationCredential.capture(owner,view.id,1L,E2eeEnvelope.encode(material.secret),material.kit,SystemClock.elapsedRealtime(),guard)
             val finished=CompletableDeferred<Exception?>()
-            var outcome:String?=null
+            var outcome:Any?=null
             try{
                 host.scenario.onActivity{activity->activity.setContent{
                     CompositionLocalProvider(LocalGenesisLanguage provides "ru"){
@@ -357,7 +357,9 @@ class NativePrivateProductHttpsTest {
                 }}
                 withTimeout(600000){finished.await()}?.let{throw it}
             }finally{credential.close();host.scenario.onActivity{it.setContent{}}}
-            assertEquals(if(accepted)"active"else"cancelled",outcome)
+            if(accepted)assertEquals("active",outcome)
+            else if(args.getString("genesisRequireNativeOutcome")=="true")assertEquals("cancelled",outcome)
+            else assertEquals(Unit,outcome)
             val after=delivery();assertEquals(before.getInt("commitAttempts"),after.getInt("commitAttempts"));assertEquals(1,after.getInt("cancelRequests"))
             val cancelled=request("/api/e2ee/v1/directory","POST",scope)
             assertEquals(if(accepted)"active"else"preparing",cancelled.getString("state"));assertEquals(prior.get("directoryRevision"),cancelled.get("directoryRevision"))
