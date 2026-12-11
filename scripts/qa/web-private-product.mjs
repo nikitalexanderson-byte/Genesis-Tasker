@@ -360,10 +360,11 @@ try{
   sharedFixture={space,project,task,file,image,member,inbox};
   if(mixedProjectsJourney){
    const otherSpace=mixedSameSpace?space:(await post('shared/spaces',{title:'Ordinary space B'})).space;
-   const otherProject=(await post(`shared/spaces/${otherSpace.id}/projects`,{title:'Ordinary project B',layout:'board'})).project;
+   const category=(await post(`shared/spaces/${otherSpace.id}/project-categories`,{title:'Ordinary B category'})).category;
+   const otherProject=(await post(`shared/spaces/${otherSpace.id}/projects`,{title:'Ordinary project B',layout:'board',categoryId:category.id})).project;
    const otherSnapshot=await(await context.request.get('/api/shared/projects/'+otherProject.id)).json();
    const otherTask=(await post(`shared/projects/${otherProject.id}/tasks`,{title:'Ordinary edit target B',statusId:otherSnapshot.statuses[0].id})).task;
-   sharedFixture.neighbor={space:otherSpace,project:otherProject,task:otherTask};
+   sharedFixture.neighbor={space:otherSpace,project:otherProject,task:otherTask,category};
    const guest=await browser.newContext({baseURL});
    try{
     await guest.request.get('/api/qa/login?tier=premium4life');
@@ -923,7 +924,7 @@ try{
    await page.screenshot({path:`${output}/private-shared-task-readback.png`,fullPage:true,animations:'disabled'});
   });
   if(mixedProjectsJourney)await check('a personally protected owner searches and edits ordinary B after a signed transfer of A',async()=>{
-   const {space,project,task}=sharedFixture.neighbor;
+   const {space,project,task,category}=sharedFixture.neighbor;
    const target=new URL('/',baseURL);target.searchParams.set('affairs','shared');target.searchParams.set('space',space.id);target.searchParams.set('project',project.id);target.searchParams.set('projectView','board');target.hash='projects';
    const searchTerms=[];
    const record=request=>{const url=new URL(request.url());if(url.origin===baseURL&&url.pathname.startsWith('/api/shared/'))searchTerms.push(url.search.includes('Ordinary')||url.search.includes('target'));};
@@ -933,7 +934,12 @@ try{
      await page.goto(target.href);await page.reload();
      const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
      await gate.waitFor({state:'hidden'});await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
-     if(mixedSameSpace)await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:120000});
+     const categories=page.locator('.shared-projects-main details.shared-project-categories').first();
+     await categories.waitFor({timeout:120000});
+     if(await categories.getAttribute('open')===null)await categories.locator('summary h3').click();
+     const section=categories.locator('.shared-category-list article').filter({has:page.getByRole('heading',{name:category.title,exact:true})});
+     await section.getByRole('button',{name:project.title,exact:true}).click({timeout:120000});
+     await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:120000});
      const search=page.locator('input.shared-workspace-search, .shared-workspace-search input[type=search]').first();
      await search.fill(task.title);
      const match=page.locator('.tag-search-results').getByRole('button').filter({hasText:task.title}).first();
@@ -941,10 +947,15 @@ try{
     });
     const dialog=page.getByRole('dialog',{name:task.title,exact:true});await dialog.getByRole('button',{name:/^(Edit|Редактировать)$/i}).click();
     await page.locator('#shared-task-edit-form textarea').first().fill('Confirmed ordinary B edit');
-    const saved=page.waitForResponse(resp=>new URL(resp.url()).pathname===`/api/shared/projects/${project.id}/tasks/${task.id}`&&resp.request().method()==='PATCH');void saved.catch(()=>{});
+    // A read before delivery may wait for the fixture's real Retry-After.
+    // Click once: the product must deliver the staged command without a second edit.
+    const writes=[];
+    const recordWrite=req=>{if(new URL(req.url()).pathname===`/api/shared/projects/${project.id}/tasks/${task.id}`&&req.method()==='PATCH')writes.push(req.postDataJSON().requestId);};
+    page.on('request',recordWrite);
+    const saved=page.waitForResponse(resp=>new URL(resp.url()).pathname===`/api/shared/projects/${project.id}/tasks/${task.id}`&&resp.request().method()==='PATCH'&&resp.status()===200,{timeout:660000});void saved.catch(()=>{});
     await dialog.getByRole('button',{name:/save task|сохранить задачу|^save$|^сохранить$/i}).filter({visible:true}).first().click();
-    const response=await saved;assert.equal(response.status(),200);
-    const stored=(await response.json()).task;assert.equal(stored.title,'Confirmed ordinary B edit');assert.equal(stored.writeReceipt.acceptedRevision,stored.revision);
+    const response=await saved;page.off('request',recordWrite);
+    const stored=(await response.json()).task;assert.equal(writes.length>0&&writes.every(id=>id===stored.writeReceipt.requestId),true);assert.equal(stored.title,'Confirmed ordinary B edit');assert.equal(stored.writeReceipt.acceptedRevision,stored.revision);
     assert(searchTerms.length&&!searchTerms.some(Boolean));
     const guest=await browser.newContext({baseURL});
     try{
@@ -952,7 +963,7 @@ try{
      const read=await guest.request.get(`/api/shared/projects/${project.id}/tasks/${task.id}`);assert.equal(read.status(),200);
      assert.equal((await read.json()).task.title,stored.title);
     }finally{await guest.close();}
-    report.mixedProjects={ordinaryRead:true,signedProjectTransfer:true,ordinaryWrite:true,otherMemberRead:true,acceptedRevision:stored.revision,searchTextSent:false};save();
+    report.mixedProjects={ordinaryRead:true,ordinaryCategoryTree:true,signedProjectTransfer:true,ordinaryWrite:true,otherMemberRead:true,acceptedRevision:stored.revision,searchTextSent:false};save();
    }finally{page.off('request',record);}
   });
   if(protectedTemplatesJourney&&!protectedMembershipJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{
