@@ -28,7 +28,7 @@ import {cleanupBackendRuntime} from './backend-cleanup.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const args=Object.fromEntries(process.argv.slice(2).map(value=>{const [key,...rest]=value.replace(/^--/,'').split('=');return[key,rest.join('=')];}));
 const id=args['run-id']??`membership-clients-${Date.now()}`;
-const scenario=args.scenario??'existing-member';assert(['existing-member','admission'].includes(scenario),'Known focused scenario required');
+const scenario=args.scenario??'existing-member';assert(['existing-member','admission','mixed-device'].includes(scenario),'Known focused scenario required');
 assert.match(id,/^[a-zA-Z0-9-]{6,80}$/);
 const output=path.resolve(root,args.output??`output/qa/${id}`);assert(!existsSync(output),'Fresh output required');mkdirSync(output,{recursive:true});
 const runtime=path.join(output,'runtime'),php=await resolveBackendPhp(args.php);
@@ -229,8 +229,16 @@ async function newRecipientAdmission(newcomer,personal,client,scopeId,oldRoot,ol
 }
 
 try {
- const prepared=spawnSync(php,['-d','disable_functions=curl_exec,mail','scripts/qa/backend-fixture.php',`--dir=${runtime}`,'--origin=http://127.0.0.1:4380',`--run-id=${id}`,'--e2ee'],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(prepared.status,0,'Owned fixture preparation');
+ const mixedDevice=scenario==='mixed-device'?await import('./mixed-project-device-check.mjs'):null;
+ const origin=mixedDevice?await mixedDevice.neighborQaOrigin():'http://127.0.0.1:4380';
+ const prepared=spawnSync(php,['-d','disable_functions=curl_exec,mail','scripts/qa/backend-fixture.php',`--dir=${runtime}`,`--origin=${origin}`,`--run-id=${id}`,'--e2ee'],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(prepared.status,0,'Owned fixture preparation');
  setup=store('setup',{scenario});owner=await makeDevice(setup.ownerId);const member=await makeDevice(setup.memberId),newcomer=await makeDevice(setup.newcomerId);
+ if(mixedDevice){
+  report.scope='WebCrypto production device and scope clients + real HTTP/PHP/SQLite and ordinary collaboration routes';
+  report.limitations=['Isolated synthetic identities and roster, in-memory encrypted vault and KeyStorage','Signed seed migration uses CLI transport. Device approval, protected reads, rotation and ordinary B use HTTP','Fingerprint comparison is exercised at the shared product controller. This is not a mounted UI run'];
+  await mixedDevice.checkMixedDevice({root,runtime,php,origin,runId:id,owner,member,setup,store,seedScope,check,report});
+  report.scopes=2;
+ }else{
  const personal=await seedScope('personal',setup.ownerId);
  for(const [kind,resource]of [['project',setup.projectId],['project',setup.inboxId],['space',setup.spaceId]])await seedScope(kind,resource);
  const scopeId='project:'+setup.projectId,client=clients.get(scopeId),oldRoot=scopeRoots.get(scopeId),oldText='RETAINED HISTORY BEFORE MEMBERSHIP CHANGE';
@@ -345,6 +353,8 @@ try {
  });
  await check('interrupted multi-chunk project attachment resumes its exact signed part after a cold vault unlock',()=>retainedFileAfterUploadInterruption(scopeId,coldDevice));
  }
- report.status='PASS';report.scopes=3;
+ report.scopes=3;
+ }
+ report.status='PASS';
 } catch(error) {report.status='FAIL';report.error=error.message;report.errorFrames=(error.stack??'').split('\n').slice(1).filter(line=>line.trim().startsWith('at ')).slice(0,8);process.exitCode=1;console.error(error.message);}
 finally {for(const client of clients.values())client.close();for(const device of devices)device.lock();for(const value of secrets)value.fill(0);if(existsSync(path.join(runtime,'owner.json')))report.cleanup=cleanupBackendRuntime(runtime,output);save();}
