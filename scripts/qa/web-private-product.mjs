@@ -560,7 +560,13 @@ try{
    }finally{if(alreadyAccepted)await page.unroute(endpoint,captureReceipt);}
    if(alreadyAccepted){
     await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
-   }else await dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000});
+   }else{
+    await dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000});
+    await dialog.getByRole('button',{name:migration.close,exact:true}).click();
+    await page.reload();
+    await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
+    report.originalTaskVisibleAfterCancelReload=true;
+   }
    const scopes=(await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.filter(scope=>scope.kind==='personal');
    const retained=await page.evaluate(marker=>Object.values(localStorage).some(value=>value.includes(marker)),canary);
    report.cancelPendingCommit={actions,state:scopes[0]?.state,scopes:scopes.length,retained};save();
