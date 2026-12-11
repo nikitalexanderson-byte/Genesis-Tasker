@@ -22,7 +22,8 @@ on:
         type: string
 
 permissions:
-  contents: read
+  # GitHub requires push-level Contents access to read private draft assets.
+  contents: write
   actions: read
 
 concurrency:
