@@ -12,16 +12,11 @@ internal object E2eeMigrationProductHistory{
         val stateId="migration:"+E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(directory.scopeId.toByteArray(Charsets.UTF_8)))
         val row=device.vault.read("local-snapshot",stateId)?:return Result("not-on-this-device",null)
         try{
-            val state=E2eeFileManifestJson.readMigrationHistory(row.bytes);val protocol=E2eeCommands.integer(state.get("protocol"))
-            check(protocol in setOf(3L,4L,5L)&&state.get("phase")=="active"&&state.getBoolean("planned")){"E2EE_MIGRATION_UNVERIFIED"}
             val target=E2eeSourceStage.Target(directory.ownerId,directory.scopeId,directory.kind)
-            E2eeMigrationStage.validate(state.getJSONObject("source"),device.vault,target,paths.map{it.id})
+            val state=E2eeMigrationStateCodec.read(row.bytes,device.vault,target,paths.map{it.id},allowed)
+            val protocol=E2eeCommands.integer(state.get("protocol"))
+            check(protocol in setOf(3L,4L,5L)&&state.get("phase")=="active"&&state.getBoolean("planned")){"E2EE_MIGRATION_UNVERIFIED"}
             val lease=state.getJSONObject("lease");check(E2eeCommands.integer(lease.get("generation"))==directory.generation){"E2EE_SCOPE_BINDING_MISMATCH"}
-            if(protocol in setOf(4L,5L)){
-                val pin=if(protocol==5L)state.getJSONObject("adopted")else state
-                E2eeMigrationOwnership.validate(state.getJSONObject("ownership"),E2eeMigrationOwnership.Expected(state.getString("migrationId"),target,device.vault.localIdentity(),
-                    state.getString("sourceHash"),lease,pin.getString("checkpointHash"),E2eeCommands.integer(pin.get("directoryRevision"),1)))
-            }
             val attempt=if(protocol==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId")
             val entry=E2eeMigrationLocal.validate(state.getJSONArray("local"),attempt,allowed).firstOrNull{it.domain==domain&&it.objectId==id}
             val content=entry?.let{E2eeMigrationLocal.open(device.vault,it)};device.requireOpen();return Result("present",content)

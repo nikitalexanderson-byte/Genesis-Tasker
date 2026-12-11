@@ -36,7 +36,7 @@ internal object E2eeProductMigration{
                 E2eeOriginalSourceReplay(session,current).use{replay->options.router.use(replay){
                     val coverage=reconciliation.run(session.sources,context,{path,record->session.emit(path,record)},current);replay.drain();current();coverage
                 }}
-            };current();migration.adoptStreamedContentPlan(planned.plan,options.planning);current()
+            };current();migration.adoptStreamedContentPlan(planned.plan,options.planning,options.content.capacity.pagedJournal);current()
         }
         options.progress("uploading");check(migration.runStreamed(options.planning)=="active"){"E2EE_MIGRATION_UNVERIFIED"};current()
         options.finalizeClientDeny();current();options.progress("active")

@@ -27,7 +27,7 @@ type Scope=Readonly<{target:SourceStageTarget;resourceId:string;stateId:string;r
 type Role=Readonly<{scopeId:string;role:string}>;
 export type MigrationOwnershipUsage=Readonly<{bytes:number;records:number;metadataBytes:number;scopes:number}>;
 export type MigrationReadDevice=Pick<UnlockedWebDevice,'ownerId'|'deviceId'|'authorityPin'|'requireOpen'|'savedDirectory'|'readKeys'>&{vault:E2eeDeviceReadVault};
-type Options={device:MigrationReadDevice;decode:(bytes:Uint8Array)=>MigrationState;assertCurrent:()=>void;
+type Options={device:MigrationReadDevice;decode:(bytes:Uint8Array,vault:import('./source-stage.ts').SourceStageReadVault,current:()=>void)=>MigrationState|Promise<MigrationState>;assertCurrent:()=>void;
  capacity:Readonly<{maximumBytes:number;maximumParts:number;maximumMetadataBytes:number}>;
  originalCapacity:RemoteOriginalReadOptions['capacity'];admit:(usage:MigrationOwnershipUsage)=>Promise<void>};
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
@@ -98,7 +98,7 @@ export async function openMigrationOwnershipCatalogue(source:Options){
  };
  // State decoding consumes the loan inside its read scope, never afterwards.
  const stateAt=async(id:string)=>{const row=await read('local-snapshot',id);if(!row)invalid();try{
-  if(row.value.length<1||row.value.length>4*1024*1024)invalid();return{state:options.decode(row.value),serial:row.serial,hash:hash(row.value)};
+  if(row.value.length<1||row.value.length>4*1024*1024)invalid();return{state:await options.decode(row.value,vault,current),serial:row.serial,hash:hash(row.value)};
  }finally{row.value.fill(0);}};
  const currentIds=await list('local-snapshot','migration:'),directoryIds=await list('key-check','directory-');
  const savedDirectories=new Map<string,{id:string;ownerId:string;scopeId:string}>();

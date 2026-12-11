@@ -23,6 +23,7 @@ export type MigrationContentPlanReference=Readonly<{attemptId:string;manifestHas
 export type MigrationContentPlanCapacity=Readonly<{maximumBytes:number;maximumEnvelopes:number;maximumLocalParts:number;pagedManifest?:boolean;pagedJournal?:boolean}>;
 export type MigrationContentPlanAdmission=Readonly<{bytes:number;envelopes:number;localParts:number;metadataBytes:number;additionalStorageBytes:number}>;
 type Common={vault:SourceStageReadVault;root:CryptoKey;signer:CryptoKey;context:E2eeContext;target:Target;migrationId:string;sourceHash:string;paths:readonly string[];assertCurrent:()=>void};
+type ManifestBinding=Omit<Common,'root'|'signer'>;
 export type MigrationContentPlanOptions=Common&{vault:UnlockedE2eeVault;signingKey:CryptoKey;capacity:MigrationContentPlanCapacity;admit:(request:MigrationContentPlanAdmission)=>Promise<void>;
  ensureDurableKeys:()=>Promise<void>;assertSourceComplete:()=>Promise<void>;attemptId?:string};
 export type MigrationContentStream={placement:Placement;domain:E2eeContext['domain'];objectId:string;size:number;source:AsyncIterable<Uint8Array>;filename?:string;mediaType?:string};
@@ -37,14 +38,14 @@ function invalid():never{throw new Error('E2EE_CORRUPT_CONTENT_PLAN');}
 async function digest(bytes:Uint8Array){return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes))));}
 function encode(value:unknown){const bytes=encoder.encode(JSON.stringify(value));if(bytes.length>MAX_METADATA){bytes.fill(0);throw new Error('E2EE_CONTENT_PLAN_METADATA_LIMIT');}return bytes;}
 function id(attempt:string,suffix:string){return`content-plan:${attempt}:${suffix}`;}
-function context(options:Common){
+function context(options:ManifestBinding){
  exactKeys(options.target,['ownerId','scopeId','kind']);assertTechnical(options.migrationId);decodeE2eeBytes(options.sourceHash,32);e2eeAdditionalData(options.context);
  if(options.context.cryptoProtocol!==1||options.context.suite!==E2EE_SUITE||options.context.schemaVersion!==1||options.context.writerProtocol!==9||options.context.revision!==1
   ||options.target.ownerId!==options.context.ownerId||options.target.scopeId!==options.context.scopeId||options.context.deviceId!==options.vault.localIdentity().deviceId)invalid();
  const required=requiredPrivatePaths(options.target.kind).map(path=>path.id);
  if(options.paths.length!==required.length||options.paths.some((path,index)=>path!==required[index]))throw new Error('E2EE_SOURCE_ADAPTER_REQUIRED');
 }
-function current(options:Common){options.assertCurrent();options.vault.assertUnlocked();}
+function current(options:Pick<ManifestBinding,'vault'|'assertCurrent'>){options.assertCurrent();options.vault.assertUnlocked();}
 function captured<T extends Common>(input:T):T{return{...input,context:snapshotE2eeValue(input.context),target:{...input.target},paths:[...input.paths]};}
 function equal(left:unknown,right:unknown){return JSON.stringify(left)===JSON.stringify(right);}
 function fields(value:unknown,expected:Record<string,unknown>){exactKeys(value,Object.keys(expected));return Object.keys(expected).every(key=>value[key]===expected[key]);}
@@ -61,7 +62,7 @@ function manifestWrites(attempt:string,bytes:Uint8Array,paged:boolean):LocalWrit
  }));
  return [...pages,write(root,{format:PAGED_MANIFEST,size:bytes.length},null)];
 }
-async function metadata(options:Common,objectId:string,maximum=MAX_METADATA){
+async function metadata(options:ManifestBinding,objectId:string,maximum=MAX_METADATA){
  current(options);const row=await options.vault.read('local-snapshot',objectId);if(!row)invalid();
  try{current(options);if(row.value.length>maximum)invalid();const value=parseE2eeContentPlanJson(row.value);
   return{serial:row.serial,bytes:new Uint8Array(row.value),value};}
@@ -78,7 +79,7 @@ function journalPages(value:unknown):JournalPages{
  return value as JournalPages;
 }
 function journalPageId(attempt:string,stream:JournalStream,index:number){return id(attempt,`journal:${stream}:${index}`);}
-async function readJournalPages(options:Common,attempt:string,directory:JournalPages){
+async function readJournalPages(options:ManifestBinding,attempt:string,directory:JournalPages){
  const prefixes:Record<JournalStream,unknown[]>={plan:[],logical:[],local:[]},names:string[]=[];
  let bytes=0;
  for(const stream of JOURNAL_STREAMS)for(const [index,hash] of directory[stream].entries()){
@@ -103,7 +104,7 @@ async function writingJournal(options:Common,attempt:string,row:unknown){
  }
  return{value:rest as unknown as Journal,names};
 }
-async function verifyJournalPrefix(options:Common,manifest:Manifest,directory:JournalPages|undefined){
+async function verifyJournalPrefix(options:ManifestBinding,manifest:Manifest,directory:JournalPages|undefined){
  if(!directory)return[];
  const {prefixes,names}=await readJournalPages(options,manifest.attemptId,directory);
  for(const stream of JOURNAL_STREAMS){
@@ -112,7 +113,7 @@ async function verifyJournalPrefix(options:Common,manifest:Manifest,directory:Jo
  }
  return names;
 }
-async function manifestMetadata(options:Common,attempt:string,expectedHash:string){
+async function manifestMetadata(options:ManifestBinding,attempt:string,expectedHash:string){
  const stored=await metadata(options,id(attempt,'manifest'));
  let allocated:Uint8Array|undefined;
  try{
@@ -152,7 +153,7 @@ async function sealed(options:Common,item:PlanEnvelope){
   return value;
  }finally{row.value.fill(0);}
 }
-function validate(options:Common,value:unknown,attempt:string,allowEmpty=false):Manifest{
+function validate(options:ManifestBinding,value:unknown,attempt:string,allowEmpty=false):Manifest{
  exactKeys(value,['protocol','attemptId','migrationId','sourceHash','target','actor','context','paths','coverage','plan','logical','local']);
  const row=value as unknown as Manifest;
  if(row.protocol!==1||row.attemptId!==attempt||!uuid.test(attempt)||row.migrationId!==options.migrationId||row.sourceHash!==options.sourceHash
@@ -424,8 +425,8 @@ export async function inspectMigrationContentPlanAttempt(input:Common&{attemptId
 /** Reads/authenticates an inert complete local plan; never uploads or grants
  * product restoration. Original source/lease/CAS validation belongs to the
  * coordinator, which must also reconcile every partial/previous source. */
-export async function openMigrationContentPlan(input:Common&{reference:MigrationContentPlanReference}){
- const options=captured(input),reference={...input.reference};current(options);context(options);exactKeys(reference,['attemptId','manifestHash']);if(!uuid.test(reference.attemptId))invalid();decodeE2eeBytes(reference.manifestHash,32);
+export async function readBoundMigrationPlanIndex(options:ManifestBinding,reference:MigrationContentPlanReference){
+ current(options);context(options);exactKeys(reference,['attemptId','manifestHash']);if(!uuid.test(reference.attemptId))invalid();decodeE2eeBytes(reference.manifestHash,32);
  const marker=await metadata(options,id(reference.attemptId,'journal'));
  let directory:JournalPages|undefined;
  try{const row=marker.value as Record<string,unknown>,paged=Object.hasOwn(row,'journalPages');
@@ -436,7 +437,12 @@ export async function openMigrationContentPlan(input:Common&{reference:Migration
  finally{marker.bytes.fill(0);}
  const stored=await manifestMetadata(options,reference.attemptId,reference.manifestHash);
  current(options);const manifest=validate(options,stored.value,reference.attemptId);
-  const pages=stored.pages.concat(await verifyJournalPrefix(options,manifest,directory));
+ const pages=stored.pages.concat(await verifyJournalPrefix(options,manifest,directory));
+ current(options);return{manifest,pages};
+}
+
+export async function openMigrationContentPlan(input:Common&{reference:MigrationContentPlanReference}){
+ const options=captured(input),{manifest,pages}=await readBoundMigrationPlanIndex(options,{...input.reference});
   await inventory(options,manifest,true,pages);await verifyRecords(options,manifest);await inventory(options,manifest,true,pages);current(options);
   const result=structuredClone(manifest);for(const rows of [result.plan,result.logical,result.local,result.coverage]){rows.forEach(Object.freeze);Object.freeze(rows);}Object.freeze(result.paths);Object.freeze(result.target);Object.freeze(result.actor);Object.freeze(result.context);
   return Object.freeze(result);

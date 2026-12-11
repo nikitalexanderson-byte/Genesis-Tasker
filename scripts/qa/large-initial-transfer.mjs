@@ -64,7 +64,7 @@ try{
   await run('php',process.execPath,['scripts/qa/backend-run.mjs','--only=e2ee-initial-catalogue,e2ee-reviewed-template-lease,e2ee-store',
     '--run-id=initial-catalogue-'+report.gitCommit.slice(0,12),'--output='+join(output,'php-results'),'--php='+options.php]);
   await run('web',process.execPath,['--experimental-transform-types','--import','./tests/helpers/resolve-app-modules.mjs','--test','--test-reporter=tap',
-    'tests/e2ee-content-plan.test.mjs','tests/e2ee-content-plan-readback.test.mjs','tests/e2ee-scope-client.test.mjs','tests/e2ee-directory.test.mjs','tests/e2ee-storage-files.test.mjs','tests/e2ee-migration.test.mjs']);
+    'tests/e2ee-content-plan.test.mjs','tests/e2ee-content-plan-readback.test.mjs','tests/e2ee-scope-client.test.mjs','tests/e2ee-directory.test.mjs','tests/e2ee-storage-files.test.mjs','tests/e2ee-migration.test.mjs','tests/e2ee-streamed-planning.test.mjs']);
   await browserScenario();
   if(options['kotlin-classes']){
     await run('kotlin',options.python??'python',['scripts/qa/large-initial-kotlin.py',options['kotlin-classes'],join(output,'jvm')]);

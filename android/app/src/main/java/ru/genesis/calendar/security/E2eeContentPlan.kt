@@ -47,17 +47,20 @@ internal object E2eeContentPlan {
         val attemptId:String get()=manifest.getString("attemptId")
         override fun toString()="E2eeContentPlan.Opened([redacted])"
     }
-    internal class Binding(input:ReadOptions) {
-        val vault=input.vault;val root=input.root;val signer=input.signer;val context=input.context;val target=input.target.copy()
-        val migrationId=input.migrationId;val sourceHash=input.sourceHash;val paths=input.paths.toList();val guard=input.assertCurrent
-        val allowed=input.inventory.required(target.kind).associate{it.id to it.domains.toSet()}
+    internal open class IndexBinding(val vault:E2eeSourceReadVault,val context:E2eeEnvelope.Context,val target:E2eeSourceStage.Target,
+        val migrationId:String,val sourceHash:String,val paths:List<String>,val domains:Set<String>,private val guard:()->Unit) {
         fun current(){guard();vault.assertOpen()}
         init{
             current();E2eeKeys.technical(migrationId);E2eeEnvelope.decode(sourceHash,32);val base=context.toJson()
             check(base.get("ownerId")==target.ownerId&&base.get("scopeId")==target.scopeId&&base.get("deviceId")==vault.localIdentity().deviceId&&E2eeCommands.integer(base.get("schemaVersion"),1)==1L
                 &&E2eeCommands.integer(base.get("revision"),1)==1L){"E2EE_CORRUPT_CONTENT_PLAN"}
-            check(paths==allowed.keys.toList()){"E2EE_SOURCE_ADAPTER_REQUIRED"}
         }
+    }
+    internal class Binding(input:ReadOptions):IndexBinding(input.vault,input.context,input.target.copy(),input.migrationId,input.sourceHash,input.paths.toList(),
+        input.inventory.required(input.target.kind).flatMap{it.domains}.toSet(),input.assertCurrent){
+        val root=input.root;val signer=input.signer
+        val allowed=input.inventory.required(target.kind).associate{it.id to it.domains.toSet()}
+        init{check(paths==allowed.keys.toList()){"E2EE_SOURCE_ADAPTER_REQUIRED"}}
     }
     private fun invalid():Nothing=throw IllegalStateException("E2EE_CORRUPT_CONTENT_PLAN")
     private fun hash(bytes:ByteArray)=E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes))
@@ -72,8 +75,8 @@ internal object E2eeContentPlan {
         return expected.keys().asSequence().all{key->val left=value.get(key);val right=expected.get(key)
             if(left is Number&&right is Number)E2eeCommands.integer(left)==E2eeCommands.integer(right)else left==right}
     }
-    private fun actor(binding:Binding)=binding.vault.localIdentity().let{JSONObject().put("ownerId",it.ownerId).put("scopeId",it.scopeId).put("deviceId",it.deviceId)}
-    private fun target(binding:Binding)=JSONObject().put("ownerId",binding.target.ownerId).put("scopeId",binding.target.scopeId).put("kind",binding.target.kind)
+    private fun actor(binding:IndexBinding)=binding.vault.localIdentity().let{JSONObject().put("ownerId",it.ownerId).put("scopeId",it.scopeId).put("deviceId",it.deviceId)}
+    private fun target(binding:IndexBinding)=JSONObject().put("ownerId",binding.target.ownerId).put("scopeId",binding.target.scopeId).put("kind",binding.target.kind)
     private fun encoded(value:JSONObject):ByteArray {
         // Preserve every private filename/mediaType UTF16 unit before UTF8.
         val safe=buildString{for(char in value.toString())if(char.isSurrogate()){
@@ -93,14 +96,14 @@ internal object E2eeContentPlan {
         return writes+write(name,JSONObject().put("format",PAGED_MANIFEST).put("size",bytes.size),null)
     }
     private fun commit(vault:UnlockedE2eeVault,writes:List<UnlockedE2eeVault.Write>,assertCurrent:()->Unit){try{assertCurrent();vault.write(writes,assertCurrent);assertCurrent()}finally{writes.forEach{it.bytes.fill(0)}}}
-    private fun metadata(binding:Binding,objectId:String,maximum:Int=MAX_METADATA):Pair<Long,Pair<ByteArray,JSONObject>> {
+    private fun metadata(binding:IndexBinding,objectId:String,maximum:Int=MAX_METADATA):Pair<Long,Pair<ByteArray,JSONObject>> {
         binding.current();val row=binding.vault.read("local-snapshot",objectId)?:invalid()
         try{binding.current();if(row.bytes.size>maximum)invalid();val value=try{E2eeFileManifestJson.readContentPlan(row.bytes)}catch(_:Exception){invalid()};return row.serial to(row.bytes.copyOf() to value)}
         finally{row.bytes.fill(0)}
     }
     private fun journalPageId(attempt:String,stream:String,index:Int)=id(attempt,"journal:$stream:$index")
     private fun emptyJournalPages()=JSONObject().put("format",JOURNAL_FORMAT).also{directory->streams.forEach{directory.put(it,JSONArray())}}
-    private fun readJournalPages(binding:Binding,attempt:String,directory:JSONObject):Pair<JSONObject,List<String>> {
+    private fun readJournalPages(binding:IndexBinding,attempt:String,directory:JSONObject):Pair<JSONObject,List<String>> {
         E2eeKeys.exact(directory,(streams+"format").toSet());if(text(directory,"format")!=JOURNAL_FORMAT)invalid()
         val prefixes=JSONObject();val names=mutableListOf<String>();var bytes=0
         for(stream in streams){
@@ -129,7 +132,7 @@ internal object E2eeContentPlan {
         }
         return value to names
     }
-    private fun verifyJournalPrefix(binding:Binding,manifest:JSONObject,directory:JSONObject?):List<String> {
+    private fun verifyJournalPrefix(binding:IndexBinding,manifest:JSONObject,directory:JSONObject?):List<String> {
         if(directory==null)return emptyList()
         val (prefixes,names)=readJournalPages(binding,text(manifest,"attemptId"),directory)
         for(stream in streams){
@@ -140,7 +143,7 @@ internal object E2eeContentPlan {
         return names
     }
     private fun completeFields(row:JSONObject)=setOf("protocol","attemptId","phase","manifestHash")+if(row.has("journalPages"))setOf("journalPages")else emptySet()
-    private fun manifestMetadata(binding:Binding,reference:Reference):Pair<JSONObject,List<String>> {
+    private fun manifestMetadata(binding:IndexBinding,reference:Reference):Pair<JSONObject,List<String>> {
         val stored=metadata(binding,id(reference.attemptId,"manifest"))
         try{
             if(stored.first!=1L)invalid()
@@ -177,7 +180,7 @@ internal object E2eeContentPlan {
             if(!fields(ctx,expected))invalid();binding.current();return value
         }finally{row.bytes.fill(0)}
     }
-    private fun validate(binding:Binding,value:JSONObject,attempt:String,allowEmpty:Boolean=false):JSONObject {
+    private fun validate(binding:IndexBinding,value:JSONObject,attempt:String,allowEmpty:Boolean=false):JSONObject {
         E2eeKeys.exact(value,setOf("protocol","attemptId","migrationId","sourceHash","target","actor","context","paths","coverage","plan","logical","local"))
         if(integer(value,"protocol",1)!=1L||text(value,"attemptId")!=attempt||runCatching{UUID.fromString(attempt).toString()==attempt}.getOrDefault(false)!=true
             ||text(value,"migrationId")!=binding.migrationId||text(value,"sourceHash")!=binding.sourceHash||!fields(value.getJSONObject("target"),target(binding))
@@ -192,7 +195,7 @@ internal object E2eeContentPlan {
             val row=plan.getJSONObject(index);E2eeKeys.exact(row,setOf("recordId","domain","objectId","hash"));val domain=text(row,"domain");val objectId=E2eeKeys.technical(text(row,"objectId"));E2eeEnvelope.decode(text(row,"hash"),32)
             val recordId=text(row,"recordId");if(recordId!="$attempt:upload:$index"||!E2eeEnvelope.supportsDomain(domain)||!envelopes.add("$domain\u0000$objectId"))invalid();byRecord[recordId]=row
         }
-        val allowed=binding.allowed.values.flatten().toSet()
+        val allowed=binding.domains
         for(index in 0 until logical.length()){
             val row=logical.getJSONObject(index);E2eeKeys.exact(row,setOf("domain","objectId","plaintextHash","size","filename","mediaType","manifestRecordId"))
             val domain=text(row,"domain");val objectId=E2eeKeys.technical(text(row,"objectId"));val size=integer(row,"size");E2eeEnvelope.decode(text(row,"plaintextHash"),32)
@@ -234,15 +237,18 @@ internal object E2eeContentPlan {
         val parts=mutableSetOf<String>();for(index in 0 until local.length()){val row=local.getJSONObject(index);for(part in 0 until integer(row,"parts").toInt())parts+="${text(row,"recordId")}:$part"}
         exact("local-snapshot","$attempt:",parts);exact("local-snapshot","content-plan:$attempt:",setOf(id(attempt,"journal"))+manifestPages+if(complete)setOf(id(attempt,"manifest"))else emptySet())
     }
-    fun open(input:ReadOptions,reference:Reference):Opened {
-        val binding=Binding(input);if(runCatching{UUID.fromString(reference.attemptId).toString()==reference.attemptId}.getOrDefault(false)!=true)invalid();E2eeEnvelope.decode(reference.manifestHash,32)
+    fun boundIndex(binding:IndexBinding,reference:Reference):Pair<JSONObject,List<String>> {
+        if(runCatching{UUID.fromString(reference.attemptId).toString()==reference.attemptId}.getOrDefault(false)!=true)invalid();E2eeEnvelope.decode(reference.manifestHash,32)
         val marker=metadata(binding,id(reference.attemptId,"journal"))
         val directory=try{val row=marker.second.second;E2eeKeys.exact(row,completeFields(row));if(marker.first<2||integer(row,"protocol",1)!=1L||row.get("attemptId")!=reference.attemptId||row.get("phase")!="complete"||row.get("manifestHash")!=reference.manifestHash)invalid()
             if(row.has("journalPages"))row.getJSONObject("journalPages")else null
         }finally{marker.second.first.fill(0)}
         val (stored,pages)=manifestMetadata(binding,reference)
         binding.current();val value=validate(binding,stored,reference.attemptId)
-        val allPages=pages+verifyJournalPrefix(binding,value,directory)
+        val allPages=pages+verifyJournalPrefix(binding,value,directory);binding.current();return value to allPages
+    }
+    fun open(input:ReadOptions,reference:Reference):Opened {
+        val binding=Binding(input);val (value,allPages)=boundIndex(binding,reference)
         inventory(binding,value,true,allPages);verifyRecords(binding,value);inventory(binding,value,true,allPages);binding.current();return Opened(copy(value))
     }
     /** User values of a retained attempt, without source-opening/control data.

@@ -92,7 +92,7 @@ class E2eeMigration(
             && allowed.all(E2eeEnvelope::supportsDomain)) { "E2EE_COVERAGE_REQUIRED" }
     }
     private fun hash(bytes: ByteArray) = E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes))
-    private fun encoded(value: JSONObject) = value.toString().toByteArray(Charsets.UTF_8)
+    private fun encoded(value:JSONObject)=E2eeMigrationStateCodec.encode(value)
     private fun number(value: JSONObject, key: String, minimum: Long = 0) = E2eeCommands.integer(value.get(key), minimum)
     private fun nullable(value: JSONObject, key: String) = if (value.isNull(key)) null else value.getJSONObject(key)
     private fun decode(bytes:ByteArray):JSONObject=E2eeMigrationStateCodec.read(bytes,vault,E2eeSourceStage.Target(ownerId,scopeId,kind),required,allowed)
@@ -121,7 +121,10 @@ class E2eeMigration(
         current()
         val bytes = encoded(loaded.state)
         try {
-            if(number(loaded.state,"protocol") in setOf(4L,5L))decode(bytes)
+            if(E2eeMigrationStateCodec.compact(loaded.state)){
+                check(bytes.size<=4*1024*1024){"E2EE_STREAMED_METADATA_LIMIT"}
+                E2eeMigrationStateCodec.validate(loaded.state,vault,E2eeSourceStage.Target(ownerId,scopeId,kind),required,allowed)
+            }else if(number(loaded.state,"protocol") in setOf(4L,5L))decode(bytes)
             vault.write(extra + UnlockedE2eeVault.Write("local-snapshot",stateId,bytes,loaded.serial.takeIf { it > 0 }),current)
             current()
             loaded.serial++;loaded.rawHash=hash(bytes)
@@ -569,7 +572,7 @@ class E2eeMigration(
     }
     /** Complete-plan adoption is a distinct CAS from preparation. It retains
      * the exact prior state and all raw/staged originals for recovery. */
-    internal suspend fun adoptStreamedContentPlan(reference:E2eeContentPlan.Reference,input:E2eeStreamedPlanningOptions){
+    internal suspend fun adoptStreamedContentPlan(reference:E2eeContentPlan.Reference,input:E2eeStreamedPlanningOptions,compactCursor:Boolean=false){
         val chosen=reference.copy();val policy=planningPolicy(input);val current=policy.current
         return fenced{
             val loaded=load();current();val state=loaded.state
@@ -590,6 +593,7 @@ class E2eeMigration(
                     .put("plan",manifest.getJSONArray("plan")).put("logical",manifest.getJSONArray("logical")).put("local",manifest.getJSONArray("local"))
                     .put("adopted",JSONObject().put("reference",planReferenceJson(chosen)).put("checkpointHash",state.get("checkpointHash")).put("directoryRevision",state.get("directoryRevision"))
                         .put("stateId",originalId).put("stateHash",hash(original)))
+                if(compactCursor)next.getJSONObject("adopted").put("storage",E2eeMigrationStateCodec.COMPACT_CURSOR)
                 val adopted=Loaded(next,loaded.serial);save(adopted,listOf(guard,UnlockedE2eeVault.Write("local-snapshot",originalId,original,null)),current);current()
             }finally{original.fill(0);guard.bytes.fill(0)}
         }

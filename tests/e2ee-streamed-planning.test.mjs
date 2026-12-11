@@ -12,6 +12,7 @@ import {signE2eeCommand,verifyE2eeCommand,e2eeCommandHash,canonicalE2eeValue} fr
 import {validateStreamedPlanningOwnership} from '../app/e2ee/migration-ownership.ts';
 import {ProtectedRemoteOriginal,listRemoteOriginals,withRemoteOriginal} from '../app/e2ee/remote-original.ts';
 import {openMigrationContentPlan} from '../app/e2ee/content-plan.ts';
+import {verifyScopeRecovery} from '../app/e2ee/scope-setup.ts';
 import {E2EE_CHUNK_BYTES} from '../app/e2ee/files.ts';
 import {collectPrivatePathFragments} from '../app/e2ee/private-path-fragments.ts';
 import {privatePathSource} from '../app/e2ee/private-path-source.ts';
@@ -73,7 +74,8 @@ async function fixture(t,options={}){
    else if(command.action==='migration-resume'){
     if(options.sourceChanged)throw new Error('E2EE_SOURCE_CHANGED');assert.equal(command.payload.fence,server.fence);server.fence++;
     result={fence:server.fence,generation:server.generation,leaseUntil:Math.floor(Date.now()/1000)+3600,pendingReceipt:null};
-   }else throw new Error('UNEXPECTED_UPLOAD_OR_ACTIVATION');
+   }else if(options.adopt&&command.action==='migration-cancel')result={state:'preparing'};
+   else throw new Error('UNEXPECTED_UPLOAD_OR_ACTIVATION');
    server.receipts.set(command.operationId,{hash:identity,result});if(options.loss==='after'&&!server.lost){server.lost=true;throw new Error('SYNTHETIC_PROCESS_DEATH');}
    return structuredClone(result);
   },async readAll(){throw new Error('AGGREGATE_READ_FORBIDDEN');}};
@@ -82,7 +84,10 @@ async function fixture(t,options={}){
  const sources={requiredCoverage:required,allowedContentDomains:[...new Set(requiredPrivatePaths(kind).flatMap(path=>path.domains))],
   async captureLocal(){throw new Error('AGGREGATE_CAPTURE_FORBIDDEN');},async reconcile(){throw new Error('AGGREGATE_RECONCILIATION_FORBIDDEN');}};
  const make=()=>new E2eeMigration({vault:device.vault,directory,deviceId,signingKey:device.keys().signing.privateKey,signer:device.keys().signing.publicKey,root,transport,sources,
-  ensureDurableKeys:()=>device.ensureDurableKeys(),withLocalWriteFence:options.withLocalWriteFence??(operation=>operation()),verifyRecovery:async()=>{throw new Error('RECOVERY_NOT_PART_OF_PREPARATION');}});
+  ensureDurableKeys:()=>device.ensureDurableKeys(),withLocalWriteFence:options.withLocalWriteFence??(operation=>operation()),verifyRecovery:async key=>{
+   if(!options.adopt)throw new Error('RECOVERY_NOT_PART_OF_PREPARATION');
+   await verifyScopeRecovery(device,directory,key,recovery.secret,recovery.kit,()=>device.requireOpen());
+  }});
  let coordinator=make();const target={ownerId,scopeId,kind},stage={target,paths:required,async capturePath(path,write){await write(bytes('SYNTHETIC LOCAL ORIGINAL '+path));}};
  const stagePolicy={capacity:{maximumBytes:16*1024*1024,maximumParts:1000},assertCurrent(){},async admit(){}};
  const originalCapacity={maximumBytes:8*1024*1024,maximumParts:1000,maximumObservations:100,maximumRecords:4000,maximumMetadataBytes:4*1024*1024};
@@ -361,6 +366,35 @@ test('personal planning cannot request a shared map original even when the publi
 });
 
 const contentPolicy=f=>({...f.policy(),planCapacity:{maximumBytes:16*1024*1024,maximumEnvelopes:200,maximumLocalParts:200},async admitPlan(){}});
+test('a cold adopted cursor authenticates every immutable page and restores remote and local entries',async t=>{
+ const f=await fixture(t,{adopt:true}),policy=contentPolicy(f);
+ policy.planCapacity.pagedJournal=true;policy.planCapacity.pagedManifest=true;
+ const {plan}=await f.coordinator.planStreamedContent(async session=>{
+  const coverage=await buildSyntheticPlan(f,session);
+  for(let index=0;index<65;index++){
+   const data=bytes('SYNTHETIC LOCAL '+index);
+   await session.emit('personal.local-work',{placement:'local',domain:'workspace',objectId:'private-'+index,size:data.length,source:(async function*(){yield data;})()});
+  }
+  return coverage;
+ },policy);
+ await f.coordinator.adoptStreamedContentPlan(plan,f.policy(),true);
+ const row=await f.readState(),state=row.state;
+ try{
+  assert.equal(state.adopted.storage,'genesis-adopted-plan-cursor-v1');
+  for(const key of ['plan','logical','local'])assert.equal(state[key],null);
+  await f.reopen();
+  const opened=await f.coordinator.status();
+  assert.equal(opened.logical[0].objectId,'synthetic-content');
+  assert.deepEqual(opened.local.map(item=>item.objectId),Array.from({length:65},(_,index)=>'private-'+index));
+  assert.equal(opened.uploaded,0);assert.equal(opened.pending,null);
+  const page=[...f.records.rows.keys()].find(key=>key.endsWith('content-plan:'+plan.attemptId+':journal:local:0'));assert.ok(page);
+  const saved=f.records.rows.get(page);f.records.rows.delete(page);
+  await assert.rejects(f.coordinator.status(),/CORRUPT_CONTENT_PLAN/);
+  f.records.rows.set(page,saved);assert.equal((await f.coordinator.status()).local.length,65);
+  await f.coordinator.cancelStreamed(f.policy());assert.equal((await f.coordinator.status()).phase,'cancelled');
+  assert.equal((await f.coordinator.status()).local.length,65);
+ }finally{row.raw.fill(0);}
+});
 async function buildSyntheticPlan(f,session,options={}){
  for(const source of [session.sources.current,...session.sources.previous])for(const path of source.paths){
   const reader=await source.openPath(path);for await(const part of reader.chunks)part.fill(0);reader.assertComplete();
