@@ -13,6 +13,7 @@ import {validateStreamedPlanningOwnership} from '../app/e2ee/migration-ownership
 import {ProtectedRemoteOriginal,listRemoteOriginals,withRemoteOriginal} from '../app/e2ee/remote-original.ts';
 import {openMigrationContentPlan} from '../app/e2ee/content-plan.ts';
 import {verifyScopeRecovery} from '../app/e2ee/scope-setup.ts';
+import {sameMigrationRows} from '../app/e2ee/retained-migration-proof.ts';
 import {E2EE_CHUNK_BYTES} from '../app/e2ee/files.ts';
 import {collectPrivatePathFragments} from '../app/e2ee/private-path-fragments.ts';
 import {privatePathSource} from '../app/e2ee/private-path-source.ts';
@@ -366,6 +367,13 @@ test('personal planning cannot request a shared map original even when the publi
 });
 
 const contentPolicy=f=>({...f.policy(),planCapacity:{maximumBytes:16*1024*1024,maximumEnvelopes:200,maximumLocalParts:200},async admitPlan(){}});
+test('flat retained rows compare a whole large plan including Unicode file names',()=>{
+ const entries=Array.from({length:10001},(_,index)=>({objectId:String(index),filename:'Вложение №'+index}));
+ const other=entries.map(({objectId,filename})=>({filename,objectId}));
+ assert.equal(sameMigrationRows(entries,other),true);
+ other.at(-1).filename+='…';assert.equal(sameMigrationRows(entries,other),false);
+ assert.throws(()=>canonicalE2eeValue(entries));
+});
 test('a cold adopted cursor authenticates every immutable page and restores remote and local entries',async t=>{
  const f=await fixture(t,{adopt:true}),policy=contentPolicy(f);
  policy.planCapacity.pagedJournal=true;policy.planCapacity.pagedManifest=true;
@@ -373,7 +381,7 @@ test('a cold adopted cursor authenticates every immutable page and restores remo
   const coverage=await buildSyntheticPlan(f,session);
   for(let index=0;index<65;index++){
    const data=bytes('SYNTHETIC LOCAL '+index);
-   await session.emit('personal.local-work',{placement:'local',domain:'workspace',objectId:'private-'+index,size:data.length,source:(async function*(){yield data;})()});
+   await session.emit('personal.local-work',{placement:'local',domain:'workspace',objectId:'private-'+index,filename:'Вложение №'+index,size:data.length,source:(async function*(){yield data;})()});
   }
   return coverage;
  },policy);

@@ -71,6 +71,7 @@ try{
   }else{
     const args=['-p','android','--offline','--console=plain','--max-workers=1',':app:testDebugUnitTest',
       '--tests','*E2eeScopeClientTest.signedInitialCatalogueReopensTheOriginalThroughFortyPages',
+      '--tests','*E2eeContentPlanTest.compareEveryUnicodeFileNameAcrossALargeLocalManifest',
       '--tests','*E2eeScopeClientTest.pagedCatalogueRestoresHistoricalAttachmentAndLatestEditAfterColdReopen',
       '--tests','*E2eeContentPlanTest.pagedLocalManifestRecoversTheReferenceAfterALostResponseAndRequiresEveryPage',
       '--tests','*E2eeContentPlanTest.capacityFailureDuringPagedPublicationPreservesOriginalAndWritingJournal',

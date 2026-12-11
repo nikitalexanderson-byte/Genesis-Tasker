@@ -611,7 +611,7 @@ class E2eeMigration(
             val plans=original.getJSONObject("ownership").getJSONArray("plans")
             val plan=(0 until plans.length()).map{plans.getJSONObject(it)}.find{!it.isNull("completion")&&sameTechnical(it.getJSONObject("completion"),planReferenceJson(reference))}?:error("E2EE_CONTENT_PLAN_CONFLICT")
             val read=contentPlanRead(state,plan,policy);val manifest=E2eeContentPlan.open(read,reference).manifest;current()
-            for(name in listOf("plan","logical","local"))check(sameTechnical(JSONObject().put("values",state.getJSONArray(name)),JSONObject().put("values",manifest.getJSONArray(name)))){"E2EE_CONTENT_PLAN_CONFLICT"}
+            for(name in listOf("plan","logical","local"))check(E2eeRetainedMigrationProof.sameRows(state.getJSONArray(name),manifest.getJSONArray(name))){"E2EE_CONTENT_PLAN_CONFLICT"}
             return read to original
         }finally{saved.bytes.fill(0)}
     }

@@ -13,6 +13,26 @@ internal object E2eeRetainedMigrationProof {
     private fun invalid():Nothing=error("E2EE_MIGRATION_HISTORY_REVIEW_REQUIRED")
     private fun number(value:JSONObject,key:String,min:Long=0)=E2eeCommands.integer(value.get(key),min)
     fun same(a:Any,b:Any):Boolean {val left=E2eeCommands.canonical(a);val right=E2eeCommands.canonical(b);return try{left.contentEquals(right)}finally{left.fill(0);right.fill(0)}}
+    /** Decoded flat manifest rows include arbitrary Unicode file names. */
+    fun sameRows(left:JSONArray,right:JSONArray):Boolean {
+        if(left.length()!=right.length())return false
+        val budget=E2eeStorageAdmission.providerBudget
+        if(left.length()>budget.maximumRecords+budget.maximumKeyRecords)return false
+        for(index in 0 until left.length()){
+            val a=left.get(index);val b=right.get(index)
+            if(a is String){if(a!=b)return false;continue}
+            if(a !is JSONObject||b !is JSONObject||a.length() !in 1..128||a.length()!=b.length())return false
+            for(key in a.keys()){
+                val value=a.get(key);val other=b.opt(key)
+                when(value){
+                    is String->if(value!=other)return false
+                    is Number->if(other !is Number||E2eeCommands.integer(value)!=E2eeCommands.integer(other))return false
+                    else->return false
+                }
+            }
+        }
+        return true
+    }
     fun hash(bytes:ByteArray)=E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes))
     fun rows(value:JSONArray):List<JSONObject> =(0 until value.length()).map{value.getJSONObject(it)}
     fun strings(value:JSONArray):List<String> =(0 until value.length()).map{value.getString(it)}

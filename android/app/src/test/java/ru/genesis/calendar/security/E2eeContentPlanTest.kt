@@ -33,6 +33,16 @@ class E2eeContentPlanTest {
         fun record(bytes:ByteArray,id:String="record",placement:String="remote",source:InputStream=bytes.inputStream())=E2eeContentPlan.Record(placement,"workspace",id,bytes.size,source,"\uFEFF\uD800-\uDFFF-α","application/json")
     }
     private fun refuses(body:()->Unit){try{body()}catch(error:Exception){assertTrue(error.message.orEmpty().contains("E2EE_"));return};fail("Incomplete or foreign content plan accepted")}
+    @Test fun compareEveryUnicodeFileNameAcrossALargeLocalManifest(){
+        val entries=org.json.JSONArray();val copy=org.json.JSONArray()
+        repeat(10001){i->
+            entries.put(JSONObject().put("objectId",i).put("filename","Вложение №$i"))
+            copy.put(JSONObject().put("filename","Вложение №$i").put("objectId",i.toLong()))
+        }
+        assertTrue(E2eeRetainedMigrationProof.sameRows(entries,copy))
+        copy.getJSONObject(10000).put("filename","Другой файл")
+        assertFalse(E2eeRetainedMigrationProof.sameRows(entries,copy))
+    }
     @Test fun pagedLocalManifestRecoversTheReferenceAfterALostResponseAndRequiresEveryPage(){
         val f=Rig();val opts=f.options()
         val writer=E2eeContentPlan.create(E2eeContentPlan.Options(opts.read,opts.signingKey,opts.capacity.copy(pagedManifest=true,pagedJournal=true),opts.admit,opts.ensureDurableKeys,opts.assertSourceComplete))

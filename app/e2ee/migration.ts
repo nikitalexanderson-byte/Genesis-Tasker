@@ -19,6 +19,7 @@ import {withOwnedMigrationPlanning,type MigrationPlanningSession} from './migrat
 import {UnlockedWebDevice} from './device-vault.ts';
 import {requiredPrivatePaths} from './private-paths.ts';
 import {TEMPLATE_MIGRATION_PUBLICATION_PREFIX} from './protected-template-migration.ts';
+import {sameMigrationRows} from './retained-migration-proof.ts';
 import {openMigrationOwnershipCatalogue} from './migration-ownership-catalogue.ts';
 import {openRetainedSourceHistory,sameRetainedSources,type RetainedSourceScope} from './retained-source-history.ts';
 import {measureE2eeDeviceStorage} from './storage-admission.ts';
@@ -401,8 +402,8 @@ export class E2eeMigration {
       await this.#assertPlanningCell(loaded,current);const catalogue=await this.#ownershipCatalogue(policy,current);
       try{
         const scope=catalogue.scope(this.#directory.scopeId);if(!scope.root)throw new Error('E2EE_SNAPSHOT_REQUIRED');
-        const left=canonicalE2eeValue(scope.root as unknown as WireValue),right=canonicalE2eeValue(loaded.state as unknown as WireValue);
-        try{if(left.length!==right.length||left.some((byte,at)=>byte!==right[at]))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');}finally{left.fill(0);right.fill(0);}
+        if(scope.serial!==loaded.serial||scope.hash!==loaded.hash)throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
+
         const checked={...scope,root:scope.root};
         if(initial&&!sameRetainedSources(initial,checked))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');initial??=checked;
         await catalogue.assertUnchanged();await this.#assertPlanningCell(loaded,current);current();
@@ -711,7 +712,7 @@ export class E2eeMigration {
       const plan=original.ownership.plans.find(row=>row.completion?.attemptId===state.adopted.reference.attemptId&&row.completion.manifestHash===state.adopted.reference.manifestHash);
       if(!plan)throw new Error('E2EE_CONTENT_PLAN_CONFLICT');const read={...this.#contentPlanRead(state,plan,current),reference:state.adopted.reference};
       const manifest=await openMigrationContentPlan(read);current();
-      if(!same(state.plan,manifest.plan)||!same(state.logical,manifest.logical)||!same(state.local,manifest.local))throw new Error('E2EE_CONTENT_PLAN_CONFLICT');
+      if(!sameMigrationRows(state.plan,manifest.plan)||!sameMigrationRows(state.logical,manifest.logical)||!sameMigrationRows(state.local,manifest.local))throw new Error('E2EE_CONTENT_PLAN_CONFLICT');
       return{read,original};
     }finally{saved?.value.fill(0);}
   }
