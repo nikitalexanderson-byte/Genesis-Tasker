@@ -11,6 +11,11 @@ on:
         description: Full incumbent website SHA for the release preflight
         required: true
         type: string
+      artifact_release_id:
+        description: Optional existing private draft release ID for the signed files
+        required: false
+        type: string
+        default: ''
       phone_only:
         description: Sign only the Play APK for a USB installation
         type: boolean
@@ -29,6 +34,9 @@ jobs:
     if: github.repository == 'nikitalexanderson-byte/Genesis-Tasker' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 270
+    permissions:
+      contents: write
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +47,7 @@ jobs:
       GENESIS_DEPLOY_TARGET: ${{ vars.GENESIS_DEPLOY_TARGET }}
       GENESIS_DEPLOY_ANDROID: 'false'
       DEPLOY_COMMIT: ${{ inputs.commit }}
+      ARTIFACT_RELEASE_ID: ${{ inputs.artifact_release_id }}
       EXPECTED_CURRENT_COMMIT: ${{ inputs.expected_current_commit }}
       GENESIS_SIGN_PHONE_ONLY: ${{ inputs.phone_only }}
     steps:
@@ -70,6 +79,19 @@ jobs:
           grep -Eq '^[[:blank:]]*versionCode[[:blank:]]*=[[:blank:]]*156[[:space:]]*$' android/app/build.gradle.kts
           grep -Fq 'versionName = "3.4.2"' android/app/build.gradle.kts
           grep -Fq 'buildConfigField("boolean", "TRIAL_BUILD", "false")' android/app/build.gradle.kts
+      - name: Require the exact private artifact draft
+        if: inputs.artifact_release_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source scripts/android/draft-release-assets.sh
+          metadata=$(android_draft_metadata)
+          jq -e 'all(.assets[]; .name != "source.json")' <<< "$metadata" >/dev/null
+          receipt="$RUNNER_TEMP/storage-$GENESIS_ANDROID_VARIANT.json"
+          jq -n --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg variant "$GENESIS_ANDROID_VARIANT" \
+            '{commit:$commit,workflowRunId:$run,variant:$variant}' > "$receipt"
+          android_draft_upload "$receipt"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: '11.19.0'
@@ -170,7 +192,21 @@ jobs:
               '{commit:$commit,repository:$repository,versionName:"3.4.2",versionCode:156}' > release-artifact/source.json
             (cd release-artifact && sha256sum GENESIS-Android-* > SHA256SUMS)
           fi
+      - name: Save signed variant assets in the private draft
+        if: inputs.artifact_release_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source scripts/android/draft-release-assets.sh
+          android_draft_metadata >/dev/null
+          if [[ "$GENESIS_ANDROID_VARIANT" == "native" ]]; then
+            cp release-artifact/signing-certificate-release.txt release-artifact/signing-certificate.txt
+            cp release-artifact/apk-metadata-release.txt release-artifact/apk-metadata.txt
+          fi
+          android_draft_upload release-artifact/*
       - name: Save signed variant artifacts
+        if: inputs.artifact_release_id == ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ${{ inputs.phone_only && 'genesis-android-phone' || format('genesis-android-part-{0}', matrix.variant) }}-3.4.2-156-${{ github.sha }}
@@ -181,7 +217,7 @@ jobs:
           overwrite: ${{ !inputs.phone_only }}
 
   release-artifact:
-    if: ${{ !inputs.phone_only }}
+    if: ${{ !inputs.phone_only && inputs.artifact_release_id == '' }}
     needs: signed-artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -212,3 +248,33 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  release-draft-manifest:
+    if: ${{ !inputs.phone_only && inputs.artifact_release_id != '' }}
+    needs: signed-artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      DEPLOY_COMMIT: ${{ inputs.commit }}
+      ARTIFACT_RELEASE_ID: ${{ inputs.artifact_release_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Record verified draft asset hashes and run provenance
+        run: |
+          set -euo pipefail
+          source scripts/android/draft-release-assets.sh
+          metadata=$(android_draft_metadata)
+          for name in GENESIS-Android-Native-3.4.2.apk GENESIS-Android-Play-3.4.2.aab GENESIS-Android-Play-3.4.2.apk; do
+            asset=$(android_draft_asset "$metadata" "$name")
+            digest=$(jq -er .digest <<< "$asset")
+            printf '%s  %s\n' "${digest#sha256:}" "$name"
+          done > SHA256SUMS
+          jq -n --arg commit "$GITHUB_SHA" --arg repository "$GITHUB_REPOSITORY" \
+            --arg run "$GITHUB_RUN_ID" --arg release "$ARTIFACT_RELEASE_ID" \
+            '{commit:$commit,repository:$repository,versionName:"3.4.2",versionCode:156,workflowRunId:$run,artifactReleaseId:$release}' > source.json
+          android_draft_upload SHA256SUMS source.json
