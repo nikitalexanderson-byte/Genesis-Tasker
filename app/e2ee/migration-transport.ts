@@ -10,7 +10,7 @@ import type {MigrationPlanningSession,MigrationLegacyAction} from './migration-s
 import {validatePrivatePathPage} from './private-path-source.ts';
 import {protectedTemplateLineage,type ProtectedTemplateLineage} from './protected-template-record.ts';
 import type {TemplateMigrationReview,TemplateSourceCheckpoint} from './protected-template-migration.ts';
-import {PAGED_PLAN_ROWS} from './content-plan.ts';
+import {PAGED_PLAN_ROWS} from './storage-capacity.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
 import type {MigrationStartSource} from './migration-start-cancel.ts';
 

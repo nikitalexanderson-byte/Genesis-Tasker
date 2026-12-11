@@ -1,5 +1,5 @@
 import {sha256} from '@noble/hashes/sha2.js';
-import {E2EE_PROVIDER_STORAGE_BUDGET} from './storage-capacity.ts';
+import {MAX_PLAN_METADATA_BYTES as MAX_METADATA,PAGED_PLAN_ROWS} from './storage-capacity.ts';
 import {snapshotE2eeValue} from './commands.ts';
 import {E2EE_DOMAINS,E2EE_SUITE,E2EE_MAX_PLAINTEXT,decodeE2eeBytes,encodeE2eeBytes,e2eeAdditionalData,openE2eeEnvelope,sealE2eeEnvelope,verifyE2eeEnvelope,validateE2eeEnvelope,type E2eeContext,type E2eeEnvelope} from './envelope.ts';
 import {E2EE_CHUNK_BYTES,E2EE_MAX_FILE_BYTES,envelopePayloadHash,openE2eeFileStream,sealE2eeFileStream} from './files.ts';
@@ -28,14 +28,11 @@ type ManifestBinding=Omit<Common,'root'|'signer'>;
 export type MigrationContentPlanOptions=Common&{vault:UnlockedE2eeVault;signingKey:CryptoKey;capacity:MigrationContentPlanCapacity;admit:(request:MigrationContentPlanAdmission)=>Promise<void>;
  ensureDurableKeys:()=>Promise<void>;assertSourceComplete:()=>Promise<void>;attemptId?:string};
 export type MigrationContentStream={placement:Placement;domain:E2eeContext['domain'];objectId:string;size:number;source:AsyncIterable<Uint8Array>;filename?:string;mediaType?:string};
-const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),MAX_METADATA=16*1024*1024;
+const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const MANIFEST_PAGE_BYTES=64*1024, PAGED_MANIFEST='genesis-migration-plan-pages-v1';
 const JOURNAL_PAGE_ROWS=64, MAX_JOURNAL_PAGE_BYTES=512*1024, JOURNAL_STREAMS=['plan','logical','local'] as const;
 type JournalStream=typeof JOURNAL_STREAMS[number];
 type JournalPages={format:'genesis-migration-journal-pages-v1'}&Record<JournalStream,string[]>;
-// Actual UTF-8 metadata, source byte, provider record/quota and per-write reservations
-// are charged separately. Each plan row owns at least one 43-byte SHA-256 string.
-export const PAGED_PLAN_ROWS=Math.min(E2EE_PROVIDER_STORAGE_BUDGET.maximumRecords,Math.floor(MAX_METADATA/43));
 export function migrationPlanCapacity(maximumBytes:number,paged=false):MigrationContentPlanCapacity{
  return {maximumBytes,maximumEnvelopes:paged?PAGED_PLAN_ROWS:8000,maximumLocalParts:paged?PAGED_PLAN_ROWS:8000,pagedJournal:paged,pagedManifest:paged};
 }

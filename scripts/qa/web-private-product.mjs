@@ -236,15 +236,15 @@ try{
   // A false conditional logpoint observes only public refusal codes without
   // pausing the event loop inside live IndexedDB transactions.
   const assets=path.join(process.env.GENESIS_QA_DIAGNOSTIC_BUNDLE,'assets');
-  const pattern=/\b(?:let|const|var)\s+([\w$]+)=([\w$]+)=>\{(?:let|const|var)\s+([\w$]+)=\2 instanceof Error\?\2.message:(?:``|"");return \3===`E2EE_REAUTH_REQUIRED`/;
+  const pattern=/\b(?:let|const|var)\s+([\w$]+)=([\w$]+)=>\{(?:let|const|var)\s+([\w$]+)=\2 instanceof Error\?\2.message:(?:``|"");return \3===`(?:E2EE_REAUTH_REQUIRED|E2EE_ENROLLMENT_SERVER_UPDATE)`/;
   const candidates=readdirSync(assets).filter(name=>/^private-security-ui-[\w-]+\.js$/.test(name)).map(file=>{const source=readFileSync(path.join(assets,file),'utf8');return{file,source,found:pattern.exec(source)};}).filter(row=>row.found);
   assert(candidates.length>0,'Compiled diagnostic refusal mapper');
   // Immutable bundles retain older chunks for offline clients. Register inert
   // logpoints on each matching URL; only an actually loaded chunk can emit.
   for(const {file,source,found} of candidates){
-   const at=source.indexOf('return '+found[3]+'===`E2EE_REAUTH_REQUIRED`',found.index);
+   const at=found.index+found[0].indexOf('return '+found[3]+'===');
    const before=source.slice(0,at),lineNumber=before.split('\n').length-1,columnNumber=at-before.lastIndexOf('\n')-1;
-   const condition=`(()=>{const qaFailure=${found[2]},message=qaFailure instanceof Error?qaFailure.message:'',technical=/^E2EE_[A-Z_]+$/.test(message);console.info('GENESIS_QA_MIGRATION_REFUSAL '+(technical?message:'NON_TECHNICAL_ERROR'));if(message==='E2EE_PRODUCT_CUSTODY_REVIEW_REQUIRED'||message==='E2EE_CORRUPT_FILE'||!technical){const frames=(typeof qaFailure?.stack==='string'?qaFailure.stack:'').split(String.fromCharCode(10)).slice(1,9).flatMap(frame=>{const match=/[/]assets[/]([a-zA-Z0-9_.-]+[.]js):([0-9]+):([0-9]+)/.exec(frame);return match?[{artifact:match[1],line:Number(match[2]),column:Number(match[3])}]:[];});if(technical)console.info('GENESIS_QA_MIGRATION_FRAMES '+JSON.stringify(frames));else console.info('GENESIS_QA_MIGRATION_ERROR '+JSON.stringify({name:typeof qaFailure?.name==='string'&&/^[A-Za-z]+$/.test(qaFailure.name)?qaFailure.name:typeof qaFailure,frames}));}return false;})()`;
+   const condition=`(()=>{const qaFailure=${found[2]},message=qaFailure instanceof Error?qaFailure.message:'',technical=/^E2EE_[A-Z_]+$/.test(message);console.info('GENESIS_QA_MIGRATION_REFUSAL '+(technical?message:'NON_TECHNICAL_ERROR'));if(${largeInitial}||message==='E2EE_PRODUCT_CUSTODY_REVIEW_REQUIRED'||message==='E2EE_CORRUPT_FILE'||!technical){const frames=(typeof qaFailure?.stack==='string'?qaFailure.stack:'').split(String.fromCharCode(10)).slice(1,9).flatMap(frame=>{const match=/[/]assets[/]([a-zA-Z0-9_.-]+[.]js):([0-9]+):([0-9]+)/.exec(frame);return match?[{artifact:match[1],line:Number(match[2]),column:Number(match[3])}]:[];});if(technical)console.info('GENESIS_QA_MIGRATION_FRAMES '+JSON.stringify(frames));else console.info('GENESIS_QA_MIGRATION_ERROR '+JSON.stringify({name:typeof qaFailure?.name==='string'&&/^[A-Za-z]+$/.test(qaFailure.name)?qaFailure.name:typeof qaFailure,frames}));}return false;})()`;
    await debug.send('Debugger.setBreakpointByUrl',{url:baseURL+'/assets/'+file,lineNumber,columnNumber,condition});
   }
   for(const artifact of readdirSync(assets).filter(name=>/^private-security-ui-[\w-]+\.js$/.test(name))){

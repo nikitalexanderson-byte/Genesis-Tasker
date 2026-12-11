@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {E2eeMigrationSources,requiredPrivatePaths} from '../app/e2ee/migration-sources.ts';
+import {reconcileStagedPrivatePaths} from '../app/e2ee/staged-reconciliation.ts';
 import {ProtectedSourceStage,openSourceStage} from '../app/e2ee/source-stage.ts';
 import {ProtectedMigrationContentPlan,openMigrationContentPlan} from '../app/e2ee/content-plan.ts';
 import {UnlockedE2eeVault} from '../app/e2ee/storage.ts';
@@ -50,6 +51,19 @@ test('producer and reader callbacks are captured before the first asynchronous s
  const f=fixture();registerAll(f);let emissions=0;
  await f.sources.reconcileStaged(f.input,context,async()=>{emissions++;f.input.current.target.ownerId='changed';f.input.current.paths.length=0;f.input.current.openPath=()=>{throw new Error('REPLACED_OPEN');};},f.current);
  assert.equal(emissions,6);
+});
+test('record admission fixes the original budget before any source can run',async()=>{
+ const f=fixture(),reconcilers=new Map(f.paths.map(path=>[path.id,{id:path.id,async reconcile(input,lease,emit){
+  await read(input.current);await read(input.previous[0]);await emit({placement:'remote',domain:path.domains[0],objectId:path.id,size:0,source:(async function*(){})()});return true;
+ }}]));
+ let emitted=0;
+ const options={...context,kind:'project',paths:f.paths,reconcilers,input:f.input,context,assertCurrent:f.current,
+  maximumRecords:NaN,emit:async()=>{emitted++;options.maximumRecords=10000;}};
+ for(const maximum of [NaN,Infinity,-1,0,1.5,1000000]){
+  options.maximumRecords=maximum;await assert.rejects(reconcileStagedPrivatePaths(options),/E2EE_CONTENT_PLAN_CAPACITY/);
+ }
+ assert.equal(f.calls.length,0);options.maximumRecords=1;
+ await assert.rejects(reconcileStagedPrivatePaths(options),/E2EE_INVALID_SOURCE_RESULT/);assert.equal(emitted,1);
 });
 test('late emission and sink failure cannot return complete coverage',async()=>{
  const f=fixture();let late;registerAll(f,async(path,input,lease,emit)=>{if(path.id!==f.paths[0].id)return false;await read(input.current);await read(input.previous[0]);late=emit;return true;});

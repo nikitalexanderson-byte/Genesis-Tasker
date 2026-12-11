@@ -20,7 +20,8 @@ const report={gitCommit:git('rev-parse','HEAD'),cleanInputs:status==='',platform
   coverage:{php:'Synthetic SQLite shadow catalogue with 10,001 heads and real signature/receipt transactions',
     web:'Application JavaScript, synthetic transport in Node, real Chromium IndexedDB across page close/reopen',
     android:options['kotlin-classes']?'Focused source compilation/JUnit with JCA, supplied neighboring debug classes, memory storage/transport':'Project Gradle JVM unit tests with JCA and memory storage/transport',
-    wholeAccountMigratedThroughProductUI:false,uploadGuardBeforeActivation:10000,maximumPlannedRemoteEnvelopes:8000},
+    wholeAccountMigratedThroughProductUI:false,defaultUploadGuardBeforeActivation:10000,defaultMaximumPlannedRemoteEnvelopes:8000,
+    scopedCapacity:'Exact opted-in scope only. The client charges a 16 MiB metadata budget and physical provider admission. The server requires its normal storage quota and a current migration lease.'},
   results:{}};
 const save=()=>writeFileSync(join(output,'results.json'),JSON.stringify(report,null,2)+'\n');
 const digest=path=>createHash('sha256').update(readFileSync(path)).digest('hex');

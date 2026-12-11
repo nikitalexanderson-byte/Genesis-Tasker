@@ -11,7 +11,8 @@ import {openMigrationSourceHistory,type MigrationHistoryOptions} from './migrati
 import type {StagedSourceInput} from './staged-reconciliation.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {validateStreamedPlanningOwnership,type StreamedPlanningOwnership,type OwnedMigrationContentPlan} from './migration-ownership.ts';
-import {PAGED_PLAN_ROWS,ProtectedMigrationContentPlan,inspectMigrationContentPlanAttempt,openMigrationContentPlan,readBoundMigrationPlanIndex,verifyMigrationContentPlanReadback,type MigrationContentPlanCapacity,type MigrationContentPlanAdmission,type MigrationContentPlanReference} from './content-plan.ts';
+import {ProtectedMigrationContentPlan,inspectMigrationContentPlanAttempt,openMigrationContentPlan,readBoundMigrationPlanIndex,verifyMigrationContentPlanReadback,type MigrationContentPlanCapacity,type MigrationContentPlanAdmission,type MigrationContentPlanReference} from './content-plan.ts';
+import {PAGED_PLAN_ROWS} from './storage-capacity.ts';
 import type {SourceStageReadVault} from './source-stage.ts';
 import {withOwnedContentPlanning,type MigrationContentPlanningSession} from './content-planning-session.ts';
 import {authenticateRemoteOriginalRegistration,describeRemoteOriginal,listRemoteOriginals,withRemoteOriginal,type RemoteOriginalReadOptions,type RemoteOriginalRegistration,type RemoteOriginalReference} from './remote-original.ts';
