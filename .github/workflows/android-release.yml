@@ -42,6 +42,15 @@ jobs:
       EXPECTED_CURRENT_COMMIT: ${{ inputs.expected_current_commit }}
       GENESIS_SIGN_PHONE_ONLY: ${{ inputs.phone_only }}
     steps:
+      - name: Reclaim disk space on the Android runner
+        run: |
+          set -euo pipefail
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+          # This hosted job uses Java and Node. Remove toolchains it never invokes.
+          sudo rm -rf -- /usr/share/dotnet /usr/local/.ghcup /opt/ghc \
+            /usr/share/swift /usr/local/swift /usr/local/share/powershell
+          sudo apt-get clean
+          df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -109,6 +118,7 @@ jobs:
       - name: Verify certificates, package, version and Play permissions
         run: |
           set -euo pipefail
+          df -h "$RUNNER_TEMP"
           mkdir -p release-artifact
           if [[ "$GENESIS_ANDROID_VARIANT" == "native" ]]; then
             BUILD_TYPE=release
@@ -127,7 +137,10 @@ jobs:
           "$TOOLS/zipalign" -c -P 16 4 "$APK"
           "$TOOLS/aapt" dump badging "$APK" > "release-artifact/apk-metadata-$BUILD_TYPE.txt"
           grep -Fq "package: name='ru.genesis.calendar' versionCode='156' versionName='3.4.2'" "release-artifact/apk-metadata-$BUILD_TYPE.txt"
-          ! grep -q '^application-debuggable' "release-artifact/apk-metadata-$BUILD_TYPE.txt"
+          if grep -q '^application-debuggable' "release-artifact/apk-metadata-$BUILD_TYPE.txt"; then
+            echo "The signed $CHANNEL APK is debuggable" >&2
+            exit 1
+          fi
           cp "$APK" "release-artifact/GENESIS-Android-$CHANNEL-3.4.2.apk"
           if [[ "$GENESIS_SIGN_PHONE_ONLY" != "true" ]]; then
             cp "$OUTPUTS/mapping/$BUILD_TYPE/mapping.txt" "release-artifact/mapping-$BUILD_TYPE.txt"
@@ -135,8 +148,10 @@ jobs:
           if [[ "$BUILD_TYPE" == "play" ]]; then
             MANIFEST=android/app/build/intermediates/merged_manifest/play/processPlayMainManifest/AndroidManifest.xml
             test -s "$MANIFEST"
-            ! grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$MANIFEST"
-            ! grep -q 'android:debuggable="true"' "$MANIFEST"
+            if grep -Fq -e 'android.permission.REQUEST_INSTALL_PACKAGES' -e 'android:debuggable="true"' "$MANIFEST"; then
+              echo 'The Play manifest contains a forbidden permission or debug flag' >&2
+              exit 1
+            fi
             cp "$MANIFEST" release-artifact/play-manifest.xml
             if [[ "$GENESIS_SIGN_PHONE_ONLY" != "true" ]]; then
               AAB="$OUTPUTS/bundle/play/app-play.aab"
