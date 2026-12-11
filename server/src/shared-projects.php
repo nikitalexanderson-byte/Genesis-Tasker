@@ -1655,7 +1655,7 @@ function genesisSharedTask(string $userId, string $projectId, array $input, ?str
     $ownsTransaction = !$db->inTransaction();
     if ($ownsTransaction) genesisBeginWriteTransaction($db);
     try {
-        $project = genesisSharedProjectAccess($projectId, $userId, 'write');
+        genesisSharedProjectAccess($projectId, $userId, 'read');
         $payloadHash = genesisSharedMutationPayloadHash($action,$input,['projectId'=>$projectId]);
         $writeMac = null;
         if ($taskId !== null) {
@@ -1689,6 +1689,7 @@ function genesisSharedTask(string $userId, string $projectId, array $input, ?str
                 }
             }
         }
+        $project = genesisSharedProjectAccess($projectId, $userId, 'write');
         $receipt = $writeMac === null ? genesisSharedMutationReceipt($db, $userId, $requestId, $action, $resourceId, $payloadHash) : null;
         if ($receipt !== null) {
             if ($ownsTransaction) $db->commit();

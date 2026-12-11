@@ -223,6 +223,35 @@ function genesisSharedHydrateTasks(string $userId, array $rows, array $projects 
     return $result;
 }
 
+/** Return ACL-filtered rows for local task filters and calendar dates. The
+ * request carries only a page number; the signed-in actor selects the index. */
+function genesisSharedTaskProjection(string $actor,int $page): array
+{
+    if($page<0||$page>=100)throw new InvalidArgumentException('INVALID_TASK_PAGE');
+    genesisSharedRequireEnabled($actor);
+    $db=genesisDb();$owns=!$db->inTransaction();
+    if($owns)$db->beginTransaction();
+    try {
+        $scope=genesisSharedQueryScope($actor,[]);
+        if(count($scope)>4096)throw new InvalidArgumentException('E2EE_SHARED_QUERY_TOO_LARGE');
+        $ids=array_column($scope,'id');$tasks=[];
+        if($ids){
+            $marks=implode(',',array_fill(0,count($ids),'?'));
+            $q=$db->prepare("SELECT * FROM shared_tasks_history_read WHERE project_id IN ($marks) ORDER BY id LIMIT 101 OFFSET ".($page*100));
+            $q->execute($ids);$tasks=$q->fetchAll();
+        }
+        $more=count($tasks)>100;if($more)array_pop($tasks);
+        $tasks=genesisSharedHydrateTasks($actor,$tasks);
+        $projects=$page===0?array_map(static fn($row)=>['id'=>$row['id'],'spaceId'=>$row['space_id']],$scope):[];
+        if($owns)$db->commit();
+        return ['ownerId'=>$actor,'page'=>$page,'version'=>hash('sha256',json_encode($scope,JSON_THROW_ON_ERROR)),
+            'projects'=>$projects,'tasks'=>$tasks,'more'=>$more];
+    } catch(Throwable $error) {
+        if($owns&&$db->inTransaction())$db->rollBack();
+        throw $error;
+    }
+}
+
 /** Snapshot-consistent counts/page. Mutations or access changes invalidate continuation, never silently duplicate/omit rows. */
 function genesisSharedQueryTasks(string $userId, array $filter = [], ?string $cursor = null, int $limit = 100, string $sort = 'position'): array
 {

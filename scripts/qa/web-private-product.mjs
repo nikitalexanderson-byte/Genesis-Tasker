@@ -30,7 +30,8 @@ const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
 const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
 const protectedTemplatesJourney=protectedMembershipJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
-const sharedJourney=membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
+const mixedProjectsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-projects';
+const sharedJourney=mixedProjectsJourney||membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
 const activityJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='activity';
@@ -53,7 +54,7 @@ let sharedFixture,protectedPeer,activeCheck='';
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
- if((membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
+ if((mixedProjectsJourney||membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
   (report.notRepeated??=[]).push({name,acceptedEvidence:'output/playwright/security336-legacy-retirement42-1124',reason:'Unchanged personal recovery path; this focused run covers shared membership or content and preserves its live owner context.'});save();return;
  }
  activeCheck=name;
@@ -351,6 +352,22 @@ try{
   const task=(await post(`shared/projects/${project.id}/tasks`,{title:'PRIVATE SHARED TASK '+canary,description:'Retained shared task body '+canary,statusId:status.id,requestId:crypto.randomUUID(),
    ...file?{attachments:[{name:'retained-private-file.txt',data:'data:text/plain;base64,'+file.toString('base64')}],imageData:'data:image/png;base64,'+image.toString('base64')}:{}})).task;
   sharedFixture={space,project,task,file,image,member,inbox};
+  if(mixedProjectsJourney){
+   const otherSpace=(await post('shared/spaces',{title:'Ordinary space B'})).space;
+   const otherProject=(await post(`shared/spaces/${otherSpace.id}/projects`,{title:'Ordinary project B',layout:'board'})).project;
+   const otherSnapshot=await(await context.request.get('/api/shared/projects/'+otherProject.id)).json();
+   const otherTask=(await post(`shared/projects/${otherProject.id}/tasks`,{title:'Ordinary edit target B',statusId:otherSnapshot.statuses[0].id})).task;
+   sharedFixture.neighbor={space:otherSpace,project:otherProject,task:otherTask};
+   const guest=await browser.newContext({baseURL});
+   try{
+    await guest.request.get('/api/qa/login?tier=premium4life');
+    const target=await(await guest.request.get('/api/session')).json();
+    for(const id of [project.id,otherProject.id]){
+     const invitation=(await post(`shared/projects/${id}/invitations`,{email:target.user.email,role:'member'})).invitation;
+     assert((await guest.request.post('/api/shared/invitations/accept',{headers:{Origin:baseURL,'X-CSRF-Token':target.csrf},data:{id:invitation.id}})).ok());
+    }
+   }finally{await guest.close();}
+  }
   if(protectedTemplatesJourney){
    const title='PRIVATE TEMPLATE '+canary;
    const libraryProjectId=protectedMembershipJourney?inbox.id:project.id;
@@ -830,6 +847,36 @@ try{
     await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
    });
    await page.screenshot({path:`${output}/private-shared-task-readback.png`,fullPage:true,animations:'disabled'});
+  });
+  if(mixedProjectsJourney)await check('a personally protected owner searches and edits ordinary B after a signed transfer of A',async()=>{
+   const {space,project,task}=sharedFixture.neighbor;
+   const target=new URL('/',baseURL);target.searchParams.set('affairs','shared');target.searchParams.set('space',space.id);target.searchParams.set('project',project.id);target.searchParams.set('projectView','board');target.hash='projects';
+   const searchTerms=[];
+   const record=request=>{const url=new URL(request.url());if(url.origin===baseURL&&url.pathname.startsWith('/api/shared/'))searchTerms.push(url.search.includes('Ordinary')||url.search.includes('target'));};
+   page.on('request',record);
+   try{
+    await page.goto(target.href);await page.reload();
+    const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+    await gate.waitFor({state:'hidden'});await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+    const search=page.locator('input.shared-workspace-search, .shared-workspace-search input[type=search]').first();
+    await search.fill(task.title);
+    const match=page.locator('.tag-search-results').getByRole('button').filter({hasText:task.title}).first();
+    await match.click({timeout:120000});
+    const dialog=page.getByRole('dialog',{name:task.title,exact:true});await dialog.getByRole('button',{name:/^(Edit|Редактировать)$/i}).click();
+    await page.locator('#shared-task-edit-form textarea').first().fill('Confirmed ordinary B edit');
+    const saved=page.waitForResponse(resp=>new URL(resp.url()).pathname===`/api/shared/projects/${project.id}/tasks/${task.id}`&&resp.request().method()==='PATCH');void saved.catch(()=>{});
+    await dialog.getByRole('button',{name:/save task|сохранить задачу|^save$|^сохранить$/i}).filter({visible:true}).first().click();
+    const response=await saved;assert.equal(response.status(),200);
+    const stored=(await response.json()).task;assert.equal(stored.title,'Confirmed ordinary B edit');assert.equal(stored.writeReceipt.acceptedRevision,stored.revision);
+    assert(searchTerms.length&&!searchTerms.some(Boolean));
+    const guest=await browser.newContext({baseURL});
+    try{
+     await guest.request.get('/api/qa/login?tier=premium4life');
+     const read=await guest.request.get(`/api/shared/projects/${project.id}/tasks/${task.id}`);assert.equal(read.status(),200);
+     assert.equal((await read.json()).task.title,stored.title);
+    }finally{await guest.close();}
+    report.mixedProjects={ordinaryRead:true,signedProjectTransfer:true,ordinaryWrite:true,otherMemberRead:true,acceptedRevision:stored.revision,searchTextSent:false};save();
+   }finally{page.off('request',record);}
   });
   if(protectedTemplatesJourney&&!protectedMembershipJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{
    const {template,task}=sharedFixture;

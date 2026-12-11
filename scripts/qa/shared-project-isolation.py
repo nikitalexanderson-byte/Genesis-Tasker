@@ -45,14 +45,17 @@ def run():
                 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
                 headers = {"Content-Type": "application/json", "Origin": origin}
 
-                def api(path, body=None, method=None):
+                def api(path, body=None, method=None, expected_error=None):
                     req = urllib.request.Request(origin + "/api/" + path,
                          data=None if body is None else json.dumps(body).encode(), headers=headers, method=method)
                     try:
                         with opener.open(req, timeout=30) as resp:
                             return json.load(resp)
                     except urllib.error.HTTPError as error:
-                        code = json.load(error).get("error")
+                        payload = json.load(error)
+                        if error.code == expected_error:
+                            return payload
+                        code = payload.get("error")
                         raise RuntimeError(f"{req.get_method()} {path.split('?')[0]} returned {error.code} ({code})") from None
                 api("qa/login?tier=" + tier)
                 headers["X-CSRF-Token"] = api("session")["csrf"]
@@ -97,6 +100,10 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
                 assert projection["available"] and projection["page"] == 0 and not projection["more"]
                 assert {r["id"] for r in projection["projects"] if not r["isInbox"]} == {b}
                 assert {r["projectId"] for r in projection["tasks"]} == {b}
+                page = api("shared/storage-index?collection=tasks&page=0")
+                assert page["page"] == 0 and not page["more"] and len(page["tasks"]) == 1
+                assert page["tasks"][0]["projectId"] == b and page["tasks"][0]["spaceId"] == space
+                assert page["tasks"][0]["id"] == snapshot["tasks"][0]["id"] and page["tasks"][0]["statusId"] == snapshot["tasks"][0]["statusId"]
                 activity = api("shared/storage-index?collection=activity")
                 assert {r["id"] for r in activity["projects"] if not r["isInbox"]} == {b}
                 assert sum(r["tasks"] for r in activity["projects"]) == 1
@@ -144,7 +151,8 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
             owner(f"shared/projects/{b}/members/qa-{run_id}-premium4life", {"role":"viewer"}, "PATCH")
             assert overlap(f"shared/projects/{b}")["project"]["role"] == "viewer"
             assert overlap(f"shared/projects/{b}/task-write-receipts/{operation}")["receipt"] == receipt
-            checks.append("original receipt remains readable after role change to viewer")
+            assert overlap(task_route,draft)["task"]["writeReceipt"] == receipt
+            checks.append("exact committed replay and receipt remain readable after role change to viewer")
             verify_audit = """
 define('GENESIS_LOCAL_TEST_CONFIG',getenv('GENESIS_FULL_QA_DIR').'/config.php');
 require 'server/src/bootstrap.php';
@@ -157,6 +165,13 @@ $q->execute([$project,$task,$actor,$id,$revision]);if((int)$q->fetchColumn()!==1
             subprocess.run(PHP_ARGS+["-r",verify_audit,b,task["id"],f"qa-{run_id}-premium4life",operation,
                            str(receipt["acceptedRevision"]),"2" if "--browser" in sys.argv else "1"],env=env,cwd=ROOT,check=True)
             checks.append("one audit and one accepted revision for repeated request")
+            owner(f"shared/projects/{b}/members/qa-{run_id}-premium", {"role":"manager"}, "PATCH")
+            current = ordinary(task_route)["task"]
+            ordinary(task_route,{"expectedRevision":current["revision"],"retentionDays":30},"DELETE")
+            removed = overlap(task_route,draft,expected_error=409)
+            assert removed == {"error":"SHARED_TASK_RECEIPT_COMMITTED","details":receipt}
+            assert overlap(f"shared/projects/{b}/task-write-receipts/{operation}")["receipt"] == receipt
+            checks.append("technical receipt after recoverable deletion, no former task content returned")
             print(json.dumps({"result":"PASS","scenarios":checks,"fixture":"SQLite synthetic active-state row; actual PHP HTTP"},indent=2))
         finally:
             server.terminate()

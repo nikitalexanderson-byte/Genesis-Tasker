@@ -921,6 +921,12 @@ try {
         if ($method === 'GET' && $path === 'shared/storage-index') {
             $spaceId = $_GET['spaceId'] ?? null;
             if ($spaceId !== null && (!is_string($spaceId) || !preg_match('/^[A-Za-z0-9_-]{1,160}$/D', $spaceId))) throw new InvalidArgumentException('INVALID_SPACE');
+            if (($_GET['collection'] ?? '') === 'tasks') {
+                $page = $_GET['page'] ?? '';
+                if (!is_string($page) || !preg_match('/^(0|[1-9][0-9]?)$/D',$page) ||
+                    array_diff(array_keys($_GET),['path','collection','page'])) throw new InvalidArgumentException('INVALID_TASK_PAGE');
+                genesisJson(genesisSharedTaskProjection($userId,(int)$page));
+            }
             if (($_GET['collection'] ?? '') === 'activity') {
                 $before=$_GET['before'] ?? '';
                 if (!is_string($before) || ($before!=='' && !preg_match('/^[a-f0-9-]{36}$/D',$before)) ||
