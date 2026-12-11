@@ -524,6 +524,27 @@ try{
    await dialog.getByRole('button',{name:migration.stop,exact:true}).click();await dialog.locator('input[type=password]').waitFor({timeout:60000});
    const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.length>0&&status.scopes.every(scope=>scope.state!=='active'));
   });
+ }else if(compatibility==='commit-cancel'){
+  await check('cancelling an undelivered commit preserves the original and never activates the scope',async()=>{
+   const copy=JSON.parse(readFileSync('contracts/e2ee/migration-cancel-copy-v1.json','utf8')).ru;
+   const dialog=page.locator('.private-migration-dialog');
+   await interruptMigrationCommit({page,context,baseURL,when:'before',dialog,start:async()=>{
+    await recoveryInput(dialog);await dialog.getByRole('button',{name:migration.begin,exact:true}).click();
+   }});
+   const actions=[];
+   page.on('request',request=>{
+    if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/e2ee/v1/command')
+      actions.push(request.postDataJSON()?.command?.action);
+   });
+   await recoveryInput(dialog);await dialog.getByRole('checkbox',{name:copy.confirm,exact:true}).check();
+   await dialog.getByRole('button',{name:copy.action,exact:true}).click();
+   await Promise.race([dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000}),dialog.getByRole('alert').waitFor({timeout:90000})]);
+   const scopes=(await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.filter(scope=>scope.kind==='personal');
+   const retained=await page.evaluate(marker=>Object.values(localStorage).some(value=>value.includes(marker)),canary);
+   report.cancelPendingCommit={actions,state:scopes[0]?.state,scopes:scopes.length,retained};save();
+   assert.equal(scopes.length,1);assert.equal(scopes[0].state,'preparing');assert.equal(retained,true);
+   assert(!actions.includes('migration-commit'));
+  });
  }else{
  let personalStart=migration.begin;
  const commitLoss=['commit-before','commit-after'].includes(compatibility)?compatibility.slice('commit-'.length):null;
@@ -874,14 +895,16 @@ try{
    const record=request=>{const url=new URL(request.url());if(url.origin===baseURL&&url.pathname.startsWith('/api/shared/'))searchTerms.push(url.search.includes('Ordinary')||url.search.includes('target'));};
    page.on('request',record);
    try{
-    await page.goto(target.href);await page.reload();
-    const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
-    await gate.waitFor({state:'hidden'});await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
-    if(mixedSameSpace)await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:120000});
-    const search=page.locator('input.shared-workspace-search, .shared-workspace-search input[type=search]').first();
-    await search.fill(task.title);
-    const match=page.locator('.tag-search-results').getByRole('button').filter({hasText:task.title}).first();
-    await match.click({timeout:120000});
+    await withRateRetry('ordinary neighbor board and search',async()=>{
+     await page.goto(target.href);await page.reload();
+     const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+     await gate.waitFor({state:'hidden'});await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+     if(mixedSameSpace)await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:120000});
+     const search=page.locator('input.shared-workspace-search, .shared-workspace-search input[type=search]').first();
+     await search.fill(task.title);
+     const match=page.locator('.tag-search-results').getByRole('button').filter({hasText:task.title}).first();
+     await match.click({timeout:120000});
+    });
     const dialog=page.getByRole('dialog',{name:task.title,exact:true});await dialog.getByRole('button',{name:/^(Edit|Редактировать)$/i}).click();
     await page.locator('#shared-task-edit-form textarea').first().fill('Confirmed ordinary B edit');
     const saved=page.waitForResponse(resp=>new URL(resp.url()).pathname===`/api/shared/projects/${project.id}/tasks/${task.id}`&&resp.request().method()==='PATCH');void saved.catch(()=>{});

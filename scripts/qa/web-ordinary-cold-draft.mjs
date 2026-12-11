@@ -28,7 +28,7 @@ export async function checkOrdinaryColdDraft({page,context,baseURL,fixture,login
   const card=view.locator('[data-shared-task-id="'+task.id+'"]').first();
   await card.getByRole('button',{name:/^(Edit task|Редактировать задачу)/i}).click();
   await view.locator('#shared-task-edit-form textarea').first().fill(title);
-  await view.locator('button[type=submit][form=shared-task-edit-form]').click();
+  await view.getByRole('dialog').getByRole('button',{name:/save task|сохранить задачу|^save$|^сохранить$/i}).filter({visible:true}).first().click();
  };
  const rows=report.coldOrdinaryDrafts=[];
  const cleanBrowser=await chromium.launch();const clean=await cleanBrowser.newContext({baseURL});
