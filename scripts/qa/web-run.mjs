@@ -50,33 +50,24 @@ function assertRetainedOwnership(owner,client,clientState){
 }
 const privateFixture = suite === 'private-product' ? ['--e2ee'] : [];
 let apiRoot=root;
-const pinnedApiCommit=args['api-commit'];
-function verifyPinnedApi() {
-  const sha=spawnSync('git',['rev-parse','HEAD'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
-  const changes=spawnSync('git',['status','--porcelain','--','server','scripts/qa/backend-fixture.php','scripts/qa/backend-router.php'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
-  if(sha.status!==0||sha.stdout.trim()!==pinnedApiCommit||changes.status!==0||changes.stdout.trim())throw new Error('Pinned API revision or source files changed');
-}
-if(args['api-tree']||pinnedApiCommit){
-  if(suite!=='private-product'||!args['api-tree']||args['previous-api-tree']||!/^[a-f0-9]{40}$/.test(pinnedApiCommit??''))throw new Error('An isolated private-product API checkout and full SHA are required');
-  apiRoot=path.resolve(args['api-tree']);
-  verifyPinnedApi();
-}
 if(args['previous-api-tree']){
   if(suite!=='private-product'||args.focus!=='enrollment-old-api')throw new Error('Prior API checkout requires its compatibility scenario');
   apiRoot=path.resolve(args['previous-api-tree']);
   const revision=spawnSync('git',['rev-parse','HEAD'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
   if(revision.status!==0||revision.stdout.trim()!=='4ba929dcc18b3fb3ad73113f2a86d2e231d07ce4')throw new Error('Expected the reviewed 3.4.2 checkout');
 }
-const frozenApi=args['frozen-api-revision'];
+if((args['api-tree']||args['api-commit'])&&(args['frozen-api-tree']||args['frozen-api-revision']))throw new Error('Specify one pinned API checkout');
+const frozenApi=args['frozen-api-revision']??args['api-commit'];
+const frozenTree=args['frozen-api-tree']??args['api-tree'];
 function checkFrozenApi(){
   if(!frozenApi)return;
   const revision=spawnSync('git',['rev-parse','HEAD'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
   const status=spawnSync('git',['status','--porcelain','--','server','scripts/qa'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
   if(revision.status!==0||revision.stdout.trim()!==frozenApi||status.status!==0||status.stdout.trim())throw new Error('Frozen API checkout changed');
 }
-if(args['frozen-api-tree']||frozenApi){
-  if(args['previous-api-tree']||!args['frozen-api-tree']||!/^[a-f0-9]{40}$/.test(frozenApi??''))throw new Error('Expected a separate API checkout and its full SHA');
-  apiRoot=path.resolve(args['frozen-api-tree']);checkFrozenApi();
+if(frozenTree||frozenApi){
+  if(args['previous-api-tree']||!frozenTree||!/^[a-f0-9]{40}$/.test(frozenApi??''))throw new Error('Expected a separate API checkout and its full SHA');
+  apiRoot=path.resolve(frozenTree);checkFrozenApi();
 }
 if (args.enrollment !== undefined) {
   if (suite !== 'private-product' || args.enrollment !== 'all-accounts') throw new Error('Expected private-product --enrollment=all-accounts');
@@ -103,7 +94,15 @@ try {
     startupGate={...prior.startupGate,reusedFrom:args['startup-report']};
   }else startupGate = await runSharedStartup({ baseURL: origin, output });
   if(['full','private-product','membership-root'].includes(suite))membershipRootGate=await runMembershipRoot({baseURL:origin,output,bundleDirectory});
-  const exitCode = suite==='membership-root'?0:await new Promise((resolve, reject) => {
+  const exitCode = suite==='membership-root'?0:suite==='private-product'&&args.focus==='website-upgrade'
+    ? await (await import('./web-client-upgrade.mjs')).runWebUpgrade({
+        origin, output, candidate:bundleDirectory, prior:args['previous-web-bundle'], priorReport:args['previous-web-report'],
+        replace:async directory=>{
+          server.closeAllConnections();
+          await new Promise(resolve=>server.close(resolve));
+          server=await startWebServer({port,apiPort,directory});
+        }
+      }) : await new Promise((resolve, reject) => {
     const script = {full: 'scripts/qa/web-full.mjs', followup317: 'scripts/qa/web-followup317.mjs', trial317: 'scripts/qa/web-trial-only317.mjs', history317: 'scripts/qa/web-hidden-map-history317.mjs', retention: 'scripts/qa/web-retention.mjs', header: 'scripts/qa/web-header-startup.mjs', 'dialog-focus': 'scripts/qa/web-dialog-focus.mjs', 'mindmap-save': 'scripts/qa/web-mindmap-save.mjs', 'shared-inbox':'scripts/qa/web-shared-inbox.mjs', 'public-region':'scripts/qa/web-public-region.mjs', 'private-product':args.focus==='chat-protection-copy'?'scripts/qa/web-chat-protection-copy.mjs':args.focus==='recovery-copy'?'scripts/qa/web-recovery-copy.mjs':'scripts/qa/web-private-product.mjs'}[suite];
     const child = spawn(process.execPath, [script], { cwd: root, windowsHide: true, env: { ...process.env, GENESIS_QA_WEB_ORIGIN: origin, GENESIS_QA_WEB_OUTPUT: output, GENESIS_QA_BACKEND_RUNTIME: runtime, GENESIS_QA_PHP: php, GENESIS_QA_PHASE: 'isolated', ...(args['preserve-failure']==='true'?{GENESIS_QA_PRESERVE_SYNTHETIC:'true'}:{}), ...(args.focus ? { GENESIS_QA_FOLLOWUP_SCOPE: args.focus } : {}), ...(args.tiers ? { GENESIS_QA_TIERS: args.tiers } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
     const log = createWriteStream(path.join(output, 'web.log'));
@@ -138,11 +137,10 @@ finally {
     if(existsSync(clientState))cleanupBackendRuntime(clientState,output);
   }
   try{checkFrozenApi();}catch(error){runError=error.message;process.exitCode=1;}
-  if(pinnedApiCommit)verifyPinnedApi();
   const buildAfter = bundleIdentity();
   if (buildAfter.sha256 !== build.sha256) { runError = 'Compiled web bundle changed during the test run'; process.exitCode = 1; }
-  writeFileSync(path.join(output, 'run.json'), JSON.stringify({ runId: id, origin, ...(frozenApi?{apiRevision:frozenApi}:{}), featureExitCode: featureExitCode ?? null,
+  writeFileSync(path.join(output, 'run.json'), JSON.stringify({ runId: id, origin, ...(frozenApi?{apiRevision:frozenApi,...(args['api-commit']?{apiCommit:frozenApi}:{})}:{}), featureExitCode: featureExitCode ?? null,
     ...(suite === 'private-product' ? { enrollment: args.enrollment ?? 'pilot-list' } : {}),
-    ...(pinnedApiCommit?{apiCommit:pinnedApiCommit}:{}), build, buildAfterSha256: buildAfter.sha256, startupGate: startupGate ?? null,membershipRootGate:membershipRootGate??null, externalNetwork: 'browser allows only local origin; PHP curl/mail disabled; no provider credentials', cleanup, error: runError ?? null }, null, 2));
+    build, buildAfterSha256: buildAfter.sha256, startupGate: startupGate ?? null,membershipRootGate:membershipRootGate??null, externalNetwork: 'browser allows only local origin; PHP curl/mail disabled; no provider credentials', cleanup, error: runError ?? null }, null, 2));
   if (runError) console.error(runError);
 }
