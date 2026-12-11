@@ -31,6 +31,7 @@ const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
 const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
 const protectedTemplatesJourney=protectedMembershipJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
+const mixedOfflineJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-offline';
 const mixedSameSpace=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-same-space';
 const mixedProjectsJourney=mixedSameSpace||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-projects';
 const sharedJourney=mixedProjectsJourney||membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
@@ -56,7 +57,7 @@ let sharedFixture,protectedPeer,activeCheck='';
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
- if((mixedProjectsJourney||membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
+ if((mixedOfflineJourney||mixedProjectsJourney||membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
   (report.notRepeated??=[]).push({name,acceptedEvidence:'output/playwright/security336-legacy-retirement42-1124',reason:'Unchanged personal recovery path; this focused run covers shared membership or content and preserves its live owner context.'});save();return;
  }
  activeCheck=name;
@@ -64,7 +65,10 @@ const check=async(name,operation)=>{
  catch(error){report.checks.push({name,status:'FAIL',error:redactPrivateText(error.message)});throw error;}
  finally{activeCheck='';}
 };
-const context=await browser.newContext({baseURL,viewport:{width:1440,height:1000},locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true});
+const options={baseURL,viewport:{width:1440,height:1000},locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true};
+const coldDraft=mixedOfflineJourney?await import('./web-ordinary-cold-draft.mjs'):null;
+const draftProfile=coldDraft?.persistentDraftProfile(output,options);
+let context=await browser.newContext(options);
 const inspectSurfaces=process.env.GENESIS_QA_MARKER_SCAN==='true'?trackPrivateMarkers(context,privateMarkers):null;
 async function checkLinkPreview(protectedAccount) {
  const resource='https://example.invalid/a%23b?q=%23part', link=resource+'#reader-section';
@@ -328,7 +332,7 @@ try{
   const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/workspace'&&response.request().method()==='PUT',{timeout:20000});void saved.catch(()=>{});
   await dialog.getByRole('button',{name:/^(Сохранить|Создать проект)$/}).click();assert((await saved).ok());await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
  });
- if(sharedJourney||localWorkJourney)await check('ordinary owner has real legacy shared space project and task content before transfer',async()=>{
+ if(sharedJourney||localWorkJourney||mixedOfflineJourney)await check('ordinary owner has real legacy shared space project and task content before transfer',async()=>{
   const session=await(await context.request.get('/api/session')).json(),headers={Origin:baseURL,'X-CSRF-Token':session.csrf};
   const post=async(path,data)=>{const response=await context.request.post('/api/'+path,{headers,data});assert(response.ok(),path+': '+response.status());return response.json();};
   const space=(await post('shared/spaces',{title:'PRIVATE SHARED SPACE '+canary})).space;
@@ -567,7 +571,7 @@ try{
  await check('all personal sources transfer and activate through the mounted controller',async()=>{
   const dialog=page.locator('.private-migration-dialog');
   if(diagnostics)await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
-  const gate=page.locator('.private-vault-dialog');
+  const gate=page.locator('.private-vault-dialog:not(.private-migration-dialog)');
   if(commitLoss==='after')await page.locator('.private-vault-dialog:visible, .private-migration-dialog:visible').first().waitFor({timeout:60000});
   if(commitLoss==='after'&&await gate.isVisible()){
    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
@@ -1214,6 +1218,17 @@ try{
  if(sharedLocalWorkJourney)await checkBackup();
  }
  }
+ if(coldDraft)await check('ordinary B edits retain their original request through a cold Chromium process',async()=>{
+  await context.close();context=await draftProfile.launch();
+  await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+  await context.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));
+  await login(context);page=await context.newPage();
+  await coldDraft.checkOrdinaryColdDraft({page,context,baseURL,fixture:sharedFixture,login,report,save,
+   unlock:async gate=>{await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});},
+   restart:async()=>{await context.close();context=await draftProfile.launch();
+    await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+    page=await context.newPage();return {context,page};}});
+ });
  if(inspectSurfaces)await check('private markers are absent from browser caches, observed notifications and diagnostic outputs',async()=>{
   report.markerSurfaces=await inspectSurfaces(page,output);
  });
@@ -1235,4 +1250,4 @@ try{
   report.clientStatePreserved=true;
  }
  console.error(redactPrivateText(error.message));
-}finally{secret=undefined;kit=undefined;backupKey=undefined;deviceLocalCode=undefined;save();await context.close();await browser.close();}
+}finally{secret=undefined;kit=undefined;backupKey=undefined;deviceLocalCode=undefined;save();await context.close();await browser.close();draftProfile?.cleanup();}
