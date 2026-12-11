@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AuthProtocolTest {
+    @Test fun previewRequestsOmitTheFragmentAndKeepEncodedHashes() {
+        val resource = "https://example.org/a%23b?q=%23part"
+        for (fragment in listOf("", "#", "#section#more")) {
+            for (privateAccount in listOf(false, true)) {
+                val payload = taskLinkPreviewPayload(resource + fragment, privateAccount)
+                assertEquals(resource, payload.getString("url"))
+                assertEquals(if (privateAccount) "private-v1" else "public", payload.getString("mode"))
+            }
+        }
+    }
     @org.junit.Test fun olderCommentsAllowOnlyAnExactReadCursor() {
         val id = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
         val base = "/shared/projects/$id/tasks/$id/comments"

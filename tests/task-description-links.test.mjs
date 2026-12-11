@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isGenesisLink, taskDescriptionLinks } from "../app/task-description-links.ts";
+import { isGenesisLink, taskDescriptionLinks, taskLinkPreviewPayload } from "../app/task-description-links.ts";
+
+test("preview requests omit the fragment while navigation keeps the complete link", () => {
+  const resource = "https://example.org/a%23b?q=%23part";
+  for (const fragment of ["", "#", "#section#more"]) {
+    const [link] = taskDescriptionLinks(resource + fragment);
+    for (const privateAccount of [true, false]) {
+      assert.deepEqual(taskLinkPreviewPayload(link.href, privateAccount), {
+        url: resource, mode: privateAccount ? "private-v1" : "public"
+      });
+    }
+    assert.equal(link.href, resource + fragment);
+  }
+});
 
 test("links preserve source ranges and balanced punctuation in older descriptions", () => {
   const source = "Смотри (https://example.com/document_(v2)). Затем https://EXAMPLE.org/новость; конец";

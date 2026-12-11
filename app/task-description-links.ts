@@ -3,6 +3,11 @@ import { messengerLocationFromUrl } from "./messenger-location.ts";
 export type TaskDescriptionLink = { text: string; href: string; domain: string; start: number; end: number };
 export type TaskLinkMetadata = { title: string; description: string; image: string | null };
 
+export function taskLinkPreviewPayload(href: string, protectedAccount: boolean) {
+  // The fragment belongs to the reader; the preview service only needs the resource URL.
+  return { url: href.split("#", 1)[0], mode: protectedAccount ? "private-v1" : "public" };
+}
+
 export function isGenesisLink(href: string): boolean {
   const host = new URL(href).hostname.replace(/\.$/, "");
   return /(^|\.)genesiscalendar\.(com|ru)$/.test(host);

@@ -18,6 +18,9 @@ internal open class AuthFailure(val kind: Kind, val httpStatus: Int? = null, val
 }
 internal class AuthApiError(val code: String) : Exception(code)
 
+internal fun taskLinkPreviewPayload(url: String, protectedAccount: Boolean): JSONObject =
+    JSONObject().put("url", url.substringBefore('#')).put("mode", if (protectedAccount) "private-v1" else "public")
+
 /** The actual transport guard; keep account routes testable without opening a connection. */
 internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     E2eeTransportProtocol.allowedRoute(method, path) || allowedReferralRoute(method, path) ||
@@ -301,7 +304,7 @@ internal class AuthSessionClient(context: Context,
         request(expected, "/weather/v1/current", location.json(), foregroundCall = call)
     fun taskLinkPreview(expected: Long, owner: String, url: String, protectedAccount: Boolean, call: ForegroundAccountCall): JSONObject =
         request(expected, "/private-services/task-link-preview",
-            JSONObject().put("url", url).put("mode", if (protectedAccount) "private-v1" else "public"),
+            taskLinkPreviewPayload(url, protectedAccount),
             persist = false, foregroundCall = call, boundOwner = owner)
     fun planGuidance(expected: Long, path: String, body: JSONObject?, call: ForegroundAccountCall): JSONObject {
         require(path == "/account/plan-guidance" && body == null ||

@@ -3738,7 +3738,7 @@ export async function requestTaskLinkMetadata(href: string, owner: string, expli
   account?.requireOpen();
   if (account?.mode === "offline") return null;
   const url = new URL(href);
-  const { isGenesisLink } = await import("./task-description-links");
+  const { isGenesisLink, taskLinkPreviewPayload } = await import("./task-description-links");
   if (signal.aborted) throw signal.reason;
   guard();
   if (isGenesisLink(href)) {
@@ -3756,7 +3756,7 @@ export async function requestTaskLinkMetadata(href: string, owner: string, expli
   if (protectedAccount && !explicit) return null;
   const result = await apiOverHttp<{ preview: Metadata | null }>("/private-services/task-link-preview", {
     method: "POST",
-    body: JSON.stringify({ url: href, mode: protectedAccount ? "private-v1" : "public" }),
+    body: JSON.stringify(taskLinkPreviewPayload(href, protectedAccount)),
     redirect: "error",
     signal,
   }, {}, owner);

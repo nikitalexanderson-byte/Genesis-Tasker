@@ -23,6 +23,7 @@ report.keyBundleRefusals=[];
 const browser=await chromium.launch({headless:true});report.browser=browser.version();
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
+const linkPreviewJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='link-previews';
 const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
 const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
@@ -57,6 +58,36 @@ const check=async(name,operation)=>{
  finally{activeCheck='';}
 };
 const context=await browser.newContext({baseURL,viewport:{width:1440,height:1000},locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true});
+async function checkLinkPreview(protectedAccount) {
+ const resource='https://example.invalid/a%23b?q=%23part', link=resource+'#reader-section';
+ const endpoint=baseURL+'/api/private-services/task-link-preview', requests=[];
+ await page.route(endpoint, async route=>{
+  requests.push(route.request().postDataJSON());
+  await route.fulfill({json:{preview:{title:'Preview fixture',description:'',image:null}}});
+ });
+ try {
+  await page.getByRole('button',{name:'Создать задачу',exact:true}).first().click();
+  const dialog=page.getByRole('dialog',{name:'Создать · Личное дело',exact:true});
+  const description=dialog.getByRole('textbox',{name:'Дополнительная информация',exact:true});
+  await description.fill(link);
+  if (protectedAccount) {
+   const consent=dialog.getByRole('button',{name:'Загрузить предпросмотр',exact:true});
+   await consent.waitFor();
+   // Allow the ordinary automatic preview debounce to elapse before giving consent.
+   await page.waitForTimeout(1000);
+   assert.deepEqual(requests,[]);
+   await consent.click();
+  }
+  const card=dialog.getByRole('link',{name:/Preview fixture/});
+  await card.waitFor();
+  assert.deepEqual(requests,[{url:resource,mode:protectedAccount?'private-v1':'public'}]);
+  assert.equal(await card.getAttribute('href'),link);
+  assert.equal(await description.inputValue(),link);
+  await description.fill('');
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+ } finally {await page.unroute(endpoint);}
+}
 await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
 await context.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));
 await context.addInitScript(()=>{
@@ -250,6 +281,7 @@ try{
   await dialog.getByRole('textbox',{name:'Новая задача',exact:true}).fill(canary);await dialog.getByRole('button',{name:'Добавить задачу',exact:true}).click();
   await dialog.waitFor({state:'hidden'});await page.reload();await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
  });
+ if(linkPreviewJourney)await check('ordinary preview sends only the resource URL',()=>checkLinkPreview(false));
  await check('ordinary legacy workspace project is saved before encryption',async()=>{
   if(diagnostics)await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
   await page.getByRole('button',{name:'Дела',exact:true}).first().click();await page.getByRole('button',{name:'Создать проект',exact:true}).click();
@@ -467,6 +499,7 @@ try{
   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
   await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
  });
+ if(linkPreviewJourney)await check('private preview requires consent and keeps the fragment on the client',()=>checkLinkPreview(true));
  await check('normal product edits persist through encrypted queue and reload',async()=>{
   // The first reload deliberately races the network write. Durability is local;
   // a fresh device must wait for the real retried ciphertext acknowledgement.
