@@ -134,8 +134,9 @@ class NativePrivateProductHttpsTest {
         return previous
     }
 
-    private fun signInFixtureAccount(): String {
-        assertTrue(request("/api/qa/login?tier=business").getBoolean("synthetic"))
+    private fun signInFixtureAccount(tier: String = "business"): String {
+        require(tier in setOf("business", "premium4life"))
+        assertTrue(request("/api/qa/login?tier=$tier").getBoolean("synthetic"))
         val session = request("/api/session")
         val user = session.getJSONObject("user")
         assertTrue(user.getString("email").endsWith("@example.invalid"))
@@ -1038,6 +1039,89 @@ class NativePrivateProductHttpsTest {
             }
             val task = requireNotNull(app.repository.get(reference.getString("taskId")))
             assertEquals(reference.getString("title"), task.title)
+        }
+    }
+
+    @Test fun revokedDeviceEditsOrdinaryNeighbor() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
+            val rotated = JSONObject(File(app.filesDir, "qa-post-rotation.json").readText())
+            val protectedProject = reference.getString("projectId")
+            assertEquals(protectedProject, rotated.getString("project"))
+            assertNotEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val refusal = runCatching { controller.sharedTask(protectedProject, rotated.getString("task")) }.exceptionOrNull()
+            assertEquals("E2EE_REVOKED_DEVICE", refusal?.message)
+
+            val spaces = controller.sharedSpaces().getJSONArray("spaces")
+            val ordinarySpace = (0 until spaces.length()).map(spaces::getJSONObject)
+                .single { it.optString("title") == "Ordinary neighbor workspace" }.getString("id")
+            val projects = controller.sharedProjects(ordinarySpace).getJSONArray("projects")
+            val ordinaryProject = (0 until projects.length()).map(projects::getJSONObject)
+                .single { it.optString("title") == "Ordinary neighbor project" }.getString("id")
+            assertNotEquals(protectedProject, ordinaryProject)
+            val tasks = controller.sharedProject(ordinaryProject).getJSONArray("tasks")
+            val before = (0 until tasks.length()).map(tasks::getJSONObject)
+                .single { it.getString("title") == "Confirmed neighbor edit" }
+            val task = before.getString("id")
+            val title = "Ordinary edit from the revoked device"
+            val changed = controller.updateSharedTask(ordinaryProject, task, JSONObject()
+                .put("expectedRevision", before.getInt("revision")).put("title", title)).getJSONObject("task")
+            assertEquals(title, changed.getString("title"))
+            val revision = changed.getInt("revision")
+            assertEquals(before.getInt("revision") + 1, revision)
+            assertEquals(revision, changed.getJSONObject("writeReceipt").getInt("acceptedRevision"))
+            File(app.filesDir, "qa-ordinary-neighbor.json").writeText(JSONObject()
+                .put("space", ordinarySpace).put("project", ordinaryProject).put("task", task)
+                .put("protectedProject", protectedProject).put("revision", revision).toString())
+        }
+    }
+
+    @Test fun independentOrdinaryMemberConfirmsRevokedDeviceEdit() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        val previous = installFixtureTrust(args)
+        var auth: AuthController? = null
+        try {
+            assertRecoveryFixture(args)
+            val uid = signInFixtureAccount("premium4life")
+            assertEquals("qa-${args.getString("genesisRecoveryRunId")}-premium4life", uid)
+            val controller = AuthController.get(app)
+            auth = controller
+            controller.onTrialForeground()
+            controller.checkSession()
+            withTimeout(120_000) { controller.state.first { it.user?.uid == uid && it.ready && !it.busy } }
+            assertFalse(controller.state.value.user?.privateVault == true)
+            val ordinary = UUID.fromString(args.getString("genesisOrdinaryProject")).toString()
+            val taskId = UUID.fromString(args.getString("genesisOrdinaryTask")).toString()
+            val protectedProject = UUID.fromString(args.getString("genesisProtectedProject")).toString()
+            val revision = requireNotNull(args.getString("genesisOrdinaryRevision")).toInt()
+            val snapshot = controller.sharedProject(ordinary)
+            assertEquals("member", snapshot.getJSONObject("project").getString("role"))
+            val before = controller.sharedTask(ordinary, taskId).getJSONObject("task")
+            assertEquals("Ordinary edit from the revoked device", before.getString("title"))
+            assertEquals(revision, before.getInt("revision"))
+            assertTrue(runCatching { controller.sharedProject(protectedProject) }.isFailure)
+            assertTrue(request("/api/shared/projects/$protectedProject", expected = 404).has("error"))
+            val title = "Ordinary edit from an independent member"
+            val changed = controller.updateSharedTask(ordinary, taskId, JSONObject()
+                .put("expectedRevision", revision).put("title", title)).getJSONObject("task")
+            assertEquals(title, changed.getString("title"))
+            assertEquals(revision + 1, changed.getInt("revision"))
+            assertEquals(revision + 1, changed.getJSONObject("writeReceipt").getInt("acceptedRevision"))
+        } finally {
+            auth?.onTrialBackground()
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    @Test fun trustedOwnerReadsIndependentOrdinaryMemberEdit() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
+            assertEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
+            val args = InstrumentationRegistry.getArguments()
+            val project = UUID.fromString(args.getString("genesisOrdinaryProject")).toString()
+            val taskId = UUID.fromString(args.getString("genesisOrdinaryTask")).toString()
+            val revision = requireNotNull(args.getString("genesisOrdinaryRevision")).toInt()
+            val restored = controller.sharedTask(project, taskId).getJSONObject("task")
+            assertEquals("Ordinary edit from an independent member", restored.getString("title"))
+            assertEquals(revision + 1, restored.getInt("revision"))
         }
     }
 
