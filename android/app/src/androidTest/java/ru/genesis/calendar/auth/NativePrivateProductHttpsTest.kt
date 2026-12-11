@@ -173,6 +173,7 @@ class NativePrivateProductHttpsTest {
             assertTrue(available.getBoolean("pilotAllowed"));assertEquals(0,available.getJSONArray("scopes").length())
             val copy=app.assets.open("migration-copy-v1.json").bufferedReader().use{JSONObject(it.readText())}
             val shared=app.assets.open("shared-migration-copy-v1.json").bufferedReader().use{JSONObject(it.readText())}
+            val cancellation=app.assets.open("migration-cancel-copy-v1.json").bufferedReader().use{JSONObject(it.readText())}
             val locales=copy.keys().asSequence().toList().sorted();assertEquals(18,locales.size)
             val language=androidx.compose.runtime.mutableStateOf("en")
             val theme=androidx.compose.runtime.mutableStateOf("standart")
@@ -229,8 +230,11 @@ class NativePrivateProductHttpsTest {
                 val target=E2eeProductMigration.Target(owner,"project:qa-locale","project","qa-locale")
                 compose.runOnIdle{NativeMigrationUiState.show(owner,lang,true,target)}
                 visible(common.getString("title"));secure();visible(common.getString("intro"));visible(labels.getString("confirm"))
+                val cancel=cancellation.getJSONObject(lang)
+                visible(cancel.getString("confirm"));visible(cancel.getString("action"))
+                compose.onNodeWithText(cancel.getString("action")).performScrollTo().assertIsNotEnabled()
                 compose.runOnIdle{NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}}
-                instrumentation.sendStatus(2,Bundle().apply{putString("stream","GENESIS_LOCALE_PASS $lang $scheme intro generated shared-confirm secure\n")})
+                instrumentation.sendStatus(2,Bundle().apply{putString("stream","GENESIS_LOCALE_PASS $lang $scheme intro generated shared-confirm secure cancel-confirm cancel-disabled\n")})
             }
             assertEquals(0,request("/api/e2ee/v1/status").getJSONArray("scopes").length())
         } finally {
