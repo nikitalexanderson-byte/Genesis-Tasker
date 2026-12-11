@@ -91,19 +91,37 @@ try{
   await startServer(process.cwd(),dir);
   const c=client(),other=client(),fresh=client(),anon=client(),owner=await c.login('business'),outsider=await other.login('outsider');
   await fresh.login('free');
-  for(const mode of ['off','list','all']){
-    policy(mode);
-    await anon.req('e2ee/v1/status',undefined,401);
-    for(const [browser,allowed] of [[c,mode!=='off'],[other,mode==='all']]){
-      const state=await browser.req('e2ee/v1/status');assert.equal(state.pilotAllowed,allowed);assert.equal(state.scopes.length,0);
-    }
-    checks.push(mode+' authenticated and anonymous discovery, zero scopes');
-  }
+  policy('all');
   const ch=await fresh.req('auth/google/native/challenge',{});
   const signed=await fresh.req('qa/enrollment-provider',{nonce:ch.nonce,recent:true,newAccount:true});
   assert.equal((await fresh.req('auth/google/native',signed)).googleLinkAction,'created');const registered=(await fresh.session()).user.uid;
   assert.deepEqual((await fresh.req('e2ee/v1/status')).scopes,[]);checks.push('new Google account, all mode, zero automatic scopes');
   const newPersonal=await setup(registered);
+  const guest=client();await guest.login('premium4life');const guestUser=(await guest.session()).user;
+  const ordinarySpace=(await c.req('shared/spaces',{title:'QA space'},201)).space;
+  const project=(await c.req('shared/spaces/'+ordinarySpace.id+'/projects',{title:'QA project',layout:'board'},201)).project;
+  const invite=(await c.req('shared/projects/'+project.id+'/invitations',{email:guestUser.email,role:'member'},201)).invitation;
+  await guest.req('shared/invitations/accept',{id:invite.id});
+  const memberProposal=await setup(guestUser.uid,'project',project.id);
+  const ownerProposal=await setup(owner,'project',project.id);
+  for(const mode of ['off','list','all']){
+    policy(mode);
+    await anon.req('e2ee/v1/status',undefined,401);
+    for(const [browser,allowed] of [[c,mode!=='off'],[other,mode==='all'],[fresh,mode==='all'],[guest,mode==='all']]){
+      const state=await browser.req('e2ee/v1/status');
+      assert.equal(state.pilotAllowed,allowed);assert.equal(state.scopes.length,0);
+    }
+    const ownerDecision=await c.req('e2ee/v1/enrollment-bootstrap',ownerProposal.packet,mode==='off'?503:403);
+    assert.equal(ownerDecision.error,mode==='off'?'E2EE_PILOT_DISABLED':'E2EE_REAUTH_REQUIRED');
+    assert.equal(Boolean(ownerDecision.intent),mode!=='off');
+    const memberDecision=await guest.req('e2ee/v1/enrollment-bootstrap',memberProposal.packet,403);
+    assert(!memberDecision.intent);
+    const registrationDecision=await fresh.req('e2ee/v1/enrollment-bootstrap',newPersonal.packet,mode==='all'?403:503);
+    assert.equal(registrationDecision.error,mode==='all'?'E2EE_REAUTH_REQUIRED':'E2EE_PILOT_DISABLED');
+    assert.equal((await c.req('e2ee/v1/status')).scopes.length,0);
+    checks.push(mode+' anonymous, existing owner, new account, outside account and invited non-manager: visibility, authorization, zero scopes');
+  }
+  checks.push('accepted invitation creates no scope and project member has no management permission in any mode');
   policy('list');assert.equal((await fresh.req('e2ee/v1/bootstrap',newPersonal.packet,503)).error,'E2EE_PILOT_DISABLED');
   policy('all');await confirm(fresh,(await fresh.req('e2ee/v1/bootstrap',newPersonal.packet,403)).intent);
   const newReceipt=await fresh.req('e2ee/v1'+e2eeWirePath('/bootstrap',newPersonal.packet),newPersonal.packet);
@@ -116,15 +134,6 @@ try{
   assert.equal((await newCommand('migration-commit',{...newProof,generation:newLease.generation})).state,'active');
   checks.push('new account outside list is refused, opt-in and explicit empty-scope commit succeed in all mode');
   await c.login('business');assert.equal((await c.req('e2ee/v1/status')).scopes.length,0);checks.push('existing account relogin, zero automatic scopes');
-  const guest=client();await guest.login('premium4life');const guestUser=(await guest.session()).user;
-  const ordinarySpace=(await c.req('shared/spaces',{title:'QA space'},201)).space;
-  const project=(await c.req('shared/spaces/'+ordinarySpace.id+'/projects',{title:'QA project',layout:'board'},201)).project;
-  const invite=(await c.req('shared/projects/'+project.id+'/invitations',{email:guestUser.email,role:'member'},201)).invitation;
-  await guest.req('shared/invitations/accept',{id:invite.id});
-  assert.deepEqual((await guest.req('e2ee/v1/status')).scopes,[]);
-  const memberProposal=await setup(guestUser.uid,'project',project.id);
-  assert(!(await guest.req('e2ee/v1/bootstrap',memberProposal.packet,403)).intent);
-  checks.push('accepted invitation creates no scope and project member has no management permission');
   const personal=await setup(owner), status=()=>c.req('e2ee/v1/status'), bootstrap=()=>c.req('e2ee/v1/bootstrap',personal.packet);
   const refused=await c.req('e2ee/v1/bootstrap',personal.packet,403);assert.equal(refused.error,'E2EE_REAUTH_REQUIRED');
   assert.equal((await status()).scopes.length,0);await other.req('auth/google/native/e2ee-challenge',{intent:refused.intent},409);
