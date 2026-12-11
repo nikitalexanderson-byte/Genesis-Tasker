@@ -341,8 +341,23 @@ class NativePrivateProductHttpsTest {
                 assertEquals(prior.get("directoryRevision"),receipt.get("directoryRevision"))
                 assertEquals(prior.getString("checkpointHash"),receipt.getString("checkpointHash"))
             }
-            val reopened=auth.preparePrivateMigration(material.secret,material.kit,guard)
-            try{assertEquals(if(accepted)"active"else"cancelled",reopened.cancel(material.secret,material.kit))}finally{auth.closePrivateMigration(reopened)}
+            val credential=NativeMigrationCredential.capture(owner,view.id,1L,E2eeEnvelope.encode(material.secret),material.kit,SystemClock.elapsedRealtime(),guard)
+            val finished=CompletableDeferred<Exception?>()
+            var outcome:String?=null
+            try{
+                host.scenario.onActivity{activity->activity.setContent{
+                    CompositionLocalProvider(LocalGenesisLanguage provides "ru"){
+                        RecoveryCredentialActivity(credential,"Проверка GENESIS","Подтвердите отмену тестового переноса",
+                            operation={_,held,admit->
+                                val saved=requireNotNull(held.kit)
+                                val reopened=auth.preparePrivateMigration(held.secret,saved){admit();guard()}
+                                try{outcome=reopened.cancel(held.secret,saved)}finally{auth.closePrivateMigration(reopened)}
+                            },finished={_,error->finished.complete(error)})
+                    }
+                }}
+                withTimeout(600000){finished.await()}?.let{throw it}
+            }finally{credential.close();host.scenario.onActivity{it.setContent{}}}
+            assertEquals(if(accepted)"active"else"cancelled",outcome)
             val after=delivery();assertEquals(before.getInt("commitAttempts"),after.getInt("commitAttempts"));assertEquals(1,after.getInt("cancelRequests"))
             val cancelled=request("/api/e2ee/v1/directory","POST",scope)
             assertEquals(if(accepted)"active"else"preparing",cancelled.getString("state"));assertEquals(prior.get("directoryRevision"),cancelled.get("directoryRevision"))
@@ -354,8 +369,8 @@ class NativePrivateProductHttpsTest {
                 confirmPhoneUnlock(auth,owner,material.secret,material.kit)
             }
             assertTrue(repository.workspace.first().projects.any{it.id==localProject.id&&it.title==localProject.title})
-            val outcome=if(accepted)"AFTER active active"else"BEFORE verified preparing"
-            InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_CANCEL_$outcome checkpoint-preserved local-project-retained no-commit-retry\n")})
+            val summary=if(accepted)"AFTER active active"else"BEFORE verified preparing"
+            InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_CANCEL_$summary checkpoint-preserved local-project-retained no-commit-retry\n")})
         }finally{
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
             NativeActivityVisit.onPause();hostAuth?.onTrialBackground();recovery?.secret?.fill(0)
