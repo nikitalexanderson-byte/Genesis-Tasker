@@ -1,5 +1,6 @@
 "use client";
 import {cacheLastUser,privateUserCacheRequired,LAST_USER_CACHE_KEY} from './last-user-cache';
+import {privateMigrationUi} from './private-migration-ui';
 import {PrivateGoogleCopy} from './PrivateGoogleCopy';
 import release319Copy from "./release-319-copy.json";
 import { GENESIS_TELEGRAM, genesisTelegramLabel } from './site-links';
@@ -2312,6 +2313,10 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
   useEffect(() => {
     if (!hydrated || workspaceRecoveryKey || privateDeviceAccessBlocked() || (isGoogleSyncConfigured && !cloudUser)) return;
+    // A resumed transfer can mount the calendar while its legacy rows are in
+    // encrypted custody. This view must never persist that empty initial state.
+    const migration = privateMigrationUi();
+    if (cloudUser && (workspaceReadyOwner !== cloudUser.uid || (migration?.ownerId === cloudUser.uid && !migration.target))) return;
     tasksRef.current = tasks;
     taskListsRef.current = taskLists;
     projectsRef.current = projects;
@@ -2327,7 +2332,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       }, 0);
       return () => window.clearTimeout(timer);
     }
-  }, [hydrated, cloudUser, tasks, projects, categories, taskLists, taskListLinks, habitWorkspace, workspaceRecoveryKey]);
+  }, [hydrated, cloudUser, tasks, projects, categories, taskLists, taskListLinks, habitWorkspace, workspaceRecoveryKey, workspaceReadyOwner]);
 
   useEffect(() => {
     if (!hydrated || workspaceRecoveryKey || privateDeviceAccessBlocked()) return;

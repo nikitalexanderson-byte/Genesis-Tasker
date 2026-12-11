@@ -529,7 +529,12 @@ try{
  }else if(compatibility==='commit-cancel'||compatibility==='commit-cancel-after'){
   const alreadyAccepted=compatibility==='commit-cancel-after';
   await check(alreadyAccepted?'cancelling an already accepted commit resolves its exact receipt and keeps the scope active':'cancelling an undelivered commit preserves the original and never activates the scope',async()=>{
-   const copy=JSON.parse(readFileSync('contracts/e2ee/migration-cancel-copy-v1.json','utf8')).ru;
+   const copyPath='contracts/e2ee/migration-cancel-copy-v1.json';
+   const compiledRevision=process.env.GENESIS_QA_WEB_REVISION;
+   if(compiledRevision)assert(/^[a-f0-9]{40}$/.test(compiledRevision));
+   const copyBytes=compiledRevision?execFileSync('git',['show',compiledRevision+':'+copyPath]):readFileSync(copyPath);
+   const copy=JSON.parse(copyBytes).ru;
+   report.cancelCopySha256=createHash('sha256').update(copyBytes).digest('hex');
    const dialog=page.locator('.private-migration-dialog');
    const interrupted=await interruptMigrationCommit({page,context,baseURL,when:alreadyAccepted?'after':'before',reload:!alreadyAccepted,dialog,start:async()=>{
     await recoveryInput(dialog);await dialog.getByRole('button',{name:migration.begin,exact:true}).click();
@@ -564,9 +569,26 @@ try{
    }else{
     await dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000});
     await dialog.getByRole('button',{name:migration.close,exact:true}).click();
-    await page.reload();
+    const restoredState=()=>page.evaluate(({uid,marker})=>{
+     const last=JSON.parse(localStorage.getItem('genesis-last-user-v2')||'null');
+     const workspace=JSON.parse(localStorage.getItem('genesis-calendar-v2:'+uid)||'null');
+     const restoredTask=workspace?.tasks?.find(task=>task.title===marker);
+     return {profileOwnerMatches:last?.uid===uid,privateProfile:last?.privatePreferencesMode==='e2ee',
+      workspacePresent:workspace!==null,workspaceTasks:workspace?.tasks?.length??null,
+      workspaceHasTask:Boolean(restoredTask),taskId:restoredTask?.id,done:restoredTask?.done,
+      dueDate:restoredTask?.dueDate,otherStoresWithTask:Object.entries(localStorage)
+       .filter(([,value])=>value.includes(marker)).map(([key])=>key.split(':')[0]),
+      localTaskPresent:Object.values(localStorage).some(value=>value.includes(marker))};
+    },{uid:fixtureOwnerId,marker:canary});
+    report.cancelledProfileBeforeReload=await restoredState();save();
+    assert.equal(report.cancelledProfileBeforeReload.privateProfile,false);
     await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
+    await page.reload();
+    try{await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();}
+    finally{report.cancelledProfileAfterReload=await restoredState();save();}
     report.originalTaskVisibleAfterCancelReload=true;
+    assert.equal(report.cancelledProfileAfterReload.taskId,report.cancelledProfileBeforeReload.taskId);
+    assert.equal(report.cancelledProfileAfterReload.workspaceHasTask,true);
    }
    const scopes=(await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.filter(scope=>scope.kind==='personal');
    const retained=await page.evaluate(marker=>Object.values(localStorage).some(value=>value.includes(marker)),canary);

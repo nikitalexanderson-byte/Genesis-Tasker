@@ -103,6 +103,7 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
    current();opened.close();controller.current=null;
    if(outcome==='cancelled'){
     const identity=await loadGenesisSession();current();if(identity?.uid!==ownerId||!state.target&&identity.privateVault)throw new Error('E2EE_ACCOUNT_CHANGED');
+    if(!state.target)window.dispatchEvent(new Event('genesis-private-migration-complete'));
     setKit(undefined);setPhase('cancelled');return;
    }
    setPhase('done');if(state.target){await finishCurrentSharedPrivateMigration(state.target);current();setKit(undefined);closePrivateMigrationUi(state.id);return;}

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {cacheLastUser,LAST_USER_CACHE_KEY,privateUserCacheRequired,retainPrivateUserCache,userCachePreferenceOriginal,privateUserProfile} from '../app/last-user-cache.ts';
+import {cacheLastUser,LAST_USER_CACHE_KEY,privateUserCacheRequired,releaseCancelledProfileProjection,retainPrivateUserCache,userCachePreferenceOriginal,privateUserProfile} from '../app/last-user-cache.ts';
 import {protectPrivateWorkspaceOwner} from '../app/private-workspace-storage.ts';
 import {retainLocalMigrationFence} from '../app/e2ee/web-local-migration-fence.ts';
 import {retainEncryptedUserCache,retainedProfilePreferenceHistory} from '../app/e2ee/user-cache-retention.ts';
@@ -11,6 +11,19 @@ import {UnlockedWebDevice} from '../app/e2ee/device-vault.ts';
 import {createRecoveryKit} from '../app/e2ee/keys.ts';
 
 const fixture=(uid,extra={})=>({uid,email:'synthetic@example.invalid',language:'en',advicePreferences:{philosophers:true},uiVisibility:{hiddenMenuItems:['PRIVATE-CACHE-CANARY']},syncRouting:{mode:'fixed',defaultAccountIds:[uid],categoryAccountIds:{}},...extra});
+test('only the cancelled personal transition may restore ordinary offline profile routing',async()=>{
+ const user=fixture('cancelled-profile'),s=storage(),scope='scope:cancelled-profile',token='test-token';
+ cacheLastUser(user,s);retainLocalMigrationFence(user.uid,scope,token,'preparing',s);
+ await retainPrivateUserCache(user.uid,async()=>{},()=>{},s);
+ assert(privateUserCacheRequired(user,s));
+ assert.throws(()=>releaseCancelledProfileProjection(user.uid,scope,'other-token',s),/DOWNGRADE_FORBIDDEN/);
+ releaseCancelledProfileProjection(user.uid,scope,token,s);
+ assert.equal(privateUserCacheRequired(user,s),false);assert.equal(read(s).privateVault,undefined);
+ assert.equal(cacheLastUser(user,s),false);
+ retainLocalMigrationFence(user.uid,scope,token,'active',s);
+ assert.throws(()=>releaseCancelledProfileProjection(user.uid,scope,token,s),/DOWNGRADE_FORBIDDEN/);
+ assert(privateUserCacheRequired(user,s));
+});
 function storage(){const rows=new Map();return{rows,get length(){return rows.size;},key:index=>[...rows.keys()][index]??null,getItem:key=>rows.get(key)??null,setItem:(key,value)=>rows.set(key,value),removeItem:key=>rows.delete(key)};}
 const read=s=>JSON.parse(s.getItem(LAST_USER_CACHE_KEY));
 test('private presentation flag follows confirmed deny-legacy state and ignores an unrelated server boolean',()=>{
