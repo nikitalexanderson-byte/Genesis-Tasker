@@ -721,13 +721,27 @@ try{
     const unlock = gate.getByRole('button',{name:vault.unlock,exact:true});
     const choose = value => file.setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
     const {createRecoveryKit} = await import('../../app/e2ee/keys.ts');
-    const foreign = await createRecoveryKit('synthetic-other-owner');
+    const errorMarker='qa-foreign-kit-'+crypto.randomUUID();
+    const foreign = await createRecoveryKit(errorMarker);
+    const scanError=inspectSurfaces?trackPrivateMarkers(clean,{rejectedKit:errorMarker}):null;
+    let markedRequests=0;
+    const watchRejectedInput=request=>{
+     if(request.url().includes(errorMarker)||request.postDataBuffer()?.includes(Buffer.from(errorMarker)))markedRequests++;
+    };
     try {
      await choose(kit);
      assert(await unlock.isDisabled());
+     if(scanError)clean.on('request',watchRejectedInput);
      await choose(foreign.kit);
      await gate.getByRole('alert').waitFor();
      assert.equal(await file.inputValue(), '');
+     if(scanError){
+      assert(!(await gate.getByRole('alert').innerText()).includes(errorMarker));
+      report.rejectedKitSurfaces=await scanError(other,output,'rejected-kit-surfaces.json');
+      report.rejectedKitSurfaces.markedRequests=markedRequests;
+      assert.equal(markedRequests,0,'Reject a foreign recovery file locally');
+      save();
+     }
      assert.equal(await other.getByText(canary,{exact:true}).count(),0);
      const damaged = structuredClone(kit);
      const ciphertext = damaged.protectedKeys.ciphertext;
@@ -739,7 +753,7 @@ try{
      await gate.getByRole('alert').waitFor();
      assert.equal(await other.getByText(canary,{exact:true}).count(),0);
      report.invalidRecoveryInputs={missingSecret:'disabled',foreignKit:'rejected on selection',damagedKit:'rejected on unlock'};
-    } finally {foreign.secret.fill(0);}
+    } finally {clean.off('request',watchRejectedInput);foreign.secret.fill(0);}
    }
    await recoveryInput(gate,true);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.getByRole('alert').waitFor();
    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
