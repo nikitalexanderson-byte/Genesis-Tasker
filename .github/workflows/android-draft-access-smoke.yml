@@ -6,10 +6,10 @@ on:
       - codex/genesis-3.4.2-draft-access-smoke
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  read-as-publish-job:
+  read-and-upload-as-release-job:
     if: github.repository == 'nikitalexanderson-byte/Genesis-Tasker'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -21,10 +21,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Read and hash a preflight asset with the publish permissions
+      - name: Read and write preflight assets with draft access
         run: |
           set -euo pipefail
           source scripts/android/draft-release-assets.sh
+          echo "Checking private draft metadata"
           metadata=$(android_draft_metadata)
+          echo "Verifying private asset readback"
           android_draft_download "$metadata" storage-preflight.json probe.json
           printf '%s  %s\n' c543a7aeb4c7d76380f5c032b8d723d908ca6b1ce2cecd9148339f3808b77931 probe.json | sha256sum --check
+          cp probe.json storage-workflow-probe.json
+          echo "Testing GitHub Actions token upload"
+          android_draft_upload storage-workflow-probe.json
+          metadata=$(android_draft_metadata)
+          android_draft_download "$metadata" storage-workflow-probe.json readback.json
+          cmp probe.json readback.json
