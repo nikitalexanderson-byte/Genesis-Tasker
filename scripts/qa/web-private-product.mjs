@@ -30,7 +30,8 @@ const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
 const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
 const protectedTemplatesJourney=protectedMembershipJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
-const mixedProjectsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-projects';
+const mixedSameSpace=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-same-space';
+const mixedProjectsJourney=mixedSameSpace||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-projects';
 const sharedJourney=mixedProjectsJourney||membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
@@ -353,7 +354,7 @@ try{
    ...file?{attachments:[{name:'retained-private-file.txt',data:'data:text/plain;base64,'+file.toString('base64')}],imageData:'data:image/png;base64,'+image.toString('base64')}:{}})).task;
   sharedFixture={space,project,task,file,image,member,inbox};
   if(mixedProjectsJourney){
-   const otherSpace=(await post('shared/spaces',{title:'Ordinary space B'})).space;
+   const otherSpace=mixedSameSpace?space:(await post('shared/spaces',{title:'Ordinary space B'})).space;
    const otherProject=(await post(`shared/spaces/${otherSpace.id}/projects`,{title:'Ordinary project B',layout:'board'})).project;
    const otherSnapshot=await(await context.request.get('/api/shared/projects/'+otherProject.id)).json();
    const otherTask=(await post(`shared/projects/${otherProject.id}/tasks`,{title:'Ordinary edit target B',statusId:otherSnapshot.statuses[0].id})).task;
@@ -783,7 +784,7 @@ try{
    };
    // Return from the deliberately offline capability to an online unlocked one.
    await withRateRetry('shared account entry',restoreOnlineAccount);
-   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney)?[['project',sharedFixture.inbox]]:[]),['space',sharedFixture.space]].entries()){
+   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney)?[['project',sharedFixture.inbox]]:[]),...(mixedSameSpace?[]:[['space',sharedFixture.space]])].entries()){
     let dialog=await openTransfer(kind,resource);
     if(index===0){
      await withRateRetry('expired project identity check',async()=>{
@@ -858,6 +859,7 @@ try{
     await page.goto(target.href);await page.reload();
     const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
     await gate.waitFor({state:'hidden'});await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+    if(mixedSameSpace)await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:120000});
     const search=page.locator('input.shared-workspace-search, .shared-workspace-search input[type=search]').first();
     await search.fill(task.title);
     const match=page.locator('.tag-search-results').getByRole('button').filter({hasText:task.title}).first();
