@@ -24,6 +24,8 @@ internal fun taskLinkPreviewPayload(url: String, protectedAccount: Boolean): JSO
 /** The actual transport guard; keep account routes testable without opening a connection. */
 internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     E2eeTransportProtocol.allowedRoute(method, path) || allowedReferralRoute(method, path) ||
+    (method == "GET" && path.matches(Regex("/shared/projects/[A-Za-z0-9_-]{1,160}/storage-mode"))) ||
+    (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=(?:spaces|lists|(?:projects|archived-projects)&spaceId=[A-Za-z0-9_-]{1,160})"))) ||
     (path == "/stoicheion/timeline/cards" && method in setOf("GET", "POST")) ||
     path in setOf("/session", "/auth/providers", "/workspace", "/bootstrap", "/stoicheion/draws", "/stoicheion/spread/cards", "/auth/google/native/challenge",
         "/auth/yandex/native", "/account/yandex-calendar/connect", "/account/yandex-calendar/disconnect",
@@ -817,7 +819,68 @@ internal class AuthSessionClient(context: Context,
             val privateOwner=synchronized(guard){check(expected);confirmedPersonalOwnerId?.takeIf{it in serverProtectedOwners}}
             if(privateOwner!=null){
                 ru.genesis.calendar.security.UpdateGate.requireOpen()
-                val result=kotlinx.coroutines.runBlocking{ru.genesis.calendar.security.NativePrivateProducts.sharedRequest(CloudAccountSnapshot.scopeFor(privateOwner),method,path,requestBody)}
+                val storage = CloudAccountSnapshot.scopeFor(privateOwner)
+                val products = ru.genesis.calendar.security.NativePrivateProducts
+                val route = Regex("/shared/projects/([A-Za-z0-9_-]{1,160})(?:/activity|/members/[A-Za-z0-9_-]{1,160})?").matchEntire(path.substringBefore('?'))
+                if (route != null && method in setOf("GET","PATCH","POST") && !products.isOffline(storage)) {
+                    val account = products.account(storage, privateOwner)
+                    val projectId = route.groupValues[1]
+                    val trust = ru.genesis.calendar.security.E2eeSharedTrust(account).list()
+                    fun pinned(kind: String, id: String) = (0 until trust.length()).any { index ->
+                        val row = trust.getJSONObject(index)
+                        row.getString("kind") == kind && row.getString("resourceId") == id
+                    }
+                    if (!pinned("project", projectId)) {
+                        val mode = requestOverHttps(expected, "/shared/projects/$projectId/storage-mode", null, secret, persist,
+                            "GET", null, null, timeZone, foregroundCall, null, null, privateOwner)
+                        account.requireOpen()
+                        check(mode.getString("ownerId") == privateOwner && mode.getString("projectId") == projectId &&
+                            mode.getString("mode") in setOf("legacy", "protected")) { "E2EE_SCOPE_BINDING_MISMATCH" }
+                        if (mode.getString("mode") == "legacy" && !pinned("space", mode.getString("spaceId"))) {
+                            val result = requestOverHttps(expected, path, requestBody, secret, persist, method, responseReader,
+                                importBody, timeZone, foregroundCall, null, e2eeObservation, privateOwner)
+                            account.requireOpen()
+                            return result
+                        }
+                    }
+                }
+                val result=kotlinx.coroutines.runBlocking{products.sharedRequest(storage,method,path,requestBody)}
+                val listRoute = Regex("/shared/spaces/([A-Za-z0-9_-]{1,160})/(projects|archived-projects)").matchEntire(path)
+                val collection = when(path) {
+                    "/shared/spaces" -> "spaces"
+                    "/shared/task-lists" -> "lists"
+                    else -> listRoute?.groupValues?.get(2)
+                }
+                if(method=="GET" && collection!=null && !products.isOffline(storage)) {
+                    val account=products.account(storage,privateOwner)
+                    val spaceId=listRoute?.groupValues?.get(1)
+                    val field=if(spaceId==null)collection else "projects"
+                    val query="/shared/storage-index?collection=$collection"+(spaceId?.let{"&spaceId=$it"}?:"")
+                    val index=try {
+                        requestOverHttps(expected,query,null,secret,persist,"GET",null,null,timeZone,foregroundCall,null,null,privateOwner)
+                    } catch(error:AuthApiError) {
+                        if(error.code !in setOf("NOT_FOUND","E2EE_UPGRADE_REQUIRED"))throw error
+                        null
+                    }
+                    account.requireOpen()
+                    if(index!=null){
+                        check(index.getString("ownerId")==privateOwner && index.getString("collection")==collection &&
+                            (if(index.isNull("spaceId"))null else index.getString("spaceId"))==spaceId){"E2EE_SCOPE_BINDING_MISMATCH"}
+                        val rows=result.getJSONArray(field)
+                        val ids=(0 until rows.length()).map{rows.getJSONObject(it).getString("id")}.toSet()
+                        val pins=ru.genesis.calendar.security.E2eeSharedTrust(account).list()
+                        val legacy=index.getJSONArray("rows")
+                        for(i in 0 until legacy.length()){
+                            val row=legacy.getJSONObject(i)
+                            val overlaps=(0 until pins.length()).any{j->val pin=pins.getJSONObject(j)
+                                if(pin.getString("kind")=="space")pin.getString("resourceId")==row.optString(if(field=="spaces")"id" else "spaceId")
+                                else pin.getString("resourceId")==row.optString(if(field=="projects")"id" else "projectId")
+                            }
+                            if(row.getString("id") !in ids && !overlaps)rows.put(row)
+                        }
+                        account.requireOpen()
+                    }
+                }
                 synchronized(guard){check(expected);check(confirmedPersonalOwnerId==privateOwner){"E2EE_ACCOUNT_CHANGED"}};return result
             }
         }

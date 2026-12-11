@@ -193,6 +193,7 @@ function genesisSharedReadableReference(string $userId,string $kind,string $id):
         default=>'SELECT p.id FROM shared_projects p',
     };
     $sql.=' JOIN shared_project_members m ON m.project_id=p.id AND m.user_id=? JOIN shared_space_members sm ON sm.space_id=p.space_id AND sm.user_id=m.user_id WHERE '.match($kind){'task'=>'t.id','status'=>'s.id',default=>'p.id'}.'=?';
+    $sql .= ' AND ' . genesisE2eeLegacyAvailableSql('project','p.id');
     $q=genesisDb()->prepare($sql);$q->execute([$userId,$id]);return $q->fetchColumn()!==false;
 }
 
@@ -208,6 +209,9 @@ function genesisSharedSafeActivityRow(string $userId,string $projectId,array $ro
         try{
             if(!is_string($objectId)||$objectId==='')throw new GenesisSharedAccessException();
             $template=genesisSharedTemplateAccess($userId,$objectId,false,true);
+            foreach (array_unique([$template['project_id'], ...$template['source_project_ids']]) as $source) {
+                if (genesisE2eeLegacyScopeBlocked('project', $source)) throw new GenesisSharedAccessException();
+            }
             if($action!=='template.applied'&&$template['project_id']!==$projectId)throw new GenesisSharedAccessException();
         }catch(GenesisSharedAccessException){
             $details=[];

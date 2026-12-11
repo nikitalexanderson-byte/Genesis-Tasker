@@ -376,7 +376,16 @@ function genesisE2eeLegacyAvailableSql(string $kind,string $resource,bool $inclu
     if(!in_array($kind,['personal','project','space'],true)||!preg_match('/\A[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*\z/D',$resource))
         throw new InvalidArgumentException('E2EE_INVALID_SCOPE_FILTER');
     $target="s.kind='$kind' AND s.resource_id=$resource";
-    if($kind==='project')$target="(($target) OR (s.kind='space' AND s.resource_id=(SELECT e2ee_parent.space_id FROM shared_projects e2ee_parent WHERE e2ee_parent.id=$resource)))";
+    if ($kind === 'project') {
+        // Subprojects inherit the root review policy. A protected ancestor can
+        // supply private data to a child snapshot, an unrelated sibling cannot.
+        $target = "((s.kind='project' AND s.resource_id IN (
+            WITH RECURSIVE lineage(id) AS (
+                SELECT $resource UNION SELECT p_parent.parent_id FROM shared_projects p_parent
+                JOIN lineage ON p_parent.id=lineage.id WHERE p_parent.parent_id IS NOT NULL
+            ) SELECT id FROM lineage
+        )) OR (s.kind='space' AND s.resource_id=(SELECT e2ee_parent.space_id FROM shared_projects e2ee_parent WHERE e2ee_parent.id=$resource)))";
+    }
     // Space invitations can add the recipient to the projects in that space.
     if($kind==='space'&&$includeChildProjects)$target="(($target) OR (s.kind='project' AND s.resource_id IN (
         SELECT e2ee_child.id FROM shared_projects e2ee_child WHERE e2ee_child.space_id=$resource)))";
@@ -392,6 +401,58 @@ function genesisE2eeLegacyScopeBlocked(string $kind,string $resource,bool $inclu
 function genesisE2eeRequireLegacyInvitation(string $kind,string $resource): void
 {
     if(genesisE2eeLegacyScopeBlocked($kind,$resource,true))throw new DomainException('E2EE_UPGRADE_REQUIRED');
+}
+
+/** Only audited resource-local routes and row-filtered listings can bypass the
+ * catch-all for ambiguous operations. Handler ACLs remain authoritative. */
+function genesisE2eeScopedLegacySharedRoute(string $method, string $path, string $actor): bool
+{
+    if (in_array($method, ['PATCH','POST'], true) &&
+        preg_match('~^shared/projects/([A-Za-z0-9_-]{1,160})/members/[A-Za-z0-9_-]{1,160}$~D', $path, $match)) {
+        if (genesisE2eeLegacyScopeBlocked('project', $match[1])) {
+            genesisSharedProjectAccess($match[1], $actor, 'read', true);
+            throw new DomainException('E2EE_UPGRADE_REQUIRED');
+        }
+        return true;
+    }
+    if (preg_match('~^shared/projects/([A-Za-z0-9_-]{1,160})(?:/(activity|storage-mode))?$~D', $path, $match)) {
+        $endpoint = $match[2] ?? '';
+        if ($method === 'GET' && $endpoint === 'storage-mode') return true;
+        if ($method !== 'GET' && ($endpoint !== '' || !in_array($method, ['POST','PATCH'], true))) return false;
+        if (genesisE2eeLegacyScopeBlocked('project', $match[1])) {
+            genesisSharedProjectAccess($match[1], $actor, 'read', true);
+            throw new DomainException('E2EE_UPGRADE_REQUIRED');
+        }
+        return true;
+    }
+    if ($method !== 'GET') return false;
+    if (preg_match('~^shared/spaces/([A-Za-z0-9_-]{1,160})/(projects|archived-projects|search|templates)$~D', $path, $match)) {
+        if (genesisE2eeLegacyScopeBlocked('space', $match[1])) {
+            genesisSharedSpaceAccess($match[1], $actor);
+            throw new DomainException('E2EE_UPGRADE_REQUIRED');
+        }
+        return true;
+    }
+    return in_array($path, ['shared/storage-index','shared/spaces','shared/task-lists','shared/overview','shared/inbox',
+        'shared/notifications','shared/calendar/tasks','shared/calendar/previews'], true);
+}
+
+/** Keep target mode, membership, dependent rows and assembled response in a
+ * single SQLite snapshot. A concurrent cutover cannot mix two generations. */
+function genesisE2eeLegacyProjectRead(string $projectId, callable $read): array
+{
+    $db = genesisDb();
+    $owns = !$db->inTransaction();
+    if ($owns) $db->beginTransaction();
+    try {
+        if (genesisE2eeLegacyScopeBlocked('project', $projectId)) throw new DomainException('E2EE_UPGRADE_REQUIRED');
+        $result = $read();
+        if ($owns) $db->commit();
+        return $result;
+    } catch (Throwable $error) {
+        if ($owns && $db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
 }
 
 /** One deny boundary runs BEFORE route-specific handlers, including early restore routes. */
@@ -419,6 +480,7 @@ function genesisE2eeEnforceLegacyRoute(string $method,string $path,?string $user
     require_once __DIR__.'/e2ee-legacy-transport.php';
     $private=genesisE2eePersonalTransportProtected($method,$path);
     if($personal && in_array($personal['state'],['active','retirement'],true) && $private)throw new DomainException('E2EE_UPGRADE_REQUIRED');
+    if (str_starts_with($path, 'shared/') && genesisE2eeScopedLegacySharedRoute($method, $path, $userId)) return;
     // Future legacy mutation routes fail closed too. These namespaces contain only
     // independently authoritative identity/payment/consent/public metadata operations.
     if($personal && in_array($personal['state'],['active','retirement'],true) && !in_array($method,['GET','HEAD','OPTIONS'],true)

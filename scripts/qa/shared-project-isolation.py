@@ -1,0 +1,129 @@
+"""Exercise normal HTTP operations in synthetic projects with mixed storage modes."""
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import socket
+import sys
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+PHP = os.environ.get("GENESIS_QA_PHP", "php")
+PHP_ARGS = [PHP, "-d", "disable_functions=curl_exec,mail"]
+
+
+def run():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    origin = f"http://127.0.0.1:{port}"
+    run_id = "neighbor-" + uuid.uuid4().hex[:12]
+    with tempfile.TemporaryDirectory(prefix="genesis-neighbor-test-") as temp:
+        fixture = Path(temp, "fixture")
+        subprocess.run(PHP_ARGS + ["scripts/qa/backend-fixture.php", f"--dir={fixture.as_posix()}",
+                       f"--origin={origin}", f"--run-id={run_id}", "--e2ee"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        env = dict(os.environ, GENESIS_FULL_QA="isolated", GENESIS_FULL_QA_DIR=fixture.as_posix())
+        server = subprocess.Popen(PHP_ARGS + ["-S", f"127.0.0.1:{port}", "scripts/qa/backend-router.php"],
+                                  cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(100):
+                try:
+                    with urllib.request.urlopen(origin + "/api/qa/identity", timeout=1) as resp:
+                        if json.load(resp)["runId"] == run_id:
+                            break
+                except urllib.error.URLError:
+                    time.sleep(.05)
+            else:
+                raise RuntimeError("Owned PHP fixture did not start")
+
+            def session(tier):
+                opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                headers = {"Content-Type": "application/json", "Origin": origin}
+
+                def api(path, body=None, method=None):
+                    req = urllib.request.Request(origin + "/api/" + path,
+                         data=None if body is None else json.dumps(body).encode(), headers=headers, method=method)
+                    try:
+                        with opener.open(req, timeout=30) as resp:
+                            return json.load(resp)
+                    except urllib.error.HTTPError as error:
+                        code = json.load(error).get("error")
+                        raise RuntimeError(f"{req.get_method()} {path.split('?')[0]} returned {error.code} ({code})") from None
+                api("qa/login?tier=" + tier)
+                headers["X-CSRF-Token"] = api("session")["csrf"]
+                return api
+
+            owner = session("business")
+            overlap = session("premium4life")
+            ordinary = session("premium")
+            space = owner("shared/spaces", {"title":"Synthetic space"})["space"]["id"]
+            base = f"shared/spaces/{space}"
+            a, b = [owner(base + "/projects", {"title":"Synthetic " + name})["project"]["id"] for name in ("A","B")]
+            owner(base + "/projects", {"title":"Synthetic inherited project", "parentId":a})
+            for project in (a,b):
+                snap = owner(f"shared/projects/{project}")
+                owner(f"shared/projects/{project}/tasks", {"title":"Synthetic task", "statusId":snap["statuses"][0]["id"]})
+
+            # Synthetic fixture state only. Signed migration, recovery and vault readback
+            # have separate acceptance protocols. No keys are required for these HTTP reads.
+            setup = """
+define('GENESIS_LOCAL_TEST_CONFIG',getenv('GENESIS_FULL_QA_DIR').'/config.php');
+require 'server/src/bootstrap.php';
+$db=genesisDb();
+[$space,$a,$b,$run]=array_slice($argv,1);
+$owner='qa-'.$run.'-business';$both='qa-'.$run.'-premium4life';$other='qa-'.$run.'-premium';
+foreach([$both,$other] as $user)$db->prepare("INSERT INTO shared_space_members(space_id,user_id,role,joined_at) VALUES(?,?,'member',?)")->execute([$space,$user,genesisNow()]);
+foreach([[$a,$both],[$b,$both],[$b,$other]] as [$project,$user])$db->prepare("INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,'member',?)")->execute([$project,$user,genesisNow()]);
+$db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,directory_revision,crypto_epoch,security_epoch,key_id,generation,recovery_signing_key,recovery_receiving_key,recovery_kit,recovery_capsule,checkpoint_hash,created_at,updated_at)
+ VALUES(?,?,'project',?,'active',1,1,1,'fixture',1,'fixture','fixture','{}','{}','fixture',?,?)")->execute(['scope-'.$a,$owner,$a,genesisNow(),genesisNow()]);
+"""
+            subprocess.run(PHP_ARGS + ["-r",setup,space,a,b,run_id], env=env, cwd=ROOT, check=True)
+            checks = []
+            for name, api in [("owner",owner),("overlap",overlap),("ordinary",ordinary)]:
+                assert api(f"shared/projects/{b}/storage-mode")["mode"] == "legacy"
+                snapshot = api(f"shared/projects/{b}")
+                assert snapshot["project"]["id"] == b and len(snapshot["tasks"]) == 1
+                assert {r["id"] for r in api(base + "/projects")["projects"] if not r["isInbox"]} == {b}
+                index = api(f"shared/storage-index?collection=projects&spaceId={space}")
+                assert index["collection"] == "projects" and index["spaceId"] == space
+                assert {r["id"] for r in index["rows"] if not r["isInbox"]} == {b}
+                results = api(base + "/search?q=Synthetic")
+                assert {r["id"] for r in results["projects"]} == {b}
+                assert {r["projectId"] for r in results["tasks"]} == {b}
+                overview = api("shared/overview")["overview"]
+                assert overview["projects"] == 1 and overview["tasks"] == 1
+                assert {r["projectId"] for r in api("shared/task-lists")["lists"]} == {b}
+                assert api(f"shared/projects/{b}/activity")["events"]
+                items = api("shared/inbox")["notifications"]
+                assert all(row["projectId"] == b for row in items)
+                if name != "owner":
+                    assert items
+                checks.append(name + " snapshot/list/search/counts/activity/inbox")
+            assert owner(f"shared/projects/{a}/storage-mode")["mode"] == "protected"
+            result = owner(f"shared/projects/{b}", {"expectedRevision":snapshot["project"]["revision"], "title":"Edited B"},"PATCH")
+            assert overlap(f"shared/projects/{b}")["project"]["title"] == result["project"]["title"] == "Edited B"
+            checks.append("owner updates B and overlap reads committed revision")
+            owner(f"shared/projects/{b}/members/qa-{run_id}-premium4life", {"role":"manager"}, "PATCH")
+            promoted = overlap(f"shared/projects/{b}")["project"]
+            assert promoted["role"] == "manager" and promoted["permissions"]["manageProjects"]
+            overlap(f"shared/projects/{b}", {"expectedRevision":promoted["revision"], "title":"Manager edit"}, "PATCH")
+            assert ordinary(f"shared/projects/{b}")["project"]["title"] == "Manager edit"
+            checks.append("B role change followed by edit and ordinary member readback")
+            if "--browser" in sys.argv:
+                subprocess.run(["node","scripts/qa/shared-project-isolation-web.mjs",str(port),space,b],
+                               cwd=ROOT,check=True)
+                checks.append("compiled Chromium UI in three clean browser contexts")
+            print(json.dumps({"result":"PASS","scenarios":checks,"fixture":"SQLite synthetic active-state row; actual PHP HTTP"},indent=2))
+        finally:
+            server.terminate()
+            server.wait(timeout=10)
+
+
+if __name__ == "__main__":
+    run()
+

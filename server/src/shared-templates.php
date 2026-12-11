@@ -115,6 +115,9 @@ function genesisSharedTemplates(string $actor,string $spaceId,?string $projectId
                 SELECT 1 FROM shared_projects sp JOIN shared_project_members pm ON pm.project_id=sp.id AND pm.user_id=m.user_id
                 JOIN shared_space_members ssm ON ssm.space_id=sp.space_id AND ssm.user_id=pm.user_id WHERE sp.id=s.project_id
                 AND NOT EXISTS(SELECT 1 FROM shared_trash tr WHERE tr.kind='project' AND tr.object_id=sp.id)))";
+        $sql .= ' AND ' . genesisE2eeLegacyAvailableSql('project', 'p.id')
+            . ' AND NOT EXISTS(SELECT 1 FROM shared_template_sources src WHERE src.template_id=t.id AND NOT ('
+            . genesisE2eeLegacyAvailableSql('project', 'src.project_id') . '))';
         $values=[$actor,$spaceId];if($projectId!==null){$sql.=' AND t.project_id=?';$values[]=$projectId;}
         $q=$db->prepare('SELECT t.id,t.revision'.$sql.' ORDER BY t.id');$q->execute($values);$visible=$q->fetchAll();$fingerprint=hash('sha256',json_encode($visible,JSON_THROW_ON_ERROR));$total=count($visible);
         if($cursor!==null&&$cursor!==''){

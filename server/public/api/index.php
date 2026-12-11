@@ -890,6 +890,23 @@ try {
         // Shared routes do not write the session. Release its file lock before
         // Google I/O, downloads or queries so parallel reads are not queued behind them.
         $userId = genesisSharedRequestUserId($method);
+        if ($method === 'GET' && $path === 'shared/storage-index') {
+            $spaceId = $_GET['spaceId'] ?? null;
+            if ($spaceId !== null && (!is_string($spaceId) || !preg_match('/^[A-Za-z0-9_-]{1,160}$/D', $spaceId))) throw new InvalidArgumentException('INVALID_SPACE');
+            $rows = match ($_GET['collection'] ?? '') {
+                'spaces' => genesisSharedSpaces($userId),
+                'projects' => genesisSharedProjects($userId, $spaceId ?? ''),
+                'archived-projects' => genesisSharedArchivedProjects($userId, $spaceId ?? ''),
+                'lists' => genesisSharedTaskLists($userId),
+                default => throw new InvalidArgumentException('INVALID_SHARED_COLLECTION'),
+            };
+            genesisJson(['ownerId'=>$userId,'collection'=>$_GET['collection'],'spaceId'=>$spaceId,'rows'=>$rows]);
+        }
+        if ($method === 'GET' && count($segments) === 4 && $segments[1] === 'projects' && $segments[3] === 'storage-mode') {
+            $project = genesisSharedProjectAccess($segments[2], $userId, 'read', true);
+            genesisJson(['projectId'=>$project['id'], 'spaceId'=>$project['space_id'], 'ownerId'=>$userId,
+                'mode'=>genesisE2eeLegacyScopeBlocked('project', $project['id']) ? 'protected' : 'legacy']);
+        }
         if (($segments[1] ?? '') === 'messenger') {
             $resource=$segments[2]??'';$id=$segments[3]??'';
             if ($resource==='contacts' && count($segments)===3 && in_array($method,['GET','POST','DELETE'],true)) genesisJson(genesisMessengerContacts($userId,$method==='GET'?null:genesisReadJson(),$method));
@@ -1011,8 +1028,9 @@ try {
             if ($method === 'DELETE') { genesisSharedDeleteLabel($userId, $segments[2], $segments[4], genesisReadJson()); genesisJson(['ok' => true]); }
         }
         if ($method === 'GET' && count($segments) === 4 && $segments[1] === 'projects' && $segments[3] === 'activity') {
-            genesisJson(genesisSharedActivity($userId, $segments[2], isset($_GET['taskId']) ? (string)$_GET['taskId'] : null,
-                isset($_GET['boardId']) ? (string)$_GET['boardId'] : null, (string)($_GET['before'] ?? '')));
+            genesisJson(genesisE2eeLegacyProjectRead($segments[2], fn() => genesisSharedActivity($userId, $segments[2],
+                isset($_GET['taskId']) ? (string)$_GET['taskId'] : null, isset($_GET['boardId']) ? (string)$_GET['boardId'] : null,
+                (string)($_GET['before'] ?? ''))));
         }
         if ($method === 'GET' && $path === 'shared/task-lists') {
             genesisJson(['lists' => genesisSharedTaskLists($userId)]);
@@ -1243,7 +1261,8 @@ try {
             genesisJson(['ok' => true]);
         }
         if (count($segments) === 3 && $segments[1] === 'projects' && $method === 'GET') {
-            genesisJson(genesisSharedProjectSnapshot($userId, $segments[2], genesisSharedReadTaskFilter($_GET['filter']??null), $_GET['cursor']??null, (string)($_GET['sort']??'position')));
+            genesisJson(genesisE2eeLegacyProjectRead($segments[2], fn() => genesisSharedProjectSnapshot($userId, $segments[2],
+                genesisSharedReadTaskFilter($_GET['filter']??null), $_GET['cursor']??null, (string)($_GET['sort']??'position'))));
         }
         if (count($segments) === 4 && $segments[1] === 'projects' && $segments[3] === 'google') {
             if ($method === 'GET') genesisJson(['settings' => genesisSharedGoogleSettings($userId, $segments[2])]);

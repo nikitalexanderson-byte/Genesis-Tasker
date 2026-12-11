@@ -14,6 +14,7 @@ function genesisSharedOverview(string $userId, ?string $spaceId = null): array
     $scope = ' FROM shared_projects p
         JOIN shared_project_members m ON m.project_id = p.id AND m.user_id = :user
         JOIN shared_space_members sm ON sm.space_id = p.space_id AND sm.user_id = m.user_id';
+    $scope .= ' AND ' . genesisE2eeLegacyAvailableSql('project','p.id');
     if ($spaceId !== null) $scope .= ' AND p.space_id = :space';
     $query = $db->prepare('SELECT COUNT(*) AS projects,
         COALESCE(SUM(p.parent_id IS NULL), 0) AS rootProjects,

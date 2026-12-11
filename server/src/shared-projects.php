@@ -173,7 +173,7 @@ function genesisSharedSpaces(string $userId): array
             WHERE owners.space_id = s.id AND owners.role = \'owner\') AS ownerName,
         (SELECT COUNT(*) FROM shared_space_members members WHERE members.space_id = s.id) AS memberCount
         FROM shared_spaces s JOIN shared_space_members m ON m.space_id = s.id
-        WHERE m.user_id = :user ORDER BY s.updated_at DESC LIMIT 100');
+        WHERE m.user_id = :user AND ' . genesisE2eeLegacyAvailableSql('space', 'm.space_id') . ' ORDER BY s.updated_at DESC LIMIT 100');
     $query->execute(['user' => $userId]);
     return array_map(static function (array $space): array {
         $space['permissions'] = genesisSharedPermissions($space['role'], $space['permissions_json'], (int)$space['can_organize_tasks'] === 1,null,(bool)$space['project_access_restricted']);
@@ -269,7 +269,7 @@ function genesisSharedProjects(string $userId, string $spaceId): array
         CASE WHEN p.is_inbox = 1 THEN 0 ELSE (SELECT COUNT(*) FROM shared_project_statuses s WHERE s.project_id = p.id AND s.is_chaos=0) END AS boardCount
         FROM shared_projects p JOIN shared_project_members m ON m.project_id = p.id
         JOIN shared_space_members sm ON sm.space_id = p.space_id AND sm.user_id = m.user_id
-        WHERE p.space_id = :space AND m.user_id = :user AND p.archived_at IS NULL
+        WHERE p.space_id = :space AND m.user_id = :user AND ' . genesisE2eeLegacyAvailableSql('project', 'p.id') . ' AND p.archived_at IS NULL
         ORDER BY p.updated_at DESC');
     $query->execute(['space' => $spaceId, 'user' => $userId]);
     return array_map(static function (array $project): array {
@@ -288,7 +288,7 @@ function genesisSharedArchivedProjects(string $userId, string $spaceId): array
         (SELECT GROUP_CONCAT(label_id) FROM shared_project_labels WHERE project_id = p.id) AS labelIdsCsv,
         p.title, p.description, p.tags_json AS tagsJson, p.layout, p.kind, p.board_status_id AS boardStatusId, p.revision, p.archived_at AS archivedAt, m.role
         FROM shared_projects p JOIN shared_project_members m ON m.project_id = p.id
-        WHERE p.space_id = :space AND m.user_id = :user AND p.archived_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM shared_trash tr WHERE tr.kind=\'project\' AND tr.object_id=p.id)
+        WHERE p.space_id = :space AND m.user_id = :user AND ' . genesisE2eeLegacyAvailableSql('project', 'p.id') . ' AND p.archived_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM shared_trash tr WHERE tr.kind=\'project\' AND tr.object_id=p.id)
         ORDER BY p.archived_at DESC');
     $query->execute(['space' => $spaceId, 'user' => $userId]);
     return array_map(static fn($row)=>[...genesisSharedRowTags($row),'permissions'=>genesisSharedProjectAccess($row['id'],$userId,'read',true)['permissions']], $query->fetchAll());
@@ -892,6 +892,7 @@ function genesisSharedTaskLists(string $userId): array
         JOIN shared_project_members pm ON pm.project_id = p.id AND pm.user_id = :user
         JOIN shared_space_members sm ON sm.space_id = s.id AND sm.user_id = :user
         LEFT JOIN shared_tasks_read t ON t.status_id = st.id AND t.project_id = p.id
+        WHERE ' . genesisE2eeLegacyAvailableSql('project', 'p.id') . '
         GROUP BY st.id ORDER BY s.title, p.title, st.position LIMIT 1000');
     $query->execute(['user' => $userId]);
     return $query->fetchAll();
@@ -949,6 +950,7 @@ function genesisSharedUpdateProject(string $userId, string $projectId, array $in
     genesisBeginWriteTransaction($db);
     try {
         $project = genesisSharedProjectAccess($projectId, $userId, 'manage');
+        if (genesisE2eeLegacyScopeBlocked('project', $projectId)) throw new DomainException('E2EE_UPGRADE_REQUIRED');
         if ((int)$project['is_inbox'] === 1) throw new GenesisSharedAccessException('INBOX_CANNOT_BE_EDITED', 403);
         if (!isset($input['expectedRevision']) || (int)$input['expectedRevision'] !== (int)$project['revision']) {
             throw new GenesisSharedAccessException('SHARED_PROJECT_CONFLICT', 409);
@@ -972,6 +974,7 @@ function genesisSharedUpdateProject(string $userId, string $projectId, array $in
                 if (isset($visited[$cursor])) throw new InvalidArgumentException('PROJECT_CYCLE');
                 $visited[$cursor] = true;
                 genesisSharedProjectAccess($cursor, $userId, 'write');
+                if (genesisE2eeLegacyScopeBlocked('project', $cursor)) throw new DomainException('E2EE_UPGRADE_REQUIRED');
                 $query->execute(['id' => $cursor]);
                 $ancestor = $query->fetch();
                 if (!$ancestor || $ancestor['space_id'] !== $project['space_id']) throw new GenesisSharedAccessException();
@@ -998,7 +1001,7 @@ function genesisSharedUpdateProject(string $userId, string $projectId, array $in
         if ($changed->rowCount() !== 1) throw new GenesisSharedAccessException('SHARED_PROJECT_CONFLICT', 409);
         $oldLabels = genesisSharedLabelIds('project', $projectId);
         $labelIds = genesisSharedAssignLabels($project['space_id'], 'project', $projectId, $input);
-        genesisSharedRefreshRestrictedProjectAccess($project['space_id'],$userId);
+        if ($parentId !== $project['parent_id']) genesisSharedRefreshRestrictedProjectAccess($project['space_id'],$userId);
         genesisSharedAudit($projectId, $userId, 'project.updated', $projectId, ['changes' => genesisSharedChanges(
             ['title' => $project['title'], 'description' => $project['description'], 'tags' => json_decode($project['tags_json'], true), 'layout' => $project['layout'], 'parentId' => $project['parent_id'], 'labelIds' => $oldLabels, 'categoryId' => $project['category_id']],
             compact('title', 'description', 'tags', 'layout', 'parentId', 'labelIds', 'categoryId'))]);
@@ -1026,6 +1029,7 @@ function genesisSharedSetMemberRole(string $userId, string $projectId, string $t
     genesisBeginWriteTransaction($db);
     try {
         genesisSharedProjectAccess($projectId, $userId, 'owner');
+        if (genesisE2eeLegacyScopeBlocked('project', $projectId)) throw new DomainException('E2EE_UPGRADE_REQUIRED');
         $query = $db->prepare('SELECT role FROM shared_project_members WHERE project_id = :project AND user_id = :user');
         $query->execute(['project' => $projectId, 'user' => $targetId]);
         $oldRole = $query->fetchColumn();

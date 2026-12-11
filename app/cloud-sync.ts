@@ -1052,7 +1052,55 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
   }
   if(path.startsWith('/shared/')&&!isIndependentMessagingPath(path)&&confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
     if(permit)throw new Error('E2EE_LEGACY_WRITE_FORBIDDEN');const owner=confirmedTransportOwnerId,current=captureAccountSessionGuard();current();
-    const {privateSharedRequest}=await import('./e2ee/shared-web-live');current();const result=await privateSharedRequest(owner,path,init);current();return result as T;
+    const {privateSharedRequest}=await import('./e2ee/shared-web-live');
+    const method=(init.method??'GET').toUpperCase();
+    const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/activity|\/members\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
+    const account=requirePrivateAccount(owner);
+    if(project && account.mode==='online' && ['GET','PATCH','POST'].includes(method)){
+      const {E2eeSharedTrust}=await import('./e2ee/shared-trust');
+      const trust=await new E2eeSharedTrust(owner).list();current();account.requireOpen();
+      if(!trust.some(row=>row.kind==='project'&&row.resourceId===project[1])){
+        // A missing pin alone never routes plaintext. Probe with the technical
+        // project ID only, before transmitting the query or the mutation body.
+        const mode=await apiOverHttp<{ownerId:string;projectId:string;spaceId:string;mode:string}>(
+          `/shared/projects/${project[1]}/storage-mode`,{signal:init.signal,redirect:'error',cache:'no-store'},{},owner);
+        current();account.requireOpen();
+        if(mode.ownerId!==owner||mode.projectId!==project[1]||typeof mode.spaceId!=='string'||!['legacy','protected'].includes(mode.mode))
+          throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+        if(mode.mode==='legacy'&&!trust.some(row=>row.kind==='space'&&row.resourceId===mode.spaceId)){
+          const result=await apiOverHttp<T>(path,{...init,redirect:'error',cache:'no-store'},feedback,owner);
+          current();account.requireOpen();return result;
+        }
+      }
+    }
+    current();const result=await privateSharedRequest(owner,path,init);current();
+    if(method==='GET' && account.mode==='online'){
+      const matched=/^\/shared\/spaces\/([A-Za-z0-9_-]{1,160})\/(projects|archived-projects)$/.exec(path);
+      const collection=path==='/shared/spaces'?'spaces':path==='/shared/task-lists'?'lists':matched?.[2];
+      if(collection){
+        const field=matched?'projects':collection,spaceId=matched?.[1]??null;
+        let index:{ownerId:string;collection:string;spaceId:string|null;rows:Record<string,unknown>[]};
+        try{
+          index=await apiOverHttp(`/shared/storage-index?collection=${collection}${spaceId?'&spaceId='+spaceId:''}`,
+            {signal:init.signal,redirect:'error',cache:'no-store'},{},owner);
+        }catch(error){
+          current();account.requireOpen();
+          if(error instanceof GenesisApiError && (error.status===404||error.payload?.error==='E2EE_UPGRADE_REQUIRED'))return result as T;
+          throw error;
+        }
+        current();account.requireOpen();
+        if(index.ownerId!==owner||index.collection!==collection||index.spaceId!==spaceId||!Array.isArray(index.rows)||!Array.isArray(result[field]))
+          throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+        const {E2eeSharedTrust}=await import('./e2ee/shared-trust');
+        const pins=await new E2eeSharedTrust(owner).list();current();account.requireOpen();
+        const privateIds=new Set((result[field] as {id:string}[]).map(row=>row.id));
+        const legacy=index.rows.filter(row=>typeof row.id==='string'&&!privateIds.has(row.id)&&!pins.some(pin=>
+          pin.kind==='space'&&pin.resourceId===(field==='spaces'?row.id:row.spaceId)||
+          pin.kind==='project'&&pin.resourceId===(field==='projects'?row.id:row.projectId)));
+        return {...result,[field]:[...(result[field] as unknown[]),...legacy]} as T;
+      }
+    }
+    return result as T;
   }
   const method=(init.method??'GET').toUpperCase();let body:unknown=undefined;
   if(path.replace(/^\/+/, '').split('?',1)[0]==='account/preferences'&&!['GET','HEAD','OPTIONS'].includes(method)) {

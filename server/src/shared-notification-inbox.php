@@ -36,6 +36,9 @@ function genesisNotificationInboxSql(string $userId,?string $spaceId=null,bool $
             AND ((n.kind='overdue' AND t.due_date<genesis_notification_day(json_extract(pref.settings_json,'$.timeZone')))
                 OR (n.kind='dueSoon' AND t.due_date>=genesis_notification_day(json_extract(pref.settings_json,'$.timeZone'))
                     AND t.due_date<=date(genesis_notification_day(json_extract(pref.settings_json,'$.timeZone')),'+'||COALESCE(json_extract(pref.settings_json,'$.reminderDays'),1)||' days')))))";
+    $where .= ' AND ' . genesisE2eeLegacyAvailableSql('project','p.id');
+    $where .= ' AND NOT EXISTS(SELECT 1 FROM shared_tasks current_task WHERE current_task.id=COALESCE(n.task_id,e.task_id,e.object_id)
+        AND NOT (' . genesisE2eeLegacyAvailableSql('project','current_task.project_id') . '))';
     if($delivery)$where.=" AND r.event_id IS NULL AND (t.id IS NOT NULL OR (e.task_id IS NULL AND e.action NOT LIKE 'task.%')) AND (t.id IS NULL OR COALESCE(n.kind,'') NOT IN ('changes','comments') OR $watch)";
     elseif(!$includeHiddenInbox)$where.=" AND COALESCE(json_extract(pref.settings_json,'$.channels.inbox'),1)=1";
     $values=['user'=>$userId];if($spaceId!==null){$where.=' AND p.space_id=:space';$values['space']=$spaceId;}

@@ -27,6 +27,7 @@ function genesisSharedQueryScope(string $userId, array $filter): array
         JOIN shared_space_members sm ON sm.space_id=p.space_id AND sm.user_id=m.user_id
         LEFT JOIN shared_task_query_versions v ON v.project_id=p.id
         WHERE p.archived_at IS NULL AND NOT EXISTS(SELECT 1 FROM shared_trash tr WHERE tr.kind=\'project\' AND tr.object_id=p.id)';
+    $sql .= ' AND ' . genesisE2eeLegacyAvailableSql('project', 'p.id');
     $values = [$userId];
     if (isset($filter['spaceId'])) { genesisSharedSpaceAccess((string)$filter['spaceId'], $userId); $sql .= ' AND p.space_id=?'; $values[] = $filter['spaceId']; }
     if (isset($filter['projectIds'])) {
@@ -172,7 +173,7 @@ function genesisSharedHydrateTasks(string $userId, array $rows, array $projects 
     $db = genesisDb(); $result = []; $ids = array_column($rows, 'id');$customDefinitionsByProject=[];
     $page = implode(',', array_fill(0, count($ids), '?'));
     $childQuery = $db->prepare('SELECT parent_task_id AS id,COUNT(*) AS total,SUM(completed_at IS NOT NULL) AS done FROM shared_tasks_history_read
-        WHERE parent_task_id IN (' . $page . ') GROUP BY parent_task_id'); $childQuery->execute($ids);
+        WHERE parent_task_id IN (' . $page . ') AND ' . genesisE2eeLegacyAvailableSql('project','shared_tasks_history_read.project_id') . ' GROUP BY parent_task_id'); $childQuery->execute($ids);
     $childCounts = array_column($childQuery->fetchAll(), null, 'id');
     $unreadQuery=$db->prepare("SELECT c.task_id AS id,COUNT(DISTINCT c.id) AS total FROM shared_comments_read c
         JOIN shared_audit_events_read e ON e.object_id=c.id AND e.action='comment.created'
@@ -193,7 +194,7 @@ function genesisSharedHydrateTasks(string $userId, array $rows, array $projects 
         $task['dependsOnIds'] = genesisSharedDependencyIds($row['id']);
         $seriesQuery=$db->prepare('SELECT i.series_id,i.original_date,s.project_id FROM shared_series_instances i JOIN shared_task_series s ON s.id=i.series_id WHERE i.task_id=?');
         $seriesQuery->execute([$row['id']]);$series=$seriesQuery->fetch();$seriesQuery->closeCursor();
-        if($series) {
+        if($series && !genesisE2eeLegacyScopeBlocked('project',$series['project_id'])) {
             try { genesisSharedProjectAccess($series['project_id'],$userId); $task['seriesId']=$series['series_id'];$task['seriesProjectId']=$series['project_id'];$task['seriesOriginalDate']=$series['original_date']; }
             catch(GenesisSharedAccessException) { /* A subscription or series link never grants access. */ }
         }
@@ -210,7 +211,7 @@ function genesisSharedHydrateTasks(string $userId, array $rows, array $projects 
         $task['review'] = ['enabled'=>$review['enabled'],'allowed'=>$review['allowed'],'entries'=>$review['entries'][$row['id']]??[]];
         foreach ($task['checklists'] as &$list) foreach ($list['items'] as &$item) if ($item['linkedTaskId'] ?? null) {
             $link = $db->prepare('SELECT t.project_id,t.completed_at FROM shared_tasks_history_read t JOIN shared_projects p ON p.id=t.project_id AND p.archived_at IS NULL
-                JOIN shared_project_members m ON m.project_id=p.id AND m.user_id=? JOIN shared_space_members sm ON sm.space_id=p.space_id AND sm.user_id=m.user_id WHERE t.id=?');
+                JOIN shared_project_members m ON m.project_id=p.id AND m.user_id=? JOIN shared_space_members sm ON sm.space_id=p.space_id AND sm.user_id=m.user_id WHERE t.id=? AND ' . genesisE2eeLegacyAvailableSql('project','p.id'));
             $link->execute([$userId,$item['linkedTaskId']]); $linked = $link->fetch();
             $item['done'] = $linked && $linked['completed_at'] !== null;
             $item['linkedProjectId'] = $linked ? $linked['project_id'] : null;

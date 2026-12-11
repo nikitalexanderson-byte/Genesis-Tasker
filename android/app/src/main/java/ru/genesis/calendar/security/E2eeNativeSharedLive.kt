@@ -190,8 +190,9 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
                 waitForSignedReads = !account.offline && method == "GET" && resumeId == null).also{current()}
         }
     }
-    private fun bindings():List<JSONObject>{val rows=trust.list();current();val scopes=(0 until rows.length()).map{rows.getJSONObject(it)}
+    private fun bindings(navigation:Boolean=false):List<JSONObject>{val rows=trust.list();current();val scopes=(0 until rows.length()).map{rows.getJSONObject(it)}
         if(!account.offline){val current=account.scopeSummaries();val known=(0 until current.length()).map{current.getJSONObject(it)}.filter{it.getString("kind")!="personal"}
+            if(navigation)return scopes.filter{pin->known.any{row->row.getString("state")=="active" && row.get("scopeId")==pin.get("scopeId") && row.get("kind")==pin.get("kind") && row.get("resourceId")==pin.get("resourceId")}}
             check(known.all{scope->scope.getString("state")=="active"&&scopes.any{it.get("scopeId")==scope.get("scopeId")&&it.get("kind")==scope.get("kind")&&it.get("resourceId")==scope.get("resourceId")}}){"E2EE_SHARED_FINGERPRINT_REQUIRED"}
             check(scopes.all{scope->known.any{it.get("scopeId")==scope.get("scopeId")}}){"E2EE_SHARED_SCOPE_REVALIDATION_REQUIRED"}}
         return scopes
@@ -290,14 +291,14 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
             if(method=="POST"&&kind=="project"&&parts.size==6&&parts[3]=="tasks"&&parts[5]=="move"&&input.optString("destinationProjectId")!=id)
                 return@withLock bulk("POST","/shared/bulk/transfer-task",JSONObject().put("projectId",id).put("taskId",parts[4]).put("input",JSONObject(input.toString())))
             if(method=="GET"&&kind=="space"&&parts.size==4&&parts[3] in setOf("projects","archived-projects")){
-                val projects=JSONArray();for(scope in bindings())if(scope.getString("kind")=="project"){val result=open("project",scope.getString("resourceId")).execute("GET","",JSONObject()).getJSONObject("project")
+                val projects=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="project"){val result=open("project",scope.getString("resourceId")).execute("GET","",JSONObject()).getJSONObject("project")
                     if(result.getString("spaceId")==id&&(!result.isNull("archivedAt"))==(parts[3]=="archived-projects"))projects.put(result)}
                 return@withLock JSONObject().put("projects",projects)
             }
             return@withLock open(kind,id).execute(method,parts.drop(3).joinToString("/")+query,input)
         }
-        if(method=="GET"&&parts.size==2&&parts[1]=="spaces"){val result=JSONArray();for(scope in bindings())if(scope.getString("kind")=="space")result.put(open("space",scope.getString("resourceId")).execute("GET","",JSONObject()).getJSONObject("space"));return@withLock JSONObject().put("spaces",result)}
-        if(method=="GET"&&parts.size==2&&parts[1]=="task-lists"){val result=JSONArray();for(scope in bindings())if(scope.getString("kind")=="project"){
+        if(method=="GET"&&parts.size==2&&parts[1]=="spaces"){val result=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="space")result.put(open("space",scope.getString("resourceId")).execute("GET","",JSONObject()).getJSONObject("space"));return@withLock JSONObject().put("spaces",result)}
+        if(method=="GET"&&parts.size==2&&parts[1]=="task-lists"){val result=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="project"){
             val snapshot=open("project",scope.getString("resourceId")).execute("GET","",JSONObject());val project=snapshot.getJSONObject("project");val statuses=snapshot.getJSONArray("statuses");val tasks=snapshot.getJSONArray("tasks")
             for(at in 0 until statuses.length()){val row=JSONObject(statuses.getJSONObject(at).toString());val selected=(0 until tasks.length()).map{tasks.getJSONObject(it)}.filter{it.get("statusId")==row.get("id")}
                 result.put(row.put("projectId",scope.get("resourceId")).put("projectTitle",project.get("title")).put("spaceId",project.get("spaceId")).put("role",project.get("role")).put("taskCount",selected.size).put("openCount",selected.count{it.isNull("completedAt")}))}}
