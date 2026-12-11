@@ -221,6 +221,9 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
  VALUES(?,?,?,?,'active',1,1,1,'fixture',1,'fixture','fixture','{}','{}','fixture',?,?)")->execute([$kind.':'.$resource,$actor,$kind,$resource,genesisNow(),genesisNow()]);
 """
             subprocess.run(PHP_ARGS+["-r",active_scope_fixture,f"qa-{run_id}-premium","personal",f"qa-{run_id}-premium"],cwd=ROOT,env=env,check=True)
+            assert ordinary(f"shared/projects/{b}/comments")["comments"][-1] == comment
+            private_actor_note=ordinary(f"shared/projects/{b}/comments",{"body":"B by personally encrypted member"})["comments"][-1]
+            assert overlap(f"shared/projects/{b}/comments")["comments"][-1] == private_actor_note
             index = ordinary("shared/storage-index?collection=tasks&page=0")
             assert index["tasks"] == [] and b in {row["id"] for row in index["projects"]}
             unscoped_filter = urllib.parse.urlencode({"filter":json.dumps({"projectIds":[b]})})
