@@ -1122,35 +1122,51 @@ class NativePrivateProductHttpsTest {
                 }
             } finally { other.secret.fill(0) }
             controller.unlockPrivateVaultMaterial(recoverySecret, kit, false, false, guard)
-            suspend fun assertTask() {
-                assertTrue(controller.state.value.ready)
-                assertTrue(vault.exists())
-                assertNotEquals(reference.getString("originalDevice"), NativePrivateProducts.currentAccount(scope).device.deviceId)
-                val task = requireNotNull(app.repository.get(taskId))
-                assertEquals(reference.getString("title"), task.title)
-                assertEquals(reference.getString("description"), task.description)
-                val attachment = withContext(Dispatchers.IO) {
-                    requireNotNull(NativePrivateProducts.currentAccount(scope).client.read("attachment", reference.getString("attachmentId")))
-                }
-                assertEquals("sample.bin", attachment.filename)
-                assertEquals("application/octet-stream", attachment.mediaType)
-                assertArrayEquals(recoveryAttachmentBytes(), attachment.bytes)
-                assertTrue(task.done)
-            }
-            assertTask()
-            val restored = if (args.getString("genesisArchiveRestore") == "true") {
-                restorePendingPersonalTask(controller, scope, owner).also { assertTask() }
-            } else null
+            assertRecoveredPersonalTask(controller, scope, reference)
+            val restored = if (args.getString("genesisArchiveRestore") == "true" && args.getString("genesisArchiveInColdProcess") != "true")
+                restorePendingPersonalTask(controller, scope, owner) else null
             controller.onTrialBackground()
             assertFalse(NativePrivateProducts.isOpen(scope))
             controller.onTrialForeground()
             controller.unlockPrivateVaultMaterial(null, null, false, false, controller.privateUiOwnerGuard(owner))
-            assertTask()
+            assertRecoveredPersonalTask(controller, scope, reference)
             restored?.let { (id, title) -> assertEquals(title, app.repository.get(id)?.title) }
         } finally {
             auth?.onTrialBackground()
             secret?.fill(0)
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    private suspend fun assertRecoveredPersonalTask(controller: AuthController, scope: String, reference: JSONObject) {
+        assertTrue(controller.state.value.ready)
+        val account = NativePrivateProducts.currentAccount(scope)
+        assertTrue(E2eeDeviceVault(app, account.ownerId).exists())
+        assertNotEquals(reference.getString("originalDevice"), account.device.deviceId)
+        val task = requireNotNull(app.repository.get(reference.getString("taskId")))
+        assertEquals(reference.getString("title"), task.title)
+        assertEquals(reference.getString("description"), task.description)
+        assertTrue(task.done)
+        val attachment = withContext(Dispatchers.IO) {
+            requireNotNull(account.client.read("attachment", reference.getString("attachmentId")))
+        }
+        assertEquals("sample.bin", attachment.filename)
+        assertEquals("application/octet-stream", attachment.mediaType)
+        assertArrayEquals(recoveryAttachmentBytes(), attachment.bytes)
+    }
+
+    @Test fun recoveredTaskAndAttachmentSurviveProcessDeath() = runBlocking {
+        withSharedDeviceFixture(fresh = false) { controller, scope, reference ->
+            assertFalse(File(app.filesDir, "qa-recovery-secret").exists())
+            assertRecoveredPersonalTask(controller, scope, reference)
+        }
+    }
+
+    @Test fun restoredDeviceImportsPendingTaskFromSystemPicker() = runBlocking {
+        withSharedDeviceFixture(fresh = false) { controller, scope, reference ->
+            val (id, title) = restorePendingPersonalTask(controller, scope, reference.getJSONObject("kit").getString("ownerId"))
+            assertEquals(title, app.repository.get(id)?.title)
+            assertRecoveredPersonalTask(controller, scope, reference)
         }
     }
 
@@ -1256,12 +1272,15 @@ class NativePrivateProductHttpsTest {
             }
             assertTrue(archiveFile.delete())
             host.scenario.onActivity { activity ->
-                activity.setContent {
-                    CompositionLocalProvider(LocalGenesisLanguage provides "en") {
-                        MaterialTheme {
-                            PrivateBackupHandoffHost(account.ownerId)
-                            PrivateBackupDialog(account.ownerId, "Archive acceptance") {}
-                        }
+                activity.startActivity(Intent(activity, PagerTestActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+            assertTrue("The QA activity must be visible before opening the archive dialog; foreground=${device.currentPackageName}",
+                device.wait(Until.hasObject(By.pkg(app.packageName)), 15_000))
+            compose.setContent {
+                CompositionLocalProvider(LocalGenesisLanguage provides "en") {
+                    MaterialTheme {
+                        PrivateBackupHandoffHost(account.ownerId)
+                        PrivateBackupDialog(account.ownerId, "Archive acceptance") {}
                     }
                 }
             }
