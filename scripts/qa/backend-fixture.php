@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // CLI-only synthetic users. Nothing in this harness is loaded by the production API.
 if (PHP_SAPI !== 'cli') exit(1);
-$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'e2ee-all-accounts', 'e2ee-large-initial', 'drive']);
+$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'e2ee-all-accounts', 'e2ee-large-initial', 'e2ee-map-history', 'drive']);
 $directory = str_replace('\\', '/', (string)($options['dir'] ?? ''));
 $origin = (string)($options['origin'] ?? 'http://127.0.0.1:4380');
 $runId = (string)($options['run-id'] ?? ('run-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4))));
@@ -56,9 +56,9 @@ foreach ($fixturePlans as $tier => $plan) {
     $users[$tier] = ['id' => $id, 'plan' => $plan, 'role' => 'ordinary-user', 'validUntil' => $expiry,
         'loginPath' => '/api/qa/login?tier=' . $tier];
 }
-if (array_key_exists('e2ee-large-initial', $options)) {
+if (array_key_exists('e2ee-large-initial', $options) || array_key_exists('e2ee-map-history', $options)) {
     require __DIR__.'/large-initial-mindmaps.php';
-    $seed = genesisQaLargeInitialMindmaps($users['business']['id']);
+    $seed = genesisQaLargeInitialMindmaps($users['business']['id'], array_key_exists('e2ee-map-history', $options));
     if ($seed['seededE2eeObjects'] !== 0) throw new RuntimeException('Expected an empty encrypted catalogue.');
     file_put_contents($directory.'/initial-plan-source.json', json_encode($seed, JSON_THROW_ON_ERROR));
 }

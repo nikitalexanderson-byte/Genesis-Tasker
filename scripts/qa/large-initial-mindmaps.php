@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /** Populate ordinary legacy maps, their versions, and diary notes through the application writers. */
-function genesisQaLargeInitialMindmaps(string $owner): array
+function genesisQaLargeInitialMindmaps(string $owner, bool $smallHistory = false): array
 {
     if (PHP_SAPI !== 'cli' || !defined('GENESIS_LOCAL_TEST_CONFIG') || !str_starts_with($owner, 'qa-')) {
         throw new RuntimeException('An isolated fixture owner is required.');
@@ -15,6 +15,9 @@ function genesisQaLargeInitialMindmaps(string $owner): array
     $chunk = static fn(string $type, string $bytes): string =>
         pack('N', strlen($bytes)) . $type . $bytes . pack('N', crc32($type . $bytes));
     $first = $last = '';
+    $maps = $smallHistory ? 2 : 100;
+    $versions = $smallHistory ? 3 : 20;
+    $notes = $smallHistory ? 2 : 1000;
     try {
         $seal = static function(array $document, string $purpose) use ($key, $owner): array {
             $iv = random_bytes(12);
@@ -23,10 +26,10 @@ function genesisQaLargeInitialMindmaps(string $owner): array
             if ($cipher === false) throw new RuntimeException('Legacy fixture encryption failed.');
             return ['schemaVersion'=>1, 'iv'=>base64_encode($iv), 'ciphertext'=>base64_encode($cipher.$tag)];
         };
-        for ($map = 0; $map < 100; ++$map) {
+        for ($map = 0; $map < $maps; ++$map) {
             $id = 'qa-initial-map-' . $map;
-            for ($version = 0; $version < 20; ++$version) {
-                $ordinal = $map * 20 + $version;
+            for ($version = 0; $version < $versions; ++$version) {
+                $ordinal = $map * $versions + $version;
                 $pixel = "\0" . substr(pack('N', $ordinal), 1);
                 $png = "\x89PNG\r\n\x1a\n" . $chunk('IHDR', pack('N2C5', 1, 1, 8, 2, 0, 0, 0))
                     . $chunk('IDAT', gzcompress($pixel)) . $chunk('IEND', '');
@@ -42,7 +45,7 @@ function genesisQaLargeInitialMindmaps(string $owner): array
                 if ($result['revision'] !== $version + 1) throw new RuntimeException('Expected the next ordinary revision.');
             }
         }
-        for ($i = 0; $i < 1000; ++$i) {
+        for ($i = 0; $i < $notes; ++$i) {
             $id = 'qa-initial-note-'.$i;
             $note = ['version'=>1,'id'=>$id,'title'=>'Colour note '.$i,'body'=>'Synthetic observation '.$i,'color'=>'sage',
                 'createdAt'=>'2026-11-19T09:00:00Z','updatedAt'=>'2026-11-19T09:00:00Z','archived'=>false,'pinned'=>false,'reaction'=>null];
@@ -50,7 +53,7 @@ function genesisQaLargeInitialMindmaps(string $owner): array
             if ($result['revision'] !== 1) throw new RuntimeException('Expected an ordinary diary note.');
         }
     } finally { sodium_memzero($key); }
-    return ['legacyMaps'=>100, 'legacyVersions'=>2000, 'legacyImages'=>2000, 'legacyDiaryNotes'=>1000,
+    return ['legacyMaps'=>$maps, 'legacyVersions'=>$maps * $versions, 'legacyImages'=>$maps * $versions, 'legacyDiaryNotes'=>$notes,
         'firstImageSha256'=>$first, 'lastImageSha256'=>$last,
         'seededE2eeObjects'=>(int)genesisDb()->query('SELECT COUNT(*) FROM e2ee_objects')->fetchColumn()];
 }

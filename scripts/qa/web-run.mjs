@@ -75,6 +75,7 @@ if (args.enrollment !== undefined) {
 }
 if (suite === 'private-product' && args.focus === 'protected-membership') privateFixture.push('--e2ee-peer');
 if (suite === 'private-product' && args.focus === 'large-initial') privateFixture.push('--e2ee-large-initial');
+if (suite === 'private-product' && args.focus === 'map-history') privateFixture.push('--e2ee-map-history');
 const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...privateFixture], { cwd: apiRoot, encoding: 'utf8', windowsHide: true });
 if (prepared.status !== 0) throw new Error('Synthetic fixture preparation failed: ' + (prepared.stderr || prepared.error?.message));
 const apiLog = createWriteStream(path.join(output, 'local-api.log'));

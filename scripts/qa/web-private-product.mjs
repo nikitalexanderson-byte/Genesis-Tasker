@@ -27,6 +27,7 @@ const browser=await chromium.launch({headless:true});report.browser=browser.vers
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const largeInitial=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial';
+const mapHistory=largeInitial||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='map-history';
 const largeWindow=4*60*60*1000;
 const initialPuts=new Set();
 const linkPreviewJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='link-previews';
@@ -209,11 +210,15 @@ const proveSignedMembershipRetry=async(label,apply)=>{
 };
 try{
  await login(context);page=await context.newPage();page.setDefaultTimeout(20000);
- if(largeInitial){
+ if(mapHistory){
   const runtime=path.resolve(process.env.GENESIS_QA_BACKEND_RUNTIME),owner=JSON.parse(readFileSync(path.join(runtime,'owner.json'),'utf8'));
   assert.equal(owner.synthetic,true);assert.equal(path.resolve(owner.directory),runtime);assert.equal(owner.origin,baseURL);
   const source=JSON.parse(readFileSync(path.join(runtime,'initial-plan-source.json'),'utf8'));assert.equal(source.seededE2eeObjects,0);
-  report.largeInitial={source,observedUniquePuts:0};
+  report.mapHistory={source};
+  if(largeInitial)report.largeInitial={source,observedUniquePuts:0};
+ }
+ if(largeInitial){
+  const runtime=path.resolve(process.env.GENESIS_QA_BACKEND_RUNTIME);
   await page.route(baseURL+'/api/e2ee/v1/directory',async route=>{
    const scopeId=route.request().postDataJSON()?.scopeId;
    if(typeof scopeId==='string'&&/^personal:[a-f0-9-]{36}$/.test(scopeId)){
@@ -747,6 +752,14 @@ try{
    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
    await other.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
    await other.screenshot({path:`${output}/clean-recovery.png`,fullPage:true,animations:'disabled'});
+   if(mapHistory){
+    const {verifyMigratedMapImages}=await import('./web-migrated-map-images.mjs');
+    const moduleUrl=new URL('./web-migrated-map-images.mjs',import.meta.url);
+    report.mapHistory.qaSha256=createHash('sha256').update(readFileSync(moduleUrl)).digest('hex');
+    report.mapHistory.cleanBrowser=await verifyMigratedMapImages({page:other,source:report.mapHistory.source,timeout:largeInitial?largeWindow:120000,
+     unlock:async dialog=>{await dialog.waitFor();await recoveryInput(dialog);await dialog.getByRole('button',{name:vault.unlock,exact:true}).click();await dialog.waitFor({state:'hidden',timeout:largeInitial?largeWindow:60000});}});
+    save();
+   }
   }catch(error){
    if(other){await other.screenshot({path:`${output}/clean-recovery-failure.png`,fullPage:true,animations:'disabled',mask:[other.locator('input[type=password],textarea')]}).catch(()=>{});writeFileSync(`${output}/clean-recovery-failure.txt`,redactPrivateText(await other.locator('body').ariaSnapshot().catch(()=>'')));}
    throw error;
