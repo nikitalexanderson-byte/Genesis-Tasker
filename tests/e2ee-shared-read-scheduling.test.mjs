@@ -261,6 +261,38 @@ function aggregateFixture(){
  return{ports,model:new SharedAggregateModel(ports),document:()=>structuredClone(document),writes:()=>writes,seedReads:()=>seedReads};
 }
 
+test('mixed search and activity merge authorized project rows while query and read flags stay local',async()=>{
+ const {ports,model,document}=aggregateFixture();
+ const a={id:'a',spaceId:'s',title:'Private needle',description:'',kind:'project',parentId:null,isInbox:0};
+ const b={id:'b',spaceId:'s',title:'Ordinary needle',description:'',kind:'project',parentId:null,isInbox:0};
+ const privateTask={id:'ta',projectId:'a',spaceId:'s',title:'Private needle',tags:[],statusId:'open',completedAt:null};
+ const ordinaryTask={id:'tb',projectId:'b',title:'Ordinary needle',tags:[],completedAt:null};
+ ports.bindings=async()=>[{scopeId:'scope-a',kind:'project',resourceId:'a'}];
+ ports.request=async(_binding,_method,path)=>path===''?{project:a,members:[]}:path==='events'?
+  {project:a,members:[],tasks:[privateTask],comments:[],events:[]}:{tasks:[privateTask],queryVersion:'v'};
+ const event={id:'event-b',action:'task.created',projectId:'b',spaceId:'s',taskId:'tb',createdAt:'2026-01-01T00:00:00Z',isRead:0};
+ const calls=[];
+ const read=async(collection,resource,page)=>{
+  calls.push([collection,resource,page]);
+  if(collection==='search')return{ownerId:'owner',spaceId:'s',available:true,page,version:'v',projects:[b],tasks:[ordinaryTask],more:false};
+  return{ownerId:'owner',version:'v',spaces:['s'],projects:[{...b,tasks:1,completedTasks:0}],notifications:[event],nextCursor:null};
+ };
+ const search=await model.request('GET','/shared/spaces/s/search?q=needle',{},read);
+ assert.deepEqual(search.projects.map(row=>row.id),['a','b']);
+ assert.deepEqual(search.tasks.map(row=>row.id),['ta','tb']);
+ assert.deepEqual(calls,[['search','s',0]]);
+ const overview=(await model.request('GET','/shared/overview?spaceId=s',{},read)).overview;
+ assert.equal(overview.projects,2);assert.equal(overview.tasks,2);assert.equal(overview.newTasks,1);
+ assert.equal((await model.request('GET','/shared/inbox?unread=1',{},read)).notifications[0].id,'event-b');
+ await model.request('POST','/shared/inbox/read',{eventIds:['event-b'],read:true},read);
+ assert.equal(document().readFlags['event-b'],true);
+ assert.equal((await model.request('GET','/shared/inbox?unread=1',{},read)).notifications.length,0);
+ assert(calls.slice(1).every(row=>JSON.stringify(row)===JSON.stringify(['activity','',0])));
+ await assert.rejects(model.request('GET','/shared/spaces/s/search?q=needle',{},async()=>({
+  ownerId:'owner',spaceId:'s',available:true,page:0,version:'v',projects:[a],tasks:[],more:false
+ })),/E2EE_SCOPE_BINDING_MISMATCH/);
+});
+
 test('an encrypted workspace template library keeps its response contract and refuses blocked sources',async()=>{
  const fixture=liveFixture();
  const aggregate=aggregateFixture();

@@ -77,6 +77,7 @@ require 'server/src/bootstrap.php';
 $db=genesisDb();
 [$space,$a,$b,$run]=array_slice($argv,1);
 $owner='qa-'.$run.'-business';$both='qa-'.$run.'-premium4life';$other='qa-'.$run.'-premium';
+$db->prepare("UPDATE users SET subscription_plan='business',subscription_valid_until='2035-01-01T00:00:00Z' WHERE id=?")->execute([$other]);
 foreach([$both,$other] as $user)$db->prepare("INSERT INTO shared_space_members(space_id,user_id,role,joined_at) VALUES(?,?,'member',?)")->execute([$space,$user,genesisNow()]);
 foreach([[$a,$both],[$b,$both],[$b,$other]] as [$project,$user])$db->prepare("INSERT INTO shared_project_members(project_id,user_id,role,joined_at) VALUES(?,?,'member',?)")->execute([$project,$user,genesisNow()]);
 $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,directory_revision,crypto_epoch,security_epoch,key_id,generation,recovery_signing_key,recovery_receiving_key,recovery_kit,recovery_capsule,checkpoint_hash,created_at,updated_at)
@@ -92,6 +93,14 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
                 index = api(f"shared/storage-index?collection=projects&spaceId={space}")
                 assert index["collection"] == "projects" and index["spaceId"] == space
                 assert {r["id"] for r in index["rows"] if not r["isInbox"]} == {b}
+                projection = api(f"shared/storage-index?collection=search&spaceId={space}&page=0")
+                assert projection["available"] and projection["page"] == 0 and not projection["more"]
+                assert {r["id"] for r in projection["projects"] if not r["isInbox"]} == {b}
+                assert {r["projectId"] for r in projection["tasks"]} == {b}
+                activity = api("shared/storage-index?collection=activity")
+                assert {r["id"] for r in activity["projects"] if not r["isInbox"]} == {b}
+                assert sum(r["tasks"] for r in activity["projects"]) == 1
+                assert all(row["projectId"] == b for row in activity["notifications"])
                 results = api(base + "/search?q=Synthetic")
                 assert {r["id"] for r in results["projects"]} == {b}
                 assert {r["projectId"] for r in results["tasks"]} == {b}
@@ -105,6 +114,20 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
                     assert items
                 checks.append(name + " snapshot/list/search/counts/activity/inbox")
             assert owner(f"shared/projects/{a}/storage-mode")["mode"] == "protected"
+            task = overlap(f"shared/projects/{b}")["tasks"][0]
+            task_route = f"shared/projects/{b}/tasks/{task['id']}"
+            operation = str(uuid.uuid4())
+            draft = {"expectedRevision":task["revision"],"requestId":operation,"title":"Edit by ordinary overlapping member","description":"Synthetic body"}
+            accepted = overlap(task_route,draft)["task"]
+            receipt = overlap(f"shared/projects/{b}/task-write-receipts/{operation}")["receipt"]
+            assert receipt == accepted["writeReceipt"] and receipt["acceptedRevision"] == task["revision"]+1
+            replay = overlap(task_route,draft)["task"]
+            assert replay["revision"] == accepted["revision"] and replay["writeReceipt"] == receipt
+            updated = ordinary(task_route,{"expectedRevision":replay["revision"],"requestId":str(uuid.uuid4()),"description":"Second member edit"})["task"]
+            replay_after_peer = overlap(task_route,draft)["task"]
+            assert replay_after_peer["revision"] == updated["revision"] and replay_after_peer["description"] == "Second member edit"
+            assert replay_after_peer["writeReceipt"] == receipt and ordinary(task_route)["task"]["title"] == draft["title"]
+            checks.append("ordinary B task edit, durable acknowledgement, lost-response replay and read after a concurrent editor")
             result = owner(f"shared/projects/{b}", {"expectedRevision":snapshot["project"]["revision"], "title":"Edited B"},"PATCH")
             assert overlap(f"shared/projects/{b}")["project"]["title"] == result["project"]["title"] == "Edited B"
             checks.append("owner updates B and overlap reads committed revision")
@@ -115,9 +138,25 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
             assert ordinary(f"shared/projects/{b}")["project"]["title"] == "Manager edit"
             checks.append("B role change followed by edit and ordinary member readback")
             if "--browser" in sys.argv:
-                subprocess.run(["node","scripts/qa/shared-project-isolation-web.mjs",str(port),space,b],
+                subprocess.run(["node","scripts/qa/shared-project-isolation-web.mjs",str(port),space,b,task["id"]],
                                cwd=ROOT,check=True)
                 checks.append("compiled Chromium UI in three clean browser contexts")
+            owner(f"shared/projects/{b}/members/qa-{run_id}-premium4life", {"role":"viewer"}, "PATCH")
+            assert overlap(f"shared/projects/{b}")["project"]["role"] == "viewer"
+            assert overlap(f"shared/projects/{b}/task-write-receipts/{operation}")["receipt"] == receipt
+            checks.append("original receipt remains readable after role change to viewer")
+            verify_audit = """
+define('GENESIS_LOCAL_TEST_CONFIG',getenv('GENESIS_FULL_QA_DIR').'/config.php');
+require 'server/src/bootstrap.php';
+$db=genesisDb();[$project,$task,$actor,$id,$revision,$expected]=array_slice($argv,1);
+$q=$db->prepare("SELECT COUNT(*) FROM shared_audit_events WHERE project_id=? AND object_id=? AND actor_id=? AND action='task.updated'");
+$q->execute([$project,$task,$actor]);if((int)$q->fetchColumn()!==(int)$expected)exit(1);
+$q=$db->prepare("SELECT COUNT(*) FROM shared_task_write_receipts WHERE project_id=? AND task_id=? AND user_id=? AND request_id=? AND accepted_revision=?");
+$q->execute([$project,$task,$actor,$id,$revision]);if((int)$q->fetchColumn()!==1)exit(1);
+"""
+            subprocess.run(PHP_ARGS+["-r",verify_audit,b,task["id"],f"qa-{run_id}-premium4life",operation,
+                           str(receipt["acceptedRevision"]),"2" if "--browser" in sys.argv else "1"],env=env,cwd=ROOT,check=True)
+            checks.append("one audit and one accepted revision for repeated request")
             print(json.dumps({"result":"PASS","scenarios":checks,"fixture":"SQLite synthetic active-state row; actual PHP HTTP"},indent=2))
         finally:
             server.terminate()

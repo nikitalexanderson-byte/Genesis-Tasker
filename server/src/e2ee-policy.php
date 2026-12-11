@@ -421,6 +421,19 @@ function genesisE2eeActorHasLegacyReceiptFence(PDO $db, string $actor): bool
  * catch-all for ambiguous operations. Handler ACLs remain authoritative. */
 function genesisE2eeScopedLegacySharedRoute(string $method, string $path, string $actor): bool
 {
+    if ($method === 'GET' && $path === 'shared/tasks') {
+        $filter = genesisSharedReadTaskFilter($_GET['filter'] ?? null);
+        $personal = genesisE2eeUserState($actor);
+        if (!$filter || isset($filter['savedViewId']) || isset($filter['viewDefinition']) ||
+            !isset($filter['projectIds']) || ($personal && in_array($personal['state'],['active','retirement'],true))) return false;
+        $ids=genesisSharedQueryIds($filter['projectIds']);
+        if (!$ids) return false;
+        foreach ($ids as $id) {
+            genesisSharedProjectAccess($id,$actor);
+            if (genesisE2eeLegacyScopeBlocked('project',$id)) throw new DomainException('E2EE_UPGRADE_REQUIRED');
+        }
+        return true;
+    }
     if ($method === 'GET' && preg_match('~^shared/projects/[A-Za-z0-9_-]{1,160}/task-write-receipts/[a-f0-9-]{36}$~D', $path)) return true;
     if (in_array($method, ['GET','PATCH','POST'], true) &&
         preg_match('~^shared/projects/([A-Za-z0-9_-]{1,160})/tasks/[A-Za-z0-9_-]{1,160}$~D', $path, $match)) {
