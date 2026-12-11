@@ -1,5 +1,8 @@
 package ru.genesis.calendar.auth
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.ContentValues
 import android.content.Context
 import android.os.Build
@@ -492,6 +495,9 @@ class NativePrivateProductHttpsTest {
                     client.prepare("attachment", attachmentId, recoveryAttachmentBytes(), 0, "sample.bin", "application/octet-stream")
                     assertEquals(1L, client.flush("attachment", attachmentId))
                 }
+                if (args.getString("genesisObservePrivateReminder") == "true") {
+                    verifyGenericPrivateReminder(accountScope, task.id)
+                }
                 reference.put("attachmentId", attachmentId)
                 File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
                 File(app.filesDir, "qa-recovery-kit.json").writeText(reference.toString())
@@ -805,6 +811,32 @@ class NativePrivateProductHttpsTest {
             if(marker.isFile)check(marker.delete())
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
+    }
+
+    /** Deliver the equivalent of an already scheduled alarm through the manifest
+     * receiver. Leave the verified notification posted for the isolated OS scan. */
+    private suspend fun verifyGenericPrivateReminder(scope: String, taskId: String) {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        assertTrue(manager.areNotificationsEnabled())
+        manager.cancel("private-unlock", 7319)
+        val deliveredAfter = System.currentTimeMillis()
+        val alarm = Intent(app, ru.genesis.calendar.reminders.ReminderReceiver::class.java)
+            .putExtra("scope", scope)
+            .putExtra("id", taskId)
+            .putExtra("revision", 1L)
+        app.sendBroadcast(alarm)
+        val posted = withTimeout(15_000) {
+            var current = manager.activeNotifications.firstOrNull { it.tag == "private-unlock" && it.postTime >= deliveredAfter }
+            while (current == null) {
+                delay(100)
+                current = manager.activeNotifications.firstOrNull { it.tag == "private-unlock" && it.postTime >= deliveredAfter }
+            }
+            requireNotNull(current).notification
+        }
+        assertEquals("GENESIS", posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertNull(posted.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertEquals(Notification.VISIBILITY_PRIVATE, posted.visibility)
+        assertNotNull(posted.contentIntent)
     }
 
     private fun recoveryAttachmentBytes() = ByteArray(E2eeFiles.CHUNK_BYTES + 31) { (it * 17 + 3).toByte() }
