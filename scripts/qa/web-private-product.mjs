@@ -547,12 +547,15 @@ try{
     assert.deepEqual(await reply.json(),interrupted.observedReceipt);
     report.resolvedAfterCommit=await interrupted.acknowledge();
    }
-   await Promise.race([dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000}),dialog.getByRole('alert').waitFor({timeout:90000})]);
+   if(alreadyAccepted){
+    await dialog.waitFor({state:'hidden',timeout:90000});
+    await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
+   }else await dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000});
    const scopes=(await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.filter(scope=>scope.kind==='personal');
    const retained=await page.evaluate(marker=>Object.values(localStorage).some(value=>value.includes(marker)),canary);
    report.cancelPendingCommit={actions,state:scopes[0]?.state,scopes:scopes.length,retained};save();
    assert.equal(scopes.length,1);assert.equal(scopes[0].state,alreadyAccepted?'active':'preparing');if(!alreadyAccepted)assert.equal(retained,true);
-   assert(!actions.includes('migration-commit'));
+   assert.equal(actions.filter(action=>action==='migration-cancel').length,1);assert(!actions.includes('migration-commit'));
   });
  }else{
  let personalStart=migration.begin;
