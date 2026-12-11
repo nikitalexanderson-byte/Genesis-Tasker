@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 
-export async function interruptMigrationCommit({page,context,baseURL,when,start,dialog}) {
+export async function interruptMigrationCommit({page,context,baseURL,when,start,dialog,reload=true}) {
   const endpoint=baseURL+'/api/e2ee/v1/command';
   const commit=request=>request.url()===endpoint && request.method()==='POST' &&
     request.postDataJSON()?.command?.action==='migration-commit';
@@ -42,7 +42,7 @@ export async function interruptMigrationCommit({page,context,baseURL,when,start,
     await route.fulfill({response});
   };
   if(when==='before')await page.route(endpoint,replay);
-  await page.reload();
+  if(reload)await page.reload();
   const acknowledge=async()=>{
     if(when==='before')await page.unroute(endpoint,replay);
     assert(receipt);
@@ -58,5 +58,5 @@ export async function interruptMigrationCommit({page,context,baseURL,when,start,
       generation:command.payload.generation,objectCount:command.payload.objectCount,
       receivedIdenticalReceipt:true,replayedHttpStatus:repeat.status(),scopeCount:active.length};
   };
-  return {acknowledge};
+  return {acknowledge,observedReceipt:receipt};
 }
