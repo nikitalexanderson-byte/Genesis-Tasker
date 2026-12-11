@@ -214,6 +214,12 @@ function genesisNow(): string
     return gmdate('Y-m-d\TH:i:s\Z');
 }
 
+/** Runtime and upstream exceptions may contain a private URL or user input. */
+function genesisLogRequestFailure(Throwable $error): void
+{
+    genesisLogError('Unhandled API request failure.', $error);
+}
+
 function genesisLogError(string $message, ?Throwable $error = null): void
 {
     $cleanMessage = preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $message) ?: 'Application error';

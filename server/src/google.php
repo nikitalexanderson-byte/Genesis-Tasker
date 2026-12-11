@@ -1127,7 +1127,7 @@ function genesisListGoogleNativeTasks(array $user, array $taskLists, array $prev
                 ['notes' => $legacyTask['notes']],
             );
         } catch (Throwable $cleanupError) {
-            genesisLogError('[GoogleTasksMetadataCleanup] ' . $cleanupError->getMessage(), $cleanupError);
+            genesisLogError('[GoogleTasksMetadataCleanup] Request failed.', $cleanupError);
         }
     }
     $titles = array_column($taskLists, 'title', 'id');
@@ -1191,7 +1191,7 @@ function genesisListAllGoogleTasks(array $owner): array
                         genesisDeleteGoogleTaskFromAccount($account, (string)$owner['id'], (string)$task['id'], $task);
                     } catch (Throwable $error) {
                         $warnings[] = 'Удаление копии задачи в Google будет повторено при синхронизации.';
-                        genesisLogError('[GoogleTaskDeletion] ' . $error->getMessage(), $error);
+                        genesisLogError('[GoogleTaskDeletion] Request failed.', $error);
                     }
                     continue;
                 }
@@ -1218,7 +1218,7 @@ function genesisListAllGoogleTasks(array $owner): array
             if ($warning) $warnings[] = (string)$account['email'] . ': ' . $warning;
         } catch (Throwable $error) {
             $warnings[] = (string)$account['email'] . ': синхронизация временно недоступна.';
-            genesisLogError('[GoogleAccountSync] ' . $error->getMessage(), $error);
+            genesisLogError('[GoogleAccountSync] Request failed.', $error);
         }
     }
     // A deletion can finish while a different device is enumerating Google.
@@ -1735,7 +1735,7 @@ function genesisLoadGoogleCalendarSnapshot(array $user, array $previous, bool $f
                     ['description' => $legacyEvent['description']],
                 );
             } catch (Throwable $cleanupError) {
-                genesisLogError('[GoogleCalendarMetadataCleanup] ' . $cleanupError->getMessage(), $cleanupError);
+                genesisLogError('[GoogleCalendarMetadataCleanup] Request failed.', $cleanupError);
             }
         }
     } catch (GenesisGoogleHttpException $error) {

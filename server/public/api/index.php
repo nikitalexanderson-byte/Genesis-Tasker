@@ -1829,6 +1829,6 @@ try {
 } catch (JsonException | InvalidArgumentException $error) {
     genesisJson(['error' => $error->getMessage()], 400);
 } catch (Throwable $error) {
-    genesisLogError($error->getMessage(), $error);
+    genesisLogRequestFailure($error);
     genesisJson(['error' => 'Server error. Please try again.'], 500);
 }
