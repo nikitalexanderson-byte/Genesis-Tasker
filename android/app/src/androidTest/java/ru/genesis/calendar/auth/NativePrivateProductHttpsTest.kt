@@ -239,9 +239,9 @@ class NativePrivateProductHttpsTest {
         }
     }
 
-    private fun assertRecoveryFixture(args: Bundle) {
+    private fun assertRecoveryFixture(args: Bundle, expectedPackage:String=recoveryFixturePackage) {
         val runId = requireNotNull(args.getString("genesisRecoveryRunId"))
-        check(BuildConfig.DEBUG && app.packageName == recoveryFixturePackage && AUTH_ORIGIN == "https://localhost:4443")
+        check(BuildConfig.DEBUG && app.packageName == expectedPackage && AUTH_ORIGIN == "https://localhost:4443")
         check(runId.matches(Regex("release338-recovery-[a-z0-9-]+")))
         val fixture = request("/api/qa/identity")
         check(fixture.getBoolean("synthetic") && fixture.getString("runId") == runId)
@@ -360,10 +360,14 @@ class NativePrivateProductHttpsTest {
     }
 
     @Test fun explicitEnrollmentRefusalPreservesOrdinaryTaskOnTheSelectedApi()=runBlocking {
-        val args=InstrumentationRegistry.getArguments();val api=args.getString("genesisEnrollmentApi");check(api in setOf("candidate","previous"))
+        val args=InstrumentationRegistry.getArguments();val api=args.getString("genesisEnrollmentApi");check(api in setOf("candidate","previous","previous-client"))
         val previous=installFixtureTrust(args);var hostAuth:AuthController?=null;var recovery:E2eeKeys.RecoveryState?=null
         try {
-            assertRecoveryFixture(args)
+            val olderClient=api=="previous-client"
+            if(olderClient){
+                check(requireNotNull(args.getString("genesisRecoveryRunId")).matches(Regex("release338-recovery-343-realme-enroll-previous-client-r[0-9]+")))
+                assertRecoveryFixture(args,"ru.genesis.calendar.qa1103.debug")
+            }else assertRecoveryFixture(args)
             val owner=signInFixtureAccount();val auth=AuthController.get(app);hostAuth=auth;auth.onTrialForeground();auth.checkSession()
             withTimeout(120000){auth.state.first{it.user?.uid==owner&&it.ready&&!it.busy&&!it.requiresSignIn}}
             host.scenario.onActivity{NativeActivityVisit.onResume()}
@@ -378,7 +382,7 @@ class NativePrivateProductHttpsTest {
                 val unexpected=auth.preparePrivateMigration(material.secret,material.kit,guard)
                 auth.closePrivateMigration(unexpected);error("Expected explicit enrollment gate")
             }catch(reason:AuthApiError){reason}
-            assertEquals(if(api=="candidate")"E2EE_REAUTH_REQUIRED"else"E2EE_ENROLLMENT_SERVER_UPDATE",refusal.code)
+            assertEquals(if(api=="previous")"E2EE_ENROLLMENT_SERVER_UPDATE"else"E2EE_REAUTH_REQUIRED",refusal.code)
             assertEquals(0,scopes().length())
             assertEquals(task.title,app.repository.get(task.id)?.title)
             if(api=="candidate"){
@@ -388,7 +392,7 @@ class NativePrivateProductHttpsTest {
                 val opened=auth.preparePrivateMigration(material.secret,material.kit,guard)
                 try{val result=scopes();assertEquals(1,result.length());assertEquals("preparing",result.getJSONObject(0).getString("state"))}
                 finally{auth.closePrivateMigration(opened)}
-            }else assertNull(refusal.enrollmentIntent)
+            }else if(!olderClient)assertNull(refusal.enrollmentIntent)
             InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_NATIVE_ENROLLMENT $api ${refusal.code} task-retained no-automatic-scope\n")})
         }finally{
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
