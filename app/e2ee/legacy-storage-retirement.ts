@@ -5,12 +5,27 @@ import {encodeE2eeBytes} from './envelope.ts';
 
 export const LEGACY_STORAGE_INDEX='legacy-storage-retirement-v1';
 export const LEGACY_STORAGE_ORIGINAL_PREFIX='legacy-storage-original:';
+export const LEGACY_STORAGE_CAPTURE_PREFIX='legacy-storage-capture:';
+type Capture={format:'genesis-legacy-storage-capture-v1';ownerId:string;scopeId:string;migrationId:string;entries:{id:string;live:boolean}[]};
 type Original={format:'genesis-legacy-storage-original-v1';ownerId:string;store:'localStorage';key:string;raw:string;execution:'history-only'};
 type Index={format:'genesis-legacy-storage-retirement-v1';ownerId:string;entries:{key:string;originals:string[];retiredBy:string|null}[]};
 type ReadStorage=Pick<Storage,'length'|'key'|'getItem'>;
 const encoder=new TextEncoder(),MAX_KEYS=10000,MAX_RAW=64*1024*1024,MAX_TOTAL=512*1024*1024;
 const captures=new Map<string,LegacyStorageRetirement>();
 function invalid():never{throw new Error('E2EE_LEGACY_STORAGE_CORRUPT');}
+export function validateLegacyStorageCapture(input:unknown,ownerId:string,documentId:string):Capture{
+ exactKeys(input,['format','ownerId','scopeId','migrationId','entries']);
+ assertTechnical(input.scopeId);assertTechnical(input.migrationId);
+ if(input.format!=='genesis-legacy-storage-capture-v1'||input.ownerId!==ownerId||documentId!==LEGACY_STORAGE_CAPTURE_PREFIX+input.migrationId
+    ||!Array.isArray(input.entries)||input.entries.length>MAX_KEYS)invalid();
+ const ids=new Set<string>();
+ for(const entry of input.entries){
+  exactKeys(entry,['id','live']);
+  if(typeof entry.id!=='string'||!/^legacy-storage-original:[A-Za-z0-9_-]{43}$/.test(entry.id)||typeof entry.live!=='boolean'||ids.has(entry.id))invalid();
+  ids.add(entry.id);
+ }
+ return input as Capture;
+}
 export function validateLegacyStorageOriginal(input:unknown,ownerId:string):Original{
  exactKeys(input,['format','ownerId','store','key','raw','execution']);
  if(input.format!=='genesis-legacy-storage-original-v1'||input.ownerId!==ownerId||input.store!=='localStorage'||input.execution!=='history-only'
@@ -93,6 +108,57 @@ export class LegacyStorageRetirement{
  }
  #document(){return new E2eeDeviceDocument(this.device,LEGACY_STORAGE_INDEX,input=>validateLegacyStorageIndex(input,this.device.ownerId),()=>this.#check());}
  #original(id:string){assertTechnical(id);return new E2eeDeviceDocument(this.device,id,input=>validateLegacyStorageOriginal(input,this.device.ownerId),()=>this.#check());}
+ #captureDocument(migrationId:string){
+  assertTechnical(migrationId);const id=LEGACY_STORAGE_CAPTURE_PREFIX+migrationId;
+  return new E2eeDeviceDocument(this.device,id,input=>validateLegacyStorageCapture(input,this.device.ownerId,id),()=>this.#check());
+ }
+ async #sealOriginal(key:string,raw:string){
+  const original:Original={format:'genesis-legacy-storage-original-v1',ownerId:this.device.ownerId,store:'localStorage',key,raw,execution:'history-only'};
+  const id=await legacyStorageOriginalId(original);this.#check();
+  const document=this.#original(id);let saved=await document.load();this.#check();
+  if(!saved){await document.save(original,null);this.#check();saved=await document.load();this.#check();}
+  if(!saved||saved.value.key!==key||saved.value.raw!==raw||await legacyStorageOriginalId(saved.value)!==id)invalid();
+  this.#check();return id;
+ }
+ /** Publish exact reader inputs before their stage or reconciliation can become reusable. */
+ async sealCapture(migrationId:string){
+  this.#check();const document=this.#captureDocument(migrationId),prior=await document.load();this.#check();
+  const entries:Capture['entries']=[];let size=0;
+  for(const [key,source] of this.#captured){
+   size+=encoder.encode(source.raw).length;if(size>MAX_TOTAL)throw new Error('E2EE_SOURCE_TOO_LARGE');
+   entries.push({id:await this.#sealOriginal(key,source.raw),live:source.live!==null});
+  }
+  const value:Capture={format:'genesis-legacy-storage-capture-v1',ownerId:this.device.ownerId,scopeId:this.scopeId,migrationId,entries};
+  if(prior){
+   const byId=new Map(entries.map(row=>[row.id,row.live]));
+   if(prior.value.scopeId!==this.scopeId||prior.value.entries.some(row=>byId.get(row.id)!==row.live))throw new Error('E2EE_SOURCE_CHANGED');
+   if(prior.value.entries.length===entries.length)return;
+  }
+  const saved=await document.save(value,prior?.serial??null);this.#check();
+  const checked=await document.load();this.#check();
+  if(!checked||checked.serial!==saved.serial||JSON.stringify(checked.value)!==JSON.stringify(value))invalid();
+ }
+ /** Rehydrate only the committed attempt's exact reads, never enumerate live values for deletion. */
+ async resumeCapture(migrationId:string,complete=false){
+  this.#check();const saved=await this.#captureDocument(migrationId).load();this.#check();
+  if(!saved)throw new Error('E2EE_SOURCE_HISTORY_REVIEW_REQUIRED');
+  if(saved.value.scopeId!==this.scopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  let size=0;const keys=new Set<string>();
+  for(const entry of saved.value.entries){
+   const doc=await this.#original(entry.id).load();this.#check();
+   if(!doc||await legacyStorageOriginalId(doc.value)!==entry.id)invalid();this.#check();
+   const {key,raw}=doc.value,prior=this.#captured.get(key);
+   const removed=entry.live&&this.physical.getItem(key)===null&&this.#previous.get(key)===raw&&this.#index.entries.some(row=>row.key===key&&row.retiredBy===this.scopeId);
+   if(keys.has(key)||prior&&(prior.raw!==raw||prior.live!==(entry.live?raw:null)&&!(removed&&prior.live===null)))throw new Error('E2EE_SOURCE_CHANGED');
+   keys.add(key);size+=encoder.encode(raw).length;if(size>MAX_TOTAL)throw new Error('E2EE_SOURCE_TOO_LARGE');
+   this.#captured.set(key,{raw,live:entry.live?raw:null});
+   if(removed)this.#removed.add(key);
+  }
+  if(complete&&keys.size!==this.#captured.size)throw new Error('E2EE_SOURCE_CHANGED');
+ }
+ async retireAttempt(migrationId:string){
+  await this.resumeCapture(migrationId,true);this.#check();await this.retire();
+ }
  /** All bytes and the complete index are independently read back before the
   * first synchronous compare-and-remove. A crash leaves the sealed sources.
   * A changed live value refuses retirement and is never discarded. */
@@ -100,10 +166,9 @@ export class LegacyStorageRetirement{
   this.#check();let size=0;const index=structuredClone(this.#index);
   for(const [key,source]of this.#captured){
    this.#check();size+=encoder.encode(source.raw).length;if(size>MAX_TOTAL)throw new Error('E2EE_SOURCE_TOO_LARGE');
-   const original:Original={format:'genesis-legacy-storage-original-v1',ownerId:this.device.ownerId,store:'localStorage',key,raw:source.raw,execution:'history-only'};
-   const id=await legacyStorageOriginalId(original);this.#check();const document=this.#original(id);let saved=await document.load();this.#check();
-   if(!saved){await document.save(original,null);this.#check();saved=await document.load();this.#check();}
-   if(!saved||saved.value.key!==key||saved.value.raw!==source.raw||await legacyStorageOriginalId(saved.value)!==id)invalid();this.#check();
+   const actual=this.physical.getItem(key);
+   if(actual!==source.live&&!(actual===null&&this.#removed.has(key)))throw new Error('E2EE_SOURCE_CHANGED');
+   const id=await this.#sealOriginal(key,source.raw);this.#check();
    let row=index.entries.find(row=>row.key===key);if(!row){row={key,originals:[],retiredBy:null};index.entries.push(row);}
    if(!row.originals.includes(id))row.originals.push(id);
    if(source.live!==null&&row.retiredBy===null)row.retiredBy=this.scopeId;
@@ -133,8 +198,14 @@ export class LegacyStorageRetirement{
   * is still held. Restore only this uncommitted scope's exact removed copies. */
  async restoreCancelled(){
   this.#check();const rows=this.#index.entries.filter(row=>row.retiredBy===this.scopeId);
-  for(const row of rows){const raw=this.#previous.get(row.key);if(raw===undefined)invalid();const live=this.physical.getItem(row.key);if(live!==null&&live!==raw)throw new Error('E2EE_SOURCE_CHANGED');}
-  for(const row of rows){this.#check();const raw=this.#previous.get(row.key)!;if(this.physical.getItem(row.key)===null)this.physical.setItem(row.key,raw);if(this.physical.getItem(row.key)!==raw)throw new Error('E2EE_STORAGE_UNAVAILABLE');}
+  for(const row of rows)if(!this.#previous.has(row.key))invalid();
+  for(const row of rows){
+   this.#check();const raw=this.#previous.get(row.key)!;
+   if(this.physical.getItem(row.key)===null){
+    this.physical.setItem(row.key,raw);
+    if(this.physical.getItem(row.key)!==raw)throw new Error('E2EE_STORAGE_UNAVAILABLE');
+   }
+  }
   if(rows.length){const index=structuredClone(this.#index);for(const row of index.entries)if(row.retiredBy===this.scopeId)row.retiredBy=null;
    const saved=await this.#document().save(index,this.#serial);this.#check();const checked=await this.#document().load();this.#check();
    if(!checked||checked.serial!==saved.serial||JSON.stringify(checked.value)!==JSON.stringify(index))invalid();this.#index=checked.value;this.#serial=checked.serial;

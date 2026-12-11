@@ -122,8 +122,10 @@ export class WebProductMigration{
     cryptoEpoch:directory.cryptoEpoch,keyId:directory.keyId,recipientId:this.device.deviceId});current();
    await verifyScopeRecovery(this.device,directory,root,held,kit,current);current();
    const fence=this.ports.fence(this.device,directory),request:E2eeMigrationRequest=async(path,body,observation,signal)=>{
-    current();if(path==='/command'&&(body as {command?:{action?:string}})?.command?.action==='migration-commit'){
-     await requireExclusiveMigrationWindow();current();await retirement?.retire();current();
+    current();const command=(body as {command?:{action?:string;payload?:{migrationId?:unknown}}})?.command;
+    if(path==='/command'&&command?.action==='migration-commit'){
+     const migrationId=command.payload?.migrationId;assertTechnical(migrationId);
+     await requireExclusiveMigrationWindow();current();await retirement?.retireAttempt(migrationId);current();
      if(this.target.kind==='personal'){await retainEncryptedUserCache(this.device,current);current();}
     }current();
     const linked=new AbortController(),stop=()=>linked.abort();
@@ -162,7 +164,8 @@ export class WebProductMigration{
    }
    const content:StreamedContentPlanningOptions={...planning,planCapacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumEnvelopes:8000,maximumLocalParts:8000},admitPlan:admit};
    await migratePrivateProductScope({target:this.target,migration,sources,router,assertCurrent:current,planning,content,
-    staged:{capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000},admit,assertCurrent:current},
+    staged:{capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000},admit,assertCurrent:current,beforePublish:retirement?.sealCapture.bind(retirement)},
+    resumeCapture:retirement?.resumeCapture.bind(retirement),sealCapture:retirement?.sealCapture.bind(retirement),
     network:session=>new SignedMigrationTransport(this.device,directory,sources.allowedContentDomains,request,session),progress,
     finalizeClientDeny:async()=>{
      current();const response=await this.ports.setup.directory(this.target.scopeId);current();

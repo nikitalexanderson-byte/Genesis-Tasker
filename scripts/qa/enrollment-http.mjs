@@ -41,8 +41,8 @@ function policy(mode) {
   assert.equal(marker.runId,run);assert.equal(marker.synthetic,true);assert.equal(resolve(marker.directory),resolve(dir));
   proc(['scripts/qa/set-fixture-enrollment.php',dir,run,mode]);
 }
-function client(){
-  let cookie='',csrf='';
+function client(initialSession){
+  let cookie=initialSession?'GENESISSESSID='+initialSession:'',csrf='';
   async function req(path,body,expected=200){
     const response=await fetch(api+path,{method:body===undefined?'GET':'POST',redirect:'manual',headers:{Origin:origin,Cookie:cookie,'X-CSRF-Token':csrf,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
     const next=response.headers.getSetCookie().find(s=>s.startsWith('GENESISSESSID='));
@@ -92,6 +92,35 @@ try{
   const c=client(),other=client(),fresh=client(),anon=client(),owner=await c.login('business'),outsider=await other.login('outsider');
   await fresh.login('free');
   policy('all');
+  if(process.argv.includes('--historical')){
+    const historical=(...args)=>JSON.parse(proc(['scripts/qa/enrollment-history.php',args[0],run,...args.slice(1)]));
+    const publicHistory=historical('session'),publicBrowser=client(publicHistory.session);
+    assert.equal((await publicBrowser.session()).user,null);
+    await publicBrowser.req('e2ee/v1/status',undefined,401);
+    checks.push('public Google-only configuration ends a retained historical Yandex session before E2EE discovery');
+    assert.equal(historical('historical-channel').googleOnly,false);
+    const history=historical('session'),browser=client(history.session);
+    assert.equal((await browser.session()).user.uid,history.userId);
+    const initial=await browser.req('e2ee/v1/status');assert(initial.pilotAllowed);assert.deepEqual(initial.scopes,[]);
+    const target=await setup(history.userId),path='e2ee/v1'+e2eeWirePath('/bootstrap',target.packet);
+    const gate=await browser.req(path,target.packet,403);assert.equal(gate.error,'E2EE_REAUTH_REQUIRED');
+    async function googleConfirmation(expected){
+      const {nonce}=await browser.req('auth/google/native/e2ee-challenge',{intent:gate.intent});
+      const {idToken}=historical('token',history.session,nonce);
+      return browser.req('auth/google/native/e2ee-confirm',{intent:gate.intent,idToken},expected);
+    }
+    assert.equal((await googleConfirmation(403)).error,'GOOGLE_IDENTITY_NOT_LINKED');
+    assert.deepEqual((await browser.req('e2ee/v1/status')).scopes,[]);
+    assert(historical('existing-link',history.session).existingLink);
+    assert.deepEqual((await browser.req('e2ee/v1/status')).scopes,[]);
+    assert((await googleConfirmation(200)).confirmed);
+    assert.deepEqual((await browser.req('e2ee/v1/status')).scopes,[]);
+    const created=await browser.req(path,target.packet);assert.equal(created.state,'preparing');
+    assert.deepEqual(await browser.req(path,target.packet),created);
+    assert.equal((await browser.req('e2ee/v1/status')).scopes.length,1);
+    checks.push('compatible nonpublic Yandex channel: all mode offers transfer, same-email unlinked Google denied; pre-existing active linked Google permits scoped step-up; only explicit retry creates one scope');
+    assert.equal(historical('public-channel').googleOnly,true);
+  }
   const ch=await fresh.req('auth/google/native/challenge',{});
   const signed=await fresh.req('qa/enrollment-provider',{nonce:ch.nonce,recent:true,newAccount:true});
   assert.equal((await fresh.req('auth/google/native',signed)).googleLinkAction,'created');const registered=(await fresh.session()).user.uid;
@@ -127,8 +156,24 @@ try{
   const newReceipt=await fresh.req('e2ee/v1'+e2eeWirePath('/bootstrap',newPersonal.packet),newPersonal.packet);
   const newSource=await fresh.req('e2ee/v1/source',{scopeId:newPersonal.scopeId});
   const newCommand=async(action,payload)=>{const packet=await newPersonal.issue(newReceipt,action,payload);return fresh.req('e2ee/v1'+e2eeWirePath('/command',packet),packet);};
-  const newLease=await newCommand('migration-start',{migrationId:'fresh-account',sourceHash:newSource.sourceHash});
+  const firstLease=await newCommand('migration-start',{migrationId:'fresh-initial',sourceHash:newSource.sourceHash});
   const empty=createHash('sha256').update(canonicalE2eeValue([])).digest('base64url');
+  const firstProof={migrationId:'fresh-initial',fence:firstLease.fence,objectCount:0,manifestHash:empty,verifiedCheckpoint:newSource.sourceHash};
+  await newCommand('migration-verify',firstProof);
+  const delayed=await newPersonal.issue(newReceipt,'migration-commit',{...firstProof,generation:firstLease.generation});
+  const delayedId=delayed.command.operationId,delayedHash=await e2eeCommandHash(delayed.command);
+  const renewal=await newPersonal.issue(newReceipt,'migration-resume',{migrationId:firstProof.migrationId,fence:firstLease.fence,sourceHash:newSource.sourceHash,pendingOperationId:delayedId,pendingHash:delayedHash});
+  const sendFresh=(packet,expected=200)=>fresh.req('e2ee/v1'+e2eeWirePath('/command',packet),packet,expected);
+  const renewed=await sendFresh(renewal);assert.equal(renewed.fence,firstLease.fence+1);assert.equal(renewed.pendingReceipt,null);
+  const cancelAfterRenewal=await newPersonal.issue(newReceipt,'migration-cancel',{migrationId:firstProof.migrationId,fence:firstLease.fence,
+    pendingCommitId:delayedId,pendingCommitHash:delayedHash,pendingResumeId:renewal.command.operationId});
+  policy('off');assert.deepEqual(await sendFresh(cancelAfterRenewal),{state:'preparing'});assert.deepEqual(await sendFresh(cancelAfterRenewal),{state:'preparing'});
+  policy('all');assert.equal((await sendFresh(delayed,409)).error,'E2EE_MIGRATION_FENCED');
+  assert.equal((await fresh.req('e2ee/v1/directory',{scopeId:newPersonal.scopeId})).state,'preparing');
+  checks.push('lost renewal and unsent commit: signed cancellation remains possible with admission off and a late delivery leaves the scope preparing');
+  const freshStart=await newPersonal.issue(newReceipt,'migration-start',{migrationId:'fresh-account',sourceHash:newSource.sourceHash});
+  await confirm(fresh,(await sendFresh(freshStart,403)).intent);
+  const newLease=await sendFresh(freshStart);
   const newProof={migrationId:'fresh-account',fence:newLease.fence,objectCount:0,manifestHash:empty,verifiedCheckpoint:newSource.sourceHash};
   await newCommand('migration-verify',newProof);
   assert.equal((await newCommand('migration-commit',{...newProof,generation:newLease.generation})).state,'active');
@@ -169,6 +214,11 @@ try{
   assert.equal((await command(await personal.issue(receipt,'migration-verify',proof))).state,'verified');
   const commit=await personal.issue(receipt,'migration-commit',{...proof,generation:restarted.generation});
   const active=await command(commit);assert.equal(active.state,'active');assert.deepEqual(await command(commit),active);checks.push('cancelled previous attempt requires new step-up, new fence, single activation receipt');
+  const resolveCommit=await personal.issue(receipt,'migration-cancel',{migrationId:proof.migrationId,fence:proof.fence,
+    pendingCommitId:commit.command.operationId,pendingCommitHash:await e2eeCommandHash(commit.command)});
+  assert.deepEqual(await command(resolveCommit),active);assert.deepEqual(await command(resolveCommit),active);
+  assert.equal((await c.req('e2ee/v1/directory',{scopeId:personal.scopeId})).directoryRevision,active.directoryRevision);
+  checks.push('accepted commit: conditional cancellation recovers its exact active receipt on repeated requests without a directory change');
   const resource=randomUUID(),space=await setup(owner,'space',resource,personal.identity);
   const prepare=await personal.issue(active,'resource-create-prepare',{intentId:'create-space',bootstrap:space.packet});
   policy('off');assert.equal((await command(prepare,503)).error,'E2EE_PILOT_DISABLED');assert.equal((await status()).scopes.length,1);

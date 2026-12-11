@@ -210,6 +210,16 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             if (!hash_equals($receipt['payload_hash'],$fingerprint)) throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');
             $result=json_decode($receipt['result'],true,512,JSON_THROW_ON_ERROR);if($owns)$db->commit(); return $result;
         }
+        if ($c['action']==='migration-cancel' && array_key_exists('pendingCommitId',$c['payload'])) {
+            if ($recovery) throw new DomainException('E2EE_DEVICE_REQUIRED');
+            genesisE2eeAccess($actor,$scope['kind'],$scope['resource_id'],'manage');
+            $accepted=genesisE2eeCommitReceiptForCancellation($db,$c);
+            if ($accepted!==null) {
+                $db->prepare('INSERT INTO e2ee_receipts VALUES(?,?,?,?)')->execute([$c['scopeId'],$c['operationId'],$fingerprint,genesisE2eeJson($accepted)]);
+                if($owns)$db->commit();
+                return $accepted;
+            }
+        }
         if ($authorizeEnrollment !== null && !in_array($scope['state'], ['active','retirement'], true)
             && !in_array($c['action'], ['enroll','migration-cancel','migration-cancel-start'], true)
             && !genesisE2eeEnrollmentAllowed($actor, genesisConfig())) throw new GenesisResourceLimitException(503,'E2EE_PILOT_DISABLED');
@@ -439,6 +449,46 @@ function genesisE2eeMigrationStartPayload(mixed $value): array
     return $p;
 }
 
+/** Resolve only the exact signed commit already in the append-only directory.
+ * The caller holds the same SQLite write lock as commit and cancellation. */
+function genesisE2eeCommitReceiptForCancellation(PDO $db,array $c): ?array
+{
+    $fields=['migrationId','fence','pendingCommitId','pendingCommitHash'];
+    if(array_key_exists('pendingResumeId',$c['payload']))$fields[]='pendingResumeId';
+    $p=genesisE2eeExactFields($c['payload'],$fields);
+    genesisE2eeIdentifier($p['migrationId']);genesisE2eeInteger($p['fence'],1);
+    $id=genesisE2eeIdentifier($p['pendingCommitId']);genesisE2eeDecode($p['pendingCommitHash'],32);
+    if(array_key_exists('pendingResumeId',$p) && in_array(genesisE2eeIdentifier($p['pendingResumeId']),[$id,$c['operationId']],true))
+        throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');
+    if ($id===$c['operationId']) throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');
+    $receipt=genesisE2eeRow($db,'SELECT payload_hash,result FROM e2ee_receipts WHERE scope_id=? AND operation_id=?',[$c['scopeId'],$id]);
+    if (!$receipt) return null;
+    if (!hash_equals($receipt['payload_hash'],$p['pendingCommitHash'])) throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');
+    $event=genesisE2eeRow($db,'SELECT signed_command FROM e2ee_events WHERE scope_id=? AND revision=?',[$c['scopeId'],$c['expectedRevision']+1]);
+    $old=$event?json_decode($event['signed_command'],true,512,JSON_THROW_ON_ERROR)['command']:null;
+    if (!$old || $old['action']!=='migration-commit' || $old['operationId']!==$id
+        || $old['ownerId']!==$c['ownerId'] || $old['scopeId']!==$c['scopeId'] || $old['deviceId']!==$c['deviceId']
+        || $old['securityEpoch']!==$c['securityEpoch'] || $old['checkpointHash']!==$c['checkpointHash']
+        || $old['payload']['migrationId']!==$p['migrationId'] || $old['payload']['fence']!==$p['fence']
+        || !hash_equals(genesisE2eeCommandHash($old),$p['pendingCommitHash'])) throw new DomainException('E2EE_CONTEXT_MISMATCH');
+    return json_decode($receipt['result'],true,512,JSON_THROW_ON_ERROR);
+}
+
+/** A lost renewal may have advanced the lease once. Its immutable receipt
+ * must belong to this exact previous commit, checkpoint, device and fence. */
+function genesisE2eeCancellationFence(PDO $db,array $c,array $lease): int
+{
+    $p=$c['payload'];$fence=genesisE2eeInteger($p['fence'],1);
+    if(!isset($p['pendingResumeId']) || (int)$lease['fence']!==$fence+1)return $fence;
+    $resume=$c;$resume['action']='migration-resume';$resume['operationId']=$p['pendingResumeId'];
+    $resume['payload']=['migrationId'=>$p['migrationId'],'fence'=>$fence,'sourceHash'=>$lease['source_hash'],
+        'pendingOperationId'=>$p['pendingCommitId'],'pendingHash'=>$p['pendingCommitHash']];
+    $row=genesisE2eeRow($db,'SELECT payload_hash,result FROM e2ee_receipts WHERE scope_id=? AND operation_id=?',[$c['scopeId'],$resume['operationId']]);
+    if(!$row || !hash_equals($row['payload_hash'],genesisE2eeCommandHash($resume)))return $fence;
+    $result=json_decode($row['result'],true,512,JSON_THROW_ON_ERROR);
+    return $result['fence']===$fence+1 && $result['pendingReceipt']===null ? $fence+1 : $fence;
+}
+
 function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packet): array
 {
     $p=$c['payload'];
@@ -585,12 +635,14 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         genesisE2eeCheckpointEvent($db,$scope,$packet);
         $result=['state'=>'active','directoryRevision'=>$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash']];
     } else {
-        genesisE2eeExactFields($p,['migrationId','fence']);
+        // The resolver validated extended packets before the directory revision check.
+        if(!array_key_exists('pendingCommitId',$p))genesisE2eeExactFields($p,['migrationId','fence']);
         $db->prepare("UPDATE e2ee_scopes SET state='preparing' WHERE scope_id=?")->execute([$scope['scope_id']]);
         $db->prepare('UPDATE e2ee_migrations SET lease_until=0,manifest_hash=NULL,verified_checkpoint=NULL WHERE scope_id=?')->execute([$scope['scope_id']]);
         $result=['state'=>'preparing'];
     }
-    if ($p['migrationId']!==$lease['migration_id'] || genesisE2eeInteger($p['fence'],1)!==(int)$lease['fence']) throw new DomainException('E2EE_MIGRATION_FENCED');
+    $fence=$c['action']==='migration-cancel'?genesisE2eeCancellationFence($db,$c,$lease):genesisE2eeInteger($p['fence'],1);
+    if ($p['migrationId']!==$lease['migration_id'] || $fence!==(int)$lease['fence']) throw new DomainException('E2EE_MIGRATION_FENCED');
     if($c['action']==='migration-cancel')$db->prepare('INSERT OR IGNORE INTO e2ee_migration_cancellations VALUES(?,?,?,?,?)')
         ->execute([$scope['scope_id'],$lease['migration_id'],$c['deviceId'],$lease['source_hash'],genesisNow()]);
     return $result;

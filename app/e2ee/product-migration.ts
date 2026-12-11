@@ -34,6 +34,7 @@ export async function capturePrivateScopeServerSources(target:Target,context:Mig
 export async function migratePrivateProductScope(options:{target:Target;migration:E2eeMigration;sources:E2eeMigrationSources;router:MigrationSourceReadRouter;
  staged:StagedMigrationOptions;planning:StreamedPlanningOptions;content:StreamedContentPlanningOptions;
  network:(session:MigrationPlanningSession)=>LegacyReadPorts;assertCurrent:()=>void;finalizeClientDeny:()=>Promise<void>;
+ resumeCapture?:(migrationId:string)=>Promise<void>;sealCapture?:(migrationId:string)=>Promise<void>;
  progress?:(phase:'snapshot'|'sources'|'reconciliation'|'uploading'|'active')=>void}){
  const {target,migration,sources,router,assertCurrent}=options;sources.assertBinding(target.ownerId,target.scopeId,target.kind);
  const capture=sources.stagedCapture(),reconcile=sources.stagedReconciliation();assertCurrent();
@@ -41,7 +42,7 @@ export async function migratePrivateProductScope(options:{target:Target;migratio
  if(status?.phase==='active'){await options.finalizeClientDeny();assertCurrent();options.progress?.('active');return;}
  if(!status||status.phase==='cancelled'){
   options.progress?.('snapshot');await migration.prepareRetainedStaged(capture,options.staged,options.planning);assertCurrent();status=await migration.status();
- }
+ }else{await options.resumeCapture?.(status.migrationId);assertCurrent();}
  if(status?.protocol!==5){
   options.progress?.('sources');const captured=await migration.withStreamedPlanning(async session=>{
    const network=options.network(session);await router.use(network,()=>capturePrivateScopeServerSources(target,session.context,network,assertCurrent));
@@ -49,7 +50,8 @@ export async function migratePrivateProductScope(options:{target:Target;migratio
   const context:MigrationSourceContext={ownerId:target.ownerId,scopeId:target.scopeId,migrationId:captured.ticket.migrationId,fence:captured.ticket.fence,sourceHash:captured.ticket.sourceHash,generation:captured.ticket.generation};
   options.progress?.('reconciliation');const planned=await migration.planStreamedContent(async session=>{
    const replay=createOriginalSourceReplay(session,assertCurrent);
-   try{return await router.use(replay.port,async()=>{const coverage=await reconcile.run(session.sources,context,session.emit,assertCurrent);await replay.drain();assertCurrent();return coverage;});}
+   try{return await router.use(replay.port,async()=>{const coverage=await reconcile.run(session.sources,context,session.emit,assertCurrent);await replay.drain();assertCurrent();
+    await options.sealCapture?.(context.migrationId);assertCurrent();return coverage;});}
    finally{replay.close();}
   },options.content);assertCurrent();
   await migration.adoptStreamedContentPlan(planned.plan,options.planning);assertCurrent();

@@ -1045,6 +1045,90 @@ export class GenesisApiError extends Error {
   }
 }
 
+type PrivateWebAccount=import('./e2ee/product-session').WebPrivateAccount;
+type OrdinaryEdit=import('./e2ee/ordinary-task-drafts').OrdinaryTaskDraft;
+const ordinaryProjects=new WeakMap<PrivateWebAccount,Map<string,string>>();
+
+function retryOrdinaryEdit(error:unknown){
+  return sharedNetworkFailure(error)||error instanceof GenesisApiError&&(error.status===401||error.status===429||isTemporaryApiStatus(error.status))
+    ||error instanceof Error&&['E2EE_ONLINE_REQUIRED','E2EE_LOCAL_CONFLICT','E2EE_STORAGE_CAPACITY','E2EE_STORAGE_USAGE_UNAVAILABLE'].includes(error.message);
+}
+
+/** The local hint permits encrypted staging during a disconnect. Only a fresh
+ * permission and storage check permits transmitting an ordinary request. */
+async function isOrdinaryProject(account:PrivateWebAccount,projectId:string,current:()=>void,signal?:AbortSignal|null,allowStaging=false){
+  const owner=account.ownerId;
+  let known=ordinaryProjects.get(account);
+  if(!known){known=new Map();ordinaryProjects.set(account,known);}
+  const {E2eeSharedTrust}=await import('./e2ee/shared-trust');
+  const trust=await new E2eeSharedTrust(owner).list();current();account.requireOpen();
+  const spaceId=known.get(projectId);
+  if(trust.some(row=>row.kind==='project'&&row.resourceId===projectId||row.kind==='space'&&row.resourceId===spaceId)){
+    known.delete(projectId);return false;
+  }
+  if(account.mode!=='online'||!navigator.onLine){
+    if(allowStaging)return Boolean(spaceId);
+    throw new Error('E2EE_ONLINE_REQUIRED');
+  }
+  let mode:{ownerId:string;projectId:string;spaceId:string;mode:string};
+  try{
+    mode=await apiOverHttp('/shared/projects/'+projectId+'/storage-mode',{signal,redirect:'error',cache:'no-store'},{},owner);
+  }catch(error){
+    current();account.requireOpen();
+    if(allowStaging&&spaceId&&retryOrdinaryEdit(error))return true;
+    throw error;
+  }
+  current();account.requireOpen();
+  if(mode.ownerId!==owner||mode.projectId!==projectId||typeof mode.spaceId!=='string'||!['legacy','protected'].includes(mode.mode))
+    throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  if(mode.mode!=='legacy'||trust.some(row=>row.kind==='space'&&row.resourceId===mode.spaceId)){
+    known.delete(projectId);return false;
+  }
+  known.set(projectId,mode.spaceId);return true;
+}
+
+async function deliverOrdinaryTaskEdit(account:PrivateWebAccount,item:OrdinaryEdit){
+  const guard=captureAccountSessionGuard(),current=()=>{guard();account.requireOpen();if(requirePrivateAccount(account.ownerId)!==account)throw new Error('E2EE_ACCOUNT_CHANGED');};
+  const {ordinaryTaskDrafts,ordinaryTaskReceiptMatches}=await import('./e2ee/ordinary-task-drafts');current();
+  const drafts=ordinaryTaskDrafts(account);
+  const path='/shared/projects/'+encodeURIComponent(item.projectId)+'/tasks/'+encodeURIComponent(item.taskId);
+  try{
+    if(Date.now()-Date.parse(item.queuedAt)>89*86400000)throw new Error('EXPIRED_SHARED_DRAFT');
+    if(!await isOrdinaryProject(account,item.projectId,current))throw new Error('E2EE_ORDINARY_PROJECT_CHANGED');
+    current();
+    const result=await apiOverHttp<{task:SharedTask&{writeReceipt:unknown}}>(path,{method:'PATCH',body:item.body,redirect:'error',cache:'no-store'},{},account.ownerId);
+    current();
+    if(result?.task?.id!==item.taskId||result.task.projectId!==item.projectId)
+      throw new Error('E2EE_INVALID_RECEIPT');
+    await drafts.finish(item,result.task.writeReceipt);return result.task;
+  }catch(error){
+    current();
+    if(error instanceof GenesisApiError&&error.status===409&&error.payload?.error==='SHARED_TASK_RECEIPT_COMMITTED'&&ordinaryTaskReceiptMatches(item,error.payload.details)){
+      await drafts.finish(item,error.payload.details);throw error;
+    }
+    if(!retryOrdinaryEdit(error)){
+      const code=error instanceof GenesisApiError?error.payload?.error:error instanceof Error?error.message:null;
+      await drafts.review(item,typeof code==='string'&&/^[A-Z][A-Z0-9_]{0,80}$/.test(code)?code:'SHARED_SYNC_FAILED');
+    }
+    throw error;
+  }
+}
+
+const ordinaryEditFlushes=new WeakMap<PrivateWebAccount,Promise<void>>();
+function flushOrdinaryTaskEdits(account:PrivateWebAccount){
+  const running=ordinaryEditFlushes.get(account);if(running)return running;
+  const flush=(async()=>{
+    if(account.mode!=='online'||!navigator.onLine)return;
+    const {ordinaryTaskDrafts}=await import('./e2ee/ordinary-task-drafts');
+    for(const item of await ordinaryTaskDrafts(account).list()){
+      account.requireOpen();if(item.error)continue;
+      try{await deliverOrdinaryTaskEdit(account,item);}
+      catch(error){account.requireOpen();if(retryOrdinaryEdit(error))return;}
+    }
+  })().finally(()=>ordinaryEditFlushes.delete(account));
+  ordinaryEditFlushes.set(account,flush);return flush;
+}
+
 type ApiFeedback={upgradePrompt?:boolean;e2eeObservation?:E2eeHttpObservation};
 async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedback = {},permit?:import('./e2ee/legacy-transport-fence').LegacyOperationPermit): Promise<T> {
   if(isIndependentMessagingPath(path)&&confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
@@ -1060,28 +1144,16 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
     const method=(init.method??'GET').toUpperCase();
     const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/activity|\/(?:members|tasks)\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
     const account=requirePrivateAccount(owner);
-    if(project && account.mode==='online' && ['GET','PATCH','POST'].includes(method)){
-      const {E2eeSharedTrust}=await import('./e2ee/shared-trust');
-      const trust=await new E2eeSharedTrust(owner).list();current();account.requireOpen();
-      if(!trust.some(row=>row.kind==='project'&&row.resourceId===project[1])){
-        // A missing pin alone never routes plaintext. Probe with the technical
-        // project ID only, before transmitting the query or the mutation body.
-        const mode=await apiOverHttp<{ownerId:string;projectId:string;spaceId:string;mode:string}>(
-          `/shared/projects/${project[1]}/storage-mode`,{signal:init.signal,redirect:'error',cache:'no-store'},{},owner);
-        current();account.requireOpen();
-        if(mode.ownerId!==owner||mode.projectId!==project[1]||typeof mode.spaceId!=='string'||!['legacy','protected'].includes(mode.mode))
-          throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
-        if(mode.mode==='legacy'&&!trust.some(row=>row.kind==='space'&&row.resourceId===mode.spaceId)){
-          const result=await apiOverHttp<T>(path,{...init,redirect:'error',cache:'no-store'},feedback,owner);
-          current();account.requireOpen();return result;
-        }
-      }
+    if(project && account.mode==='online' && ['GET','PATCH','POST'].includes(method) && await isOrdinaryProject(account,project[1],current,init.signal)){
+      current();account.requireOpen();
+      const result=await apiOverHttp<T>(path,{...init,redirect:'error',cache:'no-store'},feedback,owner);
+      current();account.requireOpen();return result;
     }
     const ordinaryPage:import('./e2ee/shared-aggregate').OrdinarySharedPage|undefined=account.mode==='online'?async(collection,resource,page)=>{
       current();account.requireOpen();
       if(!Number.isInteger(page)||page<0||page>=100)throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      if(collection==='search'?!/^[A-Za-z0-9_-]{1,160}$/.test(resource):collection!=='activity'||(page===0?resource!=='':!/^[a-f0-9-]{36}$/.test(resource)))throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      const query=collection==='search'?`search&spaceId=${resource}&page=${page}`:'activity'+(resource?'&before='+resource:'');
+      if(collection==='tasks'?resource!=='':collection==='search'?!/^[A-Za-z0-9_-]{1,160}$/.test(resource):collection!=='activity'||(page===0?resource!=='':!/^[a-f0-9-]{36}$/.test(resource)))throw new Error('E2EE_SHARED_REQUEST_INVALID');
+      const query=collection==='tasks'?'tasks&page='+page:collection==='search'?`search&spaceId=${resource}&page=${page}`:'activity'+(resource?'&before='+resource:'');
       try{
         return await apiOverHttp<Record<string,unknown>>(`/shared/storage-index?collection=${query}`,
           {signal:init.signal,redirect:'error',cache:'no-store'},{},owner);
@@ -2817,7 +2889,14 @@ export function sharedDataCameFromOfflineCache() {
 
 export async function queuedSharedMutations(projectId: string) {
   if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
-    const {privateSharedPending}=await import('./e2ee/shared-web-live');return(await privateSharedPending(confirmedTransportOwnerId,projectId)).map(({request})=>({requestId:request.id,kind:request.path.endsWith('/move')?'move' as const:request.method==='POST'?'create' as const:'update' as const,title:typeof request.body.title==='string'?request.body.title:'',dueDate:typeof request.body.dueDate==='string'?request.body.dueDate:null,queuedAt:request.createdAt,error:undefined,draft:null}));
+    const owner=confirmedTransportOwnerId,account=requirePrivateAccount(owner);
+    const {ordinaryTaskDrafts}=await import('./e2ee/ordinary-task-drafts');
+    const edits=(await ordinaryTaskDrafts(account).list()).filter(row=>row.projectId===projectId).map(row=>({
+      requestId:row.requestId,kind:'update' as const,title:row.title,dueDate:row.dueDate,queuedAt:row.queuedAt,error:row.error??undefined,draft:row.error?row.body:null,
+    }));
+    const {privateSharedPending}=await import('./e2ee/shared-web-live');
+    const protectedEdits=(await privateSharedPending(owner,projectId)).map(({request})=>({requestId:request.id,kind:request.path.endsWith('/move')?'move' as const:request.method==='POST'?'create' as const:'update' as const,title:typeof request.body.title==='string'?request.body.title:'',dueDate:typeof request.body.dueDate==='string'?request.body.dueDate:null,queuedAt:request.createdAt,error:undefined,draft:null}));
+    account.requireOpen();return [...protectedEdits,...edits];
   }
   return (await readSharedOfflineStore()).queue.filter((item) => item.projectId === projectId)
     .map(({ requestId, kind, title, dueDate, queuedAt, error, body }) => ({
@@ -2826,13 +2905,22 @@ export async function queuedSharedMutations(projectId: string) {
 }
 
 export async function pendingSharedMutationCount() {
-  if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){const {privateSharedPending}=await import('./e2ee/shared-web-live');return(await privateSharedPending(confirmedTransportOwnerId)).length;}
+  if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
+    const owner=confirmedTransportOwnerId,account=requirePrivateAccount(owner);
+    const {ordinaryTaskDrafts}=await import('./e2ee/ordinary-task-drafts'),{privateSharedPending}=await import('./e2ee/shared-web-live');
+    const count=(await ordinaryTaskDrafts(account).list()).length+(await privateSharedPending(owner)).length;account.requireOpen();return count;
+  }
   if (!workspaceUserId || !workspaceKey) return 0;
   return (await readSharedOfflineStore()).queue.length;
 }
 
 export async function discardSharedMutation(requestId: string) {
-  if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId))throw new Error('E2EE_SHARED_PENDING_REVIEW_REQUIRED');
+  if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
+    const account=requirePrivateAccount(confirmedTransportOwnerId),{ordinaryTaskDrafts}=await import('./e2ee/ordinary-task-drafts');
+    const drafts=ordinaryTaskDrafts(account);
+    if(!(await drafts.list()).some(row=>row.requestId===requestId&&row.error))throw new Error('E2EE_SHARED_PENDING_REVIEW_REQUIRED');
+    return drafts.discard(requestId);
+  }
   await changeSharedOfflineStore((store) => {
     const item = store.queue.find((queued) => queued.requestId === requestId);
     if (!item || !item.error) throw new Error("SHARED_DRAFT_NOT_FOUND");
@@ -2849,6 +2937,7 @@ export function flushSharedMutations() {
 async function flushSharedMutationQueue() {
   if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
     const owner=confirmedTransportOwnerId,account=requirePrivateAccount(owner);if(account.mode==='offline')return;
+    await flushOrdinaryTaskEdits(account);
     const {privateSharedPending,resumePrivateSharedRequest}=await import('./e2ee/shared-web-live');
     for(const row of await privateSharedPending(owner)){account.requireOpen();await resumePrivateSharedRequest(owner,row.resourceId,row.request.id,row.kind);}return;
   }
@@ -2873,6 +2962,15 @@ async function flushSharedMutationQueue() {
     } catch (error) {
       if (workspaceUserId !== owner || !workspaceKey) return;
       if (sharedNetworkFailure(error)) return;
+      if(item.kind==='update'&&error instanceof GenesisApiError&&error.status===409&&error.payload?.error==='SHARED_TASK_RECEIPT_COMMITTED'){
+        const receipt=error.payload.details as Record<string,unknown>|null,original=JSON.parse(item.body) as {expectedRevision?:number;requestId?:string};
+        if(receipt&&receipt.state==='committed'&&receipt.projectId===item.projectId&&receipt.taskId===item.taskId&&
+           receipt.requestId===item.requestId&&original.requestId===item.requestId&&Number.isSafeInteger(original.expectedRevision)&&
+           Number(original.expectedRevision)>0&&receipt.acceptedRevision===Number(original.expectedRevision)+1){
+          await changeSharedOfflineStore(store=>{store.queue=store.queue.filter(entry=>entry.requestId!==item.requestId);});
+          continue;
+        }
+      }
       await changeSharedOfflineStore((store) => {
         const entry = store.queue.find((current) => current.requestId === item.requestId);
         if (entry) entry.error = error instanceof Error ? error.message : "SHARED_SYNC_FAILED";
@@ -3149,13 +3247,28 @@ export async function createSharedTask(projectId: string, input: { title: string
     startTime: input.startTime ?? null, endTime: input.endTime ?? null,
     position: 0, revision: 0, updatedAt: new Date().toISOString(), pending: true });
 }
+async function sendSharedTaskEdit(item:SharedQueuedMutation & {taskId:string},pending:SharedTask):Promise<SharedTask>{
+  if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
+    const owner=confirmedTransportOwnerId,account=requirePrivateAccount(owner),current=captureAccountSessionGuard();
+    if(await isOrdinaryProject(account,item.projectId,current,undefined,true)){
+      const {ordinaryTaskDrafts}=await import('./e2ee/ordinary-task-drafts');current();account.requireOpen();
+      const draft:OrdinaryEdit={requestId:item.requestId,projectId:item.projectId,taskId:item.taskId,body:item.body,
+        title:item.title,dueDate:item.dueDate,queuedAt:item.queuedAt,error:null};
+      await ordinaryTaskDrafts(account).stage(draft);current();account.requireOpen();
+      try{return await deliverOrdinaryTaskEdit(account,draft);}
+      catch(error){current();account.requireOpen();if(retryOrdinaryEdit(error))return pending;throw error;}
+    }
+  }
+  return sendSharedMutation(item,pending);
+}
+
 export async function updateSharedTask(projectId: string, taskId: string, input: Partial<Omit<SharedTask, "attachments">> & {
   approverIds?: string[];
   expectedRevision: number; attachments?: SharedTaskFileInput[]; removeAttachmentIds?: string[];
 }) {
   const requestId = crypto.randomUUID();
   const path = `/shared/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`;
-  return sendSharedMutation<SharedTask>({ requestId, projectId, taskId, path, method: "PATCH", kind: "update",
+  return sendSharedTaskEdit({ requestId, projectId, taskId, path, method: "PATCH", kind: "update",
     body: JSON.stringify({ ...input, requestId }), title: input.title ?? taskId,
     dueDate: input.dueDate ?? null, queuedAt: new Date().toISOString() },
   { id: taskId, projectId, statusId: input.statusId ?? "", title: input.title ?? "",
@@ -3940,7 +4053,7 @@ export async function pendingPrivateStoicheion(){const owner=confirmedTransportO
 function observePrivateProduct(ownerId:string,listener:(workspace:GenesisWorkspace)=>void,onError?:(error:Error)=>void){
   let active=true,busy=false;const current=captureAccountSessionGuard();
   const poll=async()=>{if(busy||document.visibilityState!=='visible')return;busy=true;
-    try{current();const product=await privatePersonalProduct(ownerId);if(navigator.onLine)await product.flush();current();
+    try{current();const product=await privatePersonalProduct(ownerId);if(navigator.onLine){await flushOrdinaryTaskEdits(requirePrivateAccount(ownerId));await product.flush();}current();
       const workspace=await loadGenesisWorkspace();current();if(active)listener(workspace);
     }catch(error){if(active)onError?.(error instanceof Error?error:new Error('E2EE_PRIVATE_CONTENT_UNAVAILABLE'));}finally{busy=false;}
   };
@@ -4767,6 +4880,7 @@ export async function unlockCurrentPrivateAccount(secret:string,kit?:import('./e
     privatePersonalProducts.set(account,product);installPrivateWorkspaceStorage(owner,`${GENESIS_USER_WORKSPACE_STORAGE_PREFIX}${owner}`,{
       assertCurrent:()=>{check();account.requireOpen();},read:()=>product.snapshot(),write:value=>product.stageSnapshot(value)});
   },mode);
+  if(mode==='online')void flushOrdinaryTaskEdits(requirePrivateAccount(owner)).catch(()=>undefined);
   if(typeof window!=='undefined')window.dispatchEvent(new Event(PERSONAL_DOCUMENT_READY_EVENT));
 }
 export async function e2eeRequest<T>(path:'/status'|'/bootstrap'|'/command'|'/read'|'/challenge'|'/directory'|'/source'|'/membership-state'|'/membership-preview'|'/membership'|'/membership-graph'|'/membership-atomic-begin'|'/membership-atomic-page'|'/membership-atomic-status'|'/membership-atomic-cancel'|'/membership-atomic-seal'|'/membership-atomic-commit'|'/membership-atomic-receipt'|'/membership-atomic-receipt-page'|'/membership-atomic-preview',body?:unknown,signal?:AbortSignal,observation?:E2eeHttpObservation) {

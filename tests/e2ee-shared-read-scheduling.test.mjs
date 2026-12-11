@@ -293,6 +293,42 @@ test('mixed search and activity merge authorized project rows while query and re
  })),/E2EE_SCOPE_BINDING_MISMATCH/);
 });
 
+test('mixed task board and calendar apply the protected filter on this device',async()=>{
+ const {model,ports}=aggregateFixture();
+ const logged=[];
+ const day='2026-12-11',task={id:'ordinary-task',projectId:'b',spaceId:'s',title:'needle',description:'',tags:[],
+  statusId:'doing',position:1,archivedAt:null,completedAt:null,dueDate:day};
+ const read=async(collection,resource,page)=>{
+  logged.push([collection,resource,page]);
+  return{ownerId:'owner',page,version:'v',projects:[{id:'b',spaceId:'s'}],tasks:[task,{...task,id:'done',completedAt:day}],more:false};
+ };
+ ports.request=async()=>({project:{id:'project'},tasks:[],queryVersion:'v'});
+ const filter=encodeURIComponent(JSON.stringify({q:'needle',projectIds:['b'],completion:'open'}));
+ const board=await model.request('GET','/shared/tasks?filter='+filter,{},read);
+ assert.deepEqual(board.tasks.map(row=>row.id),['ordinary-task']);
+ assert.equal(board.statusCounts.doing,1);
+ const rendered=await model.request('GET','/shared/calendar/previews?from='+day+'&to='+day+'&filter='+encodeURIComponent(JSON.stringify({projectIds:['b']})),{},read);
+ assert.deepEqual(rendered.tasks.map(row=>row.id),['ordinary-task']);assert.deepEqual(rendered.dateCounts,{[day]:1});
+ assert.deepEqual(logged,[['tasks','',0],['tasks','',0]]);
+ await assert.rejects(model.request('GET','/shared/tasks?filter='+filter,{},async()=>({
+  ownerId:'owner',page:0,version:'v',projects:[{id:'project',spaceId:'space'}],tasks:[],more:false
+ })),/E2EE_SCOPE_BINDING_MISMATCH/);
+});
+
+test('a project awaiting device admission cannot hide the ordinary board or supply legacy copies of a pinned project',async()=>{
+ const {model,ports}=aggregateFixture();
+ const pinned=[{scopeId:'scope-a',kind:'project',resourceId:'a'}];
+ ports.bindings=async()=>{throw Error('E2EE_SHARED_FINGERPRINT_REQUIRED');};
+ ports.visibleBindings=async()=>({available:[],pinned});
+ const read=async()=>({ownerId:'owner',page:0,version:'v',projects:[{id:'b',spaceId:'s'}],
+   tasks:[{id:'tb',projectId:'b',spaceId:'s',title:'B',tags:[],statusId:'open'}],more:false});
+ const result=await model.request('GET','/shared/tasks',{},read);
+ assert.deepEqual(result.tasks.map(row=>row.id),['tb']);
+ await assert.rejects(model.request('GET','/shared/tasks',{},async()=>({
+   ...await read(),projects:[{id:'a',spaceId:'s'}]
+ })),/E2EE_SCOPE_BINDING_MISMATCH/);
+});
+
 test('an encrypted workspace template library keeps its response contract and refuses blocked sources',async()=>{
  const fixture=liveFixture();
  const aggregate=aggregateFixture();

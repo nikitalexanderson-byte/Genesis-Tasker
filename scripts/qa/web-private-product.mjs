@@ -8,6 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
 import {trackPrivateMarkers} from './web-private-surfaces.mjs';
+import {interruptMigrationCommit} from './web-migration-commit-loss.mjs';
 import {openBackup} from '../../app/backup-format.ts';
 import {checkPrivateDeviceAccess} from './web-private-device-access.mjs';
 import {templateCutoverPeer} from './web-protected-template-peer.mjs';
@@ -30,7 +31,10 @@ const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
 const protectedMembershipJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-membership';
 const protectedTemplatesJourney=protectedMembershipJourney||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='protected-templates';
-const sharedJourney=membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
+const mixedOfflineJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-offline';
+const mixedSameSpace=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-same-space';
+const mixedProjectsJourney=mixedSameSpace||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='mixed-projects';
+const sharedJourney=mixedProjectsJourney||membershipRetryJourney||protectedTemplatesJourney||['shared','shared-locales','content','files','membership','shared-records','import-history','activity','automation','shared-local-work'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const sharedRecordsJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='shared-records';
 const importHistoryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='import-history';
 const activityJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='activity';
@@ -53,7 +57,7 @@ let sharedFixture,protectedPeer,activeCheck='';
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
- if((membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
+ if((mixedOfflineJourney||mixedProjectsJourney||membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
   (report.notRepeated??=[]).push({name,acceptedEvidence:'output/playwright/security336-legacy-retirement42-1124',reason:'Unchanged personal recovery path; this focused run covers shared membership or content and preserves its live owner context.'});save();return;
  }
  activeCheck=name;
@@ -61,7 +65,10 @@ const check=async(name,operation)=>{
  catch(error){report.checks.push({name,status:'FAIL',error:redactPrivateText(error.message)});throw error;}
  finally{activeCheck='';}
 };
-const context=await browser.newContext({baseURL,viewport:{width:1440,height:1000},locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true});
+const options={baseURL,viewport:{width:1440,height:1000},locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true};
+const coldDraft=mixedOfflineJourney?await import('./web-ordinary-cold-draft.mjs'):null;
+const draftProfile=coldDraft?.persistentDraftProfile(output,options);
+let context=await browser.newContext(options);
 const inspectSurfaces=process.env.GENESIS_QA_MARKER_SCAN==='true'?trackPrivateMarkers(context,privateMarkers):null;
 async function checkLinkPreview(protectedAccount) {
  const resource='https://example.invalid/a%23b?q=%23part', link=resource+'#reader-section';
@@ -325,7 +332,7 @@ try{
   const saved=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/workspace'&&response.request().method()==='PUT',{timeout:20000});void saved.catch(()=>{});
   await dialog.getByRole('button',{name:/^(Сохранить|Создать проект)$/}).click();assert((await saved).ok());await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
  });
- if(sharedJourney||localWorkJourney)await check('ordinary owner has real legacy shared space project and task content before transfer',async()=>{
+ if(sharedJourney||localWorkJourney||mixedOfflineJourney)await check('ordinary owner has real legacy shared space project and task content before transfer',async()=>{
   const session=await(await context.request.get('/api/session')).json(),headers={Origin:baseURL,'X-CSRF-Token':session.csrf};
   const post=async(path,data)=>{const response=await context.request.post('/api/'+path,{headers,data});assert(response.ok(),path+': '+response.status());return response.json();};
   const space=(await post('shared/spaces',{title:'PRIVATE SHARED SPACE '+canary})).space;
@@ -351,6 +358,22 @@ try{
   const task=(await post(`shared/projects/${project.id}/tasks`,{title:'PRIVATE SHARED TASK '+canary,description:'Retained shared task body '+canary,statusId:status.id,requestId:crypto.randomUUID(),
    ...file?{attachments:[{name:'retained-private-file.txt',data:'data:text/plain;base64,'+file.toString('base64')}],imageData:'data:image/png;base64,'+image.toString('base64')}:{}})).task;
   sharedFixture={space,project,task,file,image,member,inbox};
+  if(mixedProjectsJourney){
+   const otherSpace=mixedSameSpace?space:(await post('shared/spaces',{title:'Ordinary space B'})).space;
+   const otherProject=(await post(`shared/spaces/${otherSpace.id}/projects`,{title:'Ordinary project B',layout:'board'})).project;
+   const otherSnapshot=await(await context.request.get('/api/shared/projects/'+otherProject.id)).json();
+   const otherTask=(await post(`shared/projects/${otherProject.id}/tasks`,{title:'Ordinary edit target B',statusId:otherSnapshot.statuses[0].id})).task;
+   sharedFixture.neighbor={space:otherSpace,project:otherProject,task:otherTask};
+   const guest=await browser.newContext({baseURL});
+   try{
+    await guest.request.get('/api/qa/login?tier=premium4life');
+    const target=await(await guest.request.get('/api/session')).json();
+    for(const id of [project.id,otherProject.id]){
+     const invitation=(await post(`shared/projects/${id}/invitations`,{email:target.user.email,role:'member'})).invitation;
+     assert((await guest.request.post('/api/shared/invitations/accept',{headers:{Origin:baseURL,'X-CSRF-Token':target.csrf},data:{id:invitation.id}})).ok());
+    }
+   }finally{await guest.close();}
+  }
   if(protectedTemplatesJourney){
    const title='PRIVATE TEMPLATE '+canary;
    const libraryProjectId=protectedMembershipJourney?inbox.id:project.id;
@@ -501,8 +524,37 @@ try{
    await dialog.getByRole('button',{name:migration.stop,exact:true}).click();await dialog.locator('input[type=password]').waitFor({timeout:60000});
    const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.length>0&&status.scopes.every(scope=>scope.state!=='active'));
   });
+ }else if(compatibility==='commit-cancel'){
+  await check('cancelling an undelivered commit preserves the original and never activates the scope',async()=>{
+   const copy=JSON.parse(readFileSync('contracts/e2ee/migration-cancel-copy-v1.json','utf8')).ru;
+   const dialog=page.locator('.private-migration-dialog');
+   await interruptMigrationCommit({page,context,baseURL,when:'before',dialog,start:async()=>{
+    await recoveryInput(dialog);await dialog.getByRole('button',{name:migration.begin,exact:true}).click();
+   }});
+   const actions=[];
+   page.on('request',request=>{
+    if(request.method()==='POST'&&new URL(request.url()).pathname==='/api/e2ee/v1/command')
+      actions.push(request.postDataJSON()?.command?.action);
+   });
+   await recoveryInput(dialog);await dialog.getByRole('checkbox',{name:copy.confirm,exact:true}).check();
+   await dialog.getByRole('button',{name:copy.action,exact:true}).click();
+   await Promise.race([dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000}),dialog.getByRole('alert').waitFor({timeout:90000})]);
+   const scopes=(await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.filter(scope=>scope.kind==='personal');
+   const retained=await page.evaluate(marker=>Object.values(localStorage).some(value=>value.includes(marker)),canary);
+   report.cancelPendingCommit={actions,state:scopes[0]?.state,scopes:scopes.length,retained};save();
+   assert.equal(scopes.length,1);assert.equal(scopes[0].state,'preparing');assert.equal(retained,true);
+   assert(!actions.includes('migration-commit'));
+  });
  }else{
  let personalStart=migration.begin;
+ const commitLoss=['commit-before','commit-after'].includes(compatibility)?compatibility.slice('commit-'.length):null;
+ let cutCommit;
+ if(commitLoss)await check('a lost migration commit response survives a cold browser restart',async()=>{
+  const dialog=page.locator('.private-migration-dialog');
+  cutCommit=await interruptMigrationCommit({page,context,baseURL,when:commitLoss,dialog,
+   start:async()=>{await recoveryInput(dialog);await dialog.getByRole('button',{name:migration.begin,exact:true}).click();}});
+  if(commitLoss==='before')personalStart=migration.resume;
+ });
  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='interruption')await check('restart resumes a partially uploaded personal migration with the original recovery kit',async()=>{
   const endpoint=baseURL+'/api/e2ee/v1/command';
   const isPart=request=>request.url()===endpoint && request.postDataJSON()?.command?.action==='put';
@@ -540,7 +592,12 @@ try{
  await check('all personal sources transfer and activate through the mounted controller',async()=>{
   const dialog=page.locator('.private-migration-dialog');
   if(diagnostics)await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
-  if(await continueMigration(dialog,personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  const gate=page.locator('.private-vault-dialog:not(.private-migration-dialog)');
+  if(commitLoss==='after')await page.locator('.private-vault-dialog:visible, .private-migration-dialog:visible').first().waitFor({timeout:60000});
+  if(commitLoss==='after'&&await gate.isVisible()){
+   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
+  }else if(await continueMigration(dialog,commitLoss==='after'?migration.resume:personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  if(cutCommit)report.commitRecovery=await cutCommit.acknowledge();
   await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
   const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.some(scope=>scope.kind==='personal'&&scope.state==='active'));
   const session=await(await context.request.get('/api/session')).json();assert.equal(session.user.privatePreferencesMode,'e2ee');
@@ -607,6 +664,32 @@ try{
    await clean.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));await login(clean);other=await clean.newPage();
    other.on('pageerror',error=>report.pageErrors.push('clean browser: '+error.message));await other.goto('/?lang=ru#today');
    const gate=other.locator('.private-vault-dialog');await gate.waitFor();assert.equal(await other.getByText(canary,{exact:true}).count(),0);
+   if (process.env.GENESIS_QA_VERIFY_RECOVERY_KITS === 'true') {
+    const file = gate.locator('input[type=file]');
+    const password = gate.locator('input[type=password]');
+    const unlock = gate.getByRole('button',{name:vault.unlock,exact:true});
+    const choose = value => file.setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+    const {createRecoveryKit} = await import('../../app/e2ee/keys.ts');
+    const foreign = await createRecoveryKit('synthetic-other-owner');
+    try {
+     await choose(kit);
+     assert(await unlock.isDisabled());
+     await choose(foreign.kit);
+     await gate.getByRole('alert').waitFor();
+     assert.equal(await file.inputValue(), '');
+     assert.equal(await other.getByText(canary,{exact:true}).count(),0);
+     const damaged = structuredClone(kit);
+     const ciphertext = damaged.protectedKeys.ciphertext;
+     assert.equal(typeof ciphertext, 'string');
+     damaged.protectedKeys.ciphertext = (ciphertext[0]==='A'?'B':'A') + ciphertext.slice(1);
+     await choose(damaged);
+     await password.fill(secret);
+     await unlock.click();
+     await gate.getByRole('alert').waitFor();
+     assert.equal(await other.getByText(canary,{exact:true}).count(),0);
+     report.invalidRecoveryInputs={missingSecret:'disabled',foreignKit:'rejected on selection',damagedKit:'rejected on unlock'};
+    } finally {foreign.secret.fill(0);}
+   }
    await recoveryInput(gate,true);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.getByRole('alert').waitFor();
    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
    await other.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
@@ -766,7 +849,7 @@ try{
    };
    // Return from the deliberately offline capability to an online unlocked one.
    await withRateRetry('shared account entry',restoreOnlineAccount);
-   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney)?[['project',sharedFixture.inbox]]:[]),['space',sharedFixture.space]].entries()){
+   for(const [index,[kind,resource]]of [['project',sharedFixture.project],...((membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney)?[['project',sharedFixture.inbox]]:[]),...(mixedSameSpace?[]:[['space',sharedFixture.space]])].entries()){
     let dialog=await openTransfer(kind,resource);
     if(index===0){
      await withRateRetry('expired project identity check',async()=>{
@@ -830,6 +913,39 @@ try{
     await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
    });
    await page.screenshot({path:`${output}/private-shared-task-readback.png`,fullPage:true,animations:'disabled'});
+  });
+  if(mixedProjectsJourney)await check('a personally protected owner searches and edits ordinary B after a signed transfer of A',async()=>{
+   const {space,project,task}=sharedFixture.neighbor;
+   const target=new URL('/',baseURL);target.searchParams.set('affairs','shared');target.searchParams.set('space',space.id);target.searchParams.set('project',project.id);target.searchParams.set('projectView','board');target.hash='projects';
+   const searchTerms=[];
+   const record=request=>{const url=new URL(request.url());if(url.origin===baseURL&&url.pathname.startsWith('/api/shared/'))searchTerms.push(url.search.includes('Ordinary')||url.search.includes('target'));};
+   page.on('request',record);
+   try{
+    await withRateRetry('ordinary neighbor board and search',async()=>{
+     await page.goto(target.href);await page.reload();
+     const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+     await gate.waitFor({state:'hidden'});await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+     if(mixedSameSpace)await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:120000});
+     const search=page.locator('input.shared-workspace-search, .shared-workspace-search input[type=search]').first();
+     await search.fill(task.title);
+     const match=page.locator('.tag-search-results').getByRole('button').filter({hasText:task.title}).first();
+     await match.click({timeout:120000});
+    });
+    const dialog=page.getByRole('dialog',{name:task.title,exact:true});await dialog.getByRole('button',{name:/^(Edit|Редактировать)$/i}).click();
+    await page.locator('#shared-task-edit-form textarea').first().fill('Confirmed ordinary B edit');
+    const saved=page.waitForResponse(resp=>new URL(resp.url()).pathname===`/api/shared/projects/${project.id}/tasks/${task.id}`&&resp.request().method()==='PATCH');void saved.catch(()=>{});
+    await dialog.getByRole('button',{name:/save task|сохранить задачу|^save$|^сохранить$/i}).filter({visible:true}).first().click();
+    const response=await saved;assert.equal(response.status(),200);
+    const stored=(await response.json()).task;assert.equal(stored.title,'Confirmed ordinary B edit');assert.equal(stored.writeReceipt.acceptedRevision,stored.revision);
+    assert(searchTerms.length&&!searchTerms.some(Boolean));
+    const guest=await browser.newContext({baseURL});
+    try{
+     await guest.request.get('/api/qa/login?tier=premium4life');
+     const read=await guest.request.get(`/api/shared/projects/${project.id}/tasks/${task.id}`);assert.equal(read.status(),200);
+     assert.equal((await read.json()).task.title,stored.title);
+    }finally{await guest.close();}
+    report.mixedProjects={ordinaryRead:true,signedProjectTransfer:true,ordinaryWrite:true,otherMemberRead:true,acceptedRevision:stored.revision,searchTextSent:false};save();
+   }finally{page.off('request',record);}
   });
   if(protectedTemplatesJourney&&!protectedMembershipJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{
    const {template,task}=sharedFixture;
@@ -1151,6 +1267,17 @@ try{
  if(sharedLocalWorkJourney)await checkBackup();
  }
  }
+ if(coldDraft)await check('ordinary B edits retain their original request through a cold Chromium process',async()=>{
+  await context.close();context=await draftProfile.launch();
+  await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+  await context.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));
+  await login(context);page=await context.newPage();
+  await coldDraft.checkOrdinaryColdDraft({page,context,baseURL,fixture:sharedFixture,login,report,save,
+   unlock:async gate=>{await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});},
+   restart:async()=>{await context.close();context=await draftProfile.launch();
+    await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+    page=await context.newPage();return {context,page};}});
+ });
  if(inspectSurfaces)await check('private markers are absent from browser caches, observed notifications and diagnostic outputs',async()=>{
   report.markerSurfaces=await inspectSurfaces(page,output);
  });
@@ -1172,4 +1299,4 @@ try{
   report.clientStatePreserved=true;
  }
  console.error(redactPrivateText(error.message));
-}finally{secret=undefined;kit=undefined;backupKey=undefined;deviceLocalCode=undefined;save();await context.close();await browser.close();}
+}finally{secret=undefined;kit=undefined;backupKey=undefined;deviceLocalCode=undefined;save();await context.close();await browser.close();draftProfile?.cleanup();}

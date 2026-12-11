@@ -917,12 +917,29 @@ function genesisSharedTaskWriteReceipt(PDO $db, string $actor, string $requestId
     return $receipt ?: null;
 }
 
+/** Extract only the technical provenance from older snapshots. */
+function genesisSharedOldTaskReceipt(PDO $db,string $actor,string $requestId): ?array
+{
+    $q=$db->prepare("SELECT action,resource_id,payload_hash,json_extract(response_json,'$.projectId') AS projectId,
+        json_extract(response_json,'$.id') AS taskId,json_extract(response_json,'$.revision') AS acceptedRevision
+        FROM shared_mutation_receipts WHERE user_id=? AND request_id=?");
+    $q->execute([$actor,$requestId]);
+    return $q->fetch() ?: null;
+}
+
 function genesisSharedTaskWriteReceiptStatus(string $actor, string $project, string $requestId): array
 {
     genesisSharedRequireEnabled($actor);
     genesisSharedProjectAccess($project,$actor,'read',true);
     $receipt = genesisSharedTaskWriteReceipt(genesisDb(),$actor,$requestId);
-    if (!$receipt || $receipt['projectId'] !== $project) throw new GenesisSharedAccessException();
+    if (!$receipt) {
+        $old=genesisSharedOldTaskReceipt(genesisDb(),$actor,$requestId);
+        if (!$old || $old['action']!=='task.update' || $old['taskId']!==$old['resource_id'] ||
+            !is_string($old['payload_hash']) || !preg_match('/^[a-f0-9]{64}$/D',$old['payload_hash']) ||
+            !is_int($old['acceptedRevision']) || $old['acceptedRevision']<1) throw new GenesisSharedAccessException();
+        $receipt=['projectId'=>$old['projectId'],'taskId'=>$old['taskId'],'acceptedRevision'=>$old['acceptedRevision']];
+    }
+    if ($receipt['projectId'] !== $project) throw new GenesisSharedAccessException();
     unset($receipt['mac']);
     return $receipt + ['requestId'=>$requestId,'state'=>'committed'];
 }
@@ -1655,7 +1672,7 @@ function genesisSharedTask(string $userId, string $projectId, array $input, ?str
     $ownsTransaction = !$db->inTransaction();
     if ($ownsTransaction) genesisBeginWriteTransaction($db);
     try {
-        $project = genesisSharedProjectAccess($projectId, $userId, 'write');
+        genesisSharedProjectAccess($projectId, $userId, 'read');
         $payloadHash = genesisSharedMutationPayloadHash($action,$input,['projectId'=>$projectId]);
         $writeMac = null;
         if ($taskId !== null) {
@@ -1668,10 +1685,7 @@ function genesisSharedTask(string $userId, string $projectId, array $input, ?str
                 // Old receipts can contain multi-project content. Validate their
                 // original provenance and load only the current authorized task.
                 if (!$ack) {
-                    $q = $db->prepare("SELECT action,resource_id,payload_hash,json_extract(response_json,'$.projectId') AS projectId,
-                        json_extract(response_json,'$.id') AS taskId,json_extract(response_json,'$.revision') AS acceptedRevision
-                        FROM shared_mutation_receipts WHERE user_id=? AND request_id=?");
-                    $q->execute([$userId,$requestId]);$ack = $q->fetch();
+                    $ack = genesisSharedOldTaskReceipt($db,$userId,$requestId);
                     if ($ack && ($ack['action'] !== $action || $ack['resource_id'] !== $taskId || $ack['projectId'] !== $projectId ||
                         $ack['taskId'] !== $taskId || !is_string($ack['payload_hash']) || !hash_equals($ack['payload_hash'],$payloadHash)))
                         throw new GenesisSharedAccessException('SHARED_REQUEST_ID_CONFLICT',409);
@@ -1689,6 +1703,7 @@ function genesisSharedTask(string $userId, string $projectId, array $input, ?str
                 }
             }
         }
+        $project = genesisSharedProjectAccess($projectId, $userId, 'write');
         $receipt = $writeMac === null ? genesisSharedMutationReceipt($db, $userId, $requestId, $action, $resourceId, $payloadHash) : null;
         if ($receipt !== null) {
             if ($ownsTransaction) $db->commit();

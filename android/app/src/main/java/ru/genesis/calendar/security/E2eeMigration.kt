@@ -662,7 +662,9 @@ class E2eeMigration(
         if(pending.getJSONObject("command").getString("action") in setOf("migration-verify","migration-commit"))verifyLocal(state)
         val result = try { transport.command(JSONObject(pending.toString())) } catch (error: Exception) {
             current()
-            if (error.message != "E2EE_MIGRATION_FENCED" || state.isNull("lease") || pending.getJSONObject("command").get("action") == "migration-start") throw error
+            val command=pending.getJSONObject("command")
+            if (error.message != "E2EE_MIGRATION_FENCED" || state.isNull("lease") || command.get("action") == "migration-start"
+                || command.get("action")=="migration-cancel" && command.getJSONObject("payload").has("pendingCommitId")) throw error
             resume(loaded,current); if (!state.isNull("pending")) replay(loaded,current); return
         }
         current();vault.requireOpen(); applyReceipt(loaded,result,current)
@@ -685,15 +687,18 @@ class E2eeMigration(
             "migration-verify" -> {
                 receipt(result.get("state") == "verified" && result.get("manifestHash") == state.get("manifestHash")); state.put("phase","verified")
             }
-            "migration-commit" -> {
-                val checkpoint = hash("${state.getString("checkpointHash")}\u0000${E2eeCommands.hash(command)}".toByteArray(Charsets.UTF_8))
-                receipt(result.get("state") == "active" && result.get("checkpointHash") == checkpoint && number(result,"directoryRevision",1) == number(state,"directoryRevision")+1)
-                state.put("phase","active").put("checkpointHash",checkpoint).put("directoryRevision",number(state,"directoryRevision")+1)
-            }
-            "migration-cancel" -> {
-                receipt(result.get("state") == "preparing")
-                if(number(state,"protocol")==4L){E2eeKeys.exact(result,setOf("state"));state.put("cancelReceipt",JSONObject().put("packet",JSONObject(pending.toString())).put("result",JSONObject(result.toString())))}
-                state.put("phase","cancelled")
+            "migration-commit","migration-cancel" -> {
+                if(command.get("action")=="migration-cancel" && result.get("state")=="preparing"){
+                    E2eeKeys.exact(result,setOf("state"))
+                    if(number(state,"protocol")==4L)state.put("cancelReceipt",JSONObject().put("packet",JSONObject(pending.toString())).put("result",JSONObject(result.toString())))
+                    state.put("phase","cancelled")
+                }else{
+                    val commitHash=if(command.get("action")=="migration-commit")E2eeCommands.hash(command)
+                        else command.getJSONObject("payload").opt("pendingCommitHash") as? String ?: error("E2EE_INVALID_RECEIPT")
+                    val checkpoint=hash("${state.getString("checkpointHash")}\u0000${commitHash}".toByteArray(Charsets.UTF_8))
+                    receipt(result.get("state")=="active" && result.get("checkpointHash")==checkpoint && number(result,"directoryRevision",1)==number(state,"directoryRevision")+1)
+                    state.put("phase","active").put("checkpointHash",checkpoint).put("directoryRevision",number(state,"directoryRevision")+1)
+                }
             }
             else -> error("E2EE_CORRUPT_MIGRATION")
         }
@@ -922,14 +927,29 @@ class E2eeMigration(
         if(E2eeMigrationStartCancellation.unresolved(state)||state.has("startCancellation")){cancelUnresolvedStart(loaded,current);return}
         if (state.get("phase") == "cancelled") {check(state.isNull("pending")&&state.isNull("resuming")){"E2EE_MIGRATION_CANCELLATION_PENDING"};return}
         check(number(state,"protocol")!=4L){"E2EE_STREAMED_PLANNER_REQUIRED"}
+        val pending=nullable(state,"pending")?.getJSONObject("command")
+        if(pending?.get("action")=="migration-commit"){
+            val payload=JSONObject().put("migrationId",state.get("migrationId")).put("fence",lease(state).get("fence"))
+                .put("pendingCommitId",pending.get("operationId")).put("pendingCommitHash",E2eeCommands.hash(pending))
+            nullable(state,"resuming")?.let{payload.put("pendingResumeId",it.getJSONObject("command").get("operationId"))}
+            val cancel=packet(state,"migration-cancel",payload)
+            val archived=encoded(state)
+            try{
+                state.put("pending",cancel).put("resuming",JSONObject.NULL)
+                save(loaded,listOf(UnlockedE2eeVault.Write("local-snapshot","${state.getString("migrationId")}:cancel:${UUID.randomUUID()}",archived,null)),current)
+            }finally{archived.fill(0)}
+        }
+        val next=nullable(state,"pending")?.getJSONObject("command")
+        if(next?.get("action")=="migration-cancel" && next.getJSONObject("payload").has("pendingCommitId")){
+            replay(loaded,current)
+            check(state.get("phase")!="active"){"E2EE_DOWNGRADE_FORBIDDEN"}
+            return
+        }
         if (!state.isNull("resuming")) try { resume(loaded,current) } catch (error: Exception) { if (error.message != "E2EE_SOURCE_CHANGED") throw error }
-        val pendingAction=nullable(state,"pending")?.getJSONObject("command")?.get("action")
-        if (pendingAction in setOf("migration-start","migration-commit")) try { replay(loaded,current) }
+        if (nullable(state,"pending")?.getJSONObject("command")?.get("action")=="migration-start") try { replay(loaded,current) }
         catch (error: Exception) {
             current()
-            val refusedTemplateCutover=pendingAction=="migration-commit"&&kind=="project"&&
-                state.get("phase")=="verified"&&error.message in setOf("E2EE_TEMPLATE_REKEY_REQUIRED","E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH")
-            if (!refusedTemplateCutover&&error.message !in setOf("E2EE_SOURCE_CHANGED","E2EE_MIGRATION_FENCED")) throw error
+            if (error.message !in setOf("E2EE_SOURCE_CHANGED","E2EE_MIGRATION_FENCED")) throw error
         }
         check(state.get("phase") != "active") { "E2EE_DOWNGRADE_FORBIDDEN" }
         val bytes = encoded(state)

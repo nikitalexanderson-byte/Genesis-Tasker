@@ -424,8 +424,8 @@ function genesisE2eeScopedLegacySharedRoute(string $method, string $path, string
     if ($method === 'GET' && $path === 'shared/tasks') {
         $filter = genesisSharedReadTaskFilter($_GET['filter'] ?? null);
         $personal = genesisE2eeUserState($actor);
-        if (!$filter || isset($filter['savedViewId']) || isset($filter['viewDefinition']) ||
-            !isset($filter['projectIds']) || ($personal && in_array($personal['state'],['active','retirement'],true))) return false;
+        if ($personal && in_array($personal['state'],['active','retirement'],true)) throw new DomainException('E2EE_UPGRADE_REQUIRED');
+        if (!$filter || isset($filter['savedViewId']) || isset($filter['viewDefinition']) || !isset($filter['projectIds'])) return false;
         $ids=genesisSharedQueryIds($filter['projectIds']);
         if (!$ids) return false;
         foreach ($ids as $id) {

@@ -36,7 +36,12 @@ export async function authenticateRetainedMigrationControls(state:MigrationState
    if(command.action!=='migration-resume'||!state.lease||payload.fence!==state.lease.fence||payload.sourceHash!==state.sourceHash
     ||payload.pendingOperationId!==(state.pending?.command.operationId??null)||payload.pendingHash!==(state.pending?await e2eeCommandHash(state.pending.command):null))invalid();current();
   }else if(command.action==='migration-cancel'){
-   exactKeys(payload,['migrationId','fence']);
+   if(name==='pending' && state.protocol!==4 && 'pendingCommitId' in payload){
+    exactKeys(payload,['migrationId','fence','pendingCommitId','pendingCommitHash',...('pendingResumeId' in payload?['pendingResumeId']:[])]);
+    assertTechnical(payload.pendingCommitId);decodeE2eeBytes(payload.pendingCommitHash,32);
+    if('pendingResumeId' in payload)assertTechnical(payload.pendingResumeId);
+    if(state.phase!=='verified')invalid();
+   }else exactKeys(payload,['migrationId','fence']);
    if(!state.lease||!Number.isSafeInteger(payload.fence)||(payload.fence as number)>state.lease.fence
     ||(payload.fence as number)<state.lease.fence-(name==='cancelReceipt'?1:0))invalid();
   }else if(name==='cancelReceipt')invalid();

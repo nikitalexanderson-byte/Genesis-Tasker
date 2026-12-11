@@ -1,5 +1,8 @@
 package ru.genesis.calendar.auth
 
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.ContentValues
 import android.content.Context
 import android.os.Build
@@ -287,6 +290,13 @@ class NativePrivateProductHttpsTest {
             }
             val sharedTask = request("/api/shared/projects/${project.getString("id")}/tasks", "POST", taskInput,
                 expected = 201).getJSONObject("task")
+            val neighbor = if(args.getString("genesisVerifyMixedProjects")=="true"){
+                val otherSpace=request("/api/shared/spaces","POST",JSONObject().put("title","Ordinary neighbor workspace"),expected=201).getJSONObject("space").getString("id")
+                val other=request("/api/shared/spaces/$otherSpace/projects","POST",JSONObject().put("title","Ordinary neighbor project").put("layout","board"),expected=201).getJSONObject("project").getString("id")
+                val otherStatus=request("/api/shared/projects/$other").getJSONArray("statuses").getJSONObject(0).getString("id")
+                val otherTask=request("/api/shared/projects/$other/tasks","POST",JSONObject().put("title","Ordinary board task").put("statusId",otherStatus),expected=201).getJSONObject("task")
+                other to otherTask
+            }else null
             val spaceId=space.getString("id")
             val projectId=project.getString("id")
             val automation = if (verifyAutomation) seedSharedAutomationRun(projectId, status.getString("id"), canary) else null
@@ -444,6 +454,19 @@ class NativePrivateProductHttpsTest {
                     auth.finishSharedPrivateMigration(target)
                     NativeMigrationUiState.close(transfer.id)
                 }
+                if(neighbor!=null){
+                    val (other,original)=neighbor
+                    val id=original.getString("id")
+                    val filter=JSONObject().put("projectIds",JSONArray().put(other)).put("q","Ordinary board task")
+                    val listed=auth.querySharedTasks(filter,null).getJSONArray("tasks")
+                    assertEquals(1,listed.length());assertEquals(id,listed.getJSONObject(0).getString("id"))
+                    val before=auth.sharedProject(other).getJSONArray("tasks").getJSONObject(0)
+                    assertEquals(id,before.getString("id"))
+                    val next=auth.updateSharedTask(other,id,JSONObject().put("expectedRevision",before.getInt("revision")).put("title","Confirmed neighbor edit")).getJSONObject("task")
+                    assertEquals("Confirmed neighbor edit",next.getString("title"))
+                    assertEquals(next.getInt("revision"),next.getJSONObject("writeReceipt").getInt("acceptedRevision"))
+                    assertEquals(next.getString("title"),request("/api/shared/projects/$other/tasks/$id").getJSONObject("task").getString("title"))
+                }
             }
             if (seedRecovery) {
                 // The fixture runner has just verified the owned emulator's
@@ -471,6 +494,9 @@ class NativePrivateProductHttpsTest {
                 withContext(Dispatchers.IO) {
                     client.prepare("attachment", attachmentId, recoveryAttachmentBytes(), 0, "sample.bin", "application/octet-stream")
                     assertEquals(1L, client.flush("attachment", attachmentId))
+                }
+                if (args.getString("genesisObservePrivateReminder") == "true") {
+                    verifyGenericPrivateReminder(accountScope, task.id)
                 }
                 reference.put("attachmentId", attachmentId)
                 File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
@@ -785,6 +811,32 @@ class NativePrivateProductHttpsTest {
             if(marker.isFile)check(marker.delete())
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
+    }
+
+    /** Deliver the equivalent of an already scheduled alarm through the manifest
+     * receiver. Leave the verified notification posted for the isolated OS scan. */
+    private suspend fun verifyGenericPrivateReminder(scope: String, taskId: String) {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        assertTrue(manager.areNotificationsEnabled())
+        manager.cancel("private-unlock", 7319)
+        val deliveredAfter = System.currentTimeMillis()
+        val alarm = Intent(app, ru.genesis.calendar.reminders.ReminderReceiver::class.java)
+            .putExtra("scope", scope)
+            .putExtra("id", taskId)
+            .putExtra("revision", 1L)
+        app.sendBroadcast(alarm)
+        val posted = withTimeout(15_000) {
+            var current = manager.activeNotifications.firstOrNull { it.tag == "private-unlock" && it.postTime >= deliveredAfter }
+            while (current == null) {
+                delay(100)
+                current = manager.activeNotifications.firstOrNull { it.tag == "private-unlock" && it.postTime >= deliveredAfter }
+            }
+            requireNotNull(current).notification
+        }
+        assertEquals("GENESIS", posted.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
+        assertNull(posted.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertEquals(Notification.VISIBILITY_PRIVATE, posted.visibility)
+        assertNotNull(posted.contentIntent)
     }
 
     private fun recoveryAttachmentBytes() = ByteArray(E2eeFiles.CHUNK_BYTES + 31) { (it * 17 + 3).toByte() }

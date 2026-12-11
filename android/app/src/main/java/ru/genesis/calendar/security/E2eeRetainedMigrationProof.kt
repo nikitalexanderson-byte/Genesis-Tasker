@@ -41,7 +41,13 @@ internal object E2eeRetainedMigrationProof {
                 if(action!="migration-resume"||lease==null||number(payload,"fence",1)!=number(lease,"fence",1)||payload.get("sourceHash")!=state.get("sourceHash")
                     ||(if(pending==null)!payload.isNull("pendingOperationId")||!payload.isNull("pendingHash")else payload.get("pendingOperationId")!=pending.get("operationId")||payload.get("pendingHash")!=E2eeCommands.hash(pending)))invalid()
             }else if(action=="migration-cancel"){
-                E2eeKeys.exact(payload,setOf("migrationId","fence"));if(lease==null)invalid();val fence=number(payload,"fence",1);val active=number(lease,"fence",1)
+                if(name=="pending" && number(state,"protocol")!=4L && payload.has("pendingCommitId")){
+                    E2eeKeys.exact(payload,setOf("migrationId","fence","pendingCommitId","pendingCommitHash")+(if(payload.has("pendingResumeId"))setOf("pendingResumeId")else emptySet()))
+                    E2eeKeys.technical(payload.get("pendingCommitId") as? String?:invalid());E2eeEnvelope.decode(payload.get("pendingCommitHash") as? String?:invalid(),32)
+                    if(payload.has("pendingResumeId"))E2eeKeys.technical(payload.get("pendingResumeId") as? String?:invalid())
+                    if(state.get("phase")!="verified")invalid()
+                }else E2eeKeys.exact(payload,setOf("migrationId","fence"))
+                if(lease==null)invalid();val fence=number(payload,"fence",1);val active=number(lease,"fence",1)
                 if(fence>active||fence<active-(if(name=="cancelReceipt")1 else 0))invalid()
             }else if(name=="cancelReceipt")invalid()
             else if(action=="migration-start"){
