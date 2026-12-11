@@ -81,6 +81,11 @@ async function checkLinkPreview(protectedAccount) {
    // Allow the ordinary automatic preview debounce to elapse before giving consent.
    await page.waitForTimeout(1000);
    assert.deepEqual(requests,[]);
+   await description.fill('');
+   await consent.waitFor({state:'hidden'});
+   await description.fill(link);
+   await consent.waitFor();
+   assert.deepEqual(requests,[]);
    await consent.click();
   }
   const card=dialog.getByRole('link',{name:/Preview fixture/});
@@ -89,6 +94,14 @@ async function checkLinkPreview(protectedAccount) {
   assert.equal(await card.getAttribute('href'),link);
   assert.equal(await description.inputValue(),link);
   await description.fill('');
+  if (protectedAccount) {
+   await card.waitFor({state:'hidden'});
+   await description.fill(link);
+   await dialog.getByRole('button',{name:'Загрузить предпросмотр',exact:true}).waitFor();
+   await page.waitForTimeout(1000);
+   assert.equal(requests.length,1,'Reopening the link requires a new consent');
+   await description.fill('');
+  }
   await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
   await dialog.waitFor({state:'hidden'});
  } finally {await page.unroute(endpoint);}
@@ -697,7 +710,7 @@ try{
   });
  };
  if(backupJourney&&!sharedLocalWorkJourney)await checkBackup();
- if(localeJourney)await check('real locked vault renders all fourteen languages in both themes at all required widths',async()=>{
+ if(localeJourney)await check('real locked vault renders every supported language in both themes at all required widths',async()=>{
   const locales=JSON.parse(readFileSync('contracts/e2ee/vault-copy-v1.json','utf8'));
   report.visualCases=[];
   const preference=async data=>{
@@ -722,7 +735,7 @@ try{
    // repeated full workspace unlocks are a different acceptance scope and
    // would needlessly consume the real 600-requests/10-minute API budget.
   }
-  assert.equal(report.visualCases.length,112);await preference({language:'ru',theme:'standart-dark'});
+  assert.equal(report.visualCases.length,Object.keys(locales).length*2*4);await preference({language:'ru',theme:'standart-dark'});
  });
  if(sharedJourney){
   await check('owner can reconfirm sign-in and transfer project and space through mounted controllers',async()=>{
