@@ -8,7 +8,8 @@ export type StagedMigrationCapture=Readonly<{target:SourceStageTarget;paths:read
  capturePath:(id:string,write:(bytes:Uint8Array)=>Promise<void>)=>Promise<void>}>;
 export type StagedMigrationSnapshot={format:'source-stage-v1';target:SourceStageTarget;
  actor:{ownerId:string;scopeId:string;deviceId:string};paths:string[];reference:SourceStageReference;history:SourceStageReference[]};
-export type StagedMigrationOptions={capacity:SourceStageCapacity;admit:(request:SourceStageAdmission)=>Promise<void>;assertCurrent:()=>void};
+export type StagedMigrationOptions={capacity:SourceStageCapacity;admit:(request:SourceStageAdmission)=>Promise<void>;assertCurrent:()=>void;
+ beforePublish?:(migrationId:string)=>Promise<void>};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 function invalid():never{throw new Error('E2EE_CORRUPT_STAGED_MIGRATION');}
 function reference(value:unknown):SourceStageReference{

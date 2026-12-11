@@ -290,6 +290,7 @@ export class E2eeMigration {
       const totals=await verifyStagedMigrationSnapshot(this.#vault,source,current);current();
       changes.push(await stagedMigrationPublicationGuard(this.#vault,source,current));current();
       await options.admit({...totals,metadataBytes:encoded.length+changes.reduce((total,row)=>total+row.value.length,0)});current();
+      await options.beforePublish?.(state.migrationId);current();
       await this.#save(state,old?.serial??null,changes,current);current();
     }finally{encoded.fill(0);changes.forEach(row=>row.value.fill(0));}
   }

@@ -104,6 +104,39 @@ test('prepared restart refuses a changed live original instead of deleting it',a
  r=await f.open();t.after(()=>r.close());await assert.rejects(r.finishPrepared(),/SOURCE_CHANGED/);assert.equal(f.physical.getItem('source'),'NEW EDIT');
 });
 
+test('a cold uploaded plan retires exactly the bytes captured by that scope and attempt',async t=>{
+ const f=await fixture(t),id=crypto.randomUUID();
+ f.physical.setItem('source','TASK');f.physical.setItem('other-profile','OTHER');
+ const first=await f.open();first.storage.getItem('source');await first.sealCapture(id);
+ assert.equal(f.physical.getItem('source'),'TASK');first.close();f.device.lock();
+ const device=await UnlockedWebDevice.unlock(f.owner,f.recovery.secret,f.records,f.keys);t.after(()=>device.lock());
+ const open=scope=>LegacyStorageRetirement.open(device,f.physical,()=>device.requireOpen(),true,scope);
+ const wrong=await open('scope:project');await assert.rejects(wrong.resumeCapture(id),/SCOPE_BINDING_MISMATCH/);wrong.close();
+ const resumed=await open('scope:personal');t.after(()=>resumed.close());
+ await assert.rejects(resumed.resumeCapture(crypto.randomUUID()),/SOURCE_HISTORY_REVIEW_REQUIRED/);
+ const claims=[];await inspectDeviceControlCustody({device,vault:device.vault,personalScopeId:'scope:personal',
+  current:()=>device.requireOpen(),claim:(...args)=>claims.push(args)});
+ assert(claims.some(([,objectId,scope])=>objectId==='legacy-storage-capture:'+id&&scope==='scope:personal'));
+ await resumed.resumeCapture(id);await resumed.retire();
+ assert.equal(f.physical.getItem('source'),null);assert.equal(f.physical.getItem('other-profile'),'OTHER');
+ resumed.close();const replay=await open('scope:personal');t.after(()=>replay.close());
+ await replay.resumeCapture(id);await replay.retire();await replay.restoreCancelled();
+ assert.equal(f.physical.getItem('source'),'TASK');
+});
+
+test('resuming a saved upload preserves a newer unsent edit through cancellation and retry',async t=>{
+ const f=await fixture(t),id=crypto.randomUUID();
+ f.physical.setItem('source','FIRST');let r=await f.open();
+ r.storage.getItem('source');await r.sealCapture(id);r.close();
+ f.physical.setItem('source','NEWER');r=await f.open();await r.resumeCapture(id);
+ await assert.rejects(r.retire(),/SOURCE_CHANGED/);await r.restoreCancelled();r.close();
+ assert.equal(f.physical.getItem('source'),'NEWER');
+ const next=await f.open();t.after(()=>next.close());assert.equal(next.storage.getItem('source'),'NEWER');
+ await next.sealCapture(crypto.randomUUID());await next.retire();next.close();
+ f.physical.setItem('source','LATEST');r=await f.open();t.after(()=>r.close());await r.restoreCancelled();
+ assert.equal(f.physical.getItem('source'),'LATEST');
+});
+
 test('cancel restores only its scope and later deletion is not resurrected from cancelled history',async t=>{
  const f=await fixture(t);f.physical.setItem('personal','PERSONAL');let r=await f.open('scope:personal');r.storage.getItem('personal');await r.retire();r.close();
  f.physical.setItem('project','PROJECT');r=await f.open('scope:project');r.storage.getItem('project');await r.retire();await r.restoreCancelled();r.close();

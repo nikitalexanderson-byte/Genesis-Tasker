@@ -39,6 +39,7 @@ try {
       const updated=await context.request.put('/api/account/preferences',{headers,
         data:{language,theme,expectedThemeRevision:current.user.themeRevision}});
       assert(updated.ok());
+      await page.goto('about:blank');
       await page.goto('/?lang='+language+'#today');
       await page.waitForFunction(t=>document.documentElement.dataset.genesisTheme===t,theme);
       const toggle=page.locator('.notification-dock-toggle').filter({visible:true}).first();

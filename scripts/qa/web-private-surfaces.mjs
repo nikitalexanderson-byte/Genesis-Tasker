@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // Keep only surface names and counts. Never save the matched console or response.
@@ -21,7 +21,16 @@ export function trackPrivateMarkers(context, markers) {
           if (value.includes(marker)) (hits[surface] ??= {})[type] = true;
         }
       }
-      scan('localStorage', JSON.stringify(Object.entries(localStorage)));
+      const localStorageClasses = {};
+      for (const [key, value] of Object.entries(localStorage)) {
+        const stored = JSON.stringify([key, value]);
+        scan('localStorage', stored);
+        if (entries.some(([, marker]) => stored.includes(marker))) {
+          const known = ['genesis-calendar-v2:', 'genesis-workspace-sync-state-v1:', 'genesis-last-user-v2'];
+          const family = known.find(prefix => key.startsWith(prefix)) ?? 'other';
+          localStorageClasses[family] = (localStorageClasses[family] ?? 0) + 1;
+        }
+      }
       scan('sessionStorage', JSON.stringify(Object.entries(sessionStorage)));
       let notifications = 0;
       for (const registration of await navigator.serviceWorker.getRegistrations()) {
@@ -43,7 +52,7 @@ export function trackPrivateMarkers(context, markers) {
           scan('cache-response', new TextDecoder().decode(bytes));
         }
       }
-      return {hits, notifications, cacheEntries, cacheBytes};
+      return {hits, localStorageClasses, notifications, cacheEntries, cacheBytes};
     }, Object.entries(markers));
     const serverLog = readFileSync(path.join(output, 'local-api.log'), 'utf8');
     const serverHits = Object.entries(markers).filter(([, value]) => serverLog.includes(value)).map(([type]) => type);
@@ -51,6 +60,7 @@ export function trackPrivateMarkers(context, markers) {
       markers: Object.fromEntries(Object.entries(markers).map(([type, value]) => [type, createHash('sha256').update(value).digest('hex')])),
       consoleMessages, consoleHits: [...consoleHits], serverHits, ...observed
     };
+    writeFileSync(path.join(output, 'surface-scan.json'), JSON.stringify(result, null, 2));
     assert.deepEqual(result.hits, {}, 'Private marker in browser storage or a displayed notification');
     assert.deepEqual(result.consoleHits, [], 'Private marker in a browser console message');
     assert.deepEqual(serverHits, [], 'Private marker in the PHP development server journal');
