@@ -1058,7 +1058,7 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
     if(permit)throw new Error('E2EE_LEGACY_WRITE_FORBIDDEN');const owner=confirmedTransportOwnerId,current=captureAccountSessionGuard();current();
     const {privateSharedRequest}=await import('./e2ee/shared-web-live');
     const method=(init.method??'GET').toUpperCase();
-    const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/activity|\/members\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
+    const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/activity|\/(?:members|tasks)\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
     const account=requirePrivateAccount(owner);
     if(project && account.mode==='online' && ['GET','PATCH','POST'].includes(method)){
       const {E2eeSharedTrust}=await import('./e2ee/shared-trust');
@@ -1077,7 +1077,21 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
         }
       }
     }
-    current();const result=await privateSharedRequest(owner,path,init);current();
+    const ordinaryPage:import('./e2ee/shared-aggregate').OrdinarySharedPage|undefined=account.mode==='online'?async(collection,resource,page)=>{
+      current();account.requireOpen();
+      if(!Number.isInteger(page)||page<0||page>=100)throw new Error('E2EE_SHARED_REQUEST_INVALID');
+      if(collection==='search'?!/^[A-Za-z0-9_-]{1,160}$/.test(resource):collection!=='activity'||(page===0?resource!=='':!/^[a-f0-9-]{36}$/.test(resource)))throw new Error('E2EE_SHARED_REQUEST_INVALID');
+      const query=collection==='search'?`search&spaceId=${resource}&page=${page}`:'activity'+(resource?'&before='+resource:'');
+      try{
+        return await apiOverHttp<Record<string,unknown>>(`/shared/storage-index?collection=${query}`,
+          {signal:init.signal,redirect:'error',cache:'no-store'},{},owner);
+      }catch(error){
+        current();account.requireOpen();
+        if(error instanceof GenesisApiError&&(error.status===404||['E2EE_UPGRADE_REQUIRED','INVALID_SHARED_COLLECTION'].includes(String(error.payload?.error))))return null;
+        throw error;
+      }
+    }:undefined;
+    current();const result=await privateSharedRequest(owner,path,init,ordinaryPage);current();
     if(method==='GET' && account.mode==='online'){
       const matched=/^\/shared\/spaces\/([A-Za-z0-9_-]{1,160})\/(projects|archived-projects)$/.exec(path);
       const collection=path==='/shared/spaces'?'spaces':path==='/shared/task-lists'?'lists':matched?.[2];

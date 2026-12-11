@@ -403,10 +403,33 @@ function genesisE2eeRequireLegacyInvitation(string $kind,string $resource): void
     if(genesisE2eeLegacyScopeBlocked($kind,$resource,true))throw new DomainException('E2EE_UPGRADE_REQUIRED');
 }
 
+/** Historical multi-project receipts can be fenced by the author's other
+ * memberships. New task edits then record only technical acknowledgements. */
+function genesisE2eeActorHasLegacyReceiptFence(PDO $db, string $actor): bool
+{
+    $q = $db->prepare("SELECT 1 FROM e2ee_scopes s WHERE
+        (s.state IN ('active','retirement') OR EXISTS(SELECT 1 FROM e2ee_migrations m WHERE m.scope_id=s.scope_id
+            AND m.lease_until>=CAST(strftime('%s','now') AS INTEGER)))
+        AND ((s.kind='personal' AND s.resource_id=:actor)
+          OR (s.kind='project' AND EXISTS(SELECT 1 FROM shared_project_members pm WHERE pm.project_id=s.resource_id AND pm.user_id=:actor))
+          OR (s.kind='space' AND EXISTS(SELECT 1 FROM shared_space_members sm WHERE sm.space_id=s.resource_id AND sm.user_id=:actor))) LIMIT 1");
+    $q->execute(['actor'=>$actor]);
+    return $q->fetchColumn() !== false;
+}
+
 /** Only audited resource-local routes and row-filtered listings can bypass the
  * catch-all for ambiguous operations. Handler ACLs remain authoritative. */
 function genesisE2eeScopedLegacySharedRoute(string $method, string $path, string $actor): bool
 {
+    if ($method === 'GET' && preg_match('~^shared/projects/[A-Za-z0-9_-]{1,160}/task-write-receipts/[a-f0-9-]{36}$~D', $path)) return true;
+    if (in_array($method, ['GET','PATCH','POST'], true) &&
+        preg_match('~^shared/projects/([A-Za-z0-9_-]{1,160})/tasks/[A-Za-z0-9_-]{1,160}$~D', $path, $match)) {
+        if (genesisE2eeLegacyScopeBlocked('project', $match[1])) {
+            genesisSharedProjectAccess($match[1], $actor, 'read', true);
+            throw new DomainException('E2EE_UPGRADE_REQUIRED');
+        }
+        return true;
+    }
     if (in_array($method, ['PATCH','POST'], true) &&
         preg_match('~^shared/projects/([A-Za-z0-9_-]{1,160})/members/[A-Za-z0-9_-]{1,160}$~D', $path, $match)) {
         if (genesisE2eeLegacyScopeBlocked('project', $match[1])) {

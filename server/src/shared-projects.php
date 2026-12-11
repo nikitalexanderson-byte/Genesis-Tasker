@@ -908,10 +908,37 @@ function genesisSharedRequestId(array $input): ?string
     return strtolower($requestId);
 }
 
+function genesisSharedTaskWriteReceipt(PDO $db, string $actor, string $requestId): ?array
+{
+    $q = $db->prepare('SELECT project_id AS projectId,task_id AS taskId,accepted_revision AS acceptedRevision,payload_mac AS mac
+        FROM shared_task_write_receipts WHERE user_id=? AND request_id=?');
+    $q->execute([$actor,$requestId]);
+    $receipt = $q->fetch();
+    return $receipt ?: null;
+}
+
+function genesisSharedTaskWriteReceiptStatus(string $actor, string $project, string $requestId): array
+{
+    genesisSharedRequireEnabled($actor);
+    genesisSharedProjectAccess($project,$actor,'read',true);
+    $receipt = genesisSharedTaskWriteReceipt(genesisDb(),$actor,$requestId);
+    if (!$receipt || $receipt['projectId'] !== $project) throw new GenesisSharedAccessException();
+    unset($receipt['mac']);
+    return $receipt + ['requestId'=>$requestId,'state'=>'committed'];
+}
+
+function genesisSharedTaskWriteMac(string $actor, string $project, string $task, string $payloadHash): string
+{
+    $key = base64_decode(genesisConfig()['crypto_key'], true);
+    if (!is_string($key) || strlen($key) !== 32) throw new RuntimeException('SHARED_RECEIPT_KEY_UNAVAILABLE');
+    return hash_hmac('sha256', json_encode(['shared-task-write-v1',$actor,$project,$task,$payloadHash], JSON_THROW_ON_ERROR), $key);
+}
+
 function genesisSharedMutationReceipt(PDO $db, string $userId, ?string $requestId,
     string $action, string $resourceId, ?string $payloadHash = null): ?array
 {
     if ($requestId === null) return null;
+    if (genesisSharedTaskWriteReceipt($db,$userId,$requestId)) throw new GenesisSharedAccessException('SHARED_REQUEST_ID_CONFLICT',409);
     $query = $db->prepare('SELECT action, resource_id, response_json, payload_hash FROM shared_mutation_receipts
         WHERE user_id = :user AND request_id = :request LIMIT 1');
     $query->execute(['user' => $userId, 'request' => $requestId]);
@@ -1630,7 +1657,39 @@ function genesisSharedTask(string $userId, string $projectId, array $input, ?str
     try {
         $project = genesisSharedProjectAccess($projectId, $userId, 'write');
         $payloadHash = genesisSharedMutationPayloadHash($action,$input,['projectId'=>$projectId]);
-        $receipt = genesisSharedMutationReceipt($db, $userId, $requestId, $action, $resourceId, $payloadHash);
+        $writeMac = null;
+        if ($taskId !== null) {
+            if (genesisE2eeLegacyScopeBlocked('project',$projectId)) throw new DomainException('E2EE_UPGRADE_REQUIRED');
+            $ack = $requestId === null ? null : genesisSharedTaskWriteReceipt($db,$userId,$requestId);
+            if ($requestId !== null && ($ack || genesisE2eeActorHasLegacyReceiptFence($db,$userId))) {
+                $writeMac = genesisSharedTaskWriteMac($userId,$projectId,$taskId,$payloadHash);
+                if ($ack && ($ack['projectId'] !== $projectId || $ack['taskId'] !== $taskId || !hash_equals($ack['mac'],$writeMac)))
+                    throw new GenesisSharedAccessException('SHARED_REQUEST_ID_CONFLICT',409);
+                // Old receipts can contain multi-project content. Validate their
+                // original provenance and load only the current authorized task.
+                if (!$ack) {
+                    $q = $db->prepare("SELECT action,resource_id,payload_hash,json_extract(response_json,'$.projectId') AS projectId,
+                        json_extract(response_json,'$.id') AS taskId,json_extract(response_json,'$.revision') AS acceptedRevision
+                        FROM shared_mutation_receipts WHERE user_id=? AND request_id=?");
+                    $q->execute([$userId,$requestId]);$ack = $q->fetch();
+                    if ($ack && ($ack['action'] !== $action || $ack['resource_id'] !== $taskId || $ack['projectId'] !== $projectId ||
+                        $ack['taskId'] !== $taskId || !is_string($ack['payload_hash']) || !hash_equals($ack['payload_hash'],$payloadHash)))
+                        throw new GenesisSharedAccessException('SHARED_REQUEST_ID_CONFLICT',409);
+                }
+                if ($ack) {
+                    $confirmation = ['state'=>'committed','projectId'=>$projectId,'taskId'=>$taskId,'requestId'=>$requestId,
+                        'acceptedRevision'=>(int)$ack['acceptedRevision']];
+                    try { $task = genesisSharedGetTask($userId,$projectId,$taskId,true); }
+                    catch (GenesisSharedAccessException $error) {
+                        if ($error->status !== 404) throw $error;
+                        throw new GenesisSharedAccessException('SHARED_TASK_RECEIPT_COMMITTED',409,$confirmation);
+                    }
+                    if ($ownsTransaction) $db->commit();
+                    return $task + ['writeReceipt'=>$confirmation];
+                }
+            }
+        }
+        $receipt = $writeMac === null ? genesisSharedMutationReceipt($db, $userId, $requestId, $action, $resourceId, $payloadHash) : null;
         if ($receipt !== null) {
             if ($ownsTransaction) $db->commit();
             return $receipt;
@@ -1813,7 +1872,13 @@ function genesisSharedTask(string $userId, string $projectId, array $input, ?str
             $db->prepare('INSERT INTO shared_mindmap_conversions VALUES(?,?,?,?,?)')->execute([$project['space_id'],$source['mapId'],$source['nodeId'],$projectId,$id]);
         }
         $response = genesisSharedGetTask($userId, $projectId, $id);
-        genesisSharedSaveMutationReceipt($db, $userId, $requestId, $action, $resourceId, $response, $payloadHash);
+        if ($writeMac === null) {
+            genesisSharedSaveMutationReceipt($db, $userId, $requestId, $action, $resourceId, $response, $payloadHash);
+        } else {
+            $db->prepare('INSERT INTO shared_task_write_receipts(user_id,request_id,project_id,task_id,accepted_revision,payload_mac) VALUES(?,?,?,?,?,?)')
+                ->execute([$userId,$requestId,$projectId,$id,$response['revision'],$writeMac]);
+            $response['writeReceipt'] = ['state'=>'committed','projectId'=>$projectId,'taskId'=>$id,'requestId'=>$requestId,'acceptedRevision'=>(int)$response['revision']];
+        }
         if ($ownsTransaction) $db->commit();
         return $response;
     } catch (Throwable $error) {
@@ -1981,6 +2046,42 @@ function genesisSharedPrepareAccountDeletion(string $userId): void
                     'space' => $spaceId, 'user' => $next,
                 ]);
         }
+    }
+}
+
+/** Fetch a bounded search projection without learning a mixed-space query.
+ * The version covers membership, project revisions and task query versions. */
+function genesisSharedSearchProjection(string $actor, string $space, int $page): array
+{
+    if ($page < 0 || $page >= 100) throw new InvalidArgumentException('INVALID_TASK_PAGE');
+    genesisSharedRequireEnabled($actor);
+    $db = genesisDb();
+    $owns = !$db->inTransaction();
+    if ($owns) $db->beginTransaction();
+    try {
+        genesisSharedSpaceAccess($space,$actor);
+        $available = !genesisE2eeLegacyScopeBlocked('space',$space);
+        $scope = $available ? genesisSharedQueryScope($actor,['spaceId'=>$space]) : [];
+        $version = hash('sha256',json_encode([$actor,$space,$available,$scope],JSON_THROW_ON_ERROR));
+        $projects = $page === 0 && $available ? genesisSharedProjects($actor,$space) : [];
+        if (count($projects) > 4096) throw new InvalidArgumentException('E2EE_SHARED_QUERY_TOO_LARGE');
+        $tasks = [];
+        if ($scope) {
+            $ids = array_column($scope,'id');
+            $marks = implode(',',array_fill(0,count($ids),'?'));
+            $q = $db->prepare("SELECT id,project_id AS projectId,title,description,tags_json AS tagsJson,completed_at AS completedAt
+                FROM shared_tasks_read WHERE project_id IN ($marks) ORDER BY id LIMIT 101 OFFSET ".($page*100));
+            $q->execute($ids);
+            $tasks = array_map('genesisSharedRowTags',$q->fetchAll());
+        }
+        $more = count($tasks) > 100;
+        if ($more) array_pop($tasks);
+        if ($owns) $db->commit();
+        return ['ownerId'=>$actor,'spaceId'=>$space,'page'=>$page,'available'=>$available,'version'=>$version,
+            'projects'=>$projects,'tasks'=>$tasks,'more'=>$more];
+    } catch (Throwable $error) {
+        if ($owns && $db->inTransaction()) $db->rollBack();
+        throw $error;
     }
 }
 

@@ -193,7 +193,7 @@ async function run(encoded:string){
           write:async input=>view(await invoke('personalWrite',{document:validatePersonalSharedState(input,actorId)})),
           flush:async()=>view(await invoke('personalFlush')),
           resolve:async()=>{throw new Error('E2EE_CONFLICT_REVIEW_REQUIRED');}},
-      });const result=await model.request(value.method,value.path,value.body as Record<string,unknown>);current();send({job,kind:'shared-aggregate-complete',value:result});return;
+      });const result=await model.request(value.method,value.path,value.body as Record<string,unknown>,async(collection,resource,page)=>await invoke('ordinaryPage',{collection,resource,page}) as Record<string,unknown>|null);current();send({job,kind:'shared-aggregate-complete',value:result});return;
     }
     if(value.mode==='shared-product-v1'){
       exactKeys(value,['protocol','mode','binding','actorId','online','method','path','body','resumeId']);

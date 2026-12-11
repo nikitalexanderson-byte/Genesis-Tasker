@@ -30,6 +30,43 @@ function genesisSharedOverview(string $userId, ?string $spaceId = null): array
     return array_map('intval', $totals);
 }
 
+/** Snapshot of ordinary project counts and one authorized inbox page for client-side merging. */
+function genesisSharedActivityProjection(string $actor,string $before): array
+{
+    genesisSharedRequireEnabled($actor);
+    $db=genesisDb();$owns=!$db->inTransaction();
+    if($owns)$db->beginTransaction();
+    try {
+        $scope=genesisSharedQueryScope($actor,[]);
+        $ids=array_column($scope,'id');
+        if(count($ids)>4096)throw new InvalidArgumentException('E2EE_SHARED_QUERY_TOO_LARGE');
+        $projects=[];$spaces=[];
+        if($before===''){
+            $q=$db->prepare('SELECT sm.space_id FROM shared_space_members sm WHERE sm.user_id=? AND '.genesisE2eeLegacyAvailableSql('space','sm.space_id'));
+            $q->execute([$actor]);$spaces=$q->fetchAll(PDO::FETCH_COLUMN);
+            if($ids){
+                $marks=implode(',',array_fill(0,count($ids),'?'));
+                $q=$db->prepare("SELECT p.id,p.space_id AS spaceId,p.parent_id AS parentId,p.is_inbox AS isInbox,p.kind,
+                    COUNT(t.id) AS tasks,COUNT(t.completed_at) AS completedTasks
+                    FROM shared_projects p LEFT JOIN shared_tasks_read t ON t.project_id=p.id
+                    WHERE p.id IN ($marks) GROUP BY p.id ORDER BY p.id");
+                $q->execute($ids);$projects=$q->fetchAll();
+            }
+        }
+        $items=genesisNotificationInbox($actor,$before,false,100);
+        foreach($items['notifications'] as &$item){
+            $item['taskId']=$item['taskTitle']!==null?$item['objectId']:null;
+        }
+        unset($item);
+        if($owns)$db->commit();
+        return ['ownerId'=>$actor,'version'=>hash('sha256',json_encode($scope,JSON_THROW_ON_ERROR)),
+            'spaces'=>$spaces,'projects'=>$projects]+$items;
+    } catch(Throwable $error) {
+        if($owns&&$db->inTransaction())$db->rollBack();
+        throw $error;
+    }
+}
+
 /** A bounded inbox page; a cursor also lets unread items older than 100 be reviewed. */
 function genesisSharedInbox(string $userId, string $before = '', bool $unreadOnly = false): array
 {

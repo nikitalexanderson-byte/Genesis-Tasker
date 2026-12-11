@@ -25,6 +25,8 @@ internal fun taskLinkPreviewPayload(url: String, protectedAccount: Boolean): JSO
 internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     E2eeTransportProtocol.allowedRoute(method, path) || allowedReferralRoute(method, path) ||
     (method == "GET" && path.matches(Regex("/shared/projects/[A-Za-z0-9_-]{1,160}/storage-mode"))) ||
+    (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=activity(?:&before=[a-f0-9-]{36})?"))) ||
+    (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=search&spaceId=[A-Za-z0-9_-]{1,160}&page=(?:0|[1-9][0-9]?)"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=(?:spaces|lists|(?:projects|archived-projects)&spaceId=[A-Za-z0-9_-]{1,160})"))) ||
     (path == "/stoicheion/timeline/cards" && method in setOf("GET", "POST")) ||
     path in setOf("/session", "/auth/providers", "/workspace", "/bootstrap", "/stoicheion/draws", "/stoicheion/spread/cards", "/auth/google/native/challenge",
@@ -828,7 +830,7 @@ internal class AuthSessionClient(context: Context,
                 ru.genesis.calendar.security.UpdateGate.requireOpen()
                 val storage = CloudAccountSnapshot.scopeFor(privateOwner)
                 val products = ru.genesis.calendar.security.NativePrivateProducts
-                val route = Regex("/shared/projects/([A-Za-z0-9_-]{1,160})(?:/activity|/members/[A-Za-z0-9_-]{1,160})?").matchEntire(path.substringBefore('?'))
+                val route = Regex("/shared/projects/([A-Za-z0-9_-]{1,160})(?:/activity|/(?:members|tasks)/[A-Za-z0-9_-]{1,160})?").matchEntire(path.substringBefore('?'))
                 if (route != null && method in setOf("GET","PATCH","POST") && !products.isOffline(storage)) {
                     val account = products.account(storage, privateOwner)
                     val projectId = route.groupValues[1]
@@ -851,7 +853,21 @@ internal class AuthSessionClient(context: Context,
                         }
                     }
                 }
-                val result=kotlinx.coroutines.runBlocking{products.sharedRequest(storage,method,path,requestBody)}
+                val result=kotlinx.coroutines.runBlocking{products.sharedRequest(storage,method,path,requestBody){collection,resource,page->
+                    require(page in 0..99)
+                    val query=when(collection){
+                        "search"->{require(resource.matches(Regex("[A-Za-z0-9_-]{1,160}"))); "search&spaceId=$resource&page=$page"}
+                        "activity"->{require(if(page==0)resource.isEmpty() else resource.matches(Regex("[a-f0-9-]{36}"))); "activity"+(if(resource.isEmpty())"" else "&before=$resource")}
+                        else->error("E2EE_SHARED_REQUEST_INVALID")
+                    }
+                    if(products.isOffline(storage))null else try {
+                        requestOverHttps(expected,"/shared/storage-index?collection=$query",null,secret,persist,
+                            "GET",null,null,timeZone,foregroundCall,null,null,privateOwner)
+                    } catch(error:AuthApiError) {
+                        if(error.code !in setOf("NOT_FOUND","INVALID_SHARED_COLLECTION","E2EE_UPGRADE_REQUIRED"))throw error
+                        null
+                    }
+                }}
                 val listRoute = Regex("/shared/spaces/([A-Za-z0-9_-]{1,160})/(projects|archived-projects)").matchEntire(path)
                 val collection = when(path) {
                     "/shared/spaces" -> "spaces"

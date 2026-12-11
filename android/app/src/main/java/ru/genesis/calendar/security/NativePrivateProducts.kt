@@ -52,7 +52,7 @@ internal object NativePrivateProducts{
     }
     fun stoicheion(scope:String):E2eeStoicheionProduct=entry(scope).stoicheion
     fun advice(scope:String):E2eeNativeAdviceProduct=entry(scope).advice
-    suspend fun sharedRequest(scope:String,method:String,path:String,body:JSONObject?):JSONObject=entry(scope).sharedLive.request(method,path,body)
+    suspend fun sharedRequest(scope:String,method:String,path:String,body:JSONObject?,ordinaryPage:((String,String,Int)->JSONObject?)?=null):JSONObject=entry(scope).sharedLive.request(method,path,body,ordinaryPage)
     suspend fun sharedPending(scope:String,projectId:String?=null)=entry(scope).sharedLive.pending(projectId)
     suspend fun resumeShared(scope:String,id:String)=entry(scope).sharedLive.resume(id)
     suspend fun flushShared(scope:String)=entry(scope).sharedLive.flush()

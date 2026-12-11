@@ -141,7 +141,7 @@ async function bindings(ownerId:string,navigation=false){const account=requirePr
 }
 /** Called before the legacy API/cache/queue boundary. No private filter or
  * mutation is transmitted to a readable shared-content endpoint. */
-export async function privateSharedRequest(ownerId:string,path:string,init:RequestInit={}):Promise<Record<string,unknown>>{
+export async function privateSharedRequest(ownerId:string,path:string,init:RequestInit={},ordinaryPage?:import('./shared-aggregate.ts').OrdinarySharedPage):Promise<Record<string,unknown>>{
  const url=new URL(path,'https://private.invalid'),method=(init.method??'GET').toUpperCase();init.signal?.throwIfAborted();
  let body:Record<string,unknown>={};if(init.body!==undefined&&init.body!==null){if(typeof init.body!=='string')throw new Error('E2EE_SHARED_REQUEST_INVALID');const value=JSON.parse(init.body);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('E2EE_SHARED_REQUEST_INVALID');body=value;}
  const segments=url.pathname.split('/').filter(Boolean).map(value=>decodeURIComponent(value));if(segments[0]!=='shared')throw new Error('E2EE_SHARED_REQUEST_INVALID');
@@ -158,7 +158,7 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
   const result=await aggregate(ownerId).request(method,path,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  }
  if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2])||['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4)){
-  const result=await aggregate(ownerId).request(method,path,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
+  const result=await aggregate(ownerId).request(method,path,body,ordinaryPage);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  }
  const run=async(binding:Pick<SharedDomainBinding,'kind'|'resourceId'>,relative:string)=>{
   const live=await open(ownerId,binding.kind,binding.resourceId);init.signal?.throwIfAborted();const result=await live.model.request(method,relative+url.search,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;

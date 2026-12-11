@@ -915,9 +915,24 @@ try {
         // Shared routes do not write the session. Release its file lock before
         // Google I/O, downloads or queries so parallel reads are not queued behind them.
         $userId = genesisSharedRequestUserId($method);
+        if ($method === 'GET' && count($segments) === 5 && $segments[1] === 'projects' && $segments[3] === 'task-write-receipts') {
+            genesisJson(['receipt'=>genesisSharedTaskWriteReceiptStatus($userId,$segments[2],$segments[4])]);
+        }
         if ($method === 'GET' && $path === 'shared/storage-index') {
             $spaceId = $_GET['spaceId'] ?? null;
             if ($spaceId !== null && (!is_string($spaceId) || !preg_match('/^[A-Za-z0-9_-]{1,160}$/D', $spaceId))) throw new InvalidArgumentException('INVALID_SPACE');
+            if (($_GET['collection'] ?? '') === 'activity') {
+                $before=$_GET['before'] ?? '';
+                if (!is_string($before) || ($before!=='' && !preg_match('/^[a-f0-9-]{36}$/D',$before)) ||
+                    array_diff(array_keys($_GET),['path','collection','before'])) throw new InvalidArgumentException('INVALID_NOTIFICATION_CURSOR');
+                genesisJson(genesisSharedActivityProjection($userId,$before));
+            }
+            if (($_GET['collection'] ?? '') === 'search') {
+                $page = $_GET['page'] ?? '';
+                if (!is_string($page) || !preg_match('/^(0|[1-9][0-9]?)$/D',$page) || $spaceId === null ||
+                    array_diff(array_keys($_GET),['path','collection','spaceId','page'])) throw new InvalidArgumentException('INVALID_TASK_PAGE');
+                genesisJson(genesisSharedSearchProjection($userId,$spaceId,(int)$page));
+            }
             $rows = match ($_GET['collection'] ?? '') {
                 'spaces' => genesisSharedSpaces($userId),
                 'projects' => genesisSharedProjects($userId, $spaceId ?? ''),
@@ -1111,7 +1126,7 @@ try {
             genesisJson(genesisSharedQueryTasks($userId,genesisSharedReadTaskFilter($_GET['filter']??null),$_GET['cursor']??null,(int)($_GET['limit']??100),(string)($_GET['sort']??'position')));
         }
         if ($method === 'GET' && count($segments) === 5 && $segments[1] === 'projects' && $segments[3] === 'tasks') {
-            genesisJson(['task'=>genesisSharedGetTask($userId,$segments[2],$segments[4],($_GET['archived']??'')==='true')]);
+            genesisJson(genesisE2eeLegacyProjectRead($segments[2], fn() => ['task'=>genesisSharedGetTask($userId,$segments[2],$segments[4],($_GET['archived']??'')==='true')]));
         }
         if ($method === 'POST' && count($segments) === 6 && $segments[1] === 'projects' && $segments[3] === 'tasks' && $segments[5] === 'convert-checklist') {
             genesisJson(genesisSharedConvertChecklistItem($userId,$segments[2],$segments[4],genesisReadJson()));

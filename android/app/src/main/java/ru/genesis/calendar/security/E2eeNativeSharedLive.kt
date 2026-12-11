@@ -228,10 +228,12 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
             else->error("E2EE_PRIVATE_BULK_INVALID")}}
         return bulkRuntime.execute(JSONObject().put("protocol",1).put("mode","shared-bulk-v1").put("ownerId",account.ownerId).put("method",method).put("path",path).put("body",input),::current,::call)
     }
-    private suspend fun aggregate(method:String,path:String,body:JSONObject):JSONObject{
+    private suspend fun aggregate(method:String,path:String,body:JSONObject,ordinaryPage:((String,String,Int)->JSONObject?)?=null):JSONObject{
         suspend fun call(name:String,payload:JSONObject):Any{current();return when(name){
             "bindings"->{E2eeKeys.exact(payload,emptySet());val result=JSONArray();for(row in bindings())result.put(JSONObject().put("scopeId",row.get("scopeId")).put("kind",row.get("kind")).put("resourceId",row.get("resourceId")));result}
             "scopedRequest"->{E2eeKeys.exact(payload,setOf("binding","method","path","body"));val binding=payload.getJSONObject("binding");E2eeKeys.exact(binding,setOf("scopeId","kind","resourceId"));val live=open(binding.getString("kind"),binding.getString("resourceId"));check(live.binding.scopeId==binding.getString("scopeId")){"E2EE_SCOPE_BINDING_MISMATCH"};live.execute(payload.getString("method"),payload.getString("path"),payload.getJSONObject("body"))}
+            "ordinaryPage"->{E2eeKeys.exact(payload,setOf("collection","resource","page"))
+                ordinaryPage?.invoke(payload.getString("collection"),payload.getString("resource"),payload.getInt("page"))?:JSONObject.NULL}
             "personalRead"->{E2eeKeys.exact(payload,if(payload.has("seed"))setOf("seed")else emptySet());if(payload.has("seed"))aggregateSeed=validatePersonal(payload.getJSONObject("seed"));try{aggregatePersonal.read()}finally{aggregateSeed=null}}
             "readHistorySeed"->{E2eeKeys.exact(payload,emptySet());check(!account.offline){"E2EE_ONLINE_REQUIRED"};account.client.sharedReadHistory()}
             "personalSeed"->{E2eeKeys.exact(payload,emptySet());check(!account.offline){"E2EE_ONLINE_REQUIRED"};val rows=E2eePrivateTableReader.read({id->val original=account.client.readMigrationOriginal("local-snapshot",id);current();E2eePrivateTableReader.Opened(original.bytes,original.revision)},"private-table:personal.local-work:shared_saved_views","personal.local-work","shared_saved_views",::current)
@@ -268,13 +270,13 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
                 val result=live.execute("POST",operation,JSONObject().put("now",now));current();if(!result.getBoolean("advanced"))break;changed++}};return changed}
     suspend fun flush():Int=withContext(Dispatchers.IO){mutex.withLock{current();if(account.offline)return@withLock 0;var count=0
         for(item in pendingLocked()){val request=item.getJSONObject("request");val result=open(item.getString("scopeKind"),item.getString("resourceId")).execute("POST","",JSONObject(),request.getString("id"));current();if(!result.optBoolean("membershipReviewRequired",false)){count++;cachedPendingCount=(cachedPendingCount-1).coerceAtLeast(0)}};count+advanceLocked()}}
-    suspend fun request(method:String,path:String,body:JSONObject?):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
+    suspend fun request(method:String,path:String,body:JSONObject?,ordinaryPage:((String,String,Int)->JSONObject?)?=null):JSONObject=withContext(Dispatchers.IO){mutex.withLock{
         current();val uri=Uri.parse(path);val parts=uri.pathSegments;check(parts.firstOrNull()=="shared"){"E2EE_SHARED_REQUEST_INVALID"};val query=uri.encodedQuery?.let{"?$it"}?:"";val input=body?.let{JSONObject(it.toString())}?:JSONObject()
         if(parts.getOrNull(1)=="bulk")return@withLock bulk(method,path,input)
         if(parts.getOrNull(1)=="invitations"){val recipient=E2eeInvitationRecipient(account,::current);if(method=="GET"&&parts.size==2)return@withLock JSONObject().put("invitations",recipient.list());if(method=="POST"&&parts.size==3){if(parts[2]=="accept"){E2eeKeys.exact(input,setOf("id"));return@withLock recipient.respond(E2eeKeys.technical(input.getString("id")),true)};E2eeKeys.exact(input,emptySet());return@withLock recipient.respond(E2eeKeys.technical(parts[2]),false)};error("E2EE_SHARED_OPERATION_REVIEW_REQUIRED")}
         if(method=="GET"&&(parts.size==4&&parts[1]=="spaces"&&parts[3]=="templates"||parts.size==3&&parts[1]=="templates"))
             return@withLock aggregate(method,path,input)
-        if(parts.getOrNull(1) in setOf("views","overview","inbox","notifications")||parts.getOrNull(1)=="spaces"&&(parts.getOrNull(3)=="mindmaps"||parts.getOrNull(3)=="ui"&&parts.size==4)||parts.size==6&&parts[1]=="projects"&&parts[3]=="tasks"&&parts[5] in setOf("read","watch")||method=="GET"&&(parts.size==2&&parts[1]=="tasks"||parts.size==4&&parts[1]=="spaces"&&parts[3]=="search"))return@withLock aggregate(method,path,input)
+        if(parts.getOrNull(1) in setOf("views","overview","inbox","notifications")||parts.getOrNull(1)=="spaces"&&(parts.getOrNull(3)=="mindmaps"||parts.getOrNull(3)=="ui"&&parts.size==4)||parts.size==6&&parts[1]=="projects"&&parts[3]=="tasks"&&parts[5] in setOf("read","watch")||method=="GET"&&(parts.size==2&&parts[1]=="tasks"||parts.size==4&&parts[1]=="spaces"&&parts[3]=="search"))return@withLock aggregate(method,path,input,ordinaryPage)
         if(method=="GET"&&parts.getOrNull(1)=="tasks"&&(parts.size==4&&parts[3]=="image"||parts.size==5&&parts[3]=="attachments")){
             for(binding in bindings())if(binding.getString("kind")=="project"){val live=open("project",binding.getString("resourceId"));val entities=live.records.index()
                 if((0 until entities.length()).any{entities.getJSONObject(it).let{row->row.getString("entityId")=="task:${parts[2]}"&&row.getString("kind")=="task"&&!row.getBoolean("deleted")}})

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "schemaThrough": 151,
+  "schemaThrough": 152,
   "productionEnabled": false,
   "meaning": "Complete schema disposition is not complete E2EE product integration. New tables or columns require deliberate reclassification before acceptance.",
   "groups": [
@@ -209,6 +209,7 @@
     {"table":"shared_mindmap_receipts","columns":["space_id","map_id","operation_id","payload_hash","revision"],"disposition":"legacy-private"},
     {"table":"shared_mindmap_versions","columns":["space_id","map_id","revision","content","updated_at","project_id"],"disposition":"legacy-private"},
     {"table":"shared_mindmaps","columns":["space_id","id","revision","content","updated_at","project_id"],"disposition":"legacy-private"},
+    {"table":"shared_task_write_receipts","columns":["user_id","request_id","project_id","task_id","accepted_revision","payload_mac"],"disposition":"technical-metadata"},
     {"table":"shared_mutation_receipts","columns":["user_id","request_id","action","resource_id","response_json","created_at","payload_hash"],"disposition":"legacy-private"},
     {"table":"shared_notification_delivery_items","columns":["delivery_id","event_id","user_id","channel","target_id"],"disposition":"technical-metadata"},
     {"table":"shared_notification_events","columns":["event_id"],"disposition":"technical-metadata"},
