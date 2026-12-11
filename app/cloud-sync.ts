@@ -1140,7 +1140,7 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
     if(permit)throw new Error('E2EE_LEGACY_WRITE_FORBIDDEN');const owner=confirmedTransportOwnerId,current=captureAccountSessionGuard();current();
     const {privateSharedRequest}=await import('./e2ee/shared-web-live');
     const method=(init.method??'GET').toUpperCase();
-    const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/activity|\/(?:members|tasks)\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
+    const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/(?:activity|comments)|\/(?:members|tasks)\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
     const account=requirePrivateAccount(owner);
     if(project && account.mode==='online' && ['GET','PATCH','POST'].includes(method) && await isOrdinaryProject(account,project[1],current,init.signal)){
       current();account.requireOpen();

@@ -451,10 +451,15 @@ function genesisE2eeScopedLegacySharedRoute(string $method, string $path, string
         }
         return true;
     }
-    if (preg_match('~^shared/projects/([A-Za-z0-9_-]{1,160})(?:/(activity|storage-mode))?$~D', $path, $match)) {
+    if (preg_match('~^shared/projects/([A-Za-z0-9_-]{1,160})(?:/(activity|storage-mode|comments))?$~D', $path, $match)) {
         $endpoint = $match[2] ?? '';
         if ($method === 'GET' && $endpoint === 'storage-mode') return true;
-        if ($method !== 'GET' && ($endpoint !== '' || !in_array($method, ['POST','PATCH'], true))) return false;
+        $methods = match ($endpoint) {
+            '' => ['GET','POST','PATCH'],
+            'comments' => ['GET','POST'],
+            default => ['GET'],
+        };
+        if (!in_array($method,$methods,true)) return false;
         if (genesisE2eeLegacyScopeBlocked('project', $match[1])) {
             genesisSharedProjectAccess($match[1], $actor, 'read', true);
             throw new DomainException('E2EE_UPGRADE_REQUIRED');

@@ -362,6 +362,7 @@ try{
    const otherSpace=mixedSameSpace?space:(await post('shared/spaces',{title:'Ordinary space B'})).space;
    const category=(await post(`shared/spaces/${otherSpace.id}/project-categories`,{title:'Ordinary B category'})).category;
    const otherProject=(await post(`shared/spaces/${otherSpace.id}/projects`,{title:'Ordinary project B',layout:'board',categoryId:category.id})).project;
+   await post(`shared/projects/${otherProject.id}/comments`,{body:'Ordinary B discussion',mentionIds:[]});
    const otherSnapshot=await(await context.request.get('/api/shared/projects/'+otherProject.id)).json();
    const otherTask=(await post(`shared/projects/${otherProject.id}/tasks`,{title:'Ordinary edit target B',statusId:otherSnapshot.statuses[0].id})).task;
    sharedFixture.neighbor={space:otherSpace,project:otherProject,task:otherTask,category};
@@ -958,6 +959,10 @@ try{
      if(await categories.getAttribute('open')===null)await categories.locator('summary h3').click();
      const section=categories.locator('.shared-category-list article').filter({has:page.getByRole('heading',{name:category.title,exact:true})});
      await section.getByRole('button',{name:project.title,exact:true}).click({timeout:120000});
+     const preview=page.getByRole('dialog',{name:project.title,exact:true});
+     await preview.getByText('Ordinary B discussion',{exact:true}).waitFor({timeout:120000});
+     await preview.getByRole('button',{name:/^(Close|Закрыть)$/i}).click();
+     await preview.waitFor({state:'hidden'});
      await page.locator(`[data-shared-task-id="${task.id}"]`).getByText(task.title,{exact:true}).waitFor({timeout:120000});
      const search=page.locator('input.shared-workspace-search, .shared-workspace-search input[type=search]').first();
      await search.fill(task.title);
@@ -982,7 +987,7 @@ try{
      const read=await guest.request.get(`/api/shared/projects/${project.id}/tasks/${task.id}`);assert.equal(read.status(),200);
      assert.equal((await read.json()).task.title,stored.title);
     }finally{await guest.close();}
-    report.mixedProjects={ordinaryRead:true,ordinaryCategoryTree:true,signedProjectTransfer:true,ordinaryWrite:true,otherMemberRead:true,acceptedRevision:stored.revision,searchTextSent:false};save();
+    report.mixedProjects={ordinaryRead:true,ordinaryCategoryTree:true,ordinaryProjectDiscussion:true,signedProjectTransfer:true,ordinaryWrite:true,otherMemberRead:true,acceptedRevision:stored.revision,searchTextSent:false};save();
    }finally{page.off('request',record);}
   });
   if(protectedTemplatesJourney&&!protectedMembershipJourney)await check('a migrated protected template opens in the ordinary library and the legacy endpoint cannot read it',async()=>{

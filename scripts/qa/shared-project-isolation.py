@@ -76,6 +76,9 @@ def run():
                 snap = owner(f"shared/projects/{project}")
                 owner(f"shared/projects/{project}/tasks", {"title":"Synthetic task", "statusId":snap["statuses"][0]["id"]})
 
+            for project,name in [(a,"A"),(b,"B")]:
+                note=owner(f"shared/projects/{project}/comments",{"body":"Discussion in "+name,"mentionIds":[]})["comments"]
+                assert note[-1]["body"] == "Discussion in "+name
             before = owner(f"shared/projects/{b}")["tasks"][0]
             before_id = str(uuid.uuid4())
             before_edit = {"requestId":before_id,"expectedRevision":before["revision"],"description":"Ordinary pre-transition update"}
@@ -105,6 +108,7 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
             checks = ["a pre-cutover ordinary task receipt remains readable and resolves without replaying the old task snapshot"]
             for name, api in [("owner",owner),("overlap",overlap),("ordinary",ordinary)]:
                 assert api(f"shared/projects/{b}/storage-mode")["mode"] == "legacy"
+                assert api(f"shared/projects/{b}/comments")["comments"][-1]["body"] == "Discussion in B"
                 snapshot = api(f"shared/projects/{b}")
                 assert snapshot["project"]["id"] == b and len(snapshot["tasks"]) == 1
                 assert {r["id"] for r in api(base + "/projects")["projects"] if not r["isInbox"]} == {b}
@@ -146,6 +150,17 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
             for api in (owner,overlap):
                 assert api(f"shared/projects/{a}",expected_error=409)["error"] == "E2EE_UPGRADE_REQUIRED"
             assert "error" in ordinary(f"shared/projects/{a}",expected_error=404)
+            for api in (owner,overlap):
+                assert api(f"shared/projects/{a}/comments",expected_error=409)["error"] == "E2EE_UPGRADE_REQUIRED"
+                assert api(f"shared/projects/{a}/comments",{"body":"Unsent legacy discussion"},expected_error=409)["error"] == "E2EE_UPGRADE_REQUIRED"
+            assert "error" in ordinary(f"shared/projects/{a}/comments",expected_error=404)
+            comment=overlap(f"shared/projects/{b}/comments",{"body":"Ordinary B discussion after cutover","mentionIds":[]})["comments"][-1]
+            assert ordinary(f"shared/projects/{b}/comments")["comments"][-1] == comment
+            board_id=next(row["id"] for row in owner(f"shared/projects/{b}")["statuses"] if not row.get("isChaos"))
+            board_comment=owner(f"shared/projects/{b}/comments",{"body":"Ordinary board discussion","boardId":board_id})["comments"][-1]
+            assert ordinary(f"shared/projects/{b}/comments?board={board_id}")["comments"][-1] == board_comment
+            assert board_comment not in ordinary(f"shared/projects/{b}/comments")["comments"]
+            checks.append("B discussion after A cutover, separate B reader, protected A comments fenced")
             checks.append("direct A read requires protected transport for members and preserves the outsider denial")
             task = overlap(f"shared/projects/{b}")["tasks"][0]
             task_route = f"shared/projects/{b}/tasks/{task['id']}"
