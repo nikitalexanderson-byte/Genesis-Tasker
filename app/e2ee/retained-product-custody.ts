@@ -1,3 +1,4 @@
+import { MAX_CATALOGUE_HEADS } from './catalogue-limits.ts';
 import {sha256} from '@noble/hashes/sha2.js';
 import {canonicalE2eeValue,verifyE2eeCommand,e2eeCommandHash,type SignedE2eeCommand,type WireValue} from './commands.ts';
 import {decodeE2eeBytes,encodeE2eeBytes,openE2eeEnvelope,validateE2eeEnvelope,type E2eeContext} from './envelope.ts';
@@ -63,7 +64,7 @@ export async function inspectRetainedProductCustody(options:Options){
   const checked=await packet(value),{command,directory}=checked,payload=command.payload,own=directory.devices.get(options.actor.deviceId);
   if(command.action!=='rotate-membership'||command.deviceId!==options.actor.deviceId||directory.kind==='personal'||directory.ownerId!==options.actor.ownerId||own?.role!=='owner')invalid();
   exactKeys(payload,['membershipHash','revokedDeviceIds','roleChanges','cryptoEpoch','securityEpoch','keyId','capsules','recoveryCapsule','retiredManifestHash','retiredObjectCount']);
-  decodeE2eeBytes(payload.membershipHash,32);decodeE2eeBytes(payload.retiredManifestHash,32);integer(payload.retiredObjectCount,0,10000);assertTechnical(payload.keyId);
+  decodeE2eeBytes(payload.membershipHash,32);decodeE2eeBytes(payload.retiredManifestHash,32);integer(payload.retiredObjectCount,0,MAX_CATALOGUE_HEADS);assertTechnical(payload.keyId);
   if(payload.cryptoEpoch!==directory.cryptoEpoch+1||payload.securityEpoch!==directory.securityEpoch+1||!Array.isArray(payload.revokedDeviceIds)||!Array.isArray(payload.capsules))invalid();
   const live=[...directory.devices.values()].filter(device=>!device.revoked),changes=roles(payload.roleChanges),removed=payload.revokedDeviceIds;
   for(const id of removed)assertTechnical(id);if(new Set(removed).size!==removed.length||new Set([...changes.map(row=>row.deviceId),...removed]).size!==live.length||changes.length+removed.length!==live.length)invalid();
@@ -100,7 +101,7 @@ export async function inspectRetainedProductCustody(options:Options){
   }
   if(input.preview!==null){exactKeys(input.preview,['intentId','changeHash','scopePlans']);if(input.preview.intentId!==input.intentId||input.preview.changeHash!==changeHash||!Array.isArray(input.preview.scopePlans)||!equal(input.preview.scopePlans.map(plan=>{object(plan);return plan.scopeId;}).sort(),input.scopeIds))invalid();
    for(const plan of input.preview.scopePlans){exactKeys(plan,['scopeId','ownerId','kind','resourceId','directoryRevision','checkpointHash','cryptoEpoch','securityEpoch','roles','manifest']);assertTechnical(plan.scopeId);const directory=await options.directory(plan.scopeId,frame=>frame.checkpoint.revision===plan.directoryRevision&&frame.checkpoint.hash===plan.checkpointHash&&frame.cryptoEpoch===plan.cryptoEpoch&&frame.securityEpoch===plan.securityEpoch);current();
-    if(directory.ownerId!==plan.ownerId||directory.kind!==plan.kind||directory.resourceId!==plan.resourceId)invalid();roles(plan.roles);exactKeys(plan.manifest,['manifestHash','objectCount']);decodeE2eeBytes(plan.manifest.manifestHash,32);integer(plan.manifest.objectCount,0,10000);}
+    if(directory.ownerId!==plan.ownerId||directory.kind!==plan.kind||directory.resourceId!==plan.resourceId)invalid();roles(plan.roles);exactKeys(plan.manifest,['manifestHash','objectCount']);decodeE2eeBytes(plan.manifest.manifestHash,32);integer(plan.manifest.objectCount,0,MAX_CATALOGUE_HEADS);}
   }
   if(input.review!==null){if(!input.preview||!Array.isArray(input.review)||!equal(input.review.map(row=>{exactKeys(row,['scopeId','roles']);roles(row.roles);return row.scopeId;}).sort(),input.scopeIds))invalid();
    for(const row of input.review)if(!equal(row.roles,(input.preview.scopePlans as Record<string,unknown>[]).find(plan=>plan.scopeId===row.scopeId)?.roles))invalid();}
@@ -192,7 +193,7 @@ export async function inspectRetainedProductCustody(options:Options){
    }
    if(signer.userId!==frame.ownerId||signer.role!=='owner')invalid();
    exactKeys(p,['membershipHash','revokedDeviceIds','roleChanges','cryptoEpoch','securityEpoch','keyId','capsules','recoveryCapsule','retiredManifestHash','retiredObjectCount']);
-   assertTechnical(p.keyId);decodeE2eeBytes(p.retiredManifestHash,32);integer(p.retiredObjectCount,0,10000);
+   assertTechnical(p.keyId);decodeE2eeBytes(p.retiredManifestHash,32);integer(p.retiredObjectCount,0,MAX_CATALOGUE_HEADS);
    if(p.cryptoEpoch!==frame.cryptoEpoch+1||p.securityEpoch!==frame.securityEpoch+1||!Array.isArray(p.revokedDeviceIds)||!Array.isArray(p.capsules))invalid();
    const changes=roles(p.roleChanges),removed=p.revokedDeviceIds,live=[...frame.devices.values()].filter(row=>!row.revoked);
    for(const id of removed)assertTechnical(id);if(changes.some(row=>row.role===null)||new Set([...changes.map(row=>row.deviceId),...removed]).size!==live.length||changes.length+removed.length!==live.length)invalid();

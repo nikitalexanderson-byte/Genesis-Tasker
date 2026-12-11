@@ -291,14 +291,19 @@ async function fixture(options={}){
       const c=await verifyE2eeCommand(packet,keys.signing.publicKey);assert.equal(c.checkpointHash,directory.checkpoint.hash);
       const base={checkpointHash:c.checkpointHash,directoryRevision:c.expectedRevision};
       if(c.action==='receipt')return {...base,receipt:server.receipts.get(c.payload.operationId)??null};
-      if(c.action==='sealed-heads')return {...base,objects:c.payload.cryptoEpoch===0?[]:server.retired};
+      if(c.action==='sealed-heads'){
+        const rows=c.payload.cryptoEpoch===0?[]:server.retired;
+        const page=c.payload.page;
+        return {...base,objects:page===undefined?rows:rows.slice(page*256,(page+1)*256)};
+      }
       assert.equal(c.action,'get');const e=server.objects.get(`${c.payload.domain}\0${c.payload.objectId}`);return {...base,envelopes:e?[structuredClone(e)]:[]};
     },
   };
   const make=current=>new E2eeScopeClient(device,ownerId,scopeId,recovery.kit.authority,transport,current);
   const reopen=async()=>{device.lock();device=await UnlockedWebDevice.unlock(ownerId,recovery.secret,storage,keyStorage);return make();};
-  const rotate=async(membershipHash)=>{
+  const rotate=async(membershipHash,extraHeads=[])=>{
     server.retired=await Promise.all([...server.objects.values()].map(async e=>({domain:e.context.domain,objectId:e.context.objectId,revision:e.context.revision,payloadHash:await envelopePayloadHash(e)})));
+    server.retired.push(...extraHeads);
     const newRoot=freshSecret(),ctx={...rootContext,cryptoEpoch:2,keyId:'root-two'};
     const membership=membershipHash?{membershipHash,roleChanges:[{deviceId:device.deviceId,role:'owner'}]}:{};
     await append(membershipHash?'rotate-membership':'rotate',{...membership,revokedDeviceIds:[],cryptoEpoch:2,securityEpoch:2,keyId:'root-two',retiredManifestHash:await objectManifestHash(server.retired),retiredObjectCount:server.retired.length,
@@ -307,6 +312,69 @@ async function fixture(options={}){
   };
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
+
+test('a paged signed rotation preserves a multi-chunk attachment and the latest edit across a cold reopen',async(t)=>{
+  const f=await fixture();let client=f.make();await client.refresh();
+  try{
+    const body=Uint8Array.from({length:600*1024},(_,i)=>i%251);
+    await client.prepare('attachment','original-file',body,0,{filename:'sample.bin',mediaType:'application/octet-stream'});
+    await client.flush('attachment','original-file');
+    assert.equal(f.server.objects.size,4);
+    const storedBytes=()=>[...f.server.objects.values()].reduce((total,entry)=>total+Buffer.byteLength(JSON.stringify(entry)),0);
+    const fileBytes=storedBytes();
+    for(let i=0;i<32;i++){
+      await client.prepare('workspace','personal-product-live-v1',bytes('edit-'+i),i);
+      assert.equal(await client.flush('workspace','personal-product-live-v1'),i+1);
+    }
+    assert.equal(f.server.objects.size,37);
+    t.diagnostic(JSON.stringify({attachmentBytes:body.length,attachmentObjects:4,attachmentEnvelopeBytes:fileBytes,
+      shortEdits:32,editObjects:33,editEnvelopeBytes:storedBytes()-fileBytes}));
+    const hash=encodeE2eeBytes(freshSecret());
+    const padding=Array.from({length:10001-f.server.objects.size},(_,i)=>({domain:'attachment',objectId:'padding-'+i,revision:1,payloadHash:hash}));
+    await f.rotate(undefined,padding);
+    let pages=0,truncate=true;const read=f.transport.read;
+    f.transport.read=async packet=>{
+      const result=await read(packet);
+      if(packet.command.action==='sealed-heads'&&packet.command.payload.cryptoEpoch===1){
+        pages++;
+        if(truncate&&packet.command.payload.page===2)return {...result,objects:[]};
+      }
+      return result;
+    };
+    await assert.rejects(client.refresh(),/E2EE_MANIFEST_MISMATCH/);
+    truncate=false;pages=0;await client.refresh();assert.equal(pages,40);
+    assert.deepEqual((await client.read('attachment','original-file')).bytes,body);
+    client=await f.reopen();await client.refresh();assert.equal(pages,40);
+    assert.deepEqual((await client.read('attachment','original-file')).bytes,body);
+    assert.equal(text((await client.read('workspace','personal-product-live-v1')).bytes),'edit-31');
+  }finally{f.device.lock();}
+});
+
+test('a refused capacity reservation keeps the local pending job across restart and accepts exactly one later revision',async()=>{
+  const f=await fixture();let client=f.make();await client.refresh();
+  try{
+    const deliver=f.transport.command;
+    let quotaFull=true;
+    f.transport.command=async packet=>{
+      if(quotaFull)throw new Error('E2EE_STORAGE_CAPACITY');
+      return deliver(packet);
+    };
+    const origin='synthetic-pending-job';
+    await client.prepare('workspace','pending-capacity',bytes('local edit'),0,{filename:'',mediaType:'application/json'},origin);
+    await assert.rejects(client.flush('workspace','pending-capacity'),/E2EE_STORAGE_CAPACITY/);
+    assert.equal(f.server.receipts.size,0);
+    client=await f.reopen();await client.refresh();
+    assert.equal(text(await client.readDraft('workspace','pending-capacity')),'local edit');
+    assert.equal((await client.localJob('workspace','pending-capacity')).complete,false);
+    assert.equal(await client.recoverReceipt('workspace','pending-capacity'),null);
+    quotaFull=false;
+    assert.equal(await client.flush('workspace','pending-capacity'),1);
+    assert.equal(await client.flush('workspace','pending-capacity'),1);
+    assert.equal(f.server.writes,2);
+    assert.equal((await client.localJob('workspace','pending-capacity')).complete,true);
+    assert.equal(text((await client.read('workspace','pending-capacity')).bytes),'local edit');
+  }finally{f.device.lock();}
+});
 test('a project owner prepares an authenticated rekey and resumes the same ciphertext after a lost reply',async()=>{
  const options={kind:'project',member:await generateDeviceKeys(),crashAfterPut:false,crashAtWrite:0};
  const f=await fixture(options);

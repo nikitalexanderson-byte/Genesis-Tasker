@@ -1,8 +1,9 @@
-import { canonicalE2eeValue, snapshotE2eeValue, type WireValue } from './commands.ts';
+import { canonicalE2eeValue, snapshotE2eeValue } from './commands.ts';
 import { decodeE2eeBytes, encodeE2eeBytes, e2eeAdditionalData, importE2eeRoot, openE2eeEnvelope, sealE2eeEnvelope,
   validateE2eeEnvelope, type E2eeContext, type E2eeEnvelope } from './envelope.ts';
 import { exactKeys, freshSecret,assertTechnical } from './keys.ts';
 import {parseE2eeFileManifestJson} from './file-manifest-json.ts';
+import {sha256} from '@noble/hashes/sha2.js';
 
 export const E2EE_CHUNK_BYTES = 256 * 1024;
 export const E2EE_MAX_FILE_BYTES = 64 * 1024 * 1024;
@@ -147,5 +148,11 @@ export async function openE2eeFile(root: CryptoKey, signer: CryptoKey, expectedC
 export async function objectManifestHash(items: { domain: string; objectId: string; revision: number; payloadHash: string }[]) {
   const sorted = [...items].sort((a,b) => a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : a.objectId < b.objectId ? -1 : a.objectId > b.objectId ? 1 : 0);
   if (new Set(sorted.map(item => `${item.domain}\0${item.objectId}`)).size !== sorted.length) throw new Error('E2EE_DUPLICATE_OBJECT');
-  return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256', canonicalE2eeValue(sorted as unknown as WireValue))));
+  const hash = sha256.create();
+  const prefix = new Uint8Array(5);
+  prefix[0] = 5; // Canonical list, same signed bytes as v1.
+  new DataView(prefix.buffer).setUint32(1, sorted.length);
+  hash.update(prefix);
+  for (const item of sorted) hash.update(canonicalE2eeValue(item));
+  return encodeE2eeBytes(hash.digest());
 }

@@ -254,9 +254,12 @@ class E2eeScopeClientTest {
         }
         fun client() = E2eeScopeClient(device, owner, scope, recovery.kit.getJSONObject("authority"), this)
         fun reopen(): E2eeScopeClient { device = device.reopen(); return client() }
-        fun rotate(membershipHash:String?=null): ByteArray {
+        fun rotate(membershipHash:String?=null, padding:Int=0): ByteArray {
             retired = JSONArray(objects.values.map { e -> e.context.toJson().let { JSONObject().put("domain", it.get("domain")).put("objectId", it.get("objectId"))
                 .put("revision", it.get("revision")).put("payloadHash", E2eeEnvelope.payloadHash(e)) } })
+            val paddingHash=E2eeEnvelope.encode(ByteArray(32))
+            repeat(padding){retired.put(JSONObject().put("domain","attachment").put("objectId","padding-$it")
+                .put("revision",1).put("payloadHash",paddingHash))}
             val next = E2eeKeys.freshSecret()
             val payload=JSONObject().put("revokedDeviceIds", JSONArray()).put("cryptoEpoch", 2).put("securityEpoch", 2).put("keyId", "root-two")
                 .put("capsules", JSONArray().put(JSONObject().put("deviceId", device.deviceId).put("capsule", E2eeKeys.sealRoot(next,
@@ -301,12 +304,40 @@ class E2eeScopeClientTest {
             val result = JSONObject().put("checkpointHash", command.get("checkpointHash")).put("directoryRevision", command.get("expectedRevision"))
             return when (command.getString("action")) {
                 "receipt" -> result.put("receipt", receipts[payload.getString("operationId")] ?: JSONObject.NULL)
-                "sealed-heads" -> result.put("objects", if (payload.getLong("cryptoEpoch") == 0L) JSONArray() else retired)
+                "sealed-heads" -> {
+                    val rows=if(payload.getLong("cryptoEpoch")==0L) JSONArray() else retired
+                    if(!payload.has("page"))result.put("objects",rows) else {
+                        val start=payload.getInt("page")*256
+                        result.put("objects",JSONArray().apply { for(i in start until minOf(start+256,rows.length()))put(rows.getJSONObject(i)) })
+                    }
+                }
                 else -> result.put("envelopes", JSONArray().apply { objects["${payload.getString("domain")}\u0000${payload.getString("objectId")}"]?.let { put(it.toJson()) } })
             }
         }
         fun clearFloors() { storage.rows = storage.rows.filterValues { !it.envelope.context.toJson().getString("objectId").startsWith("floor:") }.toMutableMap() }
     }
+    @Test fun pagedCatalogueRestoresHistoricalAttachmentAndLatestEditAfterColdReopen() {
+        val f=Fixture()
+        var client=f.client()
+        client.refresh()
+        val file=ByteArray(600*1024){(it%251).toByte()}
+        client.prepare("attachment","original-file",file,0,"sample.bin","application/octet-stream")
+        client.flush("attachment","original-file")
+        assertEquals(4,f.objects.size)
+        repeat(32){index->
+            client.prepare("workspace","personal-product-live-v1","edit-$index".toByteArray(),index.toLong())
+            assertEquals(index+1L,client.flush("workspace","personal-product-live-v1"))
+        }
+        assertEquals(37,f.objects.size)
+        f.rotate(padding=10001-f.objects.size)
+        client.refresh()
+        assertArrayEquals(file,client.read("attachment","original-file")!!.bytes)
+        client=f.reopen()
+        client.refresh()
+        assertArrayEquals(file,client.read("attachment","original-file")!!.bytes)
+        assertArrayEquals("edit-31".toByteArray(),client.read("workspace","personal-product-live-v1")!!.bytes)
+    }
+
     // Actual native vault/envelope/directory/business-proof crypto; only the
     // server projection and HTTP delivery are modeled by this component port.
     @Test

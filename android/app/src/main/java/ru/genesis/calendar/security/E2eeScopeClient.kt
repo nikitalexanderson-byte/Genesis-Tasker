@@ -41,7 +41,8 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     private var directory: E2eeDirectory.Verified? = null
     private var history = mutableMapOf<String, E2eeDirectory.Verified>()
     private var roots = mutableMapOf<String, SecretKey>()
-    private val sealedCache = mutableMapOf<String, JSONArray>()
+    private data class SealedCatalogue(val rows: JSONArray, val byId: Map<Pair<String,String>,JSONObject>)
+    private val sealedCache = mutableMapOf<String, SealedCatalogue>()
     private var refreshed = false
     private var directoryFrames=mutableMapOf<Long,E2eeDirectory.Verified>()
     init { E2eeKeys.technical(ownerId); E2eeKeys.technical(scopeId) }
@@ -373,18 +374,37 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     private fun loadSealedHeads(allowNetwork: Boolean): JSONArray? {
         val sealed = current().sealedHeads ?: return null
         return sealedCache.getOrPut(sealed.hash) {
-            val record = device.vault.read("key-check", "heads:${sealed.hash}")
-            var values = try { record?.let { JSONArray(it.bytes.toString(Charsets.UTF_8)) } } finally { record?.bytes?.fill(0) }
-            if (values == null) {
-                check(allowNetwork) { "E2EE_SEALED_HEADS_REQUIRED" }
-                values = readPacket("sealed-heads", JSONObject().put("cryptoEpoch", sealed.cryptoEpoch)).getJSONArray("objects")
-                check(values.length() == sealed.count && E2eeFiles.objectManifestHash(values) == sealed.hash) { "E2EE_MANIFEST_MISMATCH" }
-                val bytes = values.toString().toByteArray()
-                try { device.vault.write(listOf(UnlockedE2eeVault.Write("key-check", "heads:${sealed.hash}", bytes, null))) } finally { bytes.fill(0) }
+            val paged = sealed.count > 10000
+            val pageSize = if (paged) 256 else maxOf(1, sealed.count)
+            val lastPage = if (sealed.count == 0) 0 else (sealed.count - 1) / pageSize
+            fun key(page: Int) = "heads:${sealed.hash}" + if (paged) ":$page" else ""
+            val missing = mutableListOf<Int>()
+            val values = JSONArray()
+            for (page in 0..lastPage) {
+                val record = device.vault.read("key-check", key(page))
+                val rows = if (record != null) {
+                    try { JSONArray(record.bytes.toString(Charsets.UTF_8)) } finally { record.bytes.fill(0) }
+                } else {
+                    check(allowNetwork) { "E2EE_SEALED_HEADS_REQUIRED" }
+                    missing.add(page)
+                    val payload = JSONObject().put("cryptoEpoch", sealed.cryptoEpoch)
+                    if (paged) payload.put("page", page)
+                    readPacket("sealed-heads", payload).getJSONArray("objects")
+                }
+                check(rows.length() == minOf(pageSize, sealed.count - values.length())) { "E2EE_MANIFEST_MISMATCH" }
+                for (i in 0 until rows.length()) values.put(rows.getJSONObject(i))
             }
             check(values.length() == sealed.count && E2eeFiles.objectManifestHash(values) == sealed.hash) { "E2EE_MANIFEST_MISMATCH" }
-            values
-        }
+            for (page in missing) {
+                val rows = JSONArray()
+                val start = page * pageSize
+                for (i in 0 until minOf(pageSize, sealed.count - start)) rows.put(values.getJSONObject(start + i))
+                val bytes = rows.toString().toByteArray(Charsets.UTF_8)
+                try { device.vault.write(listOf(UnlockedE2eeVault.Write("key-check", key(page), bytes, null))) } finally { bytes.fill(0) }
+            }
+            val byId=(0 until values.length()).map(values::getJSONObject).associateBy { it.getString("domain") to it.getString("objectId") }
+            SealedCatalogue(values,byId)
+        }.rows
     }
     private fun sealedHeads() = loadSealedHeads(false)
     private fun historicalHead(envelope: E2eeEnvelope.Envelope) {
@@ -393,19 +413,19 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         check(head == null || context.getLong("revision") > head.getLong("revision")
             || context.getLong("revision") == head.getLong("revision") && E2eeEnvelope.payloadHash(envelope) == head.get("payloadHash")) { "E2EE_REMOTE_ROLLBACK" }
         if (context.getLong("cryptoEpoch") == value.cryptoEpoch) return
-        E2eeDirectory.verifyHistoricalHead(value, envelope, sealedHeads() ?: throw IllegalStateException("E2EE_UNSEALED_HISTORY"))
+        E2eeDirectory.verifySealedReference(value, envelope, head)
     }
     private fun sealedHead(domain: String, objectId: String): JSONObject? {
-        val heads = sealedHeads() ?: return null
-        return (0 until heads.length()).map { heads.getJSONObject(it) }.firstOrNull { it.get("domain") == domain && it.get("objectId") == objectId }
+        val signed=current().sealedHeads ?: return null
+        sealedHeads()
+        return sealedCache.getValue(signed.hash).byId[domain to objectId]
     }
     @Synchronized fun read(domain: String, objectId: String,expected:JSONObject?=null): Opened? {
         current(); val key = id(domain, objectId); val floor = device.vault.read("key-check", "floor:$key")
         val previous = try { floor?.let { JSONObject(it.bytes.toString(Charsets.UTF_8)) } } finally { floor?.bytes?.fill(0) }
         val envelope = envelope(domain, objectId)
         if (envelope == null) {
-            val heads = sealedHeads()
-            check(previous == null && (heads == null || (0 until heads.length()).none { heads.getJSONObject(it).let { head -> head.get("domain") == domain && head.get("objectId") == objectId } })) { "E2EE_REMOTE_ROLLBACK" }
+            check(previous == null && sealedHead(domain,objectId) == null) { "E2EE_REMOTE_ROLLBACK" }
             return null
         }
         val context = envelope.context.toJson(); val frame = history[epochKey(context)]
@@ -479,7 +499,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         val objects=JSONArray();var manifestHash:String?=null;var count=-1L
         do{val response=readPacket("content-heads",JSONObject().put("offset",objects.length()).put("manifestHash",manifestHash?:JSONObject.NULL));device.requireOpen()
             val rows=response.getJSONArray("objects");val nextCount=E2eeCommands.integer(response.get("objectCount"));val nextHash=response.getString("manifestHash");E2eeEnvelope.decode(nextHash,32)
-            check(nextCount in 0..10000L&&rows.length()<=50&&(manifestHash==null||manifestHash==nextHash&&count==nextCount)){"E2EE_MANIFEST_MISMATCH"};manifestHash=nextHash;count=nextCount
+            check(nextCount in 0..Int.MAX_VALUE.toLong()&&rows.length()<=50&&(manifestHash==null||manifestHash==nextHash&&count==nextCount)){"E2EE_MANIFEST_MISMATCH"};manifestHash=nextHash;count=nextCount
             for(at in 0 until rows.length()){val row=rows.getJSONObject(at);E2eeKeys.exact(row,setOf("domain","objectId","revision","payloadHash"));E2eeKeys.technical(row.getString("objectId"));E2eeEnvelope.decode(row.getString("payloadHash"),32);E2eeCommands.integer(row.get("revision"),1)
                 check(row.getString("domain") in setOf("workspace","diary","dream-journal","mindmap","physis","aurora","stoicheion","shared-project","shared-comment","attachment","local-snapshot","outbox","draft","key-check")){"E2EE_MANIFEST_MISMATCH"};objects.put(JSONObject(row.toString()))}
             check(objects.length()<=count&&(rows.length()!=0||objects.length()>=count)){"E2EE_MANIFEST_MISMATCH"}
@@ -914,7 +934,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             }
             check(expected.getLong("directoryRevision")==value.checkpoint.revision&&expected.getString("checkpointHash")==value.checkpoint.hash&&expected.getLong("cryptoEpoch")==value.cryptoEpoch&&expected.getLong("securityEpoch")==value.securityEpoch
                 &&expected.getString("ownerId")==ownerId&&expected.getString("kind")==value.kind&&expected.getString("resourceId")==value.resourceId){"E2EE_MEMBERSHIP_STALE"}
-            val count=E2eeCommands.integer(manifest.get("objectCount"));check(count<=10000){"E2EE_MANIFEST_MISMATCH"};val objects=JSONArray()
+            val count=E2eeCommands.integer(manifest.get("objectCount"));check(count<=Int.MAX_VALUE.toLong()){"E2EE_MANIFEST_MISMATCH"};val objects=JSONArray()
             do{val response=readPacket("active-heads",JSONObject().put("offset",objects.length()).put("manifestHash",if(objects.length()==0)JSONObject.NULL else manifest.get("manifestHash")))
                 val rows=response.getJSONArray("objects");check(response.get("manifestHash")==manifest.get("manifestHash")&&response.getLong("objectCount")==count&&rows.length()<=50
                     &&objects.length()+rows.length()<=count&&(rows.length()!=0||objects.length()>=count)){"E2EE_MANIFEST_MISMATCH"}

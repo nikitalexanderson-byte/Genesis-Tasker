@@ -1777,6 +1777,9 @@ try {
     if ($error->status === 429) header('Retry-After: ' . (600 - time() % 600));
     genesisJson(['error' => $error->getMessage()], $error->status);
 } catch (PDOException $error) {
+    if (str_contains($error->getMessage(), 'E2EE_SCOPE_WRITES_PAUSED')) {
+        genesisJson(['error' => 'E2EE_SCOPE_WRITES_PAUSED'], 423);
+    }
     if (str_contains($error->getMessage(), 'E2EE_LEGACY_WRITE_FORBIDDEN') || str_contains($error->getMessage(), 'E2EE_DOWNGRADE_FORBIDDEN') || str_contains($error->getMessage(), 'E2EE_ACL_ROTATION_REQUIRED')) {
         genesisJson(['error'=>'E2EE_UPGRADE_REQUIRED'],409);
     }

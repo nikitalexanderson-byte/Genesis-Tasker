@@ -1,3 +1,4 @@
+import { MAX_CATALOGUE_HEADS } from './catalogue-limits.ts';
 import {sha256} from '@noble/hashes/sha2.js';
 import {canonicalE2eeValue,commandBytes,e2eeCommandHash,verifyE2eeCommand,snapshotE2eeValue,type SignedE2eeCommand,type WireValue} from './commands.ts';
 import {assertTechnical,exactKeys,HPKE_SUITE} from './keys.ts';
@@ -30,7 +31,7 @@ export function validateMembershipReviewRequest(input:unknown):MembershipReviewR
  for(const plan of preview.scopePlans){exactKeys(plan,['scopeId','ownerId','kind','resourceId','directoryRevision','checkpointHash','cryptoEpoch','securityEpoch','roles','manifest']);
   for(const key of ['scopeId','ownerId','resourceId'])assertTechnical(plan[key]);for(const key of ['directoryRevision','cryptoEpoch','securityEpoch'])if(!Number.isSafeInteger(plan[key])||Number(plan[key])<1)invalid();
   if(!['space','project'].includes(String(plan.kind))||!Array.isArray(plan.roles)||plan.roles.length>256)invalid();decodeE2eeBytes(plan.checkpointHash,32);
-  exactKeys(plan.manifest,['manifestHash','objectCount']);decodeE2eeBytes(plan.manifest.manifestHash,32);if(!Number.isSafeInteger(plan.manifest.objectCount)||Number(plan.manifest.objectCount)<0||Number(plan.manifest.objectCount)>10000)invalid();
+  exactKeys(plan.manifest,['manifestHash','objectCount']);decodeE2eeBytes(plan.manifest.manifestHash,32);if(!Number.isSafeInteger(plan.manifest.objectCount)||Number(plan.manifest.objectCount)<0||Number(plan.manifest.objectCount)>MAX_CATALOGUE_HEADS)invalid();
   const devices=new Set<string>();for(const role of plan.roles){exactKeys(role,['deviceId','role']);assertTechnical(role.deviceId);if(devices.has(role.deviceId)||role.role!==null&&!['owner','writer','commenter','reader'].includes(String(role.role)))invalid();devices.add(role.deviceId);}
  }
  if(!same(preview.scopePlans.map(plan=>plan.scopeId).sort(),input.scopeIds))invalid();return snapshotE2eeValue(input) as MembershipReviewRequest;

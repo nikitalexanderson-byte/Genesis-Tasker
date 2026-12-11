@@ -1,3 +1,4 @@
+import { MAX_CATALOGUE_HEADS } from './catalogue-limits.ts';
 import { canonicalE2eeValue, e2eeCommandHash, signE2eeCommand, snapshotE2eeValue,verifyE2eeCommand, type SignedE2eeCommand, type WireValue } from './commands.ts';
 import { contentSigningKey, signingPublicKey, type VerifiedDirectory } from './directory.ts';
 import { E2EE_SUITE, E2EE_DOMAINS, decodeE2eeBytes,encodeE2eeBytes, openE2eeEnvelope, sealE2eeEnvelope, validateE2eeEnvelope, verifyE2eeEnvelope, type E2eeContext, type E2eeEnvelope } from './envelope.ts';
@@ -366,17 +367,31 @@ export class E2eeScopeClient {
     const sealed=this.#open().sealedHeads;if(!sealed)return null;
     let heads=this.#sealedCache.get(sealed.hash);
     if(!heads) {
-      const record=await this.#device.vault.read('key-check',`heads:${sealed.hash}`);
       let objects:{domain:string;objectId:string;revision:number;payloadHash:string}[]|undefined;
-      try{if(record)objects=JSON.parse(decoder.decode(record.value));}finally{record?.value.fill(0);}
-      if(!objects) {
-        if(!allowNetwork)throw new Error('E2EE_SEALED_HEADS_REQUIRED');
-        objects=(await this.#readPacket('sealed-heads',{cryptoEpoch:sealed.cryptoEpoch},true)).objects;
-        if(!objects||objects.length!==sealed.count||await objectManifestHash(objects)!==sealed.hash)throw new Error('E2EE_MANIFEST_MISMATCH');
-        const bytes=encoder.encode(JSON.stringify(objects));
-        try{await this.#device.vault.write([{domain:'key-check',objectId:`heads:${sealed.hash}`,value:bytes,expected:null}]);}finally{bytes.fill(0);}
+      const paged=sealed.count>10000,pageSize=paged?256:Math.max(1,sealed.count);
+      objects=[];
+      const missing:number[]=[];
+      for(let page=0;page<Math.max(1,Math.ceil(sealed.count/pageSize));page++){
+        const key=`heads:${sealed.hash}`+(paged?`:${page}`:'');
+        const record=await this.#device.vault.read('key-check',key);
+        let rows:typeof objects|undefined;
+        if(record){try{rows=JSON.parse(decoder.decode(record.value));}finally{record.value.fill(0);}}
+        else{
+          if(!allowNetwork)throw new Error('E2EE_SEALED_HEADS_REQUIRED');
+          const query:Record<string,WireValue>={cryptoEpoch:sealed.cryptoEpoch};
+          if(paged)query.page=page;
+          rows=(await this.#readPacket('sealed-heads',query,true)).objects;
+          missing.push(page);
+        }
+        if(!Array.isArray(rows)||rows.length!==Math.min(pageSize,sealed.count-objects.length))throw new Error('E2EE_MANIFEST_MISMATCH');
+        objects.push(...rows);
       }
       if(!Array.isArray(objects)||objects.length!==sealed.count||await objectManifestHash(objects)!==sealed.hash)throw new Error('E2EE_MANIFEST_MISMATCH');
+      for(const page of missing){
+        const key=`heads:${sealed.hash}`+(paged?`:${page}`:'');
+        const bytes=encoder.encode(JSON.stringify(objects.slice(page*pageSize,(page+1)*pageSize)));
+        try{await this.#device.vault.write([{domain:'key-check',objectId:key,value:bytes,expected:null}]);}finally{bytes.fill(0);}
+      }
       heads=new Map(objects.map(item=>[`${item.domain}\0${item.objectId}`,{revision:item.revision,payloadHash:item.payloadHash}]));this.#sealedCache.set(sealed.hash,heads);
     }
     return heads;
@@ -471,7 +486,7 @@ export class E2eeScopeClient {
     const directory=this.#open();if(!this.#refreshed||!['active','retirement'].includes(directory.state))throw new Error('E2EE_REFRESH_REQUIRED');
     const objects:{domain:string;objectId:string;revision:number;payloadHash:string}[]=[];let manifestHash:string|null=null,count=-1;
     do{const response=await this.#readPacket('content-heads',{offset:objects.length,manifestHash});this.#device.requireOpen();
-      if(!Number.isSafeInteger(response.objectCount)||Number(response.objectCount)<0||Number(response.objectCount)>10000||!Array.isArray(response.objects)||response.objects.length>50||typeof response.manifestHash!=='string')throw new Error('E2EE_MANIFEST_MISMATCH');
+      if(!Number.isSafeInteger(response.objectCount)||Number(response.objectCount)<0||Number(response.objectCount)>MAX_CATALOGUE_HEADS||!Array.isArray(response.objects)||response.objects.length>50||typeof response.manifestHash!=='string')throw new Error('E2EE_MANIFEST_MISMATCH');
       decodeE2eeBytes(response.manifestHash,32);if(manifestHash!==null&&(manifestHash!==response.manifestHash||count!==response.objectCount))throw new Error('E2EE_MANIFEST_MISMATCH');
       manifestHash=response.manifestHash;count=response.objectCount!;
       for(const row of response.objects){exactKeys(row,['domain','objectId','revision','payloadHash']);assertTechnical(row.objectId);decodeE2eeBytes(row.payloadHash,32);
@@ -946,7 +961,7 @@ export class E2eeScopeClient {
       }
       if(expected.directoryRevision!==directory.checkpoint.revision||expected.checkpointHash!==directory.checkpoint.hash||expected.cryptoEpoch!==directory.cryptoEpoch||expected.securityEpoch!==directory.securityEpoch
         ||expected.ownerId!==this.#owner||expected.kind!==directory.kind||expected.resourceId!==directory.resourceId)throw new Error('E2EE_MEMBERSHIP_STALE');
-      if(!Number.isSafeInteger(manifest.objectCount)||manifest.objectCount<0||manifest.objectCount>10000)throw new Error('E2EE_MANIFEST_MISMATCH');
+      if(!Number.isSafeInteger(manifest.objectCount)||manifest.objectCount<0||manifest.objectCount>MAX_CATALOGUE_HEADS)throw new Error('E2EE_MANIFEST_MISMATCH');
       const objects:NonNullable<Awaited<ReturnType<ScopeTransport['read']>>['objects']>=[];
       do{const response=await this.#readPacket('active-heads',{offset:objects.length,manifestHash:objects.length===0?null:manifest.manifestHash});
         if(response.manifestHash!==manifest.manifestHash||response.objectCount!==manifest.objectCount||!Array.isArray(response.objects)||response.objects.length>50

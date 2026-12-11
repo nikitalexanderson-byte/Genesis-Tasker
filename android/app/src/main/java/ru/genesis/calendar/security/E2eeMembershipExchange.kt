@@ -28,7 +28,7 @@ internal object E2eeMembershipExchange {
             listOf("scopeId","ownerId","resourceId").forEach{E2eeKeys.technical(plan.getString(it))};listOf("directoryRevision","cryptoEpoch","securityEpoch").forEach{E2eeCommands.integer(plan.get(it),1)}
             if(plan.get("kind") !in setOf("space","project"))invalid();E2eeEnvelope.decode(plan.getString("checkpointHash"),32);val roles=rows(plan.getJSONArray("roles"));if(roles.size>256)invalid();val ids=mutableSetOf<String>()
             for(role in roles){E2eeKeys.exact(role,setOf("deviceId","role"));if(!ids.add(E2eeKeys.technical(role.getString("deviceId")))||!role.isNull("role")&&role.get("role") !in setOf("owner","writer","commenter","reader"))invalid()}
-            val manifest=plan.getJSONObject("manifest");E2eeKeys.exact(manifest,setOf("manifestHash","objectCount"));E2eeEnvelope.decode(manifest.getString("manifestHash"),32);if(E2eeCommands.integer(manifest.get("objectCount"))>10000)invalid()
+            val manifest=plan.getJSONObject("manifest");E2eeKeys.exact(manifest,setOf("manifestHash","objectCount"));E2eeEnvelope.decode(manifest.getString("manifestHash"),32);if(E2eeCommands.integer(manifest.get("objectCount"))>Int.MAX_VALUE.toLong())invalid()
         };if(plans.map{it.getString("scopeId")}.sorted()!=scopes)invalid();return JSONObject(value.toString())
     }
     fun fingerprint(input:JSONObject):String {val held=request(input);return digest(held.put("changes",E2eeMembershipContract.projection(held.getJSONArray("changes"))))}

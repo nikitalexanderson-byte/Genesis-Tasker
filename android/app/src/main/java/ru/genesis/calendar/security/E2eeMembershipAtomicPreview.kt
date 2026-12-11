@@ -20,7 +20,7 @@ internal object E2eeMembershipAtomicPreview {
         if(listOf("scopeId","ownerId","kind","resourceId","checkpointHash").any{row.get(it)!=anchor.get(it)}||
             listOf("generation","directoryRevision").any{number(row.get(it),1)!=number(anchor.get(it),1)})invalid()
         number(row.get("cryptoEpoch"),1);number(row.get("securityEpoch"),1);val manifest=row.getJSONObject("manifest")
-        E2eeKeys.exact(manifest,setOf("manifestHash","objectCount"));E2eeEnvelope.decode(manifest.getString("manifestHash"),32);number(manifest.get("objectCount"),0,10000)
+        E2eeKeys.exact(manifest,setOf("manifestHash","objectCount"));E2eeEnvelope.decode(manifest.getString("manifestHash"),32);number(manifest.get("objectCount"),0,Int.MAX_VALUE.toLong())
         val roles=row.getJSONArray("roles");if(roles.length() !in 1..256)invalid();var previous=""
         for(at in 0 until roles.length()){
             val role=roles.getJSONObject(at);E2eeKeys.exact(role,setOf("deviceId","userId","role"));val device=E2eeKeys.technical(role.getString("deviceId"));E2eeKeys.technical(role.getString("userId"))

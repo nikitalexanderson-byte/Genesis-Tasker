@@ -14,14 +14,17 @@ import javax.crypto.SecretKey
 /** Independent file key, fresh per-chunk DEKs and authenticated encrypted final manifest. */
 object E2eeFiles {
     fun objectManifestHash(source:JSONArray):String {
-        require(source.length()<=10000){"E2EE_SCOPE_OBJECT_LIMIT"};val seen=mutableSetOf<String>()
+        val seen=mutableSetOf<String>()
         val entries=(0 until source.length()).map{source.getJSONObject(it)}.sortedWith(compareBy({it.getString("domain")},{it.getString("objectId")}))
+        val digest=MessageDigest.getInstance("SHA-256")
+        digest.update(java.nio.ByteBuffer.allocate(5).put(5.toByte()).putInt(entries.size).array())
         for(entry in entries) {
             E2eeKeys.exact(entry,setOf("domain","objectId","revision","payloadHash"));E2eeKeys.technical(entry.getString("domain"));E2eeKeys.technical(entry.getString("objectId"))
             E2eeCommands.integer(entry.get("revision"),1);E2eeEnvelope.decode(entry.getString("payloadHash"),32)
             require(seen.add(entry.getString("domain")+"\u0000"+entry.getString("objectId"))){"E2EE_DUPLICATE_OBJECT"}
+            digest.update(E2eeCommands.canonical(entry))
         }
-        return E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(JSONArray(entries))))
+        return E2eeEnvelope.encode(digest.digest())
     }
     const val CHUNK_BYTES = 256 * 1024
     const val MAX_FILE_BYTES = 64 * 1024 * 1024

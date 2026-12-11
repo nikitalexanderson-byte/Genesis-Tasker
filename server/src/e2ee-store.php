@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/e2ee-commands.php';
+require_once __DIR__ . '/e2ee-catalogue.php';
 
 /** Transport/storage has no unwrap/decrypt API and accepts no client root/private keys. */
 function genesisE2eeJson(mixed $value): string { return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR); }
@@ -250,8 +251,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             if($c['action']==='rotate-membership'&&($membershipHash===null||$p['membershipHash']!==$membershipHash))throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
             $retired=genesisE2eeManifest($db,$scope);genesisE2eeDecode($p['retiredManifestHash'],32);genesisE2eeInteger($p['retiredObjectCount']);
             if($retired['manifestHash']!==$p['retiredManifestHash']||$retired['objectCount']!==$p['retiredObjectCount'])throw new DomainException('E2EE_MANIFEST_MISMATCH');
-            $heads=genesisE2eeObjectHeads($db,$scope);
-            $db->prepare('INSERT INTO e2ee_retired_manifests VALUES(?,?,?,?,?)')->execute([$scope['scope_id'],$scope['crypto_epoch'],$scope['generation'],$retired['manifestHash'],genesisE2eeJson($heads)]);
+            genesisE2eeRetireManifest($db,$scope,$retired);
             if (!is_array($p['revokedDeviceIds']) || !array_is_list($p['revokedDeviceIds']) || count($p['revokedDeviceIds'])>256
                 || !is_array($p['capsules']) || !array_is_list($p['capsules']) || count($p['capsules'])>256
                 || $p['cryptoEpoch']!==(int)$scope['crypto_epoch']+1 || $p['securityEpoch']!==(int)$scope['security_epoch']+1
@@ -370,14 +370,14 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
                 if($p['migrationId']!==$lease['migration_id'] || genesisE2eeInteger($p['fence'],1)!==(int)$lease['fence'])throw new DomainException('E2EE_MIGRATION_FENCED');
             } elseif($p['migrationId']!==null || $p['fence']!==0)genesisE2eeInvalid();
             if ($scope['state']==='verified') throw new DomainException('E2EE_MIGRATION_SEALED');
-            $stored=genesisE2eeRow($db,'SELECT revision FROM e2ee_objects WHERE scope_id=? AND generation=? AND domain=? AND object_id=?',[$c['scopeId'],$scope['generation'],$ctx['domain'],$ctx['objectId']]);
+            $stored=genesisE2eeRow($db,'SELECT revision,LENGTH(CAST(envelope AS BLOB)) AS envelope_bytes FROM e2ee_objects WHERE scope_id=? AND generation=? AND domain=? AND object_id=?',[$c['scopeId'],$scope['generation'],$ctx['domain'],$ctx['objectId']]);
             if (($stored?(int)$stored['revision']:0)!==$expected) throw new DomainException('E2EE_OBJECT_CONFLICT');
-            if(!$stored && (int)genesisE2eeRow($db,'SELECT COUNT(*) AS amount FROM e2ee_objects WHERE scope_id=? AND generation=?',[$c['scopeId'],$scope['generation']])['amount']>=10000)
-                throw new GenesisResourceLimitException(413,'E2EE_SCOPE_OBJECT_LIMIT');
+            $encoded=genesisE2eeJson($envelope);
+            genesisE2eeCheckObjectCapacity($db,$scope,$stored,strlen($encoded));
             if ((int)$scope['seal_count']>=4294967296) throw new DomainException('E2EE_ROTATION_REQUIRED');
             $hash=rtrim(strtr(base64_encode(hash('sha256',genesisE2eeSignatureData($envelope),true)),'+/','-_'),'=');
             $db->prepare('INSERT INTO e2ee_objects VALUES(?,?,?,?,?,?,?) ON CONFLICT(scope_id,generation,domain,object_id) DO UPDATE SET revision=excluded.revision,envelope=excluded.envelope,payload_hash=excluded.payload_hash')
-                ->execute([$c['scopeId'],$scope['generation'],$ctx['domain'],$ctx['objectId'],$ctx['revision'],genesisE2eeJson($envelope),$hash]);
+                ->execute([$c['scopeId'],$scope['generation'],$ctx['domain'],$ctx['objectId'],$ctx['revision'],$encoded,$hash]);
             $db->prepare('UPDATE e2ee_scopes SET seal_count=seal_count+1 WHERE scope_id=?')->execute([$c['scopeId']]);
             $result=['revision'=>$ctx['revision'],'payloadHash'=>$hash,'generation'=>(int)$scope['generation']];
         } elseif (in_array($c['action'],['migration-start','migration-resume','migration-verify','migration-commit','migration-cancel','migration-cancel-start'],true)) {
@@ -417,11 +417,6 @@ function genesisE2eeRequireLease(PDO $db,array $scope,string $device): array
         if(!$legacy||(int)$scope['generation']<=(int)$legacy['data_generation'])throw new DomainException('E2EE_STALE_GENERATION');
     }
     return $lease;
-}
-function genesisE2eeManifest(PDO $db,array $scope): array
-{
-    $objects=genesisE2eeObjectHeads($db,$scope);
-    return ['objectCount'=>count($objects),'manifestHash'=>rtrim(strtr(base64_encode(hash('sha256',genesisE2eeCanonical($objects),true)),'+/','-_'),'=')];
 }
 function genesisE2eeObjectHeads(PDO $db,array $scope): array
 {
@@ -715,12 +710,14 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
         elseif(!in_array($scope['state'],['active','retirement'],true))throw new DomainException('E2EE_NOT_ACTIVE');
         genesisE2eeExactFields($c['payload'],['offset','manifestHash']);
         $offset=genesisE2eeInteger($c['payload']['offset']);
-        $objects=genesisE2eeObjectHeads(genesisDb(),$scope);$manifest=genesisE2eeManifest(genesisDb(),$scope);
-        if($offset>count($objects))genesisE2eeInvalid();
+        $manifest=genesisE2eeManifest(genesisDb(),$scope);
+        if($offset>$manifest['objectCount'])genesisE2eeInvalid();
         if($c['payload']['manifestHash']!==null){genesisE2eeDecode($c['payload']['manifestHash'],32);
             if($c['payload']['manifestHash']!==$manifest['manifestHash'])throw new DomainException('E2EE_MANIFEST_MISMATCH');}
         elseif($offset!==0)genesisE2eeInvalid();
-        return $manifest+['objects'=>array_slice($objects,$offset,50),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        $page=genesisE2eeHeadQuery(genesisDb(),$scope,$offset);
+        try{$objects=$page->fetchAll();}finally{$page->closeCursor();}
+        return $manifest+['objects'=>$objects,'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     if($c['action']==='product-index'){
         if(!in_array($scope['kind'],['project','space'],true)||$scope['state']!=='active')throw new DomainException('E2EE_NOT_ACTIVE');
@@ -783,10 +780,21 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
         return genesisE2eeLegacyArchives(genesisDb(),$actor,$scope,$c);
     }
     if($c['action']==='sealed-heads') {
-        genesisE2eeExactFields($c['payload'],['cryptoEpoch']);genesisE2eeInteger($c['payload']['cryptoEpoch']);
+        $paged=array_key_exists('page',$c['payload']);
+        genesisE2eeExactFields($c['payload'],$paged?['cryptoEpoch','page']:['cryptoEpoch']);genesisE2eeInteger($c['payload']['cryptoEpoch']);
         $row=genesisE2eeRow(genesisDb(),'SELECT * FROM e2ee_retired_manifests WHERE scope_id=? AND crypto_epoch=?',[$c['scopeId'],$c['payload']['cryptoEpoch']]);
         if(!$row)throw new GenesisResourceLimitException(404,'E2EE_MANIFEST_NOT_FOUND');
-        return ['objects'=>json_decode($row['objects_json'],true,512,JSON_THROW_ON_ERROR),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
+        if($row['objects_json']==='null'){
+            if(!$paged)throw new GenesisResourceLimitException(409,'E2EE_CATALOGUE_PAGES_REQUIRED');
+            $index=genesisE2eeInteger($c['payload']['page']);
+            $page=genesisE2eeRow(genesisDb(),'SELECT heads_json FROM e2ee_retired_manifest_pages WHERE scope_id=? AND crypto_epoch=? AND page_index=?',[$c['scopeId'],$c['payload']['cryptoEpoch'],$index]);
+            if(!$page)throw new GenesisResourceLimitException(404,'E2EE_MANIFEST_NOT_FOUND');
+            $json=$page['heads_json'];
+        }else{
+            if($paged)throw new InvalidArgumentException('E2EE_INVALID_COMMAND');
+            $json=$row['objects_json'];
+        }
+        return ['objects'=>json_decode($json,true,512,JSON_THROW_ON_ERROR),'checkpointHash'=>$scope['checkpoint_hash'],'directoryRevision'=>(int)$scope['directory_revision']];
     }
     if($c['action']==='receipt') {
         genesisE2eeExactFields($c['payload'],['operationId','payloadHash']);genesisE2eeIdentifier($c['payload']['operationId']);genesisE2eeDecode($c['payload']['payloadHash'],32);

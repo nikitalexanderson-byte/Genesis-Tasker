@@ -52,9 +52,20 @@ object E2eeDirectory {
         val epoch=E2eeCommands.integer(ctx.get("cryptoEpoch"),1);if(epoch==current.cryptoEpoch)return
         val sealed=current.sealedHeads;trust(sealed!=null&&epoch<=sealed.cryptoEpoch)
         trust(heads.length()==sealed!!.count&&E2eeFiles.objectManifestHash(heads)==sealed.hash)
-        val hash=E2eeEnvelope.payloadHash(envelope)
-        trust((0 until heads.length()).any{heads.getJSONObject(it).let{head->head.get("domain")==ctx.get("domain")&&head.get("objectId")==ctx.get("objectId")
-            &&E2eeCommands.integer(head.get("revision"),1)==E2eeCommands.integer(ctx.get("revision"),1)&&head.get("payloadHash")==hash}})
+        val head=(0 until heads.length()).asSequence().map(heads::getJSONObject).firstOrNull {
+            it.get("domain")==ctx.get("domain") && it.get("objectId")==ctx.get("objectId")
+        }
+        verifySealedReference(current,envelope,head)
+    }
+    /** Caller obtained the row from a catalogue already verified against the signed rotation. */
+    internal fun verifySealedReference(current:Verified,envelope:E2eeEnvelope.Envelope,head:JSONObject?) {
+        val ctx=envelope.context.toJson()
+        val epoch=E2eeCommands.integer(ctx.get("cryptoEpoch"),1)
+        trust(ctx.get("ownerId")==current.ownerId && ctx.get("scopeId")==current.scopeId)
+        trust(current.sealedHeads?.let { epoch<=it.cryptoEpoch }==true)
+        trust(head!=null && head.get("domain")==ctx.get("domain") && head.get("objectId")==ctx.get("objectId")
+            && E2eeCommands.integer(head.get("revision"),1)==E2eeCommands.integer(ctx.get("revision"),1)
+            && head.get("payloadHash")==E2eeEnvelope.payloadHash(envelope))
     }
     fun verify(ownerId: String, scopeId: String, pinnedAuthority: JSONObject, sourceEvents: JSONArray, previous: Checkpoint? = null,
         onVerified:((Verified)->Unit)?=null): Verified {
@@ -108,7 +119,7 @@ object E2eeDirectory {
                     }
                     "rotate", "rotate-membership" -> {
                         val retiredHash=payload.getString("retiredManifestHash");E2eeEnvelope.decode(retiredHash,32)
-                        val retiredCount=E2eeCommands.integer(payload.get("retiredObjectCount"));trust(retiredCount<=10000)
+                        val retiredCount=E2eeCommands.integer(payload.get("retiredObjectCount"));trust(retiredCount<=Int.MAX_VALUE.toLong())
                         current.sealedHeads=SealedHeads(current.cryptoEpoch,retiredHash,retiredCount.toInt())
                         val cryptoEpoch=E2eeCommands.integer(payload.get("cryptoEpoch"),1);val securityEpoch=E2eeCommands.integer(payload.get("securityEpoch"),1)
                         val keyId=technical(payload,"keyId");trust(cryptoEpoch==current.cryptoEpoch+1 && securityEpoch==current.securityEpoch+1 && !epochs.containsValue(keyId))

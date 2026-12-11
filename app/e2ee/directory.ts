@@ -1,3 +1,4 @@
+import { MAX_CATALOGUE_HEADS } from './catalogue-limits.ts';
 import { canonicalE2eeValue, commandBytes, e2eeCommandHash, snapshotE2eeValue, verifyE2eeCommand, type SignedE2eeCommand, type WireValue } from './commands.ts';
 import { decodeE2eeBytes, encodeE2eeBytes, type E2eeContext } from './envelope.ts';
 import { assertTechnical, exactKeys, type PublicDeviceKeys, type RecoveryKit, type RootCapsule } from './keys.ts';
@@ -91,7 +92,7 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
           receivingKey: challenge.receivingKey, revoked: false, capsule: payload.capsule as unknown as RootCapsule, historyCapsules:payload.historyCapsules as unknown as HistoricalRoot[] });
       } else if (command.action === 'rotate'||command.action==='rotate-membership') {
         decodeE2eeBytes(payload.retiredManifestHash,32);
-        requireState(Number.isSafeInteger(payload.retiredObjectCount)&&(payload.retiredObjectCount as number)>=0&&(payload.retiredObjectCount as number)<=10000);
+        requireState(Number.isSafeInteger(payload.retiredObjectCount)&&(payload.retiredObjectCount as number)>=0&&(payload.retiredObjectCount as number)<=MAX_CATALOGUE_HEADS);
         directory.sealedHeads={cryptoEpoch:directory.cryptoEpoch,hash:payload.retiredManifestHash as string,count:payload.retiredObjectCount as number};
         requireState(payload.cryptoEpoch === directory.cryptoEpoch + 1 && payload.securityEpoch === directory.securityEpoch + 1
           && ![...epochs.values()].includes(payload.keyId as string) && typeof payload.keyId === 'string' && Array.isArray(payload.revokedDeviceIds) && Array.isArray(payload.capsules));
