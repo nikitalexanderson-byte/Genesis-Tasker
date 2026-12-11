@@ -31,16 +31,21 @@ export async function interruptMigrationCommit({page,context,baseURL,when,start,
   const status=async()=>await (await context.request.get('/api/e2ee/v1/status')).json();
   const personal=(await status()).scopes.filter(scope=>scope.kind==='personal');
   assert.equal(personal.length,1);assert.equal(personal[0].state,when==='after'?'active':'verified');
-  await page.reload();
   const packetHash=createHash('sha256').update(packet).digest('hex');
-  const recovered=when==='before'?page.waitForResponse(response=>commit(response.request())&&response.ok(),{timeout:180000}):null;
-  if(recovered)void recovered.catch(()=>{});
-  const acknowledge=async()=>{
-    if(recovered){
-      const response=await recovered;
-      assert.equal(createHash('sha256').update(response.request().postDataBuffer()).digest('hex'),packetHash);
+  const replay=async route=>{
+    if(!commit(route.request()))return route.continue();
+    const response=await route.fetch({maxRetries:0});
+    if(response.ok()){
+      assert.equal(createHash('sha256').update(route.request().postDataBuffer()).digest('hex'),packetHash);
       receipt=await response.json();
     }
+    await route.fulfill({response});
+  };
+  if(when==='before')await page.route(endpoint,replay);
+  await page.reload();
+  const acknowledge=async()=>{
+    if(when==='before')await page.unroute(endpoint,replay);
+    assert(receipt);
     const session=await(await context.request.get('/api/session')).json();
     const repeat=await context.request.post(endpoint,{data:packet,headers:{'Content-Type':'application/json',Origin:baseURL,'X-CSRF-Token':session.csrf}});
     assert.equal(repeat.status(),200);
