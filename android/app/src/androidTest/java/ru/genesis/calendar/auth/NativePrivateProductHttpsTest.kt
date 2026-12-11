@@ -327,7 +327,9 @@ class NativePrivateProductHttpsTest {
                 assertNotNull("Expected interrupted delivery",error)
             }finally{auth.closePrivateMigration(migration)}
             val before=delivery();assertTrue(before.getInt("commitAttempts")>0);assertEquals(0,before.getInt("cancelRequests"))
-            val scope=JSONObject().put("scopeId","personal:$owner")
+            val scopes=request("/api/e2ee/v1/status").getJSONArray("scopes")
+            val personal=(0 until scopes.length()).map(scopes::getJSONObject).single{it.getString("kind")=="personal"&&it.getString("resourceId")==owner}
+            val scope=JSONObject().put("scopeId",personal.getString("scopeId"))
             val prior=request("/api/e2ee/v1/directory","POST",scope);assertEquals("verified",prior.getString("state"))
             val reopened=auth.preparePrivateMigration(material.secret,material.kit,guard)
             try{assertEquals("cancelled",reopened.cancel(material.secret,material.kit))}finally{auth.closePrivateMigration(reopened)}
@@ -337,6 +339,44 @@ class NativePrivateProductHttpsTest {
             assertEquals(prior.getString("checkpointHash"),cancelled.getString("checkpointHash"))
             assertTrue(repository.workspace.first().projects.any{it.id==localProject.id&&it.title==localProject.title})
             InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_CANCEL_BEFORE verified preparing checkpoint-preserved local-project-retained no-commit-retry\n")})
+        }finally{
+            NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
+            NativeActivityVisit.onPause();hostAuth?.onTrialBackground();recovery?.secret?.fill(0)
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    @Test fun explicitEnrollmentRefusalPreservesOrdinaryTaskOnTheSelectedApi()=runBlocking {
+        val args=InstrumentationRegistry.getArguments();val api=args.getString("genesisEnrollmentApi");check(api in setOf("candidate","previous"))
+        val previous=installFixtureTrust(args);var hostAuth:AuthController?=null;var recovery:E2eeKeys.RecoveryState?=null
+        try {
+            assertRecoveryFixture(args)
+            val owner=signInFixtureAccount();val auth=AuthController.get(app);hostAuth=auth;auth.onTrialForeground();auth.checkSession()
+            withTimeout(120000){auth.state.first{it.user?.uid==owner&&it.ready&&!it.busy&&!it.requiresSignIn}}
+            host.scenario.onActivity{NativeActivityVisit.onResume()}
+            fun scopes()=request("/api/e2ee/v1/status").getJSONArray("scopes")
+            assertEquals(0,scopes().length())
+            val task=app.repository.save(LocalTask(title="Synthetic retained ordinary task"))
+            val material=E2eeKeys.createRecoveryKit(owner);recovery=material
+            NativeMigrationUiState.show(owner,"en",false);val view=requireNotNull(NativeMigrationUiState.state.value)
+            val ownerGuard=auth.privateUiOwnerGuard(owner)
+            val guard={check(NativeMigrationUiState.state.value?.id==view.id){"E2EE_SOURCE_CAPTURE_CHANGED"};ownerGuard()}
+            val refusal=try{
+                val unexpected=auth.preparePrivateMigration(material.secret,material.kit,guard)
+                auth.closePrivateMigration(unexpected);error("Expected explicit enrollment gate")
+            }catch(reason:AuthApiError){reason}
+            assertEquals(if(api=="candidate")"E2EE_REAUTH_REQUIRED"else"E2EE_ENROLLMENT_SERVER_UPDATE",refusal.code)
+            assertEquals(0,scopes().length())
+            assertEquals(task.title,app.repository.get(task.id)?.title)
+            if(api=="candidate"){
+                val intent=requireNotNull(refusal.enrollmentIntent)
+                val confirmed=request("/api/qa/identity-confirmation","POST",JSONObject().put("confirmed",true).put("intent",intent))
+                assertTrue(confirmed.getBoolean("synthetic"));assertEquals(0,scopes().length())
+                val opened=auth.preparePrivateMigration(material.secret,material.kit,guard)
+                try{val result=scopes();assertEquals(1,result.length());assertEquals("preparing",result.getJSONObject(0).getString("state"))}
+                finally{auth.closePrivateMigration(opened)}
+            }else assertNull(refusal.enrollmentIntent)
+            InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_NATIVE_ENROLLMENT $api ${refusal.code} task-retained no-automatic-scope\n")})
         }finally{
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
             NativeActivityVisit.onPause();hostAuth?.onTrialBackground();recovery?.secret?.fill(0)
