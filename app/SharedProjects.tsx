@@ -57,7 +57,7 @@ import {
   loadSharedGoogleSettings, setSharedProjectArchived, syncSharedGoogle,
   updateSharedGoogleSettings, updateSharedProject, updateSharedTask, moveSharedTask,
   approveSharedTask,
-  queuedSharedMutations, discardSharedMutation, sharedDataCameFromOfflineCache,
+  ordinaryTaskEditStatus, queuedSharedMutations, discardSharedMutation, sharedDataCameFromOfflineCache,
   type SharedComment, type SharedProject, type SharedProjectSnapshot,
   type SharedSpace, type SharedProjectQuota, type SharedTask, type SharedGoogleSettings, type SharedCalendarTask,
 } from "./cloud-sync";
@@ -322,6 +322,7 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
   const readError = readErrors.spaces?.message || (readErrors.projects?.key === spaceId ? readErrors.projects.message : "")
     || (readErrors.project?.key === projectId ? readErrors.project.message : "");
   const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && !navigator.onLine);
+  const [localTaskEdit,setLocalTaskEdit]=useState<Awaited<ReturnType<typeof ordinaryTaskEditStatus>>>(null);
   const [pendingCreates, setPendingCreates] = useState<Awaited<ReturnType<typeof queuedSharedMutations>>>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -364,6 +365,10 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
   const inboxProjectId = inboxProject?.id;
   const taskProjectId = taskSnapshot?.project.id;
   const selectedTask = taskSnapshot?.tasks.find((task) => task.id === taskId);
+  const localEditFeedback=localTaskEdit?.ownerId===userId&&localTaskEdit.projectId===taskProjectId&&localTaskEdit.taskId===taskId
+    ? localTaskEdit.error ? (english ? "Needs attention" : "Нужна проверка") + " · " + localTaskEdit.error
+      : (english ? "Change saved on this device and waiting for the connection." : "Изменение сохранено на устройстве и ожидает подключения к сети.")
+    : "";
   useSharedTaskRead(selectedTask && !selectedTask.pending ? taskProjectId : undefined, selectedTask?.id,
     taskSection === "comments" ? comments.map(comment => comment.id) : []);
   const [seriesDirty, setSeriesDirty] = useState(false);
@@ -436,6 +441,19 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
     window.addEventListener("online", onOnline);
     return () => { window.removeEventListener("offline", onOffline); window.removeEventListener("online", onOnline); };
   }, []);
+  useEffect(()=>{
+    if(!taskProjectId||!taskId)return;
+    let generation=0;
+    const refresh=()=>{
+      const check=++generation;
+      void ordinaryTaskEditStatus(taskProjectId,taskId).then(status=>{
+        if(check===generation)setLocalTaskEdit(status);
+      }).catch(()=>{if(check===generation)setLocalTaskEdit(null);});
+    };
+    refresh();
+    window.addEventListener("genesis-shared-offline-change",refresh);
+    return()=>{generation++;window.removeEventListener("genesis-shared-offline-change",refresh);};
+  },[userId,taskProjectId,taskId]);
   useEffect(() => {
     let live = true;
     const refresh = () => {
@@ -1736,7 +1754,8 @@ export function SharedProjects({ userId, language, writeEnabled, enabledCalendar
       {selectedTask && taskSnapshot ? <>
         <header><h2 id="shared-task-title" data-no-translate>{selectedTask.title}</h2><DialogCloseButton type="button" className="shared-projects-close" disabled={busy} onClick={closeTask} aria-label={english ? "Close task" : "Закрыть задачу"} /></header>
         <SharedTaskWatch key={`${taskSnapshot.project.id}:${selectedTask.id}`} userId={userId} projectId={taskSnapshot.project.id} taskId={selectedTask.id}/>
-        {message ? <p className="shared-task-feedback" role="status">{message}</p> : null}
+        {localEditFeedback ? <p className="shared-task-feedback" data-shared-local-edit role="status">{localEditFeedback}</p> : null}
+        {message && message!==localEditFeedback ? <p className="shared-task-feedback" role="status">{message}</p> : null}
         <div className="shared-task-sections" role="tablist" tabIndex={-1} aria-label={english ? "Task details" : "Карточка задачи"} onKeyDown={event => {
           if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
           event.preventDefault();

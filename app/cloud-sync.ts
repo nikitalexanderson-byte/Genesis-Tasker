@@ -2889,6 +2889,17 @@ export function sharedDataCameFromOfflineCache() {
   return sharedReadAvailability().size > 0;
 }
 
+/** Read only the device draft so an offline editor can keep showing its actual delivery state. */
+export async function ordinaryTaskEditStatus(projectId:string,taskId:string){
+  const owner=confirmedTransportOwnerId;
+  if(!owner||!serverProtectedTransportOwners.has(owner))return null;
+  const account=requirePrivateAccount(owner),current=captureAccountSessionGuard();
+  const {ordinaryTaskDrafts}=await import('./e2ee/ordinary-task-drafts');
+  const draft=(await ordinaryTaskDrafts(account).list()).find(row=>row.projectId===projectId&&row.taskId===taskId);
+  current();account.requireOpen();
+  return draft?{ownerId:owner,projectId,taskId,error:draft.error}:null;
+}
+
 export async function queuedSharedMutations(projectId: string) {
   if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
     const owner=confirmedTransportOwnerId,account=requirePrivateAccount(owner);
