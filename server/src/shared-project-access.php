@@ -200,7 +200,7 @@ function genesisSharedReadableReference(string $userId,string $kind,string $id):
 /** Old readable labels have no canonical reference evidence; a restricted reader must not receive those names. */
 function genesisSharedSafeActivityRow(string $userId,string $projectId,array $row):array
 {
-    $project=genesisSharedProjectAccess($projectId,$userId,'read',true);$restricted=(bool)$project['project_access_restricted'];
+    $project=genesisSharedProjectAccess($projectId,$userId,'read',true);$restricted=(bool)$project['project_access_restricted'] || genesisE2eeLegacyScopeBlocked('space',$project['space_id'],true);
     $details=$row['details'];
     $action=$row['action']??null;$objectId=$row['objectId']??null;
     if(is_string($action)&&str_starts_with($action,'template.')&&

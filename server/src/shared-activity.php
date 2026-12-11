@@ -69,6 +69,8 @@ function genesisSharedActivity(string $userId, string $projectId, ?string $taskI
     genesisSharedRequireEnabled($userId);
     genesisSharedProjectAccess($projectId, $userId, 'read', true);
     $db = genesisDb(); $values = ['project' => $projectId]; $filter = " AND e.action <> 'task.observed'";
+    $filter .= ' AND NOT EXISTS(SELECT 1 FROM shared_tasks current_task
+        WHERE current_task.id=COALESCE(e.task_id,e.object_id) AND NOT (' . genesisE2eeLegacyAvailableSql('project','current_task.project_id') . '))';
     if ($taskId !== null) {
         $query = $db->prepare('SELECT 1 FROM shared_tasks_history_read WHERE id = :id AND project_id = :project');
         $query->execute(['id' => $taskId, 'project' => $projectId]);

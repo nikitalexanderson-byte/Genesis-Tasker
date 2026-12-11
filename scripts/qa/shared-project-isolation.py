@@ -77,6 +77,10 @@ def run():
             before_id = str(uuid.uuid4())
             before_edit = {"requestId":before_id,"expectedRevision":before["revision"],"description":"Ordinary pre-transition update"}
             original_task = owner(f"shared/projects/{b}/tasks/{before['id']}",before_edit)["task"]
+            moved = owner(f"shared/projects/{b}/tasks",{"title":"Historical transfer","statusId":before["statusId"]})["task"]
+            a_status = owner(f"shared/projects/{a}")["statuses"][0]["id"]
+            owner(f"shared/projects/{b}/tasks/{moved['id']}/move",{"destinationProjectId":a,"statusId":a_status,
+                  "position":0,"expectedRevision":moved["revision"],"requestId":str(uuid.uuid4())})
             # Synthetic fixture state only. Signed migration, recovery and vault readback
             # have separate acceptance protocols. No keys are required for these HTTP reads.
             setup = """
@@ -122,7 +126,8 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
                 overview = api("shared/overview")["overview"]
                 assert overview["projects"] == 1 and overview["tasks"] == 1
                 assert {r["projectId"] for r in api("shared/task-lists")["lists"]} == {b}
-                assert api(f"shared/projects/{b}/activity")["events"]
+                events = api(f"shared/projects/{b}/activity")["events"]
+                assert events and all(row.get("taskId") != moved["id"] and row.get("objectId") != moved["id"] for row in events)
                 items = api("shared/inbox")["notifications"]
                 assert all(row["projectId"] == b for row in items)
                 if name != "owner":
