@@ -114,7 +114,7 @@ async function fixture(options={}){
           return{complete:path.id!==options.incompletePath,content:[{domain:path.id==='project.content'?'shared-comment':path.domains[0],objectId:path.id,bytes:bytes(`reconciled:${path.id}`)}]};}});
     }
   }
-  const make=(scopeId=directory.scopeId)=>new E2eeMigration({vault,directory:{...directory,scopeId},deviceId:'device',signingKey:keys.signing.privateKey,signer:keys.signing.publicKey,root,transport,sources,
+  const make=(scopeId=directory.scopeId,securityEpoch=directory.securityEpoch)=>new E2eeMigration({vault,directory:{...directory,scopeId,securityEpoch},deviceId:'device',signingKey:keys.signing.privateKey,signer:keys.signing.publicKey,root,transport,sources,
     ensureDurableKeys:async()=>{trace.push('durable-key-check');if(options.missingKeys)throw new Error('KEYS_NOT_DURABLE');},
     withLocalWriteFence:async operation=>{trace.push('local-writer-fence');return operation();},verifyRecovery:async()=>{trace.push('recovery-checked');if(options.badRecovery)throw new Error('RECOVERY_FAILED');}});
   return{storage,server,trace,make,transport,vault,keys,root,events,recovery,scopeId,sources};
@@ -812,8 +812,9 @@ for(const accepted of [false,true])test('explicit cancellation resolves a pendin
   const f=await fixture(options);await f.make().prepare();await assert.rejects(f.make().run(),/SYNTHETIC_PROCESS_DEATH/);
   const previous=await f.make().status(),commit=previous.pending.command;assert.equal(commit.action,'migration-commit');
   const initialKeys=[...f.storage.rows.keys()],count=f.server.commands.length;
-  options.crashAfter=7;await assert.rejects(f.make().cancel(),/SYNTHETIC_PROCESS_DEATH/);
+  options.crashAfter=7;await assert.rejects(f.make(f.scopeId,accepted?commit.securityEpoch+1:commit.securityEpoch).cancel(),/SYNTHETIC_PROCESS_DEATH/);
   const cancel=(await f.make().status()).pending;assert.equal(cancel.command.action,'migration-cancel');
+  assert.equal(cancel.command.securityEpoch,commit.securityEpoch);
   assert.equal(cancel.command.payload.pendingCommitId,commit.operationId);assert.equal(cancel.command.payload.pendingCommitHash,await e2eeCommandHash(commit));
   if(accepted)await assert.rejects(f.make().cancel(),/DOWNGRADE_FORBIDDEN/);
   else assert.equal(await f.make().run(),'cancelled');

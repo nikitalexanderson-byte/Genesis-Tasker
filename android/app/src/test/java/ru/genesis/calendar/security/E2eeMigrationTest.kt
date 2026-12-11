@@ -500,9 +500,11 @@ class E2eeMigrationTest {
             f.make().prepare();reject("SYNTHETIC_PROCESS_DEATH"){f.make().run()}
             val commit=f.journal().getJSONObject("pending").getJSONObject("command");assertEquals("migration-commit",commit.get("action"))
             val keys=f.storage.rows.keys.toSet();val count=f.commands.size
+            if(accepted)f.directory.securityEpoch++
             if(accepted)reject("E2EE_DOWNGRADE_FORBIDDEN"){f.make().cancel()}else f.make().cancel()
             val cancel=f.commands.drop(count).single().getJSONObject("command")
             assertEquals("migration-cancel",cancel.get("action"));assertEquals(commit.get("operationId"),cancel.getJSONObject("payload").get("pendingCommitId"))
+            assertEquals(commit.get("securityEpoch"),cancel.get("securityEpoch"))
             assertEquals(E2eeCommands.hash(commit),cancel.getJSONObject("payload").get("pendingCommitHash"))
             assertEquals(if(accepted)"active"else"cancelled",f.make().status()!!.phase)
             assertTrue(f.storage.rows.keys.containsAll(keys));assertTrue(f.storage.rows.keys.any{it.contains(":cancel:")})

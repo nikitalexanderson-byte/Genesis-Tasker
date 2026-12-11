@@ -759,9 +759,9 @@ export class E2eeMigration {
     state.sourceHash=source.sourceHash;
     return this.#packet(state,'migration-start',payload);
   }
-  #packet(state: MigrationState, action: string, payload: Record<string,WireValue>, operationId:string=crypto.randomUUID()) {
+  #packet(state: MigrationState, action: string, payload: Record<string,WireValue>, operationId:string=crypto.randomUUID(), securityEpoch=this.#directory.securityEpoch) {
     const command:E2eeCommand={protocol:1,ownerId:this.#directory.ownerId,scopeId:this.#directory.scopeId,deviceId:this.#deviceId,action,
-      expectedRevision:state.directoryRevision,checkpointHash:state.checkpointHash,securityEpoch:this.#directory.securityEpoch,operationId,payload};
+      expectedRevision:state.directoryRevision,checkpointHash:state.checkpointHash,securityEpoch,operationId,payload};
     return signE2eeCommand(command,this.#signingKey);
   }
   #lease(state: MigrationState) { if (!state.lease) throw new Error('E2EE_CORRUPT_MIGRATION'); return state.lease; }
@@ -1070,7 +1070,8 @@ export class E2eeMigration {
       const payload:Record<string,WireValue>={migrationId:state.migrationId,fence:this.#lease(state).fence,
         pendingCommitId:pending.operationId,pendingCommitHash:await e2eeCommandHash(pending)};
       if(state.resuming)payload.pendingResumeId=state.resuming.command.operationId;
-      const cancel=await this.#packet(state,'migration-cancel',payload);
+      // Retain the original commit's signing epoch and compact local archive.
+      const cancel=await this.#packet(state,'migration-cancel',payload,crypto.randomUUID(),pending.securityEpoch);
       const archived=encodeState(state);
       try{
         state.pending=cancel;state.resuming=null;
