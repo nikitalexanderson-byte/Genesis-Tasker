@@ -11,8 +11,14 @@ import android.os.Environment
 import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -176,8 +182,10 @@ class NativePrivateProductHttpsTest {
                 CompositionLocalProvider(LocalGenesisLanguage provides language.value,
                     androidx.compose.ui.platform.LocalLayoutDirection provides if(rtl)androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr){
                     MaterialTheme(colorScheme=if(theme.value=="standart-dark")ru.genesis.calendar.ui.eveningPalette("green")else ru.genesis.calendar.ui.daylightPalette("green")){
-                        androidx.compose.material3.Surface {
-                            ru.genesis.calendar.ui.PrivateMigrationEntry()
+                        androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp)){
+                                ru.genesis.calendar.ui.PrivateMigrationEntry()
+                            }
                             ru.genesis.calendar.ui.PrivateMigrationHost(controller,account.copy(accountSettings=settings))
                         }
                     }
@@ -493,6 +501,27 @@ class NativePrivateProductHttpsTest {
                             .put("methods",org.json.JSONArray(frames.take(18).map{it.className+"."+it.methodName}))}
                     android.util.Log.i("Genesis336QaThreads",org.json.JSONArray(stacks).toString())
                 }
+            }
+            if(args.getString("genesisCancelBeforeCommit")=="true"){
+                val runId=requireNotNull(args.getString("genesisRecoveryRunId"))
+                fun delivery()=request("/api/qa/migration-delivery").also{assertTrue(it.getBoolean("synthetic"));assertEquals(runId,it.getString("runId"))}
+                try {
+                    assertEquals(0,delivery().getInt("commitAttempts"))
+                    val error=runCatching{withTimeout(1200000){withSyntheticProvider{migration.run(material.secret,material.kit,::progress)}}}.exceptionOrNull()
+                    assertNotNull("Expected interrupted delivery",error)
+                }finally{sourceDiagnostic.cancel();auth.closePrivateMigration(migration)}
+                val before=delivery();assertTrue(before.getInt("commitAttempts")>0);assertEquals(0,before.getInt("cancelRequests"))
+                val scope=JSONObject().put("scopeId","personal:$owner")
+                val prior=request("/api/e2ee/v1/directory","POST",scope);assertEquals("verified",prior.getString("state"))
+                val reopened=auth.preparePrivateMigration(material.secret,material.kit,guard)
+                try{assertEquals("cancelled",reopened.cancel(material.secret,material.kit))}finally{auth.closePrivateMigration(reopened)}
+                val after=delivery();assertEquals(before.getInt("commitAttempts"),after.getInt("commitAttempts"));assertEquals(1,after.getInt("cancelRequests"))
+                val cancelled=request("/api/e2ee/v1/directory","POST",scope)
+                assertEquals("preparing",cancelled.getString("state"));assertEquals(prior.get("directoryRevision"),cancelled.get("directoryRevision"))
+                assertEquals(prior.getString("checkpointHash"),cancelled.getString("checkpointHash"))
+                assertTrue(repository.workspace.first().projects.any{it.id==localProject.id&&it.title==localProject.title})
+                InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_CANCEL_BEFORE verified preparing checkpoint-preserved local-project-retained no-commit-retry\n")})
+                return@runBlocking
             }
             try{withTimeout(1200000){withSyntheticProvider { migration.run(material.secret,material.kit,::progress) }}}catch(error:Throwable){diagnose("personal-refusal");throw error}finally{sourceDiagnostic.cancel();auth.closePrivateMigration(migration)}
             assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/bootstrap",expected=409).getString("error"))
