@@ -155,7 +155,8 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
      <button type="button" className="text-button" disabled={busy||fileBusy||!kit||!secret.trim()||!cancelConfirmed} onClick={event=>{void submit(event,true);}}>{cancellation.action}</button></>:null}
     </>:null}
    </>:null}
-   {phase==='running'||phase==='done'?<p role="status" aria-live="polite">{resolving?retryText.action:cancelling?cancellation.action:phase==='done'||progress==='active'?copy.done:copy[progress]}</p>:null}
+   {phase==='done'?<p role="status" aria-live="polite">{copy.done}</p>:null}
+   {phase==='running'?<p role="status" aria-live="polite">{resolving?retryText.action:cancelling?cancellation.action:progress==='active'?copy.done:copy[progress]}</p>:null}
    {phase==='cancelled'?<><p role="status">{cancellation.done}</p><button type="button" className="text-button" disabled={busy} onClick={()=>closePrivateMigrationUi(state.id)}>{copy.close}</button></>:null}
    {phase==='running'?<button type="button" className="text-button" disabled={stopping} onClick={()=>{void pause();}}>{stopping?vaultCopy.busy:copy.stop}</button>:null}
    {error?<p role="alert" className="workspace-recovery-error">{error}</p>:null}

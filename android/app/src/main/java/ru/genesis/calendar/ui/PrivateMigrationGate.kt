@@ -272,7 +272,8 @@ private fun migrationSignInActivity(context:android.content.Context):android.app
                     }
                     }
                 }
-                if(phase=="running"||phase=="done")Text(if(resolving)retryText.getString("action")else if(cancelling)cancellation.getString("action")else text.getString(if(phase=="done"||progress=="active")"done"else progress))
+                if(phase=="done")Text(text.getString("done"))
+                else if(phase=="running")Text(if(resolving)retryText.getString("action")else if(cancelling)cancellation.getString("action")else text.getString(if(progress=="active")"done"else progress))
                 if(phase=="cancelled"){
                     Text(cancellation.getString("done"))
                     TextButton(onClick={NativeMigrationUiState.close(view.id)},enabled=!busy&&!auth.busy&&!auth.requiresSignIn&&auth.user?.uid==view.owner&&(view.target!=null||auth.user?.privateVault==false),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text.getString("close"))}
