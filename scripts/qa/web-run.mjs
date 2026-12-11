@@ -56,6 +56,17 @@ if(args['previous-api-tree']){
   const revision=spawnSync('git',['rev-parse','HEAD'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
   if(revision.status!==0||revision.stdout.trim()!=='4ba929dcc18b3fb3ad73113f2a86d2e231d07ce4')throw new Error('Expected the reviewed 3.4.2 checkout');
 }
+const frozenApi=args['frozen-api-revision'];
+function checkFrozenApi(){
+  if(!frozenApi)return;
+  const revision=spawnSync('git',['rev-parse','HEAD'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
+  const status=spawnSync('git',['status','--porcelain','--','server','scripts/qa'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
+  if(revision.status!==0||revision.stdout.trim()!==frozenApi||status.status!==0||status.stdout.trim())throw new Error('Frozen API checkout changed');
+}
+if(args['frozen-api-tree']||frozenApi){
+  if(args['previous-api-tree']||!args['frozen-api-tree']||!/^[a-f0-9]{40}$/.test(frozenApi??''))throw new Error('Expected a separate API checkout and its full SHA');
+  apiRoot=path.resolve(args['frozen-api-tree']);checkFrozenApi();
+}
 if (args.enrollment !== undefined) {
   if (suite !== 'private-product' || args.enrollment !== 'all-accounts') throw new Error('Expected private-product --enrollment=all-accounts');
   privateFixture.push('--e2ee-all-accounts');
@@ -115,9 +126,10 @@ finally {
     cleanup=cleanupBackendRuntime(runtime,output);
     if(existsSync(clientState))cleanupBackendRuntime(clientState,output);
   }
+  try{checkFrozenApi();}catch(error){runError=error.message;process.exitCode=1;}
   const buildAfter = bundleIdentity();
   if (buildAfter.sha256 !== build.sha256) { runError = 'Compiled web bundle changed during the test run'; process.exitCode = 1; }
-  writeFileSync(path.join(output, 'run.json'), JSON.stringify({ runId: id, origin, featureExitCode: featureExitCode ?? null,
+  writeFileSync(path.join(output, 'run.json'), JSON.stringify({ runId: id, origin, ...(frozenApi?{apiRevision:frozenApi}:{}), featureExitCode: featureExitCode ?? null,
     ...(suite === 'private-product' ? { enrollment: args.enrollment ?? 'pilot-list' } : {}),
     build, buildAfterSha256: buildAfter.sha256, startupGate: startupGate ?? null,membershipRootGate:membershipRootGate??null, externalNetwork: 'browser allows only local origin; PHP curl/mail disabled; no provider credentials', cleanup, error: runError ?? null }, null, 2));
   if (runError) console.error(runError);

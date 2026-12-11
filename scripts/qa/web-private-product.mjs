@@ -338,7 +338,7 @@ try{
   const space=(await post('shared/spaces',{title:'PRIVATE SHARED SPACE '+canary})).space;
   const project=(await post(`shared/spaces/${space.id}/projects`,{title:'PRIVATE SHARED PROJECT '+canary,layout:'board'})).project;
   let member,inbox;
-  if(membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney){
+  if(membershipJourney||sharedLocalWorkJourney||protectedMembershipJourney||mixedOfflineJourney){
    const guest=await browser.newContext({baseURL});
    try{
     await guest.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
