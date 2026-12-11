@@ -648,10 +648,10 @@ class E2eeMigration(
         return packet(state,"migration-start",payload)
     }
 
-    private fun packet(state: JSONObject, action: String, payload: JSONObject, operationId: String = UUID.randomUUID().toString()): JSONObject =
+    private fun packet(state: JSONObject, action: String, payload: JSONObject, operationId: String = UUID.randomUUID().toString(), epoch:Long=securityEpoch): JSONObject =
         E2eeCommands.sign(JSONObject().put("protocol",1).put("ownerId",ownerId).put("scopeId",scopeId).put("deviceId",deviceId)
             .put("action",action).put("expectedRevision",number(state,"directoryRevision")).put("checkpointHash",state.get("checkpointHash"))
-            .put("securityEpoch",securityEpoch).put("operationId",operationId).put("payload",payload),signingKey)
+            .put("securityEpoch",epoch).put("operationId",operationId).put("payload",payload),signingKey)
     private fun lease(state: JSONObject) = nullable(state,"lease") ?: throw IllegalStateException("E2EE_CORRUPT_MIGRATION")
     private suspend fun send(loaded: Loaded, packet: JSONObject,current:()->Unit=vault::requireOpen) {
         current();loaded.state.put("pending",JSONObject(packet.toString())); save(loaded,current=current);current(); replay(loaded,current)
@@ -948,7 +948,7 @@ class E2eeMigration(
             val payload=JSONObject().put("migrationId",state.get("migrationId")).put("fence",lease(state).get("fence"))
                 .put("pendingCommitId",pending.get("operationId")).put("pendingCommitHash",E2eeCommands.hash(pending))
             nullable(state,"resuming")?.let{payload.put("pendingResumeId",it.getJSONObject("command").get("operationId"))}
-            val cancel=packet(state,"migration-cancel",payload)
+            val cancel=packet(state,"migration-cancel",payload,epoch=number(pending,"securityEpoch",1))
             val archived=encoded(state)
             try{
                 state.put("pending",cancel).put("resuming",JSONObject.NULL)
