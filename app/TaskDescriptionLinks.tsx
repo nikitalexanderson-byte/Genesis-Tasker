@@ -63,7 +63,7 @@ function TaskLinkCard({ link, owner, protectedAccount, t, onHide }: {
         </span>
       </a>
       {owner && consentRequired && !approved && <div className="task-link-consent">
-        <small>{t("Адрес ссылки будет передан для загрузки предпросмотра.")}</small>
+        <small>{t("GENESIS запросит страницу по ссылке, включая путь и параметры. Сайт, а также адресаты перенаправлений и запросов изображений увидят свои запросы. Фрагмент после # останется на устройстве.")}</small>
         <button type="button" className="secondary-button" onClick={() => setApproved(true)}>{t("Загрузить предпросмотр")}</button>
       </div>}
       {approved && metadata === null && <small role="status">{t("Предпросмотр недоступен")}</small>}

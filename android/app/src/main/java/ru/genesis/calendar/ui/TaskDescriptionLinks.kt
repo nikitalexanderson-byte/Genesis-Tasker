@@ -173,7 +173,7 @@ private fun TaskLinkCard(auth: AuthController, link: TaskDescriptionLink, owner:
                     }
                 }
                 if (owner != null && consentRequired && !approved) {
-                    Text(genesisTranslate("Адрес ссылки будет передан для загрузки предпросмотра."), style = MaterialTheme.typography.bodySmall)
+                    Text(genesisTranslate("GENESIS запросит страницу по ссылке, включая путь и параметры. Сайт, а также адресаты перенаправлений и запросов изображений увидят свои запросы. Фрагмент после # останется на устройстве."), style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { approved = true }) { Text(genesisTranslate("Загрузить предпросмотр")) }
                 }
                 if (approved && loaded && preview == null) Text(genesisTranslate("Предпросмотр недоступен"))
