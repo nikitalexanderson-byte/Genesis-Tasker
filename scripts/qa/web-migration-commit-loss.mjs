@@ -43,20 +43,23 @@ export async function interruptMigrationCommit({page,context,baseURL,when,start,
   };
   if(when==='before')await page.route(endpoint,replay);
   if(reload)await page.reload();
-  const acknowledge=async()=>{
+  const acknowledge=async({repeatCommand=true}={})=>{
     if(when==='before')await page.unroute(endpoint,replay);
     assert(receipt);
-    const session=await(await context.request.get('/api/session')).json();
-    const repeat=await context.request.post(endpoint,{data:packet,headers:{'Content-Type':'application/json',Origin:baseURL,'X-CSRF-Token':session.csrf}});
-    assert.equal(repeat.status(),200);
-    const result=await repeat.json();
-    assert.deepEqual(result,receipt);
+    let replayedHttpStatus;
+    if(repeatCommand){
+      const session=await(await context.request.get('/api/session')).json();
+      const repeat=await context.request.post(endpoint,{data:packet,headers:{'Content-Type':'application/json',Origin:baseURL,'X-CSRF-Token':session.csrf}});
+      assert.equal(repeat.status(),200);
+      assert.deepEqual(await repeat.json(),receipt);
+      replayedHttpStatus=repeat.status();
+    }
     const active=(await status()).scopes.filter(scope=>scope.kind==='personal');
     assert.equal(active.length,1);assert.equal(active[0].state,'active');assert.equal(active[0].scopeId,personal[0].scopeId);
     const command=JSON.parse(packet).command;
     return {when,packetSha256:packetHash,scopeId:command.scopeId,operationId:command.operationId,
       generation:command.payload.generation,objectCount:command.payload.objectCount,
-      receivedIdenticalReceipt:true,replayedHttpStatus:repeat.status(),scopeCount:active.length};
+      ...(repeatCommand?{receivedIdenticalReceipt:true,replayedHttpStatus}:{}),scopeCount:active.length};
   };
   return {acknowledge,observedReceipt:receipt};
 }

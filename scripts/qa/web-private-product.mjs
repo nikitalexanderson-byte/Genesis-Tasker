@@ -539,16 +539,26 @@ try{
       actions.push(request.postDataJSON()?.command?.action);
    });
    await recoveryInput(dialog);await dialog.getByRole('checkbox',{name:copy.confirm,exact:true}).check();
-   const resolution=alreadyAccepted?page.waitForResponse(r=>new URL(r.url()).pathname==='/api/e2ee/v1/command'&&r.request().method()==='POST'&&r.request().postDataJSON()?.command?.action==='migration-cancel',{timeout:90000}):null;
-   void resolution?.catch(()=>{});
-   await dialog.getByRole('button',{name:copy.action,exact:true}).click();
-   if(resolution){
-    const reply=await resolution;assert.equal(reply.status(),200);
-    assert.deepEqual(await reply.json(),interrupted.observedReceipt);
-    report.resolvedAfterCommit=await interrupted.acknowledge();
-   }
+   let resolverReceipt;
+   const endpoint=baseURL+'/api/e2ee/v1/command';
+   const captureReceipt=async route=>{
+    const command=route.request().postDataJSON()?.command;
+    if(command?.action!=='migration-cancel')return route.continue();
+    const reply=await route.fetch({maxRetries:0});
+    resolverReceipt={status:reply.status(),result:await reply.json()};
+    await route.fulfill({response:reply});
+   };
+   if(alreadyAccepted)await page.route(endpoint,captureReceipt);
+   try{
+    await dialog.getByRole('button',{name:copy.action,exact:true}).click();
+    if(alreadyAccepted){
+     await dialog.waitFor({state:'hidden',timeout:90000});
+     assert.equal(resolverReceipt?.status,200);
+     assert.deepEqual(resolverReceipt.result,interrupted.observedReceipt);
+     report.resolvedAfterCommit={...await interrupted.acknowledge({repeatCommand:false}),receivedIdenticalReceipt:true};
+    }
+   }finally{if(alreadyAccepted)await page.unroute(endpoint,captureReceipt);}
    if(alreadyAccepted){
-    await dialog.waitFor({state:'hidden',timeout:90000});
     await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
    }else await dialog.getByText(copy.done,{exact:true}).waitFor({timeout:90000});
    const scopes=(await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.filter(scope=>scope.kind==='personal');
