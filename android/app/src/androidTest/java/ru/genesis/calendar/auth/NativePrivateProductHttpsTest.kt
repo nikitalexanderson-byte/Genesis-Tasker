@@ -172,7 +172,9 @@ class NativePrivateProductHttpsTest {
             val theme=androidx.compose.runtime.mutableStateOf("standart")
             host.scenario.onActivity{activity->activity.setContent{
                 val settings=requireNotNull(account.accountSettings).copy(language=language.value,theme=theme.value)
-                CompositionLocalProvider(LocalGenesisLanguage provides language.value){
+                val rtl=android.text.TextUtils.getLayoutDirectionFromLocale(java.util.Locale.forLanguageTag(language.value))==android.view.View.LAYOUT_DIRECTION_RTL
+                CompositionLocalProvider(LocalGenesisLanguage provides language.value,
+                    androidx.compose.ui.platform.LocalLayoutDirection provides if(rtl)androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr){
                     MaterialTheme(colorScheme=if(theme.value=="standart-dark")ru.genesis.calendar.ui.eveningPalette("green")else ru.genesis.calendar.ui.daylightPalette("green")){
                         androidx.compose.material3.Surface {
                             ru.genesis.calendar.ui.PrivateMigrationEntry()
@@ -198,7 +200,7 @@ class NativePrivateProductHttpsTest {
                 assertTrue("Expected a visible secure migration dialog",protected)
             }
             val instrumentation=InstrumentationRegistry.getInstrumentation()
-            val shots=File(app.getExternalFilesDir(null),"migration-locale-entry").apply{mkdirs()}
+            val shots=File(app.filesDir,"migration-locale-entry").apply{mkdirs()}
             for(lang in locales)for(scheme in listOf("standart","standart-dark")){
                 val labels=copy.getJSONObject(lang);val common=shared.getJSONObject(lang)
                 compose.runOnIdle{language.value=lang;theme.value=scheme}
