@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import {mkdirSync, readFileSync, writeFileSync,readdirSync} from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {chromium} from 'playwright';
+import {trackPrivateMarkers} from './web-private-surfaces.mjs';
 import {openBackup} from '../../app/backup-format.ts';
 import {checkPrivateDeviceAccess} from './web-private-device-access.mjs';
 import {templateCutoverPeer} from './web-protected-template-peer.mjs';
@@ -45,6 +47,8 @@ const sharedCopy=JSON.parse(readFileSync('contracts/e2ee/shared-security-copy-v1
 const sharedMigration=JSON.parse(readFileSync('contracts/e2ee/shared-migration-copy-v1.json','utf8')).ru;
 const canary='PRIVATE-PRODUCT-'+crypto.randomUUID();
 const cacheCanary='PRIVATE-CACHE-'+crypto.randomUUID();
+const privateMarkers={task:canary, ...(sharedFilesJourney?{attachment:'PRIVATE-FILE-'+crypto.randomUUID()}:{}),
+ ...(sharedRecordsJourney?{comment:'PRIVATE-COMMENT-'+crypto.randomUUID()}:{})};
 let sharedFixture,protectedPeer,activeCheck='';
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
@@ -58,6 +62,7 @@ const check=async(name,operation)=>{
  finally{activeCheck='';}
 };
 const context=await browser.newContext({baseURL,viewport:{width:1440,height:1000},locale:'ru-RU',timezoneId:'Europe/Moscow',acceptDownloads:true});
+const inspectSurfaces=process.env.GENESIS_QA_MARKER_SCAN==='true'?trackPrivateMarkers(context,privateMarkers):null;
 async function checkLinkPreview(protectedAccount) {
  const resource='https://example.invalid/a%23b?q=%23part', link=resource+'#reader-section';
  const endpoint=baseURL+'/api/private-services/task-link-preview', requests=[];
@@ -328,7 +333,7 @@ try{
   }
   const body=await(await context.request.get(`/api/shared/projects/${project.id}`)).json(),status=body.statuses.find(row=>!row.isDone);assert(status);
   const file=sharedFilesJourney?Buffer.alloc(1300*1024,'SYNTHETIC PRIVATE FILE\n'):null;
-  if(file)file.write(canary+'\n');
+  if(file)file.write(privateMarkers.attachment+'\n');
   const image=sharedFilesJourney?Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6lWQAAAAASUVORK5CYII=','base64'):null;
   const task=(await post(`shared/projects/${project.id}/tasks`,{title:'PRIVATE SHARED TASK '+canary,description:'Retained shared task body '+canary,statusId:status.id,requestId:crypto.randomUUID(),
    ...file?{attachments:[{name:'retained-private-file.txt',data:'data:text/plain;base64,'+file.toString('base64')}],imageData:'data:image/png;base64,'+image.toString('base64')}:{}})).task;
@@ -369,7 +374,7 @@ try{
     triggeredTitle:canary+' with enabled rule',disabledTitle:canary+' after disabling the rule'};
   }
   if(importHistoryJourney){sharedFixture.importHistory=await seedProjectImportHistory({context,baseURL,space,project,task,canary});report.importHistorySeed=true;}
-  if(sharedRecordsJourney){sharedFixture.records=await seedSharedRecords({context,baseURL,space,project,task,canary});report.sharedRecordsSeed={maps:2,mapVersions:4,disabledAutomation:true,workflowVersions:2,comments:2};}
+  if(sharedRecordsJourney){sharedFixture.records=await seedSharedRecords({context,baseURL,space,project,task,canary,comment:privateMarkers.comment});report.sharedRecordsSeed={maps:2,mapVersions:4,disabledAutomation:true,workflowVersions:2,comments:2};}
   if(file){
    assert.equal(task.attachments.length,1);const source=new URL(task.attachments[0].url,baseURL);assert.equal(source.origin,baseURL);
    const response=await context.request.get(source.href);assert(response.ok());assert.deepEqual(await response.body(),file);
@@ -436,6 +441,29 @@ try{
    await page.screenshot({path:`${output}/migration-confirm-${width}.png`,fullPage:true,animations:'disabled'});
   }
  });
+ const compatibility=process.env.GENESIS_QA_FOLLOWUP_SCOPE;
+ if(compatibility==='enrollment-old-client'||compatibility==='enrollment-old-api'){
+  await check('mixed-version transfer leaves legacy data intact and creates zero scopes',async()=>{
+   const dialog=page.locator('.private-migration-dialog'),oldClient=compatibility==='enrollment-old-client';
+   await recoveryInput(dialog);
+   const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/e2ee/v1/'+(oldClient?'bootstrap':'enrollment-bootstrap')&&r.request().method()==='POST');
+   await dialog.getByRole('button',{name:migration.begin,exact:true}).click();
+   assert.equal((await response).status(),oldClient?403:404);
+   await dialog.getByRole('alert').filter({hasText:oldClient?migration.reauthRequired:migration.serverUpdate}).waitFor();
+   if(oldClient){
+    let standardLogin=false;
+    await page.route('**/api/auth/google/start?*',async route=>{
+     const url=new URL(route.request().url());assert.equal(url.searchParams.get('purpose'),'login');
+     standardLogin=true;await login(context);await route.fulfill({status:302,headers:{location:baseURL+'/?lang=ru#today'}});
+    });
+    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),dialog.getByRole('button',{name:migration.reauth,exact:true}).click()]);
+    assert(standardLogin);
+   }else await page.reload();
+   const status=await(await context.request.get('/api/e2ee/v1/status')).json();
+   assert.equal(status.scopes.length,0);
+   await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
+  });
+ }else{
  await check('explicit personal transfer requires the scoped provider confirmation and retains the original intent',async()=>{
   const dialog=page.locator('.private-migration-dialog');await recoveryInput(dialog);
   await dialog.getByRole('button',{name:migration.begin,exact:true}).click();
@@ -521,6 +549,13 @@ try{
    return{mode:user?.privatePreferencesMode,fields:['advicePreferences','uiVisibility','syncRouting'].filter(name=>Object.hasOwn(user,name)),leaked:JSON.stringify(Object.entries(localStorage)).includes(marker)};
   },cacheCanary);
   assert.deepEqual(result,{mode:'e2ee',fields:[],leaked:false});
+ });
+ if(compatibility==='enrollment-closed')await check('owner closes enrollment for new transfers after activation',async()=>{
+  const runtime=process.env.GENESIS_QA_BACKEND_RUNTIME,marker=JSON.parse(readFileSync(path.join(runtime,'owner.json')));
+  assert.equal(marker.synthetic,true);assert.equal(marker.origin,baseURL);
+  execFileSync(process.env.GENESIS_QA_PHP,['scripts/qa/set-fixture-enrollment.php',runtime,marker.runId,'off'],{windowsHide:true});
+  const state=await(await context.request.get('/api/e2ee/v1/status')).json();
+  assert.equal(state.pilotAllowed,false);assert(state.scopes.some(s=>s.kind==='personal'&&s.state==='active'));
  });
  await check('normal encrypted reader retains the original task',async()=>{
   await page.reload();const gate=page.locator('.private-vault-dialog');await gate.waitFor();await recoveryInput(gate);
@@ -1102,6 +1137,10 @@ try{
  }
  if(sharedLocalWorkJourney)await checkBackup();
  }
+ }
+ if(inspectSurfaces)await check('private markers are absent from browser caches, observed notifications and diagnostic outputs',async()=>{
+  report.markerSurfaces=await inspectSurfaces(page,output);
+ });
  await check('no unhandled product errors',async()=>assert.deepEqual(report.pageErrors,[]));
  report.status='PASS';
 }catch(error){

@@ -146,14 +146,14 @@ export async function checkProjectAutomation({page,fixture,output,withRateRetry}
 
 // Populate the ordinary legacy APIs before the mounted migration. These are
 // disabled rules and synthetic content, with no external jobs or authority seed.
-export async function seedSharedRecords({context,baseURL,space,project,task,canary}){
+export async function seedSharedRecords({context,baseURL,space,project,task,canary,comment=canary+' retained task comment'}){
  const session=await(await context.request.get('/api/session')).json();
  const headers={Origin:baseURL,'X-CSRF-Token':session.csrf};
  const request=async(method,path,data)=>{
   const response=await context.request.fetch('/api/'+path,{method,headers,...data===undefined?{}:{data}});
   const value=await response.json();assert(response.ok(),`${method} ${path}: ${response.status()} ${value.error??''}`);return value;
  };
- const comment=canary+' retained task comment',projectComment=canary+' retained project comment';
+ const projectComment=canary+' retained project comment';
  await request('POST',`shared/projects/${project.id}/tasks/${task.id}/comments`,{body:comment,mentionIds:[]});
  await request('POST',`shared/projects/${project.id}/comments`,{body:projectComment,mentionIds:[]});
  const snapshot=await request('GET',`shared/projects/${project.id}`);
