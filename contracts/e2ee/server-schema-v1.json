@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "schemaThrough": 147,
+  "schemaThrough": 151,
   "productionEnabled": false,
   "meaning": "Complete schema disposition is not complete E2EE product integration. New tables or columns require deliberate reclassification before acceptance.",
   "groups": [
@@ -112,6 +112,10 @@
     {"table":"dream_journal_preferences","columns":["user_id","today_mode","revision","updated_at"],"disposition":"legacy-private"},
     {"table":"e2ee_challenges","columns":["id","scope_id","user_id","role","session_hash","device_id","signing_key","receiving_key","nonce","expires_at","consumed"],"disposition":"e2ee-contract"},
     {"table":"e2ee_devices","columns":["scope_id","device_id","user_id","role","signing_key","receiving_key","root_capsule","revoked","enrolled_at"],"disposition":"e2ee-contract"},
+    {"table":"e2ee_scope_write_holds","columns":["scope_id"],"disposition":"e2ee-contract"},
+    {"table":"e2ee_recovery_write_holds","columns":["recovery_signing_key","recovery_receiving_key"],"disposition":"e2ee-contract"},
+    {"table":"e2ee_catalogue_usage","columns":["scope_id","generation","object_count","envelope_bytes","manifest_hash"],"disposition":"e2ee-contract"},
+    {"table":"e2ee_retired_manifest_pages","columns":["scope_id","crypto_epoch","page_index","heads_json"],"disposition":"e2ee-contract"},
     {"table":"e2ee_events","columns":["scope_id","revision","previous_hash","event_hash","signed_command"],"disposition":"e2ee-contract"},
     {"table":"e2ee_migrations","columns":["scope_id","migration_id","device_id","source_hash","target_generation","fence","lease_until","manifest_hash","verified_checkpoint"],"disposition":"e2ee-contract"},
     {"table":"e2ee_objects","columns":["scope_id","generation","domain","object_id","revision","envelope","payload_hash"],"disposition":"e2ee-contract"},
@@ -277,7 +281,7 @@
     {"table":"subscription_trials","columns":["user_id","grant_id","plan","starts_at","ends_at","revoked_at"],"disposition":"billing-authority"},
     {"table":"support_notices","columns":["user_id","surface","shown_at","next_at"],"disposition":"technical-metadata"},
     {"table":"task_deletions","columns":["user_id","task_id","deleted_at"],"disposition":"legacy-private"},
-    {"table":"task_link_preview_cache","columns":["cache_key","expires_at","preview_json"],"disposition":"public-content"},
+    {"table":"task_link_preview_cache","columns":["cache_key","expires_at","preview_json","owner_id"],"disposition":"public-content"},
     {"table":"task_links","columns":["user_id","task_id","depends_on_task_id","created_at"],"disposition":"legacy-private"},
     {"table":"tasks","columns":["id","user_id","project_id","category_id","sacred_year","month_index","sacred_day","due_date","title","description","time_value","project_label","tags_json","done","completed_at","reminder_minutes","recurrence","recurrence_interval","sync_to_google","google_event_id","created_at","updated_at"],"disposition":"legacy-private"},
     {"table":"today_ads","columns":["id","title","description","image_data","image_url","link_url","languages","countries","platforms","starts_at","ends_at","repeat_hours","priority","enabled","created_at","updated_at"],"disposition":"public-content"},
