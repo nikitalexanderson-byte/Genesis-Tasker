@@ -55,3 +55,18 @@ try {
 }
 storeCheck(!file_exists($snapshot) && !file_exists($snapshotConfig));
 echo "PASS synthetic backup rehearsal: old key and legacy row recoverable from a post-activation SQLite/config pair; active checkpoint matches; test snapshot files removed.\n";
+
+// Rehearse the operator's stop condition on this owned fixture with normal database guards.
+$boundKey = genesisE2eeRow($db, 'SELECT workspace_key_enc FROM users WHERE id=?', [$owner]);
+$peer = genesisE2eeRow($db, 'SELECT id,workspace_key_enc FROM users WHERE id<>? AND workspace_key_enc IS NOT NULL LIMIT 1', [$owner]);
+storeCheck(is_array($peer) && is_string(genesisDecrypt($peer['workspace_key_enc'])));
+storeReject(fn()=>$db->prepare('UPDATE users SET workspace_key_enc=NULL WHERE id=? AND workspace_key_enc=?')
+    ->execute([$owner,$boundKey['workspace_key_enc']]), 'E2EE_LEGACY_WRITE_FORBIDDEN');
+storeCheck(hash_equals($fixture['raw'], genesisDecrypt(genesisE2eeRow($db, 'SELECT workspace_key_enc FROM users WHERE id=?', [$owner])['workspace_key_enc'])));
+storeCheck(genesisE2eeRow($db, 'SELECT id,workspace_key_enc FROM users WHERE id=?', [$peer['id']]) === $peer);
+$activeWrite = storePut('retention-drill-after-stop', 0, []);
+$ack = genesisE2eeExecute($owner, $activeWrite, $session);
+$read = genesisE2eeRead($owner, storeCommand('get', ['domain'=>'workspace','objectId'=>'retention-drill-after-stop']), $session);
+storeCheck($read['envelopes'] === [$activeWrite['command']['payload']['envelope']]);
+storeCheck(genesisE2eeExecute($owner, $activeWrite, $session) === $ack);
+echo "PASS scoped old-key retirement stopped by the active database guard; original and neighbor wraps retained; signed active write, exact read and receipt replay passed.\n";
