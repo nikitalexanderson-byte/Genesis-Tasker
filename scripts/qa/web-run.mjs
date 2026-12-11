@@ -49,15 +49,22 @@ function assertRetainedOwnership(owner,client,clientState){
     ||client.synthetic!==true||client.directory!==clientState.replaceAll('\\','/')||client.origin!==origin)throw new Error('Synthetic retention ownership check failed');
 }
 const privateFixture = suite === 'private-product' ? ['--e2ee'] : [];
+let apiRoot=root;
+if(args['previous-api-tree']){
+  if(suite!=='private-product'||args.focus!=='enrollment-old-api')throw new Error('Prior API checkout requires its compatibility scenario');
+  apiRoot=path.resolve(args['previous-api-tree']);
+  const revision=spawnSync('git',['rev-parse','HEAD'],{cwd:apiRoot,encoding:'utf8',windowsHide:true});
+  if(revision.status!==0||revision.stdout.trim()!=='4ba929dcc18b3fb3ad73113f2a86d2e231d07ce4')throw new Error('Expected the reviewed 3.4.2 checkout');
+}
 if (args.enrollment !== undefined) {
   if (suite !== 'private-product' || args.enrollment !== 'all-accounts') throw new Error('Expected private-product --enrollment=all-accounts');
   privateFixture.push('--e2ee-all-accounts');
 }
 if (suite === 'private-product' && args.focus === 'protected-membership') privateFixture.push('--e2ee-peer');
-const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...privateFixture], { cwd: root, encoding: 'utf8', windowsHide: true });
+const prepared = spawnSync(php, ['-d', 'disable_functions=curl_exec,mail', 'scripts/qa/backend-fixture.php', `--dir=${runtime}`, `--origin=${origin}`, `--run-id=${id}`, ...privateFixture], { cwd: apiRoot, encoding: 'utf8', windowsHide: true });
 if (prepared.status !== 0) throw new Error('Synthetic fixture preparation failed: ' + (prepared.stderr || prepared.error?.message));
 const apiLog = createWriteStream(path.join(output, 'local-api.log'));
-const api = spawn(php, ['-d', 'disable_functions=curl_exec,mail', '-S', `127.0.0.1:${apiPort}`, 'scripts/qa/backend-router.php'], { cwd: root, windowsHide: true, env: { ...process.env, GENESIS_FULL_QA: 'isolated', GENESIS_FULL_QA_DIR: runtime.replaceAll('\\', '/') }, stdio: ['ignore', 'pipe', 'pipe'] });
+const api = spawn(php, ['-d', 'disable_functions=curl_exec,mail', '-S', `127.0.0.1:${apiPort}`, 'scripts/qa/backend-router.php'], { cwd: apiRoot, windowsHide: true, env: { ...process.env, GENESIS_FULL_QA: 'isolated', GENESIS_FULL_QA_DIR: runtime.replaceAll('\\', '/') }, stdio: ['ignore', 'pipe', 'pipe'] });
 const apiClosed = new Promise(resolve => api.once('close', resolve));
 api.stdout.pipe(apiLog); api.stderr.pipe(apiLog);
 let server, runError, startupGate, membershipRootGate, featureExitCode;

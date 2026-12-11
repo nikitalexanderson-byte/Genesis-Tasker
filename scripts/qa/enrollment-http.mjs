@@ -39,10 +39,7 @@ function policy(mode) {
   // Only this test's newly created directory is ever eligible for a fixture policy change.
   const marker=JSON.parse(readFileSync(join(dir,'owner.json')));
   assert.equal(marker.runId,run);assert.equal(marker.synthetic,true);assert.equal(resolve(marker.directory),resolve(dir));
-  proc(['-r',`$d=$argv[1];$p=$d.'/config.php';$o=json_decode(file_get_contents($d.'/owner.json'),true);
-    if ($o['runId']!==$argv[2]||!hash_equals($o['configSha256'],hash_file('sha256',$p)))exit(4);
-    $c=require $p;$c['e2ee_v1_enabled']=$argv[3]!=='off';$c['e2ee_v1_allow_all_authenticated']=$argv[3]==='all';
-    file_put_contents($p,'<?php return '.var_export($c,true).';');$o['configSha256']=hash_file('sha256',$p);file_put_contents($d.'/owner.json',json_encode($o));`,dir,run,mode]);
+  proc(['scripts/qa/set-fixture-enrollment.php',dir,run,mode]);
 }
 function client(){
   let cookie='',csrf='';

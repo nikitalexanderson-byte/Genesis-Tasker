@@ -6,6 +6,8 @@ if (PHP_SAPI !== 'cli-server' || getenv('GENESIS_FULL_QA') !== 'isolated'
     || !in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true)) { http_response_code(404); exit; }
 $directory = str_replace('\\', '/', (string)getenv('GENESIS_FULL_QA_DIR'));
 if ($directory === '' || !is_file($directory . '/owner.json')) { http_response_code(404); exit; }
+$policyLock = fopen($directory . '/fixture-policy.lock', 'c+');
+if (!$policyLock || !flock($policyLock, LOCK_SH)) throw new RuntimeException('Fixture policy lock unavailable');
 $owner = json_decode((string)file_get_contents($directory . '/owner.json'), true, 16, JSON_THROW_ON_ERROR);
 if (($owner['synthetic'] ?? false) !== true || ($owner['directory'] ?? '') !== $directory
     || !hash_equals((string)$owner['configSha256'], (string)hash_file('sha256', $directory . '/config.php'))) throw new RuntimeException('Owned configuration mismatch');
