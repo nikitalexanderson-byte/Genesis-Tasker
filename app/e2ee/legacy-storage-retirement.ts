@@ -139,7 +139,7 @@ export class LegacyStorageRetirement{
   if(!checked||checked.serial!==saved.serial||JSON.stringify(checked.value)!==JSON.stringify(value))invalid();
  }
  /** Rehydrate only the committed attempt's exact reads, never enumerate live values for deletion. */
- async resumeCapture(migrationId:string){
+ async resumeCapture(migrationId:string,complete=false){
   this.#check();const saved=await this.#captureDocument(migrationId).load();this.#check();
   if(!saved)throw new Error('E2EE_SOURCE_HISTORY_REVIEW_REQUIRED');
   if(saved.value.scopeId!==this.scopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
@@ -148,11 +148,16 @@ export class LegacyStorageRetirement{
    const doc=await this.#original(entry.id).load();this.#check();
    if(!doc||await legacyStorageOriginalId(doc.value)!==entry.id)invalid();this.#check();
    const {key,raw}=doc.value,prior=this.#captured.get(key);
-   if(keys.has(key)||prior&&(prior.raw!==raw||prior.live!==(entry.live?raw:null)))throw new Error('E2EE_SOURCE_CHANGED');
+   const removed=entry.live&&this.physical.getItem(key)===null&&this.#previous.get(key)===raw&&this.#index.entries.some(row=>row.key===key&&row.retiredBy===this.scopeId);
+   if(keys.has(key)||prior&&(prior.raw!==raw||prior.live!==(entry.live?raw:null)&&!(removed&&prior.live===null)))throw new Error('E2EE_SOURCE_CHANGED');
    keys.add(key);size+=encoder.encode(raw).length;if(size>MAX_TOTAL)throw new Error('E2EE_SOURCE_TOO_LARGE');
    this.#captured.set(key,{raw,live:entry.live?raw:null});
-   if(entry.live&&this.physical.getItem(key)===null&&this.#previous.get(key)===raw&&this.#index.entries.some(row=>row.key===key&&row.retiredBy===this.scopeId))this.#removed.add(key);
+   if(removed)this.#removed.add(key);
   }
+  if(complete&&keys.size!==this.#captured.size)throw new Error('E2EE_SOURCE_CHANGED');
+ }
+ async retireAttempt(migrationId:string){
+  await this.resumeCapture(migrationId,true);this.#check();await this.retire();
  }
  /** All bytes and the complete index are independently read back before the
   * first synchronous compare-and-remove. A crash leaves the sealed sources.

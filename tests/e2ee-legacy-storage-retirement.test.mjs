@@ -114,13 +114,14 @@ test('a cold uploaded plan retires exactly the bytes captured by that scope and 
  const wrong=await open('scope:project');await assert.rejects(wrong.resumeCapture(id),/SCOPE_BINDING_MISMATCH/);wrong.close();
  const resumed=await open('scope:personal');t.after(()=>resumed.close());
  await assert.rejects(resumed.resumeCapture(crypto.randomUUID()),/SOURCE_HISTORY_REVIEW_REQUIRED/);
+ await assert.rejects(resumed.retireAttempt(crypto.randomUUID()),/SOURCE_HISTORY_REVIEW_REQUIRED/);
  const claims=[];await inspectDeviceControlCustody({device,vault:device.vault,personalScopeId:'scope:personal',
   current:()=>device.requireOpen(),claim:(...args)=>claims.push(args)});
  assert(claims.some(([,objectId,scope])=>objectId==='legacy-storage-capture:'+id&&scope==='scope:personal'));
  await resumed.resumeCapture(id);await resumed.retire();
  assert.equal(f.physical.getItem('source'),null);assert.equal(f.physical.getItem('other-profile'),'OTHER');
  resumed.close();const replay=await open('scope:personal');t.after(()=>replay.close());
- await replay.resumeCapture(id);await replay.retire();await replay.restoreCancelled();
+ assert.equal(replay.storage.getItem('source'),'TASK');await replay.retireAttempt(id);await replay.restoreCancelled();
  assert.equal(f.physical.getItem('source'),'TASK');
 });
 
@@ -135,6 +136,14 @@ test('resuming a saved upload preserves a newer unsent edit through cancellation
  await next.sealCapture(crypto.randomUUID());await next.retire();next.close();
  f.physical.setItem('source','LATEST');r=await f.open();t.after(()=>r.close());await r.restoreCancelled();
  assert.equal(f.physical.getItem('source'),'LATEST');
+});
+
+test('a late read outside the saved plan cannot authorize removal during commit replay',async t=>{
+ const f=await fixture(t),id=crypto.randomUUID(),r=await f.open();t.after(()=>r.close());
+ f.physical.setItem('planned','ORIGINAL');r.storage.getItem('planned');await r.sealCapture(id);
+ f.physical.setItem('later','UNSUBMITTED');r.storage.getItem('later');
+ await assert.rejects(r.retireAttempt(id),/SOURCE_CHANGED/);
+ assert.equal(f.physical.getItem('planned'),'ORIGINAL');assert.equal(f.physical.getItem('later'),'UNSUBMITTED');
 });
 
 test('cancel restores only its scope and later deletion is not resurrected from cancelled history',async t=>{

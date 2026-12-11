@@ -122,8 +122,10 @@ export class WebProductMigration{
     cryptoEpoch:directory.cryptoEpoch,keyId:directory.keyId,recipientId:this.device.deviceId});current();
    await verifyScopeRecovery(this.device,directory,root,held,kit,current);current();
    const fence=this.ports.fence(this.device,directory),request:E2eeMigrationRequest=async(path,body,observation,signal)=>{
-    current();if(path==='/command'&&(body as {command?:{action?:string}})?.command?.action==='migration-commit'){
-     await requireExclusiveMigrationWindow();current();await retirement?.retire();current();
+    current();const command=(body as {command?:{action?:string;payload?:{migrationId?:unknown}}})?.command;
+    if(path==='/command'&&command?.action==='migration-commit'){
+     const migrationId=command.payload?.migrationId;assertTechnical(migrationId);
+     await requireExclusiveMigrationWindow();current();await retirement?.retireAttempt(migrationId);current();
      if(this.target.kind==='personal'){await retainEncryptedUserCache(this.device,current);current();}
     }current();
     const linked=new AbortController(),stop=()=>linked.abort();
