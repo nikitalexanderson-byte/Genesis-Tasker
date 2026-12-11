@@ -300,7 +300,8 @@ class NativePrivateProductHttpsTest {
     }
     @Test fun explicitCancellationRetainsNativeDataAfterInterruptedCommitDelivery()=runBlocking {
         val args=InstrumentationRegistry.getArguments()
-        check(args.getString("genesisCancelBeforeCommit")=="true")
+        val accepted=args.getString("genesisCancelAfterCommit")=="true"
+        check(accepted xor (args.getString("genesisCancelBeforeCommit")=="true"))
         val runId=requireNotNull(args.getString("genesisRecoveryRunId"))
         val previous=installFixtureTrust(args)
         var hostAuth:AuthController?=null
@@ -330,15 +331,27 @@ class NativePrivateProductHttpsTest {
             val scopes=request("/api/e2ee/v1/status").getJSONArray("scopes")
             val personal=(0 until scopes.length()).map(scopes::getJSONObject).single{it.getString("kind")=="personal"&&it.getString("resourceId")==owner}
             val scope=JSONObject().put("scopeId",personal.getString("scopeId"))
-            val prior=request("/api/e2ee/v1/directory","POST",scope);assertEquals("verified",prior.getString("state"))
+            val prior=request("/api/e2ee/v1/directory","POST",scope);assertEquals(if(accepted)"active"else"verified",prior.getString("state"))
+            if(accepted){
+                val receipt=before.getJSONObject("acceptedReceipt")
+                assertEquals(prior.get("directoryRevision"),receipt.get("directoryRevision"))
+                assertEquals(prior.getString("checkpointHash"),receipt.getString("checkpointHash"))
+            }
             val reopened=auth.preparePrivateMigration(material.secret,material.kit,guard)
-            try{assertEquals("cancelled",reopened.cancel(material.secret,material.kit))}finally{auth.closePrivateMigration(reopened)}
+            try{assertEquals(if(accepted)"active"else"cancelled",reopened.cancel(material.secret,material.kit))}finally{auth.closePrivateMigration(reopened)}
             val after=delivery();assertEquals(before.getInt("commitAttempts"),after.getInt("commitAttempts"));assertEquals(1,after.getInt("cancelRequests"))
             val cancelled=request("/api/e2ee/v1/directory","POST",scope)
-            assertEquals("preparing",cancelled.getString("state"));assertEquals(prior.get("directoryRevision"),cancelled.get("directoryRevision"))
+            assertEquals(if(accepted)"active"else"preparing",cancelled.getString("state"));assertEquals(prior.get("directoryRevision"),cancelled.get("directoryRevision"))
             assertEquals(prior.getString("checkpointHash"),cancelled.getString("checkpointHash"))
+            if(accepted){
+                assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/bootstrap",expected=409).getString("error"))
+                auth.checkSession()
+                withTimeout(120000){auth.state.first{it.user?.uid==owner&&it.user?.privateVault==true&&!it.busy&&!it.requiresSignIn}}
+                confirmPhoneUnlock(auth,owner,material.secret,material.kit)
+            }
             assertTrue(repository.workspace.first().projects.any{it.id==localProject.id&&it.title==localProject.title})
-            InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_CANCEL_BEFORE verified preparing checkpoint-preserved local-project-retained no-commit-retry\n")})
+            val outcome=if(accepted)"AFTER active active"else"BEFORE verified preparing"
+            InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_CANCEL_$outcome checkpoint-preserved local-project-retained no-commit-retry\n")})
         }finally{
             NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
             NativeActivityVisit.onPause();hostAuth?.onTrialBackground();recovery?.secret?.fill(0)
