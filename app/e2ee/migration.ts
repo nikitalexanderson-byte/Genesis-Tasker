@@ -494,6 +494,18 @@ export class E2eeMigration {
       return{ticket,loaded:saved};
   }
   async #assertPlanningCell(cell:LoadedMigration,current:()=>void){
+    if(cell.state.protocol===4){
+      // The captured root has already passed all binding checks. It is
+      // self-contained in protocol 4. Every admission still authenticates the
+      // vault record and verifies the serial and exact bytes from that load.
+      current();const record=await this.#vault.read('local-snapshot',await this.#stateId);
+      if(!record)throw new Error('E2EE_SNAPSHOT_REQUIRED');
+      try{
+        const same=record.serial===cell.serial&&await digest(record.value)===cell.hash;
+        current();if(!same)throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
+      }finally{record.value.fill(0);}
+      return;
+    }
     current();const actual=await this.#load();current();
     if(actual.serial!==cell.serial||actual.hash!==cell.hash)throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
   }

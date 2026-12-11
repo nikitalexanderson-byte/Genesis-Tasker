@@ -391,6 +391,18 @@ class E2eeMigration(
             return ticket to actual
     }
     private fun assertPlanningCell(cell:Loaded,current:()->Unit){
+        if(number(cell.state,"protocol")==4L){
+            // Protocol 4's fully validated ownership bindings live inside this
+            // one record. Other protocols can reference separate plan pages.
+            current()
+            val record=vault.read("local-snapshot",stateId) ?: throw IllegalStateException("E2EE_SNAPSHOT_REQUIRED")
+            try{
+                val same=record.serial==cell.serial && hash(record.bytes)==cell.rawHash
+                current()
+                check(same){"E2EE_SOURCE_HISTORY_CHANGED"}
+            }finally{record.bytes.fill(0)}
+            return
+        }
         current();val actual=load();current();check(actual.serial==cell.serial&&actual.rawHash==cell.rawHash){"E2EE_SOURCE_HISTORY_CHANGED"}
     }
     private fun advancePlanningCell(cell:Loaded,expected:Loaded,current:()->Unit){

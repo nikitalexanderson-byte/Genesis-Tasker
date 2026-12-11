@@ -442,6 +442,35 @@ test('state4 reserves exact plan provenance before its first journal and adopts 
  await assert.rejects(f.coordinator.run(),/STREAMED_PLANNER_REQUIRED/);assert.equal(f.trace.length,calls);before.raw.fill(0);after.raw.fill(0);
 });
 
+test('planning refuses changes to either the authenticated root bytes or the revision before accepting output',async t=>{
+ for(const change of ['bytes','revision']){
+  const f=await fixture(t),vault=f.device.vault,read=vault.read.bind(vault);
+  const stateId='migration:'+hash(bytes(f.directory.scopeId));
+  let injected=0,intercept;
+  try{
+   await assert.rejects(f.coordinator.planStreamedContent(async session=>{
+    intercept=t.mock.method(vault,'read',async(domain,id)=>{
+     const row=await read(domain,id);
+     if(domain!=='local-snapshot'||id!==stateId||!row)return row;
+     injected++;
+     // Keep the alternate representation valid JSON with identical semantics.
+     if(change==='bytes'){
+      const value=new Uint8Array(row.value.length+1);
+      value.set(row.value);value[row.value.length]=32;row.value.fill(0);
+      return {...row,value};
+     }
+     return {...row,serial:row.serial+1};
+    });
+    return buildSyntheticPlan(f,session);
+   },contentPolicy(f)),/E2EE_SOURCE_HISTORY_CHANGED/);
+  }finally{intercept?.mock.restore();}
+  assert.ok(injected>0);
+  const state=await f.coordinator.status();
+  assert.equal(state.ownership.plans.length,1);assert.equal(state.ownership.plans[0].completion,null);
+  assert.equal(state.uploaded,0);assert.equal(state.planned,false);
+ }
+});
+
 test('lost plan binding preserves the complete manifest and cold repairs only its exact reserved reference',async t=>{
  const f=await fixture(t);let stopped=false;
  f.records.afterCommit=async changes=>{
