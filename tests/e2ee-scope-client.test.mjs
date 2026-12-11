@@ -253,7 +253,8 @@ async function fixture(options={}){
       securityEpoch:directory.securityEpoch,operationId:crypto.randomUUID(),payload};
     events.push(await signE2eeCommand(c,keys.signing.privateKey));directory=await verifyDeviceDirectory(ownerId,scopeId,recovery.kit.authority,events);
   };
-  await append('migration-commit',{generation:1,migrationId:'synthetic-migration',fence:1,manifestHash:await objectManifestHash([]),objectCount:0,verifiedCheckpoint:encodeE2eeBytes(freshSecret())});
+  const initial=options.initialCatalogue?await options.initialCatalogue({ownerId,scopeId,keyId,device,raw}):{heads:[],envelopes:[]};
+  await append('migration-commit',{generation:1,migrationId:'synthetic-migration',fence:1,manifestHash:await objectManifestHash(initial.heads),objectCount:initial.heads.length,verifiedCheckpoint:encodeE2eeBytes(freshSecret())});
   if(options.member){
     const applicant=await publicDeviceKeys(options.member);
     const challenge={id:'synthetic-joining-device',scopeId,userId:'template-reader',role:'reader',sessionHash:'a'.repeat(64),
@@ -264,6 +265,7 @@ async function fixture(options={}){
       capsule:await sealRoot(raw,applicant.receivingKey,{...rootContext,recipientId:challenge.deviceId})});
   }
   const server={objects:new Map(),receipts:new Map(),writes:0,crashed:false};
+  for(const envelope of initial.envelopes)server.objects.set(envelope.context.domain+'\0'+envelope.context.objectId,envelope);
   const transport={
     async directory(){return {events:structuredClone(events)};},
     async command(packet){
@@ -292,7 +294,7 @@ async function fixture(options={}){
       const base={checkpointHash:c.checkpointHash,directoryRevision:c.expectedRevision};
       if(c.action==='receipt')return {...base,receipt:server.receipts.get(c.payload.operationId)??null};
       if(c.action==='sealed-heads'){
-        const rows=c.payload.cryptoEpoch===0?[]:server.retired;
+        const rows=c.payload.cryptoEpoch===0?initial.heads:server.retired;
         const page=c.payload.page;
         return {...base,objects:page===undefined?rows:rows.slice(page*256,(page+1)*256)};
       }
@@ -313,6 +315,35 @@ async function fixture(options={}){
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
 
+test('a signed initial epoch-zero catalogue reopens an original through authenticated pages',async()=>{
+  const body=bytes('original attachment');
+  const f=await fixture({initialCatalogue:async({ownerId,scopeId,keyId,device,raw})=>{
+    const context={cryptoProtocol:1,suite:E2EE_SUITE,ownerId,scopeId,keyId,deviceId:device.deviceId,
+      domain:'attachment',objectId:'initial-file',schemaVersion:1,dataGeneration:1,writerProtocol:9,cryptoEpoch:1,
+      securityEpoch:1,revision:1,operationId:crypto.randomUUID()};
+    const file=await sealE2eeFile(await importE2eeRoot(raw),device.keys().signing.privateKey,context,body,{filename:'original.bin',mediaType:'application/octet-stream'});
+    const envelopes=[...file.chunks,file.manifest];
+    const heads=await Promise.all(envelopes.map(async e=>({domain:e.context.domain,objectId:e.context.objectId,revision:e.context.revision,payloadHash:await envelopePayloadHash(e)})));
+    const paddingHash=encodeE2eeBytes(new Uint8Array(32));for(let i=heads.length;i<10001;i++)heads.push({domain:'workspace',objectId:'shadow-'+i,revision:1,payloadHash:paddingHash});
+    return{envelopes,heads};
+  }});
+  try{
+    const client=f.make();await client.refresh();
+    let breakSecond=true,reads=0;const signedRead=f.transport.read;
+    f.transport.read=async packet=>{
+      const response=await signedRead(packet);
+      if(packet.command.action==='sealed-heads'){
+        assert.equal(packet.command.payload.cryptoEpoch,0);assert.ok(Number.isInteger(packet.command.payload.page));reads++;
+        if(breakSecond&&packet.command.payload.page===1)return{...response,objects:response.objects.slice(1)};
+      }
+      return response;
+    };
+    await assert.rejects(client.originalMigrationManifest(),/E2EE_MANIFEST_MISMATCH/);assert.equal(reads,2);
+    breakSecond=false;assert.equal((await client.originalMigrationManifest()).objectCount,10001);assert.equal(reads,42);
+    const reopened=await f.reopen();await reopened.refresh();
+    assert.deepEqual((await reopened.readMigrationOriginal('attachment','initial-file')).bytes,body);
+  }finally{f.device.lock();}
+});
 test('a paged signed rotation preserves a multi-chunk attachment and the latest edit across a cold reopen',async(t)=>{
   const f=await fixture();let client=f.make();await client.refresh();
   try{

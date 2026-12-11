@@ -52,11 +52,10 @@ function genesisE2eeManifest(PDO $db, array $scope): array
     }
 }
 
-function genesisE2eeRetireManifest(PDO $db, array $scope, array $manifest): void
+function genesisE2eeRetireManifest(PDO $db, array $scope, array $manifest, int $epoch): void
 {
     if (!$db->inTransaction()) throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
     $scopeId = $scope['scope_id'];
-    $epoch = (int)$scope['crypto_epoch'];
     $insert = $db->prepare('INSERT INTO e2ee_retired_manifests VALUES(?,?,?,?,?)');
     $key = [$scopeId, $epoch, $scope['generation'], $manifest['manifestHash']];
     if ($manifest['objectCount'] <= GENESIS_E2EE_V1_HEADS) {

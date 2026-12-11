@@ -58,7 +58,7 @@ function genesisE2eeTemplateMigrationObjectId(array $scope, array $lease, string
 
 /** Match the signed shadow manifest against the authoritative template and audit
  * inventory. The client verifies the ciphertext and its content before signing. */
-function genesisE2eeVerifyTemplateMigrationPublications(PDO $db, array $scope, array $lease, mixed $sourceHash, array $heads): void
+function genesisE2eeVerifyTemplateMigrationPublications(PDO $db, array $scope, array $lease, mixed $sourceHash, iterable $heads): void
 {
     genesisE2eeDecode($sourceHash,32);
     $review = genesisE2eeReviewedTemplateLeaseSource($db,$scope,$lease['device_id'],$lease['review_hash']);

@@ -222,11 +222,12 @@ class E2eeScopeClientTest {
         fun reopen(): Device { vault.lock(); return Device(ownerId, storage, privateKeys, deviceId, localRoot) }
     }
     private class Fixture(var crashAtWrite: Int = 0, val crashBeforePut: Boolean = false, val crashAfterCancel: Boolean = false,
-        val kind:String="personal",val owner:String="native-owner") : E2eeScopeTransport {
+        val kind:String="personal",val owner:String="native-owner",initialCount:Int=0) : E2eeScopeTransport {
         val scope = "$kind:$owner"; val storage = Memory()
         var device = Device(owner, storage)
         val recovery = E2eeKeys.createRecoveryKit(owner); val root = E2eeKeys.freshSecret(); val events = JSONArray()
         val objects = mutableMapOf<String, E2eeEnvelope.Envelope>(); val receipts = mutableMapOf<String, JSONObject>()
+        val initial=JSONArray()
         var retired = JSONArray(); var writes = 0; var crashed = false; var beforeCrashed = false; var cancelCrashed = false
         var lastPut: JSONObject? = null
         var online = true; var network = 0
@@ -242,8 +243,22 @@ class E2eeScopeClientTest {
                     .put("recoveryCapsule", E2eeKeys.sealRoot(root, recovery.kit.getJSONObject("authority").getString("receivingKey"), E2eeKeys.RootRecipient(owner, scope, 1, "root-one", "recovery"))))
             command.getJSONObject("payload").put("selfProof", E2eeCommands.sign(command, device.keys().signing.private).get("signature"))
             events.put(E2eeCommands.sign(command, recovery.keys.signing.private)); verify()
+            if(initialCount>0){
+                val context=E2eeEnvelope.Context.fromJson(JSONObject().put("cryptoProtocol",1).put("suite",E2eeEnvelope.SUITE)
+                    .put("ownerId",owner).put("scopeId",scope).put("domain","attachment").put("objectId","initial-file")
+                    .put("schemaVersion",1).put("dataGeneration",1).put("writerProtocol",9).put("cryptoEpoch",1)
+                    .put("securityEpoch",1).put("revision",1).put("keyId","root-one").put("deviceId",device.deviceId).put("operationId","initial-file-op"))
+                val file=E2eeFiles.seal(javax.crypto.spec.SecretKeySpec(root,"AES"),device.keys().signing.private,context,"original attachment".toByteArray(),"original.bin","application/octet-stream")
+                for(envelope in file.chunks+file.manifest){
+                    val view=envelope.context.toJson()
+                    objects[view.getString("domain")+"\u0000"+view.getString("objectId")]=envelope
+                    initial.put(JSONObject().put("domain",view.get("domain")).put("objectId",view.get("objectId")).put("revision",1).put("payloadHash",E2eeEnvelope.payloadHash(envelope)))
+                }
+                val paddingHash=E2eeEnvelope.encode(ByteArray(32))
+                for(index in initial.length() until initialCount)initial.put(JSONObject().put("domain","workspace").put("objectId","shadow-$index").put("revision",1).put("payloadHash",paddingHash))
+            }
             append("migration-commit", JSONObject().put("migrationId", "synthetic").put("fence", 1).put("generation", 1)
-                .put("manifestHash", E2eeFiles.objectManifestHash(JSONArray())).put("objectCount", 0).put("verifiedCheckpoint", E2eeEnvelope.encode(E2eeKeys.freshSecret())))
+                .put("manifestHash", E2eeFiles.objectManifestHash(initial)).put("objectCount", initial.length()).put("verifiedCheckpoint", E2eeEnvelope.encode(E2eeKeys.freshSecret())))
         }
         fun verify() { verified = E2eeDirectory.verify(owner, scope, recovery.kit.getJSONObject("authority"), events) }
         fun append(action: String, payload: JSONObject) {
@@ -305,7 +320,7 @@ class E2eeScopeClientTest {
             return when (command.getString("action")) {
                 "receipt" -> result.put("receipt", receipts[payload.getString("operationId")] ?: JSONObject.NULL)
                 "sealed-heads" -> {
-                    val rows=if(payload.getLong("cryptoEpoch")==0L) JSONArray() else retired
+                    val rows=if(payload.getLong("cryptoEpoch")==0L) initial else retired
                     if(!payload.has("page"))result.put("objects",rows) else {
                         val start=payload.getInt("page")*256
                         result.put("objects",JSONArray().apply { for(i in start until minOf(start+256,rows.length()))put(rows.getJSONObject(i)) })
@@ -316,6 +331,16 @@ class E2eeScopeClientTest {
         }
         fun clearFloors() { storage.rows = storage.rows.filterValues { !it.envelope.context.toJson().getString("objectId").startsWith("floor:") }.toMutableMap() }
     }
+    @Test fun signedInitialCatalogueReopensTheOriginalThroughFortyPages() {
+        val fixture=Fixture(initialCount=10001)
+        val client=fixture.client()
+        client.refresh()
+        assertEquals(10001,client.originalMigrationManifest().getInt("objectCount"))
+        val reopened=fixture.reopen()
+        reopened.refresh()
+        assertArrayEquals("original attachment".toByteArray(),reopened.readMigrationOriginal("attachment","initial-file").bytes)
+    }
+
     @Test fun pagedCatalogueRestoresHistoricalAttachmentAndLatestEditAfterColdReopen() {
         val f=Fixture()
         var client=f.client()
