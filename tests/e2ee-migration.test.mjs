@@ -79,7 +79,11 @@ async function fixture(options={}){
         const hash=encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(`${command.checkpointHash}\0${await e2eeCommandHash(command)}`))));
         result={state:'active',directoryRevision:command.expectedRevision+1,checkpointHash:options.poisonCheckpoint?'unsigned-server-value':hash};
       }
-      else if(command.action==='migration-cancel'){assert.notEqual(server.state,'active');server.state='legacy';result={state:'preparing'};}
+      else if(command.action==='migration-cancel'){
+        const commit=server.receipts.get(payload.pendingCommitId);
+        if(commit){assert.equal(payload.pendingCommitHash,commit.identity);result=commit.result;}
+        else{assert.notEqual(server.state,'active');server.state='legacy';result={state:'preparing'};}
+      }
       else throw new Error('unexpected command');
       server.receipts.set(command.operationId,{identity,result});
       if(command.action==='migration-resume'&&options.resumeCrashAfter&&!server.resumeCrashed){server.resumeCrashed=true;throw new Error('SYNTHETIC_PROCESS_DEATH');}
@@ -802,6 +806,22 @@ for(const position of ['crashBefore','crashAfter'])for(let index=0;index<7;index
   await assert.rejects(f.make().run(),/SYNTHETIC_PROCESS_DEATH/);
   assert.equal(await f.make().run(),'active');assert.equal(f.server.objects.size,4);
   assert.equal((await f.make().status()).pending,null);
+});
+for(const accepted of [false,true])test('explicit cancellation resolves a pending commit, accepted='+accepted,async()=>{
+  const options=accepted?{crashAfter:6}:{crashBefore:6};
+  const f=await fixture(options);await f.make().prepare();await assert.rejects(f.make().run(),/SYNTHETIC_PROCESS_DEATH/);
+  const previous=await f.make().status(),commit=previous.pending.command;assert.equal(commit.action,'migration-commit');
+  const initialKeys=[...f.storage.rows.keys()],count=f.server.commands.length;
+  options.crashAfter=7;await assert.rejects(f.make().cancel(),/SYNTHETIC_PROCESS_DEATH/);
+  const cancel=(await f.make().status()).pending;assert.equal(cancel.command.action,'migration-cancel');
+  assert.equal(cancel.command.payload.pendingCommitId,commit.operationId);assert.equal(cancel.command.payload.pendingCommitHash,await e2eeCommandHash(commit));
+  if(accepted)await assert.rejects(f.make().cancel(),/DOWNGRADE_FORBIDDEN/);
+  else assert.equal(await f.make().run(),'cancelled');
+  assert.equal((await f.make().status()).phase,accepted?'active':'cancelled');
+  assert.deepEqual(f.server.commands.slice(count),[cancel,cancel]);
+  assert.ok(initialKeys.every(id=>f.storage.rows.has(id)));
+  const [id]=await f.vault.listMigrationHistoryCopies();const row=await f.vault.read('local-snapshot',id);
+  try{assert.deepEqual(JSON.parse(new TextDecoder().decode(row.value)),previous);}finally{row.value.fill(0);}
 });
 test('storage full and unavailable durable keys prevent the first network operation',async()=>{
   const f=await fixture();f.storage.fail=true;await assert.rejects(f.make().prepare(),/DISK_FULL/);assert.equal(f.server.count,0);

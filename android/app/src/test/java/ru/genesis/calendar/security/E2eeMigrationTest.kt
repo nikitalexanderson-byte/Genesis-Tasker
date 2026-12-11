@@ -364,7 +364,11 @@ class E2eeMigrationTest {
                     JSONObject().put("state",state).put("directoryRevision",command.getLong("expectedRevision")+1)
                         .put("checkpointHash",if(options.poisonedCheckpoint)"unsigned-server-value" else checkpoint)
                 }
-                "migration-cancel" -> { check(state != "active"); state = "legacy"; JSONObject().put("state","preparing") }
+                "migration-cancel" -> {
+                    val commit=receipts[payload.optString("pendingCommitId")]
+                    if(commit!=null){assertEquals(commit.first,payload.get("pendingCommitHash"));JSONObject(commit.second.toString())}
+                    else{check(state!="active");state="legacy";JSONObject().put("state","preparing")}
+                }
                 else -> error("Unexpected synthetic command")
             }
             receipts[id] = identity to JSONObject(result.toString())
@@ -489,6 +493,20 @@ class E2eeMigrationTest {
         assertNotEquals(first,f.make().status()!!.migrationId); assertEquals(1,f.make().status()!!.ancestors.size)
         options.changedSource = false; assertEquals("active",f.make().run()); assertEquals(2L,f.generation); assertEquals(count+4,f.objects.size)
         assertEquals(listOf("LOCAL DRAFT + OUTBOX + TOMBSTONES"),f.previousSnapshots)
+    }
+    @Test fun cancellationResolvesBothPendingCommitOutcomesWithoutResendingIt() = runBlocking {
+        for(accepted in listOf(false,true)){
+            val f=Fixture(if(accepted)Options(after=6)else Options(before=6))
+            f.make().prepare();reject("SYNTHETIC_PROCESS_DEATH"){f.make().run()}
+            val commit=f.journal().getJSONObject("pending").getJSONObject("command");assertEquals("migration-commit",commit.get("action"))
+            val keys=f.storage.rows.keys.toSet();val count=f.commands.size
+            if(accepted)reject("E2EE_DOWNGRADE_FORBIDDEN"){f.make().cancel()}else f.make().cancel()
+            val cancel=f.commands.drop(count).single().getJSONObject("command")
+            assertEquals("migration-cancel",cancel.get("action"));assertEquals(commit.get("operationId"),cancel.getJSONObject("payload").get("pendingCommitId"))
+            assertEquals(E2eeCommands.hash(commit),cancel.getJSONObject("payload").get("pendingCommitHash"))
+            assertEquals(if(accepted)"active"else"cancelled",f.make().status()!!.phase)
+            assertTrue(f.storage.rows.keys.containsAll(keys));assertTrue(f.storage.rows.keys.any{it.contains(":cancel:")})
+        }
     }
     @Test fun refusedTemplateCutoverCanBeCancelledAndItsRequestIsRetained() = runBlocking {
         for(refusal in listOf("E2EE_TEMPLATE_REKEY_REQUIRED","E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH")){

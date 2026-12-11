@@ -156,8 +156,24 @@ try{
   const newReceipt=await fresh.req('e2ee/v1'+e2eeWirePath('/bootstrap',newPersonal.packet),newPersonal.packet);
   const newSource=await fresh.req('e2ee/v1/source',{scopeId:newPersonal.scopeId});
   const newCommand=async(action,payload)=>{const packet=await newPersonal.issue(newReceipt,action,payload);return fresh.req('e2ee/v1'+e2eeWirePath('/command',packet),packet);};
-  const newLease=await newCommand('migration-start',{migrationId:'fresh-account',sourceHash:newSource.sourceHash});
+  const firstLease=await newCommand('migration-start',{migrationId:'fresh-initial',sourceHash:newSource.sourceHash});
   const empty=createHash('sha256').update(canonicalE2eeValue([])).digest('base64url');
+  const firstProof={migrationId:'fresh-initial',fence:firstLease.fence,objectCount:0,manifestHash:empty,verifiedCheckpoint:newSource.sourceHash};
+  await newCommand('migration-verify',firstProof);
+  const delayed=await newPersonal.issue(newReceipt,'migration-commit',{...firstProof,generation:firstLease.generation});
+  const delayedId=delayed.command.operationId,delayedHash=await e2eeCommandHash(delayed.command);
+  const renewal=await newPersonal.issue(newReceipt,'migration-resume',{migrationId:firstProof.migrationId,fence:firstLease.fence,sourceHash:newSource.sourceHash,pendingOperationId:delayedId,pendingHash:delayedHash});
+  const sendFresh=(packet,expected=200)=>fresh.req('e2ee/v1'+e2eeWirePath('/command',packet),packet,expected);
+  const renewed=await sendFresh(renewal);assert.equal(renewed.fence,firstLease.fence+1);assert.equal(renewed.pendingReceipt,null);
+  const cancelAfterRenewal=await newPersonal.issue(newReceipt,'migration-cancel',{migrationId:firstProof.migrationId,fence:firstLease.fence,
+    pendingCommitId:delayedId,pendingCommitHash:delayedHash,pendingResumeId:renewal.command.operationId});
+  policy('off');assert.deepEqual(await sendFresh(cancelAfterRenewal),{state:'preparing'});assert.deepEqual(await sendFresh(cancelAfterRenewal),{state:'preparing'});
+  policy('all');assert.equal((await sendFresh(delayed,409)).error,'E2EE_MIGRATION_FENCED');
+  assert.equal((await fresh.req('e2ee/v1/directory',{scopeId:newPersonal.scopeId})).state,'preparing');
+  checks.push('lost renewal and unsent commit: signed cancellation remains possible with admission off and a late delivery leaves the scope preparing');
+  const freshStart=await newPersonal.issue(newReceipt,'migration-start',{migrationId:'fresh-account',sourceHash:newSource.sourceHash});
+  await confirm(fresh,(await sendFresh(freshStart,403)).intent);
+  const newLease=await sendFresh(freshStart);
   const newProof={migrationId:'fresh-account',fence:newLease.fence,objectCount:0,manifestHash:empty,verifiedCheckpoint:newSource.sourceHash};
   await newCommand('migration-verify',newProof);
   assert.equal((await newCommand('migration-commit',{...newProof,generation:newLease.generation})).state,'active');
@@ -198,6 +214,11 @@ try{
   assert.equal((await command(await personal.issue(receipt,'migration-verify',proof))).state,'verified');
   const commit=await personal.issue(receipt,'migration-commit',{...proof,generation:restarted.generation});
   const active=await command(commit);assert.equal(active.state,'active');assert.deepEqual(await command(commit),active);checks.push('cancelled previous attempt requires new step-up, new fence, single activation receipt');
+  const resolveCommit=await personal.issue(receipt,'migration-cancel',{migrationId:proof.migrationId,fence:proof.fence,
+    pendingCommitId:commit.command.operationId,pendingCommitHash:await e2eeCommandHash(commit.command)});
+  assert.deepEqual(await command(resolveCommit),active);assert.deepEqual(await command(resolveCommit),active);
+  assert.equal((await c.req('e2ee/v1/directory',{scopeId:personal.scopeId})).directoryRevision,active.directoryRevision);
+  checks.push('accepted commit: conditional cancellation recovers its exact active receipt on repeated requests without a directory change');
   const resource=randomUUID(),space=await setup(owner,'space',resource,personal.identity);
   const prepare=await personal.issue(active,'resource-create-prepare',{intentId:'create-space',bootstrap:space.packet});
   policy('off');assert.equal((await command(prepare,503)).error,'E2EE_PILOT_DISABLED');assert.equal((await status()).scopes.length,1);

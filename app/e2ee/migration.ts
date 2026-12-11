@@ -759,7 +759,8 @@ export class E2eeMigration {
     let result:Record<string,WireValue>;
     try{result=snapshotE2eeValue(await this.#transport.command(snapshotE2eeValue(pending)));current();}catch(error){
       current();
-      if(error instanceof Error && error.message==='E2EE_MIGRATION_FENCED' && state.lease && pending.command.action!=='migration-start') {
+      if(error instanceof Error && error.message==='E2EE_MIGRATION_FENCED' && state.lease && pending.command.action!=='migration-start'
+        && !(pending.command.action==='migration-cancel' && 'pendingCommitId' in pending.command.payload)) {
         ({state,serial}=await this.#resume(state,serial,current));
         return state.pending?this.#replay(state,serial,current):{state,serial};
       }
@@ -783,13 +784,19 @@ export class E2eeMigration {
       }
       case 'migration-verify': if(result.state!=='verified'||result.manifestHash!==state.manifestHash)throw new Error('E2EE_INVALID_RECEIPT');state.phase='verified';break;
       case 'migration-commit':
-        {const hash=await digest(encoder.encode(`${state.checkpointHash}\0${await e2eeCommandHash(pending.command)}`));
+      case 'migration-cancel': {
+        const command=pending.command;
+        if(command.action==='migration-cancel' && result.state==='preparing'){
+          exactKeys(result,['state']);
+          if(state.protocol===4)state.cancelReceipt={packet:snapshotE2eeValue(pending),result:snapshotE2eeValue(result)};
+          state.phase='cancelled';break;
+        }
+        const commitHash=command.action==='migration-commit'?await e2eeCommandHash(command):command.payload.pendingCommitHash;
+        if(typeof commitHash!=='string')throw new Error('E2EE_INVALID_RECEIPT');
+        const hash=await digest(encoder.encode(`${state.checkpointHash}\0${commitHash}`));
         if(result.state!=='active'||result.checkpointHash!==hash||result.directoryRevision!==state.directoryRevision+1)throw new Error('E2EE_INVALID_RECEIPT');
-        state.phase='active';state.checkpointHash=hash;state.directoryRevision++;break;}
-      case 'migration-cancel':
-        if(result.state!=='preparing')throw new Error('E2EE_INVALID_RECEIPT');
-        if(state.protocol===4){exactKeys(result,['state']);state.cancelReceipt={packet:snapshotE2eeValue(pending),result:snapshotE2eeValue(result)};}
-        state.phase='cancelled';break;
+        state.phase='active';state.checkpointHash=hash;state.directoryRevision++;break;
+      }
       default:throw new Error('E2EE_CORRUPT_MIGRATION');
     }
     current();state.pending=null;serial=await this.#save(state,serial,[],current);return{state,serial};
@@ -1028,16 +1035,29 @@ export class E2eeMigration {
       if(state.pending||state.resuming)throw new Error('E2EE_MIGRATION_CANCELLATION_PENDING');return;
     }
     if(state.protocol===4)throw new Error('E2EE_STREAMED_PLANNER_REQUIRED');
+    const pending=state.pending?.command;
+    if(pending?.action==='migration-commit'){
+      const payload:Record<string,WireValue>={migrationId:state.migrationId,fence:this.#lease(state).fence,
+        pendingCommitId:pending.operationId,pendingCommitHash:await e2eeCommandHash(pending)};
+      if(state.resuming)payload.pendingResumeId=state.resuming.command.operationId;
+      const cancel=await this.#packet(state,'migration-cancel',payload);
+      const archived=encoder.encode(JSON.stringify(state));
+      try{
+        state.pending=cancel;state.resuming=null;
+        serial=await this.#save(state,serial,[{domain:'local-snapshot',objectId:state.migrationId+':cancel:'+crypto.randomUUID(),value:archived,expected:null}],current);
+      }finally{archived.fill(0);}
+    }
+    if(state.pending?.command.action==='migration-cancel' && 'pendingCommitId' in state.pending.command.payload){
+      const resolved=await this.#replay(state,serial,current);
+      if(resolved.state.phase==='active')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
+      return;
+    }
     if(state.resuming)try{({state,serial}=await this.#resume(state,serial,current));}catch(error){
       if(!(error instanceof Error)||error.message!=='E2EE_SOURCE_CHANGED')throw error;
     }
-    const pendingAction=state.pending?.command.action;
-    if(pendingAction==='migration-start'||pendingAction==='migration-commit')try{({state,serial}=await this.#replay(state,serial,current));}catch(error){
+    if(state.pending?.command.action==='migration-start')try{({state,serial}=await this.#replay(state,serial,current));}catch(error){
       current();
-      if(!(error instanceof Error))throw error;
-      const refusedTemplateCutover=pendingAction==='migration-commit'&&this.#directory.kind==='project'&&
-        state.phase==='verified'&&['E2EE_TEMPLATE_REKEY_REQUIRED','E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH'].includes(error.message);
-      if(!refusedTemplateCutover&&!['E2EE_SOURCE_CHANGED','E2EE_MIGRATION_FENCED'].includes(error.message))throw error;
+      if(!(error instanceof Error)||!['E2EE_SOURCE_CHANGED','E2EE_MIGRATION_FENCED'].includes(error.message))throw error;
     }
     if(state.phase==='active')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
     // Preserve the abandoned pending/renewal request before creating the cancel.
