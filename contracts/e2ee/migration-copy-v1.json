@@ -1,5 +1,6 @@
 {
   "en": {
+    "serverUpdate": "The server needs an update before you can start this transfer. Your original data is preserved.",
     "title": "Encrypt your personal data",
     "entry": "Data encryption",
     "intro": "Prepare a separate recovery kit before transferring personal GENESIS data. Shared projects need their own transition. Google sign-in cannot replace lost keys.",
@@ -27,6 +28,7 @@
     "reauth": "Confirm Google sign-in"
   },
   "ru": {
+    "serverUpdate": "Для начала переноса требуется обновление сервера. Исходные данные сохранены.",
     "title": "Зашифровать личные данные",
     "entry": "Шифрование данных",
     "intro": "Подготовьте отдельный комплект восстановления перед переносом личных данных GENESIS. Общие проекты требуют отдельного перехода. Вход через Google не заменяет потерянные ключи.",
@@ -54,6 +56,7 @@
     "reauth": "Подтвердить вход через Google"
   },
   "el": {
+    "serverUpdate": "Για να ξεκινήσει η μεταφορά, απαιτείται ενημέρωση του διακομιστή. Τα αρχικά δεδομένα σας διατηρούνται.",
     "title": "Κρυπτογράφηση προσωπικών δεδομένων",
     "entry": "Κρυπτογράφηση δεδομένων",
     "intro": "Ετοιμάστε ξεχωριστό κιτ ανάκτησης πριν μεταφέρετε τα προσωπικά δεδομένα GENESIS. Τα κοινόχρηστα έργα χρειάζονται δική τους μετάβαση. Η σύνδεση Google δεν αντικαθιστά χαμένα κλειδιά.",
@@ -81,6 +84,7 @@
     "reauth": "Επιβεβαίωση σύνδεσης μέσω Google"
   },
   "de": {
+    "serverUpdate": "Für diese Übertragung ist ein Serverupdate erforderlich. Ihre ursprünglichen Daten bleiben erhalten.",
     "title": "Persönliche Daten verschlüsseln",
     "entry": "Datenverschlüsselung",
     "intro": "Erstellen Sie vor der Übertragung persönlicher GENESIS-Daten ein separates Wiederherstellungsset. Gemeinsame Projekte benötigen einen eigenen Übergang. Die Google-Anmeldung ersetzt keine verlorenen Schlüssel.",
@@ -108,6 +112,7 @@
     "reauth": "Anmeldung mit Google bestätigen"
   },
   "fr": {
+    "serverUpdate": "Le serveur doit être mis à jour avant ce transfert. Vos données d’origine sont conservées.",
     "title": "Chiffrer vos données personnelles",
     "entry": "Chiffrement des données",
     "intro": "Préparez un kit de récupération distinct avant de transférer vos données personnelles GENESIS. Les projets partagés nécessitent leur propre transition. La connexion Google ne remplace pas les clés perdues.",
@@ -135,6 +140,7 @@
     "reauth": "Confirmer la connexion avec Google"
   },
   "es": {
+    "serverUpdate": "El servidor necesita una actualización antes de iniciar la transferencia. Se conservan tus datos originales.",
     "title": "Cifrar tus datos personales",
     "entry": "Cifrado de datos",
     "intro": "Prepara un kit de recuperación independiente antes de transferir tus datos personales de GENESIS. Los proyectos compartidos necesitan su propia transición. El acceso con Google no sustituye las claves perdidas.",
@@ -162,6 +168,7 @@
     "reauth": "Confirmar el inicio de sesión con Google"
   },
   "it": {
+    "serverUpdate": "Per avviare il trasferimento occorre aggiornare il server. I dati originali sono conservati.",
     "title": "Crittografa i tuoi dati personali",
     "entry": "Crittografia dei dati",
     "intro": "Prepara un kit di recupero separato prima di trasferire i dati personali GENESIS. I progetti condivisi richiedono una propria transizione. L’accesso Google non sostituisce le chiavi perse.",
@@ -189,6 +196,7 @@
     "reauth": "Conferma l’accesso con Google"
   },
   "pt": {
+    "serverUpdate": "É necessário atualizar o servidor antes de iniciar a transferência. Os seus dados originais são preservados.",
     "title": "Cifrar os seus dados pessoais",
     "entry": "Cifragem de dados",
     "intro": "Prepare um kit de recuperação separado antes de transferir os dados pessoais do GENESIS. Os projetos partilhados precisam da sua própria transição. O início de sessão Google não substitui chaves perdidas.",
@@ -216,6 +224,7 @@
     "reauth": "Confirmar login com o Google"
   },
   "pl": {
+    "serverUpdate": "Przed rozpoczęciem przenoszenia danych serwer wymaga aktualizacji. Pierwotne dane pozostają zachowane.",
     "title": "Zaszyfruj dane osobiste",
     "entry": "Szyfrowanie danych",
     "intro": "Przed przeniesieniem osobistych danych GENESIS przygotuj osobny zestaw odzyskiwania. Wspólne projekty wymagają własnego przejścia. Logowanie Google nie zastępuje utraconych kluczy.",
@@ -243,6 +252,7 @@
     "reauth": "Potwierdź logowanie przez Google"
   },
   "sr": {
+    "serverUpdate": "Пре почетка преноса потребно је ажурирати сервер. Изворни подаци су сачувани.",
     "title": "Шифрујте личне податке",
     "entry": "Шифровање података",
     "intro": "Пре преноса личних података GENESIS припремите посебан комплет за опоравак. За заједничке пројекте потребан је засебан прелаз. Пријава преко Google-а не замењује изгубљене кључеве.",
@@ -270,6 +280,7 @@
     "reauth": "Потврди пријаву преко Google-а"
   },
   "uk": {
+    "serverUpdate": "Для початку перенесення потрібно оновити сервер. Початкові дані збережено.",
     "title": "Зашифрувати особисті дані",
     "entry": "Шифрування даних",
     "intro": "Підготуйте окремий комплект відновлення перед перенесенням особистих даних GENESIS. Спільні проєкти потребують окремого переходу. Вхід через Google не замінює втрачених ключів.",
@@ -297,6 +308,7 @@
     "reauth": "Підтвердити вхід через Google"
   },
   "zh": {
+    "serverUpdate": "开始迁移前需要更新服务器。原始数据已保留。",
     "title": "加密个人数据",
     "entry": "数据加密",
     "intro": "转移 GENESIS 个人数据前，请准备独立的恢复套件。共享项目需要单独迁移。Google 登录无法替代丢失的密钥。",
@@ -324,6 +336,7 @@
     "reauth": "确认 Google 登录"
   },
   "tr": {
+    "serverUpdate": "Aktarıma başlamadan önce sunucunun güncellenmesi gerekiyor. Özgün verileriniz korunur.",
     "title": "Kişisel verilerinizi şifreleyin",
     "entry": "Veri şifreleme",
     "intro": "Kişisel GENESIS verilerinizi aktarmadan önce ayrı bir kurtarma kiti hazırlayın. Paylaşılan projeler için ayrı bir geçiş gerekir. Google ile giriş, kayıp anahtarların yerini tutmaz.",
@@ -351,6 +364,7 @@
     "reauth": "Google ile girişi doğrula"
   },
   "ja": {
+    "serverUpdate": "転送を開始するにはサーバーの更新が必要です。元のデータは保持されます。",
     "title": "個人データを暗号化",
     "entry": "データの暗号化",
     "intro": "GENESIS の個人データを移行する前に、独立した復旧キットを用意してください。共有プロジェクトは別途移行が必要です。Google ログインで紛失した鍵を代替することはできません。",
@@ -378,6 +392,7 @@
     "reauth": "Google ログインを確認"
   },
   "he": {
+    "serverUpdate": "נדרש עדכון של השרת לפני תחילת ההעברה. הנתונים המקוריים נשמרים.",
     "title": "הצפנת הנתונים האישיים שלך",
     "entry": "הצפנת נתונים",
     "intro": "תכינו ערכת שיקום נפרדת לפני העברת מידע אישי. GENESIS פרויקטים משותפים זקוקים למעבר משלהם. Google הרשמה לא יכולה להחליף מפתחות אבודים.",
@@ -405,6 +420,7 @@
     "reauth": "אישר את ההתחברות ל-Google"
   },
   "ar": {
+    "serverUpdate": "يحتاج الخادم إلى تحديث قبل بدء النقل. تظل بياناتك الأصلية محفوظة.",
     "title": "تشفير بياناتك الشخصية",
     "entry": "تشفير البيانات",
     "intro": "إعداد مجموعة استعادة منفصلة قبل نقل البيانات الشخصية GENESIS. المشاريع المشتركة تحتاج إلى الانتقال الخاص بها. Google لا يمكن أن يستبدل الدخول المفاتيح المفقودة.",
@@ -432,6 +448,7 @@
     "reauth": "تأكيد Google تسجيل الدخول"
   },
   "ko": {
+    "serverUpdate": "전송을 시작하려면 서버를 업데이트해야 합니다. 원본 데이터는 그대로 보존됩니다.",
     "title": "개인 데이터 암호화",
     "entry": "자료 암호화",
     "intro": "개인 GENESIS 데이터를 전송하기 전에 별도의 복구 키트를 준비하십시오. 공유 프로젝트는 자체 전환이 필요합니다. Google 로그인은 분실된 키를 대체할 수 없습니다.",
@@ -459,6 +476,7 @@
     "reauth": "Google 로그인 확인"
   },
   "nl": {
+    "serverUpdate": "De server moet worden bijgewerkt voordat je de overdracht kunt starten. Je oorspronkelijke gegevens blijven behouden.",
     "title": "Je persoonlijke gegevens versleutelen",
     "entry": "Versleuteling van gegevens",
     "intro": "Bereid een aparte herstelkit voor voordat u persoonlijke GENESIS-gegevens overdraagt. Gedeelde projecten hebben hun eigen overgang nodig. Google-aanmelding kan verloren sleutels niet vervangen.",

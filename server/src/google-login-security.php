@@ -63,12 +63,18 @@ function genesisGoogleDisableLogin(string $owner,string $target,string $replacem
 /** Verified token first; a newly issued ID token alone is not fresh reauthentication. */
 function genesisGoogleAcceptStepUp(string $owner,string $token,array $challenge,?callable $certificates=null): void
 {
+    $proof = genesisGoogleVerifyStepUp($owner,$token,$challenge,$certificates);
+    unset($proof['authTime']);
+    $_SESSION['google_step_up'] = $proof;
+}
+function genesisGoogleVerifyStepUp(string $owner,string $token,array $challenge,?callable $certificates=null): array
+{
     $profile=genesisVerifyNativeGoogleToken($token,(string)genesisConfig()['google_client_id'],$challenge,time(),$certificates??static fn():array=>genesisNativeGoogleCertificates($_SESSION,time()));
     $claims=json_decode(genesisNativeDecodeSegment(explode('.',$token)[1]),true,16,JSON_THROW_ON_ERROR);
     if(!is_int($claims['auth_time']??null)||$claims['auth_time']<$challenge['issuedAt']-60||$claims['auth_time']>time()+60)throw new GenesisResourceLimitException(403,'GOOGLE_FRESH_AUTH_NOT_PROVEN');
     $identity=genesisGoogleLoginIdentity($owner,$profile['sub']);$user=genesisFindUser($owner);
     if(!$identity||!$identity['active'])throw new GenesisResourceLimitException(403,'GOOGLE_IDENTITY_NOT_LINKED');
-    $_SESSION['google_step_up']=['owner'=>$owner,'sub'=>$profile['sub'],'epoch'=>(int)$user['security_epoch'],'expiresAt'=>time()+300];
+    return ['owner'=>$owner,'sub'=>$profile['sub'],'epoch'=>(int)$user['security_epoch'],'expiresAt'=>time()+300,'authTime'=>$claims['auth_time']];
 }
 function genesisGoogleCreateRecoveryCode(string $owner): string
 {

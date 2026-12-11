@@ -133,6 +133,16 @@ class NativePrivateProductHttpsTest {
         return user.getString("uid")
     }
 
+    private suspend fun <T> withSyntheticProvider(operation: suspend () -> T): T {
+        return try { operation() } catch (reason: AuthApiError) {
+            val intent = reason.enrollmentIntent ?: throw reason
+            check(reason.code == "E2EE_REAUTH_REQUIRED")
+            val result = request("/api/qa/identity-confirmation", "POST", JSONObject().put("confirmed",true).put("intent",intent))
+            check(result.getBoolean("synthetic"))
+            operation()
+        }
+    }
+
     private fun assertRecoveryFixture(args: Bundle) {
         val runId = requireNotNull(args.getString("genesisRecoveryRunId"))
         check(BuildConfig.DEBUG && app.packageName == recoveryFixturePackage && AUTH_ORIGIN == "https://localhost:4443")
@@ -373,7 +383,7 @@ class NativePrivateProductHttpsTest {
             val ownerGuard=auth.privateUiOwnerGuard(owner)
             val guard={check(NativeMigrationUiState.state.value?.id==intent.id){"E2EE_SOURCE_CAPTURE_CHANGED"};ownerGuard()}
             diagnose("before-personal")
-            val migration=auth.preparePrivateMigration(material.secret,material.kit,guard)
+            val migration=withSyntheticProvider { auth.preparePrivateMigration(material.secret,material.kit,guard) }
             val sourceDiagnostic=launch(Dispatchers.IO){
                 // Bounded read-only stacks, with method names only. No heap,
                 // account state, URLs, arguments, keys or row values are logged.
@@ -389,7 +399,7 @@ class NativePrivateProductHttpsTest {
                     android.util.Log.i("Genesis336QaThreads",org.json.JSONArray(stacks).toString())
                 }
             }
-            try{withTimeout(1200000){migration.run(material.secret,material.kit,::progress)}}catch(error:Throwable){diagnose("personal-refusal");throw error}finally{sourceDiagnostic.cancel();auth.closePrivateMigration(migration)}
+            try{withTimeout(1200000){withSyntheticProvider { migration.run(material.secret,material.kit,::progress) }}}catch(error:Throwable){diagnose("personal-refusal");throw error}finally{sourceDiagnostic.cancel();auth.closePrivateMigration(migration)}
             assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/bootstrap",expected=409).getString("error"))
             val privateSession=request("/api/session")
             assertTrue("The actual identity endpoint declares private routing",requireNotNull(AuthProtocol.identity(privateSession)).privateVault)
@@ -426,9 +436,9 @@ class NativePrivateProductHttpsTest {
                     val transfer=requireNotNull(NativeMigrationUiState.state.value)
                     val sharedOwnerGuard=auth.privateUiOwnerGuard(owner)
                     val bound={check(NativeMigrationUiState.state.value?.id==transfer.id){"E2EE_SOURCE_CAPTURE_CHANGED"};sharedOwnerGuard()}
-                    val shared=auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound)
+                    val shared=withSyntheticProvider { auth.prepareSharedPrivateMigration(target,material.secret,material.kit,bound) }
                     val sharedTimeout = if (verifySharedRecords || verifyProtectedTemplate || verifyAutomation) 45 * 60_000L else 20 * 60_000L
-                    try{withTimeout(sharedTimeout){shared.run(material.secret,material.kit,::progress)}}
+                    try{withTimeout(sharedTimeout){withSyntheticProvider { shared.run(material.secret,material.kit,::progress) }}}
                     catch(error:AuthFailure){throw AssertionError("Shared controller HTTP refusal: kind=${error.kind}, status=${error.httpStatus}, retryAfterSeconds=${error.retryAfterSeconds}",error)}
                     finally{auth.closePrivateMigration(shared)}
                     auth.finishSharedPrivateMigration(target)

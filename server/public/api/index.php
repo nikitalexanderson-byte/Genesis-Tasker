@@ -458,6 +458,27 @@ try {
         ]);
     }
 
+    if ($method === 'POST' && in_array($path, ['auth/google/native/e2ee-challenge', 'auth/google/native/e2ee-confirm'], true)) {
+        $owner = genesisRequireUserId();
+        genesisRequireCsrf();
+        $body = genesisReadJson();
+        $issuing = $path === 'auth/google/native/e2ee-challenge';
+        genesisE2eeExactFields($body, $issuing ? ['intent'] : ['intent','idToken']);
+        $pending = genesisE2eePendingConfirmation($owner, $body['intent']);
+        if ($issuing) {
+            $clientId = (string)(genesisConfig()['google_client_id'] ?? '');
+            if ($clientId === '') throw new GenesisNativeAuthException(503, 'NATIVE_AUTH_NOT_CONFIGURED');
+            $_SESSION['e2ee_provider'] ??= [];
+            $nonce = genesisNativeChallenge($_SESSION['e2ee_provider'], time());
+            $_SESSION['e2ee_provider']['intent'] = $pending['intent'];
+            genesisJson(['nonce' => $nonce, 'expiresIn' => 300, 'serverClientId' => $clientId]);
+        }
+        if (($_SESSION['e2ee_provider']['intent'] ?? null) !== $pending['intent'] || !is_string($body['idToken']))
+            throw new GenesisResourceLimitException(409, 'E2EE_CONFIRMATION_STALE');
+        $challenge = genesisNativeConsumeChallenge($_SESSION['e2ee_provider'], time());
+        genesisE2eeConfirmEnrollment($owner, $pending['intent'], $body['idToken'], $challenge);
+        genesisJson(['confirmed' => true]);
+    }
     if ($method === 'POST' && $path === 'auth/google/native/challenge') {
         genesisRequireCsrf();
         $clientId = trim((string)(genesisConfig()['google_client_id'] ?? ''));
@@ -689,13 +710,14 @@ try {
 
     if ($method === 'GET' && $path === 'auth/google/start') {
         $requestedPurpose = (string)($_GET['purpose'] ?? 'login');
-        $purpose = in_array($requestedPurpose, ['services', 'link', 'reauth', 'recovery'], true) ? $requestedPurpose : 'login';
+        $purpose = in_array($requestedPurpose, ['services', 'link', 'reauth', 'e2ee-confirm', 'recovery'], true) ? $requestedPurpose : 'login';
         if(in_array($purpose,['reauth','recovery'],true)&&!genesisGoogleIdentityManagementEnabled())throw new GenesisResourceLimitException(503,'GOOGLE_IDENTITY_MANAGEMENT_DISABLED');
         $returnTo = genesisSafeReturnTo((string)($_GET['return_to'] ?? '/'));
         $loginHint = null;
         $requestUserId = null;
-        if (in_array($purpose, ['services', 'link', 'reauth'], true)) {
+        if (in_array($purpose, ['services', 'link', 'reauth', 'e2ee-confirm'], true)) {
             $requestUserId = genesisRequireUserId();
+            if ($purpose === 'e2ee-confirm') genesisE2eePendingConfirmation($requestUserId, $_GET['intent'] ?? null);
             $requestUser = genesisFindUser($requestUserId);
             if ($requestUser === null) {
                 unset($_SESSION['user_id']);
@@ -723,6 +745,7 @@ try {
             'issued_at' => time(),
             'nonce' => $nonce,
             'security_epoch' => isset($requestUser)?(int)$requestUser['security_epoch']:null,
+            'enrollment_intent' => $purpose === 'e2ee-confirm' ? $_GET['intent'] : null,
             'partner_invitation' => genesisPartnerOAuthInvitation($purpose),
             'consumer_invitation' => $purpose==='login'&&genesisCurrentUserId()===null?(genesisReferralInvitation()['token_hash']??null):null,
         ];
@@ -783,10 +806,12 @@ try {
             }
 
             $purpose = (string)($request['purpose'] ?? 'login');
-            if($purpose==='reauth'){
+            if($purpose==='reauth'||$purpose==='e2ee-confirm'){
                 $owner=genesisRequireUserId();
                 if(($request['user_id']??null)!==$owner||(int)genesisFindUser($owner)['security_epoch']!==($request['security_epoch']??null))throw new GenesisResourceLimitException(409,'GOOGLE_AUTH_STALE');
-                genesisGoogleAcceptStepUp($owner,(string)($tokens['id_token']??''),['hash'=>hash('sha256',$request['nonce']),'issuedAt'=>$request['issued_at']]);
+                $challenge = ['hash'=>hash('sha256',$request['nonce']),'issuedAt'=>$request['issued_at']];
+                if ($purpose === 'e2ee-confirm') genesisE2eeConfirmEnrollment($owner, $request['enrollment_intent'], (string)($tokens['id_token']??''), $challenge);
+                else genesisGoogleAcceptStepUp($owner,(string)($tokens['id_token']??''),$challenge);
                 genesisOAuthRedirect($returnTo);
             }
             if($purpose==='recovery'){
@@ -1773,6 +1798,8 @@ try {
     genesisJson(['error' => $error->getMessage()], $error->status);
 } catch (GenesisSharedAccessException $error) {
     genesisJson(['error' => $error->getMessage()]+($error->details?['details'=>$error->details]:[]), $error->status);
+} catch (GenesisE2eeConfirmationRequired $error) {
+    genesisJson(['error' => $error->getMessage(), 'intent' => $error->intent], 403);
 } catch (GenesisResourceLimitException $error) {
     if ($error->status === 429) header('Retry-After: ' . (600 - time() % 600));
     genesisJson(['error' => $error->getMessage()], $error->status);

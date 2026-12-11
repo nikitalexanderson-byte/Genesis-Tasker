@@ -89,6 +89,24 @@ async function checkLinkPreview(protectedAccount) {
  } finally {await page.unroute(endpoint);}
 }
 await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+async function confirmThroughForm(dialog){
+ const pattern='**/api/auth/google/start?*';
+ let delivered=false;
+ const provider=async route=>{
+  const url=new URL(route.request().url()),intent=url.searchParams.get('intent');assert.equal(url.searchParams.get('purpose'),'e2ee-confirm');assert.match(intent,/^[a-f0-9]{48}$/);
+  const start=await route.fetch({maxRedirects:0});assert.equal(start.status(),302);
+  const google=new URL(start.headers().location);assert.equal(google.hostname,'accounts.google.com');assert.equal(google.searchParams.get('max_age'),'0');assert(google.searchParams.get('nonce'));
+  const target=new URL(url.searchParams.get('return_to'),baseURL);assert.equal(target.origin,baseURL);
+  const session=await(await context.request.get('/api/session')).json();
+  const proof=await context.request.post('/api/qa/identity-confirmation',{headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{confirmed:true,intent}});
+  assert(proof.ok()&&(await proof.json()).synthetic);
+  delivered=true;await route.fulfill({status:302,headers:{location:target.href}});
+ };
+ await page.route(pattern,provider);
+ try{await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),dialog.getByRole('button',{name:migration.reauth,exact:true}).click()]);}
+ finally{await page.unroute(pattern,provider);}
+ assert(delivered,'Explicit confirmation must reach the scoped provider flow');
+}
 await context.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));
 await context.addInitScript(()=>{
  const original=IDBDatabase.prototype.transaction;
@@ -418,6 +436,16 @@ try{
    await page.screenshot({path:`${output}/migration-confirm-${width}.png`,fullPage:true,animations:'disabled'});
   }
  });
+ await check('explicit personal transfer requires the scoped provider confirmation and retains the original intent',async()=>{
+  const dialog=page.locator('.private-migration-dialog');await recoveryInput(dialog);
+  await dialog.getByRole('button',{name:migration.begin,exact:true}).click();
+  await dialog.getByRole('alert').filter({hasText:migration.reauthRequired}).waitFor();
+  assert.equal((await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.length,0);
+  await confirmThroughForm(dialog);
+  await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).click();
+  await page.locator('[data-settings-tab=account]').click();await page.getByRole('button',{name:migration.title,exact:true}).click();
+  await dialog.getByRole('button',{name:migration.begin,exact:true}).waitFor();
+ });
  if(profileOnly){
   await check('profiled transfer pauses without activating its scope',async()=>{
    const dialog=page.locator('.private-migration-dialog');await recoveryInput(dialog);
@@ -663,9 +691,9 @@ try{
  });
  if(sharedJourney){
   await check('owner can reconfirm sign-in and transfer project and space through mounted controllers',async()=>{
-   const identityConfirmation=async confirmed=>{
+   const identityConfirmation=async (confirmed,intent)=>{
     const session=await(await context.request.get('/api/session')).json();
-    const response=await context.request.post('/api/qa/identity-confirmation',{headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{confirmed}});
+    const response=await context.request.post('/api/qa/identity-confirmation',{headers:{Origin:baseURL,'X-CSRF-Token':session.csrf},data:{confirmed,intent}});
     assert(response.ok()&&(await response.json()).synthetic,'Owned synthetic provider confirmation');
    };
    const unlock=async()=>{
@@ -684,16 +712,7 @@ try{
     const dialog=page.locator('.private-migration-dialog');await recoveryInput(dialog);return dialog;
    },restoreOnlineAccount);
    const reconfirm=async(dialog,kind,resource)=>{
-    let delivered=false;const pattern='**/api/auth/google/start?*';
-    const provider=async route=>{
-     const url=new URL(route.request().url());assert.equal(url.searchParams.get('purpose'),'login');
-     const target=new URL(url.searchParams.get('return_to'),baseURL);assert.equal(target.origin,baseURL);
-     await identityConfirmation(true);delivered=true;await route.fulfill({status:302,headers:{location:target.href}});
-    };
-    await page.route(pattern,provider);
-    try{await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),dialog.getByRole('button',{name:migration.reauth,exact:true}).click()]);}
-    finally{await page.unroute(pattern,provider);}
-    assert(delivered,'The actual reconfirm action must reach the synthetic provider');
+    await confirmThroughForm(dialog);
     report.identityDelivery='Synthetic Google provider completion; no live provider UI claim';
     return withRateRetry(kind+' post-provider entry',async()=>{await restoreOnlineAccount();return openTransfer(kind,resource);});
    };
@@ -711,7 +730,7 @@ try{
     }else await identityConfirmation(true);
     await debug.send('Debugger.setPauseOnExceptions',{state:diagnostics?'all':'none'});
     const stagedLibrary=protectedMembershipJourney&&resource.id===sharedFixture.template.libraryProjectId;
-    const bootstrapRoute='**/api/e2ee/v1/bootstrap';
+    const bootstrapRoute='**/api/e2ee/v1/enrollment-bootstrap';
     const libraryScopeId='project:'+resource.id;
     let fixtureFailure;
     const prepareRecipients=async route=>{

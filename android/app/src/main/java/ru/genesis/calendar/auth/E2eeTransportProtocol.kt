@@ -5,10 +5,15 @@ import ru.genesis.calendar.security.E2eeScopeTransport
 
 /** Exact route allowlist, shared by the real authenticated channel and tests. */
 internal object E2eeTransportProtocol {
-    private val posts = setOf("/bootstrap", "/command", "/read", "/challenge", "/directory", "/source", "/membership-state", "/membership-preview", "/membership",
+    private val posts = setOf("/bootstrap", "/command", "/enrollment-bootstrap", "/enrollment-command", "/read", "/challenge", "/directory", "/source", "/membership-state", "/membership-preview", "/membership",
         "/membership-graph", "/membership-atomic-begin", "/membership-atomic-page", "/membership-atomic-status", "/membership-atomic-cancel", "/membership-atomic-seal",
         "/membership-atomic-commit", "/membership-atomic-receipt", "/membership-atomic-receipt-page", "/membership-atomic-preview")
     private val drivePosts = setOf("connect","authorize","disconnect","prepare","commit","list","download")
+    fun wirePath(path: String, body: JSONObject?): String = when {
+        path == "/bootstrap" -> "/enrollment-bootstrap"
+        path == "/command" && body?.optJSONObject("command")?.optString("action") in setOf("migration-start","resource-create-prepare") -> "/enrollment-command"
+        else -> path
+    }
     fun driveRoute(method:String,path:String):Boolean = method=="GET"&&path=="/private-drive/v1/status" || method=="POST"&&drivePosts.any{path=="/private-drive/v1/$it"}
     fun allowedRoute(method: String, path: String): Boolean =
         method == "GET" && path == "/e2ee/v1/status" || method == "POST" && posts.any { path == "/e2ee/v1$it" } || driveRoute(method,path)

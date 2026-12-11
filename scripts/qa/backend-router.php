@@ -76,7 +76,7 @@ if ($_GET['path'] === 'qa/login') {
     genesisEstablishGoogleSession($user, $sub, ['sub' => $sub, 'email' => $email, 'email_verified' => true], 'web');
     genesisJson(['ok' => true, 'synthetic' => true, 'userId' => $user['id']]);
 }
-if ($_GET['path'] === 'qa/identity-confirmation') {
+if (in_array($_GET['path'], ['qa/identity-confirmation','qa/enrollment-provider'], true)) {
     // Synthetic provider delivery only, under the CLI/loopback/owned-runtime
     // guards above. The actual E2EE route still enforces its real 300s policy.
     require dirname(__DIR__, 2) . '/server/src/bootstrap.php';
@@ -87,10 +87,24 @@ if ($_GET['path'] === 'qa/identity-confirmation') {
     $users = json_decode((string)file_get_contents($directory . '/users.json'), true, 16, JSON_THROW_ON_ERROR)['users'];
     $known = array_column($users, 'id');
     $user = genesisFindUser($userId);
-    if (!in_array($userId, $known, true) || !$user || !str_ends_with($user['email'], '@example.invalid') || genesisIsAdminUser($user) || genesisSharedTester($user)) throw new RuntimeException('Ordinary synthetic identity required');
+    $syntheticSubs = array_map(static fn(string $id): string => 'fresh-synthetic-'.$id, $known);
+    if (!$user || (!in_array($userId, $known, true) && !in_array($user['google_sub'], $syntheticSubs, true)) || !str_ends_with($user['email'], '@example.invalid') || genesisIsAdminUser($user) || genesisSharedTester($user)) throw new RuntimeException('Ordinary synthetic identity required');
     $input = genesisReadJson();
-    if (array_keys($input) !== ['confirmed'] || !is_bool($input['confirmed'])) genesisJson(['error' => 'INVALID_CONFIRMATION'], 400);
-    $_SESSION['authenticated_at'] = $input['confirmed'] ? time() : time() - 301;
+    require_once __DIR__ . '/enrollment-provider.php';
+    if ($_GET['path'] === 'qa/enrollment-provider') {
+        if (!is_string($input['nonce'] ?? null) || !preg_match('/\A[A-Za-z0-9_-]{43}\z/D',$input['nonce']) || !is_bool($input['recent'] ?? null))
+            genesisJson(['error' => 'INVALID_CONFIRMATION'], 400);
+        genesisJson(['idToken' => genesisQaEnrollmentToken($user, $input['nonce'], $input['recent'], ($input['newAccount'] ?? false) === true)]);
+    }
+    if (!is_bool($input['confirmed'] ?? null)) genesisJson(['error' => 'INVALID_CONFIRMATION'], 400);
+    if (!$input['confirmed']) unset($_SESSION['e2ee_confirmation']);
+    elseif (isset($input['intent'])) {
+        require_once dirname(__DIR__,2) . '/server/src/e2ee-enrollment.php';
+        require_once dirname(__DIR__,2) . '/server/src/native-auth.php';
+        $nonce = genesisNativeChallenge($_SESSION, time());
+        $challenge = genesisNativeConsumeChallenge($_SESSION, time());
+        genesisE2eeConfirmEnrollment($userId, $input['intent'], genesisQaEnrollmentToken($user, $nonce, true), $challenge);
+    }
     genesisJson(['synthetic' => true, 'confirmed' => $input['confirmed']]);
 }
 require dirname(__DIR__, 2) . '/server/public/api/index.php';

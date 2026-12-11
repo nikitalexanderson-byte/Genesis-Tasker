@@ -28,6 +28,7 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import ru.genesis.calendar.GenesisApplication
 import ru.genesis.calendar.auth.AuthController
+import ru.genesis.calendar.auth.AuthApiError
 import ru.genesis.calendar.auth.AuthPanelState
 import ru.genesis.calendar.auth.CloudAccountSnapshot
 import ru.genesis.calendar.security.*
@@ -95,6 +96,7 @@ private fun migrationSignInActivity(context:android.content.Context):android.app
     var error by remember{mutableStateOf("")};var progress by remember{mutableStateOf("snapshot")};var started by remember{mutableStateOf(view.resume)}
     val alive=remember{AtomicBoolean(true)};val prepared=remember{AtomicReference<E2eeProductMigrationController?>(null)}
     val pendingFile=remember{AtomicReference<NativeRecoveryFileRequest?>(null)}
+    var confirmationIntent by remember { mutableStateOf<String?>(null) }
     var fileActivity by remember{mutableStateOf<NativeRecoveryFileRequest?>(null)}
     val fileAttempt=remember{AtomicLong(0)}
     val pendingCredential=remember{AtomicReference<NativeMigrationCredential?>(null)}
@@ -126,7 +128,8 @@ private fun migrationSignInActivity(context:android.content.Context):android.app
         }catch(reason:Exception){secret="";if(alive.get()){busy=false;error=text.getString("error")}}
     }
     fun message(reason:Exception):String=when (val code=reason.message.orEmpty()) {
-        "E2EE_REAUTH_REQUIRED" -> text.getString("reauthRequired")
+        "E2EE_ENROLLMENT_SERVER_UPDATE" -> text.getString("serverUpdate")
+        "E2EE_REAUTH_REQUIRED" -> { confirmationIntent=(reason as? AuthApiError)?.enrollmentIntent; text.getString("reauthRequired") }
         "E2EE_RESOURCE_CREATION_RESOLUTION_REQUIRED" -> retryText.getString("notice")
         "E2EE_PROJECT_TOPOLOGY_CHANGED" -> projectText.getString("changed")
         "E2EE_RECIPIENT_REVIEW_REQUIRED", "E2EE_PROJECT_RECIPIENT_REVIEW_REQUIRED" -> creationText.getString("recipients")
@@ -285,7 +288,17 @@ private fun migrationSignInActivity(context:android.content.Context):android.app
                 if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error)
                 if(error==text.getString("reauthRequired")){
                     val activity=migrationSignInActivity(context)
-                    Button(onClick={activity?.let{secret="";kit=null;clearGenerated();NativeMigrationUiState.close(view.id);controller.signIn(it,view.language)}},enabled=activity!=null&&!busy&&!reviewBusy&&pendingFile.get()==null,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text.getString("reauth"))}
+                    Button(onClick={activity?.let{host->
+                        secret="";kit=null;clearGenerated()
+                        val intent=confirmationIntent
+                        if(intent==null){NativeMigrationUiState.close(view.id);controller.signIn(host,view.language)}
+                        else {busy=true;scope.launch{
+                            try { current();controller.confirmPrivateEnrollment(host,view.owner,intent);current();confirmationIntent=null;error="" }
+                            catch(cancel:CancellationException){throw cancel}
+                            catch(reason:Exception){if(alive.get())error=text.getString("reauthRequired")}
+                            finally{if(alive.get())busy=false}
+                        }}
+                    }},enabled=activity!=null&&!busy&&!reviewBusy&&pendingFile.get()==null,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text.getString("reauth"))}
                 }
                 Text(text.getString("kept"),style=MaterialTheme.typography.bodyMedium)
                 if(view.target!=null||!started)TextButton(onClick={secret="";kit=null;clearGenerated();NativeMigrationUiState.close(view.id)},enabled=!busy&&!reviewBusy&&pendingFile.get()==null,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(text.getString("close"))}

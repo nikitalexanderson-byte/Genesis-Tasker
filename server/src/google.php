@@ -56,7 +56,7 @@ function genesisGoogleAuthUrl(string $state, string $challenge, string $purpose 
     if (empty($config['google_client_id'])) {
         throw new RuntimeException('Google OAuth client is not configured.');
     }
-    if (!in_array($purpose, ['login', 'services', 'link', 'reauth', 'recovery', 'drive'], true)) {
+    if (!in_array($purpose, ['login', 'services', 'link', 'reauth', 'e2ee-confirm', 'recovery', 'drive'], true)) {
         throw new InvalidArgumentException('Google OAuth purpose is invalid.');
     }
     $connectServices = $purpose === 'services' || $purpose === 'link' && !genesisGoogleIdentityManagementEnabled();
@@ -74,7 +74,7 @@ function genesisGoogleAuthUrl(string $state, string $challenge, string $purpose 
         'code_challenge_method' => 'S256',
     ];
     if ($nonce !== null) $parameters['nonce']=$nonce;
-    if (in_array($purpose,['reauth','recovery'],true)) $parameters['max_age']='0';
+    if (in_array($purpose,['reauth','e2ee-confirm','recovery'],true)) $parameters['max_age']='0';
     if (($purpose === 'services' || $drive) && is_string($loginHint) && $loginHint !== '') {
         $parameters['login_hint'] = $loginHint;
     }

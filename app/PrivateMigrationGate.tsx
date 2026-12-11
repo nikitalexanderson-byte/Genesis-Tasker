@@ -1,6 +1,6 @@
 'use client';
 import {useEffect,useRef,useState,useSyncExternalStore,type FormEvent} from 'react';
-import {currentPrivateMigrationStatus,prepareCurrentPrivateMigration,prepareCurrentSharedPrivateMigration,finishCurrentSharedPrivateMigration,completeCurrentPrivateSpaceCreation,completeCurrentPrivateProjectCreation,previewCurrentPrivateProjectCreation,confirmCurrentPrivateProjectCreationReview,resolveCurrentPrivateProjectCreation,loadGenesisSession,unlockCurrentPrivateAccount,signOutFromGoogle,signInWithGoogle,type GenesisUser} from './cloud-sync';
+import {currentPrivateMigrationStatus,prepareCurrentPrivateMigration,prepareCurrentSharedPrivateMigration,finishCurrentSharedPrivateMigration,completeCurrentPrivateSpaceCreation,completeCurrentPrivateProjectCreation,previewCurrentPrivateProjectCreation,confirmCurrentPrivateProjectCreationReview,resolveCurrentPrivateProjectCreation,loadGenesisSession,unlockCurrentPrivateAccount,signOutFromGoogle,signInWithGoogle,confirmPrivateEnrollment,GenesisApiError,type GenesisUser} from './cloud-sync';
 import {privateMigrationUi,subscribePrivateMigrationUi,showPrivateMigration,closePrivateMigrationUi,completePrivateResourceCreation,replacePrivateResourceCreation,type PrivateMigrationUi} from './private-migration-ui';
 import {PRIVATE_VAULT_COPY} from './private-vault-copy';
 import migrationCopy from '../contracts/e2ee/migration-copy-v1.json' with {type:'json'};
@@ -44,6 +44,7 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  const [stopping,setStopping]=useState(false),[hasStarted,setHasStarted]=useState(false);
  const [cancelConfirmed,setCancelConfirmed]=useState(false),[cancelling,setCancelling]=useState(false);
  const [error,setError]=useState(''),[progress,setProgress]=useState<'snapshot'|'sources'|'reconciliation'|'uploading'|'active'>('snapshot');
+ const confirmationIntent=useRef<string|null>(null);
  const projectCreation=Boolean(state.creationId&&state.target?.kind==='project'),projectText=projectCreationCopy[language];
  const [projectReview,setProjectReview]=useState<Awaited<ReturnType<typeof previewCurrentPrivateProjectCreation>>|null>(null),[reviewBusy,setReviewBusy]=useState(false);
  const [reviewReload,setReviewReload]=useState(0),[resolving,setResolving]=useState(false),retryText=projectRetryCopy[language];
@@ -63,7 +64,11 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  useEffect(()=>{let live=true;if(!state.target&&state.reason==='setup')void new IndexedDbDeviceKeyStorage().get(ownerId).then(record=>{if(live)setPhase(record?'confirm':'intro');}).catch(()=>{if(live){setError(copy.error);setPhase('confirm');}});return()=>{live=false;};},[ownerId,state.reason,state.target,copy.error]);
  const failure=(reason:unknown)=>{
   const code=reason instanceof Error?reason.message:'';
-  if(code==='E2EE_REAUTH_REQUIRED')return copy.reauthRequired;
+  if(code==='E2EE_ENROLLMENT_SERVER_UPDATE')return copy.serverUpdate;
+  if(code==='E2EE_REAUTH_REQUIRED'){
+   confirmationIntent.current=reason instanceof GenesisApiError&&typeof reason.payload?.intent==='string'?reason.payload.intent:null;
+   return copy.reauthRequired;
+  }
   if(code==='E2EE_TEMPLATE_REKEY_REQUIRED'||code==='E2EE_TEMPLATE_MIGRATION_PUBLICATIONS_MISMATCH')return copy.reviewRequired;
   return code==='E2EE_RESOURCE_CREATION_RESOLUTION_REQUIRED'?retryText.notice:code==='E2EE_PROJECT_TOPOLOGY_CHANGED'?projectText.changed:['E2EE_RECIPIENT_REVIEW_REQUIRED','E2EE_PROJECT_RECIPIENT_REVIEW_REQUIRED'].includes(code)?creationCopy[language].recipients:code==='E2EE_OTHER_WINDOWS_OPEN'?copy.otherWindows:/E2EE_.*(?:CONFLICT|REVIEW_REQUIRED|ATTRIBUTION_REQUIRED)/.test(code)?copy.reviewRequired:copy.error;
  };
@@ -154,7 +159,9 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
    {phase==='cancelled'?<><p role="status">{cancellation.done}</p><button type="button" className="text-button" disabled={busy} onClick={()=>closePrivateMigrationUi(state.id)}>{copy.close}</button></>:null}
    {phase==='running'?<button type="button" className="text-button" disabled={stopping} onClick={()=>{void pause();}}>{stopping?vaultCopy.busy:copy.stop}</button>:null}
    {error?<p role="alert" className="workspace-recovery-error">{error}</p>:null}
-   {error===copy.reauthRequired?<button type="button" className="primary-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);void signInWithGoogle().catch(()=>setError(copy.error));}}>{copy.reauth}</button>:null}
+   {error===copy.reauthRequired?<button type="button" className="primary-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);
+    if(confirmationIntent.current)confirmPrivateEnrollment(confirmationIntent.current);
+    else void signInWithGoogle().catch(()=>setError(copy.error));}}>{copy.reauth}</button>:null}
    <p className="workspace-recovery-hint">{copy.kept}</p>
    <div className="workspace-recovery-actions">
     {state.target||state.reason==='setup'&&!hasStarted?<button type="button" className="text-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);closePrivateMigrationUi(state.id);}}>{copy.close}</button>:null}

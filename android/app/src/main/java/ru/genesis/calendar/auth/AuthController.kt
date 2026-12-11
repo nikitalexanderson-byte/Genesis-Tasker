@@ -2665,14 +2665,9 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         resetCredentialProvider()
         val challenge = withContext(Dispatchers.IO) { AuthProtocol.challenge(client.challenge(generation)) }
         if (!client.isCurrent(generation)) throw CancellationException()
-        val option = GetSignInWithGoogleOption.Builder(challenge.serverClientId).setNonce(challenge.nonce).build()
-        val result = credentials.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build())
-        AuthDiagnostics.event("GOOGLE_AUTH_SUCCESS")
+        val token = googleChallengeToken(activity, challenge.serverClientId, challenge.nonce)
         if (!client.isCurrent(generation)) throw CancellationException()
-        val credential = result.credential
-        if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
-            throw AuthFailure(AuthFailure.Kind.PROTOCOL)
-        val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+        AuthDiagnostics.event("GOOGLE_AUTH_SUCCESS")
         AuthDiagnostics.event("GOOGLE_ID_TOKEN_RECEIVED")
         val payload = withContext(Dispatchers.IO) { client.authenticate(generation, token) }
         AuthDiagnostics.event("BACKEND_AUTH_SUCCESS")
@@ -2683,6 +2678,31 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         }
         completeSignedIn(generation, payload, "Вход подтверждён. Облачные данные расшифрованы автоматически.",
             preferredLanguage, newAccount)
+    }
+
+    private suspend fun googleChallengeToken(activity: Activity, clientId: String, nonce: String): String {
+        val option = GetSignInWithGoogleOption.Builder(clientId).setNonce(nonce).build()
+        val result = credentials.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build())
+        val credential = result.credential
+        if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+            throw AuthFailure(AuthFailure.Kind.PROTOCOL)
+        return GoogleIdTokenCredential.createFrom(credential.data).idToken
+    }
+
+    internal suspend fun confirmPrivateEnrollment(activity: Activity, owner: String, intent: String) {
+        require(intent.matches(Regex("[a-f0-9]{48}")))
+        val generation = client.currentGeneration()
+        fun current() {
+            if (!client.isCurrent(generation) || mutableState.value.user?.uid != owner || mutableState.value.requiresSignIn) throw CancellationException()
+        }
+        current()
+        val challenge = withContext(Dispatchers.IO) { AuthProtocol.challenge(client.enrollmentChallenge(generation, intent)) }
+        current()
+        val token = googleChallengeToken(activity, challenge.serverClientId, challenge.nonce)
+        current()
+        val receipt = withContext(Dispatchers.IO) { client.confirmEnrollment(generation, intent, token) }
+        current()
+        check(receipt.optBoolean("confirmed")) { "E2EE_CONFIRMATION_STALE" }
     }
 
     fun signInWithYandex(accessToken: String, preferredLanguage: String? = null) =

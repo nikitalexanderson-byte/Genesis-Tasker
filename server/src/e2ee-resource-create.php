@@ -32,7 +32,7 @@ function genesisE2eePrivateResourceRequest(PDO $db,string $actor,array $scope,ar
     $semanticHash=rtrim(strtr(base64_encode(hash('sha256',genesisE2eeCanonical($payload),true)),'+/','-_'),'=');
     return compact('payload','intent','packet','bootstrap','fields','resource','semanticHash');
 }
-function genesisE2eePreparePrivateResource(PDO $db,string $actor,array $scope,array $command): array
+function genesisE2eePreparePrivateResource(PDO $db,string $actor,array $scope,array $command,?callable $authorizeEnrollment=null): array
 {
     $request=genesisE2eePrivateResourceRequest($db,$actor,$scope,$command,$command['payload']);
     ['payload'=>$payload,'intent'=>$intent,'packet'=>$packet,'bootstrap'=>$bootstrap,'fields'=>$fields,'resource'=>$resource,'semanticHash'=>$semanticHash]=$request;
@@ -50,6 +50,7 @@ function genesisE2eePreparePrivateResource(PDO $db,string $actor,array $scope,ar
     if($fields['kind']==='project'){
         require_once __DIR__.'/e2ee-project-create.php';
         $factory=GenesisE2eeProjectCreation::verify($db,$actor,$resource,$payload['topology']);$topology=$factory->topology;
+        if ($authorizeEnrollment !== null) $authorizeEnrollment($actor, $command);
         $created=genesisSharedCreateProject($actor,$topology['spaceId'],['title'=>'[encrypted:'.$resource.']','description'=>'','tags'=>[],'labelIds'=>[],
             'parentId'=>$topology['parentId'],'categoryId'=>$topology['categoryId'],'boardStatusId'=>$topology['boardStatusId'],'kind'=>$topology['kind'],'layout'=>$topology['layout']],$factory);
         $receipt=genesisE2eeBootstrap($actor,$packet);
@@ -66,6 +67,7 @@ function genesisE2eePreparePrivateResource(PDO $db,string $actor,array $scope,ar
     }
     // Existing ACL, feature/quota, inbox and initial status invariants stay in
     // the existing factory. Its only supplied label is a technical placeholder.
+    if ($authorizeEnrollment !== null) $authorizeEnrollment($actor, $command);
     $created=genesisSharedCreateSpace($actor,['title'=>'[encrypted:'.$resource.']','description'=>'','invitations'=>[]],$resource);
     $receipt=genesisE2eeBootstrap($actor,$packet);
     if($receipt['state']!=='preparing'||$receipt['directoryRevision']!==1||$receipt['checkpointHash']!==genesisE2eeCommandHash($bootstrap))

@@ -90,7 +90,7 @@ function genesisE2eeRecoveryKit(mixed $source, string $owner): array
 }
 
 /** First trust is pinned in the independently saved recovery kit, never a server boolean. */
-function genesisE2eeBootstrap(string $actor, mixed $source): array
+function genesisE2eeBootstrap(string $actor, mixed $source, ?callable $authorizeEnrollment = null): array
 {
     $packet = genesisE2eeExactFields($source, ['command','signature']); $command = genesisE2eeCommand($packet['command']);
     $p = genesisE2eeExactFields($command['payload'], ['kind','resourceId','keyId','generation','recoveryKit','recoveryCapsule','deviceKeys','deviceCapsule','selfProof']);
@@ -118,6 +118,7 @@ function genesisE2eeBootstrap(string $actor, mixed $source): array
             }
             throw new DomainException('E2EE_SCOPE_ALREADY_INITIALIZED');
         }
+        if ($authorizeEnrollment !== null) $authorizeEnrollment($actor, $command);
         if ($p['kind'] === 'personal') {
             $user = genesisE2eeRow($db, 'SELECT data_generation FROM users WHERE id=?', [$actor]);
             if ($p['generation'] <= (int)$user['data_generation']) throw new DomainException('E2EE_STALE_GENERATION');
@@ -180,13 +181,13 @@ function genesisE2eeCheckpointEvent(PDO $db, array &$scope, array $packet): void
 }
 
 /** All verification, ACL, epoch, replay and compare-and-swap checks share one SQLite write lock. */
-function genesisE2eeExecute(string $actor, mixed $source, string $sessionBinding): array
+function genesisE2eeExecute(string $actor, mixed $source, string $sessionBinding, ?callable $authorizeEnrollment = null): array
 {
     $packet=genesisE2eeExactFields($source,['command','signature']);$command=genesisE2eeCommand($packet['command']);
-    if(str_starts_with($command['action'],'migration-'))return genesisE2eeWithPersonalIo($actor,true,static fn():array=>genesisE2eeExecuteLocked($actor,$source,$sessionBinding));
-    return genesisE2eeExecuteLocked($actor,$source,$sessionBinding);
+    if(str_starts_with($command['action'],'migration-'))return genesisE2eeWithPersonalIo($actor,true,static fn():array=>genesisE2eeExecuteLocked($actor,$source,$sessionBinding,null,$authorizeEnrollment));
+    return genesisE2eeExecuteLocked($actor,$source,$sessionBinding,null,$authorizeEnrollment);
 }
-function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBinding,?string $membershipHash=null): array
+function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBinding,?string $membershipHash=null,?callable $authorizeEnrollment=null): array
 {
     $packet = genesisE2eeExactFields($source, ['command','signature']); $c = genesisE2eeCommand($packet['command']);
     $db = genesisDb();$owns=!$db->inTransaction();if(($membershipHash!==null)===$owns)throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
@@ -209,6 +210,9 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             if (!hash_equals($receipt['payload_hash'],$fingerprint)) throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');
             $result=json_decode($receipt['result'],true,512,JSON_THROW_ON_ERROR);if($owns)$db->commit(); return $result;
         }
+        if ($authorizeEnrollment !== null && !in_array($scope['state'], ['active','retirement'], true)
+            && !in_array($c['action'], ['enroll','migration-cancel','migration-cancel-start'], true)
+            && !genesisE2eeEnrollmentAllowed($actor, genesisConfig())) throw new GenesisResourceLimitException(503,'E2EE_PILOT_DISABLED');
         if ($c['securityEpoch'] !== (int)$scope['security_epoch']) throw new DomainException('E2EE_STALE_EPOCH');
         if ($c['expectedRevision'] !== (int)$scope['directory_revision']) throw new DomainException('E2EE_DIRECTORY_CONFLICT');
         if (!hash_equals($scope['checkpoint_hash'],$c['checkpointHash'])) throw new DomainException('E2EE_CHECKPOINT_MISMATCH');
@@ -319,7 +323,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             require_once __DIR__.'/e2ee-product.php';$result=genesisE2eeProductService($db,$actor,$scope,$c,$packet);
         } elseif ($c['action'] === 'resource-create-prepare') {
             if($recovery||$device['role']!=='owner')throw new DomainException('E2EE_DEVICE_REQUIRED');
-            require_once __DIR__.'/e2ee-resource-create.php';$result=genesisE2eePreparePrivateResource($db,$actor,$scope,$c);
+            require_once __DIR__.'/e2ee-resource-create.php';$result=genesisE2eePreparePrivateResource($db,$actor,$scope,$c,$authorizeEnrollment);
         } elseif ($c['action'] === 'resource-create-resolve') {
             if($recovery||$device['role']!=='owner')throw new DomainException('E2EE_DEVICE_REQUIRED');
             require_once __DIR__.'/e2ee-resource-create.php';$result=genesisE2eeResolvePrivateProjectCreation($db,$actor,$scope,$c);
@@ -383,6 +387,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
         } elseif (in_array($c['action'],['migration-start','migration-resume','migration-verify','migration-commit','migration-cancel','migration-cancel-start'],true)) {
             if ($recovery) throw new DomainException('E2EE_DEVICE_REQUIRED');
             genesisE2eeAccess($actor,$scope['kind'],$scope['resource_id'],'manage');
+            if ($c['action'] === 'migration-start' && $authorizeEnrollment !== null) $authorizeEnrollment($actor, $c);
             $result=genesisE2eeMigrationCommand($db,$scope,$c,$packet);
         } else throw new InvalidArgumentException('E2EE_UNKNOWN_ACTION');
         if($templateRosters && $templateRosters!==genesisE2eeTemplateRostersForResources($db,[$scope['resource_id']],[]))

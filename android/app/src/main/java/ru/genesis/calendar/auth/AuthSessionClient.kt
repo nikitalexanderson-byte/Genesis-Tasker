@@ -16,7 +16,7 @@ import javax.net.ssl.HttpsURLConnection
 internal open class AuthFailure(val kind: Kind, val httpStatus: Int? = null, val retryAfterSeconds: Int? = null) : Exception("Authentication request failed") {
     enum class Kind { NOT_DEPLOYED, UNAUTHORIZED, RATE_LIMIT, NETWORK, PROTOCOL, STORAGE, CONFLICT, SERVER }
 }
-internal class AuthApiError(val code: String) : Exception(code)
+internal class AuthApiError(val code: String, val enrollmentIntent: String? = null) : Exception(code)
 
 internal fun taskLinkPreviewPayload(url: String, protectedAccount: Boolean): JSONObject =
     JSONObject().put("url", url.substringBefore('#')).put("mode", if (protectedAccount) "private-v1" else "public")
@@ -32,6 +32,7 @@ internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
         "/auth/google/native", "/auth/google/native/services/config", "/auth/google/native/services",
         "/auth/logout", "/account/preferences", "/admin/stats", "/feature-usage") ||
     (path == "/account/email/verification" && method in setOf("GET", "POST")) ||
+    (method == "POST" && path in setOf("/auth/google/native/e2ee-challenge", "/auth/google/native/e2ee-confirm")) ||
     (path == "/account/email/verification/dismiss" && method == "POST") ||
     (path == "/account/support-notice" && method == "POST") ||
     (path == "/donations/cloudtips/checkout" && method == "POST") ||
@@ -398,6 +399,10 @@ internal class AuthSessionClient(context: Context,
             JSONObject().put("accountId",accountId),method="DELETE")
     }
     fun challenge(expected: Long): JSONObject = request(expected, "/auth/google/native/challenge", JSONObject())
+    fun enrollmentChallenge(expected: Long, intent: String): JSONObject =
+        request(expected, "/auth/google/native/e2ee-challenge", JSONObject().put("intent", intent))
+    fun confirmEnrollment(expected: Long, intent: String, token: String): JSONObject =
+        request(expected, "/auth/google/native/e2ee-confirm", JSONObject().put("intent", intent).put("idToken", token))
     fun googleServicesConfig(expected: Long): JSONObject =
         request(expected, "/auth/google/native/services/config", JSONObject())
     fun privateDrive(expected:Long,owner:String,path:String,body:JSONObject?,call:ForegroundAccountCall?):JSONObject{
@@ -806,15 +811,17 @@ internal class AuthSessionClient(context: Context,
     }
 
     /** Blocking; the controller always calls on Dispatchers.IO. Default platform TLS verification. */
-    private fun request(expected: Long, path: String, body: JSONObject?, secret: SessionSecret? = null,
+    private fun request(expected: Long, requestedPath: String, body: JSONObject?, secret: SessionSecret? = null,
         persist: Boolean = true, method: String = if (body == null) "GET" else "POST",
         responseReader: ((java.io.InputStream) -> JSONObject)? = null, importBody: DataImportBody? = null,
         timeZone: String? = null, foregroundCall: ForegroundAccountCall? = null, e2eeObservation: E2eeHttpObservation? = null, boundOwner:String?=null): JSONObject {
-        require(allowedAuthSessionRoute(method,path))
+        require(allowedAuthSessionRoute(method,requestedPath))
         // Classification and transmitted bytes must refer to the same snapshot.
         // JSONObject supplied by a controller may still be mutated on another
         // thread while this blocking transport waits for a scope permit.
         val requestBody=try { body?.let { JSONObject(it.toString()) } }catch(_: Exception){throw AuthFailure(AuthFailure.Kind.PROTOCOL)}
+        val path = if (requestedPath == "/e2ee/v1/command" || requestedPath == "/e2ee/v1/bootstrap")
+            "/e2ee/v1" + E2eeTransportProtocol.wirePath(requestedPath.removePrefix("/e2ee/v1"), requestBody) else requestedPath
         if(path.startsWith("/shared/")&&!MessagingProtocol.allowedRoute(method,path)){
             val privateOwner=synchronized(guard){check(expected);confirmedPersonalOwnerId?.takeIf{it in serverProtectedOwners}}
             if(privateOwner!=null){
@@ -963,7 +970,12 @@ internal class AuthSessionClient(context: Context,
                     }
                     currentRequest()
                     val code = payload?.let { E2eeTransportProtocol.errorCode(status, it) }
-                    if (code != null) throw AuthApiError(code)
+                    if (code != null) {
+                        val intent = if (code == "E2EE_REAUTH_REQUIRED") payload?.optString("intent")?.takeIf { it.matches(Regex("[a-f0-9]{48}")) } else null
+                        throw AuthApiError(code, intent)
+                    }
+                    if (status == 404 && path in setOf("/e2ee/v1/enrollment-bootstrap","/e2ee/v1/enrollment-command"))
+                        throw AuthApiError("E2EE_ENROLLMENT_SERVER_UPDATE")
                 } else if (legacyOwner!=null) {
                     val code = runCatching {
                         val output = ByteArrayOutputStream()

@@ -1,5 +1,5 @@
 import { isRecurrencePattern, recurrenceDatesForTask, type RecurrenceMode, type RecurrencePattern } from "./task-recurrence";
-import {e2eeHttpErrorCode,isE2eeResponsePath,readE2eeJsonResponse} from './e2ee/http-response';
+import {e2eeHttpErrorCode,e2eeWirePath,isE2eeResponsePath,readE2eeJsonResponse} from './e2ee/http-response';
 import {privateSharedReviewActive,subscribePrivateSharedReviewClose} from './private-membership-ui';
 import type {E2eeHttpObservation} from './e2ee/http-observation';
 import { currentFeatureAccess, rememberFeatureAccess } from './feature-access';
@@ -682,6 +682,10 @@ export async function accountRecoveryStatus(){const status=await accountSecurity
 export function startGoogleSecurity(purpose:'reauth'|'recovery') {
   if(typeof window!=='undefined')window.location.assign(`${API_BASE}/auth/google/start?purpose=${purpose}&return_to=${encodeURIComponent(window.location.pathname)}`);
 }
+export function confirmPrivateEnrollment(intent:string) {
+  if(!/^[a-f0-9]{48}$/.test(intent))throw new Error('E2EE_CONFIRMATION_STALE');
+  window.location.assign(`${API_BASE}/auth/google/start?purpose=e2ee-confirm&intent=${intent}&return_to=${encodeURIComponent(window.location.pathname)}`);
+}
 export function captureBackupSyncState(userId: string) {
   personalDocumentAccess(userId).check();
   // readPending() performs a legacy migration; a rescue snapshot must remain read-only.
@@ -1195,7 +1199,8 @@ async function apiOverHttp<T>(path: string, init: RequestInit = {}, feedback: Ap
           const previous = e2eeRetryWindow?.owner === e2eeOwner ? e2eeRetryWindow.until : 0;
           e2eeRetryWindow = { owner: e2eeOwner, until: Math.max(previous, performance.now() + seconds * 1000) };
         }
-        throw new GenesisApiError(response.status,code?{error:code}:null,code??'E2EE_HTTP_ERROR',seconds!==null&&seconds<=600?seconds:null);
+        const intent=code==='E2EE_REAUTH_REQUIRED'&&typeof payload?.intent==='string'&&/^[a-f0-9]{48}$/.test(payload.intent)?payload.intent:null;
+        throw new GenesisApiError(response.status,code?{error:code,...(intent?{intent}:{})}:null,code??'E2EE_HTTP_ERROR',seconds!==null&&seconds<=600?seconds:null);
       }
       const message = isTemporaryApiStatus(response.status) ? apiUnavailableMessage()
         : response.status === 413 ? "Запрос превышает допустимый размер. Уменьшите объём данных или вложений."
@@ -4753,12 +4758,15 @@ export async function unlockCurrentPrivateAccount(secret:string,kit?:import('./e
 export async function e2eeRequest<T>(path:'/status'|'/bootstrap'|'/command'|'/read'|'/challenge'|'/directory'|'/source'|'/membership-state'|'/membership-preview'|'/membership'|'/membership-graph'|'/membership-atomic-begin'|'/membership-atomic-page'|'/membership-atomic-status'|'/membership-atomic-cancel'|'/membership-atomic-seal'|'/membership-atomic-commit'|'/membership-atomic-receipt'|'/membership-atomic-receipt-page'|'/membership-atomic-preview',body?:unknown,signal?:AbortSignal,observation?:E2eeHttpObservation) {
   try{
     if(!isE2eeResponsePath(`/e2ee/v1${path}`)||(path==='/status')!==(body===undefined))throw new Error('E2EE_ROUTE_FORBIDDEN');
-    return await api<T>(`/e2ee/v1${path}`,{method:body===undefined?'GET':'POST',cache:'no-store',signal,...(body===undefined?{}:{body:JSON.stringify(body)})},{e2eeObservation:observation});
+    return await api<T>(`/e2ee/v1${e2eeWirePath(path,body)}`,{method:body===undefined?'GET':'POST',cache:'no-store',signal,...(body===undefined?{}:{body:JSON.stringify(body)})},{e2eeObservation:observation});
   }catch(error){
     if(['/read','/status','/directory','/membership-graph','/membership-state','/membership-atomic-preview'].includes(path)&&!observation&&error instanceof GenesisApiError&&error.status===429&&error.retryAfterSeconds!==null){
       const {E2eeReadRateError}=await import('./e2ee/read-rate-retry');throw new E2eeReadRateError(error.retryAfterSeconds);
     }
-    const code=error instanceof GenesisApiError?e2eeHttpErrorCode(error.status,error.payload):null;if(code)throw new Error(code);throw error;
+    const code=error instanceof GenesisApiError?e2eeHttpErrorCode(error.status,error.payload):null;
+    if(code==='E2EE_REAUTH_REQUIRED')throw error;
+    if(!code&&error instanceof GenesisApiError&&error.status===404&&e2eeWirePath(path,body)!==path)throw new Error('E2EE_ENROLLMENT_SERVER_UPDATE');
+    if(code)throw new Error(code);throw error;
   }
   finally{observation?.close();}
 }

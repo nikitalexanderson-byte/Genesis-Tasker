@@ -22,7 +22,7 @@ $config = [
     'backup_v1_enabled' => array_key_exists('backup',$options),
     'private_drive_enabled' => array_key_exists('drive',$options),
     'app_url' => $origin, 'google_only' => true,
-    'google_client_id' => array_key_exists('drive',$options) ? 'isolated-drive-client' : '',
+    'google_client_id' => array_key_exists('drive',$options) ? 'isolated-drive-client' : (array_key_exists('e2ee',$options) ? 'isolated-enrollment.apps.googleusercontent.com' : ''),
     'google_client_secret' => array_key_exists('drive',$options) ? 'isolated-drive-client-secret' : '',
     'gigachat_enabled' => false, 'gemini_enabled' => false, 'physis_enabled' => true,
     'crypto_key' => base64_encode(random_bytes(32)), 'db_path' => $directory . '/genesis.sqlite',

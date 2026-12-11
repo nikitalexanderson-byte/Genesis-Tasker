@@ -1,10 +1,16 @@
 import {parseE2eeTransportJson} from './transport-json.ts';
 import type {E2eeHttpBodyObservation} from './http-observation.ts';
 
-const prefix='/e2ee/v1/',routes=new Set(['status','bootstrap','command','read','challenge','directory','source','membership-state','membership-preview','membership',
+const prefix='/e2ee/v1/',routes=new Set(['status','bootstrap','command','enrollment-bootstrap','enrollment-command','read','challenge','directory','source','membership-state','membership-preview','membership',
  'membership-graph','membership-atomic-begin','membership-atomic-page','membership-atomic-status','membership-atomic-cancel','membership-atomic-seal',
  'membership-atomic-commit','membership-atomic-receipt','membership-atomic-receipt-page','membership-atomic-preview']);
 const drivePrefix='/private-drive/v1/',driveRoutes=new Set(['status','connect','web-connect','authorize','disconnect','prepare','commit','list','download']);
+/** An older API cannot accidentally accept these operations with its session-age policy. */
+export function e2eeWirePath(path:string,body:unknown){
+ if(path==='/bootstrap')return '/enrollment-bootstrap';
+ const action=(body as {command?:{action?:unknown}}|undefined)?.command?.action;
+ return path==='/command'&&(action==='migration-start'||action==='resource-create-prepare')?'/enrollment-command':path;
+}
 /** Same route budgets as native E2eeTransportProtocol, before JSON parsing. */
 export function isE2eeResponsePath(path:string){return path.startsWith(prefix)&&routes.has(path.slice(prefix.length))||path.startsWith(drivePrefix)&&driveRoutes.has(path.slice(drivePrefix.length));}
 export function e2eeResponseLimit(path:string,status:number){
