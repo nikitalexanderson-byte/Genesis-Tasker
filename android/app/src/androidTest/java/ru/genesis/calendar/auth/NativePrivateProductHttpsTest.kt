@@ -930,6 +930,21 @@ class NativePrivateProductHttpsTest {
         }
     }
 
+    @Test fun ownerPublishesNewTaskAfterRotation() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
+            val project = reference.getString("projectId")
+            val account = NativePrivateProducts.currentAccount(scope)
+            val frame = withContext(Dispatchers.IO) { E2eeSharedTrust(account).open("project:$project").directory }
+            assertEquals(reference.getString("originalDevice"), account.device.deviceId)
+            assertTrue(frame.cryptoEpoch > 1)
+            val title = "Post-rotation QA " + UUID.randomUUID()
+            val task = controller.createSharedTask(project, JSONObject().put("title", title).put("statusId", "")).getJSONObject("task")
+            val evidence = JSONObject().put("project", project).put("epoch", frame.cryptoEpoch).put("task", task.getString("id"))
+            File(app.filesDir, "qa-owner-post-rotation-title").writeText(title)
+            File(app.filesDir, "qa-post-rotation.json").writeText(evidence.toString())
+        }
+    }
+
     @Test fun trustedDeviceReadsAfterRotation() = runBlocking {
         withSharedDeviceFixture(fresh = false, renewSession = true) { controller, scope, reference ->
             val project = reference.getString("projectId")
@@ -939,6 +954,13 @@ class NativePrivateProductHttpsTest {
             val shared = (0 until tasks.length()).map(tasks::getJSONObject)
                 .single { it.getString("id") == reference.getString("sharedTaskId") }
             assertEquals(reference.getString("sharedTaskTitle"), shared.getString("title"))
+            if (InstrumentationRegistry.getArguments().getString("genesisVerifyPostRotation") == "true") {
+                val published = JSONObject(File(app.filesDir, "qa-post-rotation.json").readText())
+                assertEquals(project, published.getString("project"))
+                assertEquals(published.getLong("epoch"), opened.directory.cryptoEpoch)
+                val restored = (0 until tasks.length()).map(tasks::getJSONObject).single { it.getString("id") == published.getString("task") }
+                assertEquals(File(app.filesDir, "qa-owner-post-rotation-title").readText(), restored.getString("title"))
+            }
         }
     }
 
@@ -948,6 +970,12 @@ class NativePrivateProductHttpsTest {
             val project = reference.getString("projectId")
             val refusal = runCatching { controller.sharedProject(project) }.exceptionOrNull()
             assertEquals("E2EE_REVOKED_DEVICE", refusal?.message)
+            if (InstrumentationRegistry.getArguments().getString("genesisVerifyPostRotation") == "true") {
+                val published = JSONObject(File(app.filesDir, "qa-post-rotation.json").readText())
+                assertEquals(project, published.getString("project"))
+                val newTask = runCatching { controller.sharedTask(project, published.getString("task")) }.exceptionOrNull()
+                assertEquals("E2EE_REVOKED_DEVICE", newTask?.message)
+            }
             val task = requireNotNull(app.repository.get(reference.getString("taskId")))
             assertEquals(reference.getString("title"), task.title)
         }
