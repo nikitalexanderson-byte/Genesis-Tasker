@@ -12,7 +12,8 @@ function validateDrafts(value:unknown):OrdinaryTaskDraft[]{
  const tasks=new Set<string>(),requests=new Set<string>();
  for(const row of value){
   exactKeys(row,['requestId','projectId','taskId','body','title','dueDate','queuedAt','error']);
-  assertTechnical(row.requestId);assertTechnical(row.projectId);assertTechnical(row.taskId);
+  assertTechnical(row.requestId);
+  if(typeof row.projectId!=='string'||typeof row.taskId!=='string'||![row.projectId,row.taskId].every(id=>/^[A-Za-z0-9_-]{1,160}$/.test(id)))throw new Error('E2EE_CORRUPT_OUTBOX');
   if(typeof row.body!=='string'||typeof row.title!=='string'||typeof row.queuedAt!=='string'||!Number.isFinite(Date.parse(row.queuedAt))
     ||row.dueDate!==null&&typeof row.dueDate!=='string'||row.error!==null&&(typeof row.error!=='string'||!/^[A-Z][A-Z0-9_]{0,80}$/.test(row.error)))throw new Error('E2EE_CORRUPT_OUTBOX');
   const body:Record<string,unknown>=JSON.parse(row.body);
