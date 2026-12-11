@@ -167,7 +167,7 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
  if(method==='GET'&&(segments[1]==='spaces'&&segments.length===4&&segments[3]==='templates'||segments[1]==='templates'&&segments.length===3)){
   const result=await aggregate(ownerId).request(method,path,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  }
- if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2])||['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&segments[3]==='search'&&segments.length===4)){
+ if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2])||['views','overview','inbox','notifications'].includes(segments[1])||segments[1]==='spaces'&&(segments[3]==='mindmaps'||segments[3]==='ui'&&segments.length===4)||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5])||method==='GET'&&(segments[1]==='tasks'&&segments.length===2||segments[1]==='spaces'&&['search','labels','project-categories'].includes(segments[3])&&segments.length===4)){
   const result=await aggregate(ownerId).request(method,path,body,ordinaryPage);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  }
  const run=async(binding:Pick<SharedDomainBinding,'kind'|'resourceId'>,relative:string)=>{

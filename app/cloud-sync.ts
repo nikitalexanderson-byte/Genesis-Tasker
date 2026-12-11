@@ -1,5 +1,6 @@
 import { isRecurrencePattern, recurrenceDatesForTask, type RecurrenceMode, type RecurrencePattern } from "./task-recurrence";
 import {e2eeHttpErrorCode,e2eeWirePath,isE2eeResponsePath,readE2eeJsonResponse} from './e2ee/http-response';
+import {E2eeReadRateError} from './e2ee/read-rate-retry';
 import {privateSharedReviewActive,subscribePrivateSharedReviewClose} from './private-membership-ui';
 import type {E2eeHttpObservation} from './e2ee/http-observation';
 import { currentFeatureAccess, rememberFeatureAccess } from './feature-access';
@@ -1050,7 +1051,7 @@ type OrdinaryEdit=import('./e2ee/ordinary-task-drafts').OrdinaryTaskDraft;
 const ordinaryProjects=new WeakMap<PrivateWebAccount,Map<string,string>>();
 
 function retryOrdinaryEdit(error:unknown){
-  return sharedNetworkFailure(error)||error instanceof GenesisApiError&&(error.status===401||error.status===429||isTemporaryApiStatus(error.status))
+  return sharedNetworkFailure(error)||error instanceof E2eeReadRateError||error instanceof GenesisApiError&&(error.status===401||error.status===429||isTemporaryApiStatus(error.status))
     ||error instanceof Error&&['E2EE_ONLINE_REQUIRED','E2EE_LOCAL_CONFLICT','E2EE_STORAGE_CAPACITY','E2EE_STORAGE_USAGE_UNAVAILABLE'].includes(error.message);
 }
 
@@ -1060,24 +1061,20 @@ async function isOrdinaryProject(account:PrivateWebAccount,projectId:string,curr
   const owner=account.ownerId;
   let known=ordinaryProjects.get(account);
   if(!known){known=new Map();ordinaryProjects.set(account,known);}
+  current();account.requireOpen();
+  if(!/^[A-Za-z0-9_-]{1,160}$/.test(projectId))throw new Error('E2EE_SHARED_REQUEST_INVALID');
+  const spaceId=known.get(projectId);
+  // A prior successful board read is sufficient to retain the edit locally.
+  // Checking the trust document may require the network even before the mode probe.
+  if(allowStaging&&spaceId)return true;
+  if(account.mode!=='online'||!navigator.onLine)return false;
   const {E2eeSharedTrust}=await import('./e2ee/shared-trust');
   const trust=await new E2eeSharedTrust(owner).list();current();account.requireOpen();
-  const spaceId=known.get(projectId);
   if(trust.some(row=>row.kind==='project'&&row.resourceId===projectId||row.kind==='space'&&row.resourceId===spaceId)){
     known.delete(projectId);return false;
   }
-  if(account.mode!=='online'||!navigator.onLine){
-    if(allowStaging)return Boolean(spaceId);
-    throw new Error('E2EE_ONLINE_REQUIRED');
-  }
-  let mode:{ownerId:string;projectId:string;spaceId:string;mode:string};
-  try{
-    mode=await apiOverHttp('/shared/projects/'+projectId+'/storage-mode',{signal,redirect:'error',cache:'no-store'},{},owner);
-  }catch(error){
-    current();account.requireOpen();
-    if(allowStaging&&spaceId&&retryOrdinaryEdit(error))return true;
-    throw error;
-  }
+  const mode=await apiOverHttp<{ownerId:string;projectId:string;spaceId:string;mode:string}>(
+    '/shared/projects/'+projectId+'/storage-mode',{signal,redirect:'error',cache:'no-store'},{},owner);
   current();account.requireOpen();
   if(mode.ownerId!==owner||mode.projectId!==projectId||typeof mode.spaceId!=='string'||!['legacy','protected'].includes(mode.mode))
     throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
@@ -1093,6 +1090,7 @@ async function deliverOrdinaryTaskEdit(account:PrivateWebAccount,item:OrdinaryEd
   const drafts=ordinaryTaskDrafts(account);
   const path='/shared/projects/'+encodeURIComponent(item.projectId)+'/tasks/'+encodeURIComponent(item.taskId);
   try{
+    if(account.mode!=='online'||!navigator.onLine)throw new Error('E2EE_ONLINE_REQUIRED');
     if(Date.now()-Date.parse(item.queuedAt)>89*86400000)throw new Error('EXPIRED_SHARED_DRAFT');
     if(!await isOrdinaryProject(account,item.projectId,current))throw new Error('E2EE_ORDINARY_PROJECT_CHANGED');
     current();
@@ -1152,8 +1150,12 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
     const ordinaryPage:import('./e2ee/shared-aggregate').OrdinarySharedPage|undefined=account.mode==='online'?async(collection,resource,page)=>{
       current();account.requireOpen();
       if(!Number.isInteger(page)||page<0||page>=100)throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      if(collection==='tasks'?resource!=='':collection==='search'?!/^[A-Za-z0-9_-]{1,160}$/.test(resource):collection!=='activity'||(page===0?resource!=='':!/^[a-f0-9-]{36}$/.test(resource)))throw new Error('E2EE_SHARED_REQUEST_INVALID');
-      const query=collection==='tasks'?'tasks&page='+page:collection==='search'?`search&spaceId=${resource}&page=${page}`:'activity'+(resource?'&before='+resource:'');
+      let query:string;
+      if(collection==='tasks'&&resource==='')query='tasks&page='+page;
+      else if(collection==='activity'&&(page===0?resource==='':/^[a-f0-9-]{36}$/.test(resource)))query='activity'+(resource?'&before='+resource:'');
+      else if(collection==='search'&&/^[A-Za-z0-9_-]{1,160}$/.test(resource))query=`search&spaceId=${resource}&page=${page}`;
+      else if(page===0&&['space-layout','space-labels','space-categories'].includes(collection)&&/^[A-Za-z0-9_-]{1,160}$/.test(resource))query=collection+'&spaceId='+resource;
+      else throw new Error('E2EE_SHARED_REQUEST_INVALID');
       try{
         return await apiOverHttp<Record<string,unknown>>(`/shared/storage-index?collection=${query}`,
           {signal:init.signal,redirect:'error',cache:'no-store'},{},owner);

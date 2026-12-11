@@ -103,7 +103,7 @@ export class WebProductMigration{
   * A pause keeps the durable signed request for exact replay; it does not cancel
   * the remote migration or grant permission to reopen legacy writers. */
  async stop(){const operation=this.#operation;if(!operation)return;operation.abort.abort();await operation.drained;}
- async run(secret:Uint8Array,savedKit:RecoveryKit,progress?:(phase:Progress)=>void){return this.#execute(secret,savedKit,progress,false);}
+ async run(secret:Uint8Array,savedKit:RecoveryKit,progress?:(phase:Progress)=>void){await this.#execute(secret,savedKit,progress,false);}
  async cancel(secret:Uint8Array,savedKit:RecoveryKit){return this.#execute(secret,savedKit,undefined,true);}
  async #execute(secret:Uint8Array,savedKit:RecoveryKit,progress:((phase:Progress)=>void)|undefined,cancelling:boolean){
   const held=new Uint8Array(secret),abort=new AbortController();
@@ -152,22 +152,7 @@ export class WebProductMigration{
    const planning:StreamedPlanningOptions={device:this.device,assertCurrent:current,admit,
     capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000,maximumMetadataBytes:128*1024*1024},
     originalCapacity:REMOTE_ORIGINAL_READ_CAPACITY};
-   if(cancelling){
-    await migration.cancelStreamed(planning);current();
-    const response=await this.ports.setup.directory(this.target.scopeId);current();
-    const cancelled=await this.device.rememberDirectory(this.target.scopeId,this.device.authorityPin,response.events,this.target.ownerId);current();
-    if(cancelled.state!=='preparing'||cancelled.kind!==this.target.kind||cancelled.resourceId!==this.target.resourceId)throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
-    const token=await fence.token();current();if(!token)throw new Error('E2EE_LOCAL_FENCE_REQUIRED');
-    await retirement?.restoreCancelled();current();
-    await fence.releaseCancelled(token,cancelled,()=>migration.status());current();
-    if(this.target.kind==='personal')releaseCancelledLocalMigrationFence(this.target.ownerId,this.target.scopeId,token);current();this.directory=cancelled;return;
-   }
-   const content:StreamedContentPlanningOptions={...planning,planCapacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumEnvelopes:8000,maximumLocalParts:8000},admitPlan:admit};
-   await migratePrivateProductScope({target:this.target,migration,sources,router,assertCurrent:current,planning,content,
-    staged:{capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000},admit,assertCurrent:current,beforePublish:retirement?.sealCapture.bind(retirement)},
-    resumeCapture:retirement?.resumeCapture.bind(retirement),sealCapture:retirement?.sealCapture.bind(retirement),
-    network:session=>new SignedMigrationTransport(this.device,directory,sources.allowedContentDomains,request,session),progress,
-    finalizeClientDeny:async()=>{
+   const finalizeClientDeny=async()=>{
      current();const response=await this.ports.setup.directory(this.target.scopeId);current();
      const active=await this.device.rememberDirectory(this.target.scopeId,this.device.authorityPin,response.events,this.target.ownerId);current();
      if(active.state!=='active'||active.kind!==this.target.kind||active.resourceId!==this.target.resourceId)throw new Error('E2EE_MIGRATION_UNVERIFIED');
@@ -177,7 +162,26 @@ export class WebProductMigration{
       retainLocalMigrationFence(this.target.ownerId,this.target.scopeId,token,'active');
       await retainEncryptedUserCache(this.device,current);current();
      }this.directory=active;
-    }});current();
+   };
+   if(cancelling){
+    await migration.cancelStreamed(planning);current();
+    const status=await migration.status();current();
+    if(status?.phase==='active'){await finalizeClientDeny();current();return 'active' as const;}
+    if(status?.phase!=='cancelled')throw new Error('E2EE_MIGRATION_UNVERIFIED');
+    const response=await this.ports.setup.directory(this.target.scopeId);current();
+    const cancelled=await this.device.rememberDirectory(this.target.scopeId,this.device.authorityPin,response.events,this.target.ownerId);current();
+    if(cancelled.state!=='preparing'||cancelled.kind!==this.target.kind||cancelled.resourceId!==this.target.resourceId)throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
+    const token=await fence.token();current();if(!token)throw new Error('E2EE_LOCAL_FENCE_REQUIRED');
+    await retirement?.restoreCancelled();current();
+    await fence.releaseCancelled(token,cancelled,()=>migration.status());current();
+    if(this.target.kind==='personal')releaseCancelledLocalMigrationFence(this.target.ownerId,this.target.scopeId,token);current();this.directory=cancelled;return 'cancelled' as const;
+   }
+   const content:StreamedContentPlanningOptions={...planning,planCapacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumEnvelopes:8000,maximumLocalParts:8000},admitPlan:admit};
+   await migratePrivateProductScope({target:this.target,migration,sources,router,assertCurrent:current,planning,content,
+    staged:{capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000},admit,assertCurrent:current,beforePublish:retirement?.sealCapture.bind(retirement)},
+    resumeCapture:retirement?.resumeCapture.bind(retirement),sealCapture:retirement?.sealCapture.bind(retirement),
+    network:session=>new SignedMigrationTransport(this.device,directory,sources.allowedContentDomains,request,session),progress,
+    finalizeClientDeny});current();return 'active' as const;
   }finally{held.fill(0);retirement?.close();releaseMutations?.();this.#running=false;if(this.#operation===operation)this.#operation=null;drained();}
  }
 }

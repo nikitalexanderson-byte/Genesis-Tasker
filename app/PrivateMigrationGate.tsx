@@ -99,12 +99,12 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
    }
    if(state.creationId&&cancel)throw new Error('E2EE_RESOURCE_CREATION_PAUSED');
    const opened=state.target?await prepareCurrentSharedPrivateMigration(state.target,held,kit,frozen):await prepareCurrentPrivateMigration(held,kit,frozen);current();controller.current=opened;
-   if(cancel){
-    await opened.cancel(held,kit);current();opened.close();controller.current=null;
+   const outcome=cancel?await opened.cancel(held,kit):await opened.run(held,kit,value=>{current();setProgress(value);});
+   current();opened.close();controller.current=null;
+   if(outcome==='cancelled'){
     const identity=await loadGenesisSession();current();if(identity?.uid!==ownerId||!state.target&&identity.privateVault)throw new Error('E2EE_ACCOUNT_CHANGED');
     setKit(undefined);setPhase('cancelled');return;
    }
-   await opened.run(held,kit,value=>{current();setProgress(value);});current();opened.close();controller.current=null;
    setPhase('done');if(state.target){await finishCurrentSharedPrivateMigration(state.target);current();setKit(undefined);closePrivateMigrationUi(state.id);return;}
    const identity=await loadGenesisSession();current();if(identity?.uid!==ownerId)throw new Error('E2EE_ACCOUNT_CHANGED');
    privateAccountRequired(ownerId,language);await unlockCurrentPrivateAccount(encodeE2eeBytes(held),kit);current();

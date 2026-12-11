@@ -14,7 +14,8 @@ import {sharedPublicTemplateStarters,sharedTemplatePage} from './shared-template
 type Row=Record<string,unknown>;
 type PersonalView=SharedSavedView&{deleted:boolean};
 export type PersonalSharedState={protocol:1;ownerId:string;views:PersonalView[];requests:{id:string;method:string;path:string;input:Row;result:Row}[];readFlags:Record<string,boolean>;watching:Record<string,boolean>;layouts?:Record<string,string[]>};
-export type OrdinarySharedPage=(collection:'search'|'activity'|'tasks',resource:string,page:number)=>Promise<Row|null>;
+type SpaceCollection='space-layout'|'space-labels'|'space-categories';
+export type OrdinarySharedPage=(collection:'search'|'activity'|'tasks'|SpaceCollection,resource:string,page:number)=>Promise<Row|null>;
 type OrdinaryTasks={projects:Map<string,string>;tasks:Row[];version:string};
 type OrdinaryActivity={spaces:Set<string>;projects:Row[];notices:Row[]};
 export interface SharedAggregatePorts{
@@ -68,16 +69,46 @@ export class SharedAggregateModel{
  }
  async #bindings(){const bindings=await this.ports.bindings();this.ports.current();if(bindings.length>4096||new Set(bindings.map(row=>row.scopeId)).size!==bindings.length)throw new Error('E2EE_SHARED_CONTEXT_INVALID');return bindings;}
  async #state(){const view=await this.ports.personal.read();this.ports.current();if(view.conflict)throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');return validatePersonalSharedState(view.document,this.ports.actorId);}
- async #layout(method:string,spaceId:string,input:Row,bindings:SharedDomainBinding[]){
-  assertTechnical(spaceId);if(!bindings.some(row=>row.kind==='space'&&row.resourceId===spaceId))throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
-  if(!['GET','PUT'].includes(method))throw new Error('E2EE_SHARED_REQUEST_INVALID');exactKeys(input,method==='GET'?[]:['expandedIds']);
+ async #ordinarySpace(collection:SpaceCollection,spaceId:string,pinned:SharedDomainBinding[],read?:OrdinarySharedPage){
+  assertTechnical(spaceId);
+  if(!read||pinned.some(row=>row.kind==='space'&&row.resourceId===spaceId))throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
+  const projection=await read(collection,spaceId,0);this.ports.current();
+  if(projection===null)throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
+  if(projection.ownerId!==this.ports.actorId||projection.spaceId!==spaceId||projection.collection!==collection||typeof projection.available!=='boolean')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  if(!projection.available)throw new Error('E2EE_SHARED_SCOPE_FORBIDDEN');
+  const values=rows(projection.rows),ids=new Set<string>(),protectedProjects=new Set(pinned.filter(row=>row.kind==='project').map(row=>row.resourceId));
+  for(const row of values){
+   assertTechnical(row.id);
+   if(ids.has(row.id))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+   ids.add(row.id);
+   if(collection==='space-layout'){
+    exactKeys(row,['id','parentId']);if(row.parentId!==null)assertTechnical(row.parentId);
+    if(protectedProjects.has(row.id)||typeof row.parentId==='string'&&protectedProjects.has(row.parentId))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+   }else{
+    exactKeys(row,['id','title','color','position','revision']);
+    if(typeof row.title!=='string'||typeof row.color!=='string'||!Number.isSafeInteger(row.position)||!Number.isSafeInteger(row.revision))throw new Error('E2EE_SHARED_CONTENT_INVALID');
+   }
+  }
+  return values;
+ }
+ async #layout(method:string,spaceId:string,input:Row,bindings:SharedDomainBinding[],pinned:SharedDomainBinding[],read?:OrdinarySharedPage){
+  assertTechnical(spaceId);
+  if(!['GET','PATCH','PUT'].includes(method))throw new Error('E2EE_SHARED_REQUEST_INVALID');exactKeys(input,method==='GET'?[]:['expandedIds']);
+  const privateSpace=bindings.some(row=>row.kind==='space'&&row.resourceId===spaceId);
+  const ordinary=privateSpace?[]:await this.#ordinarySpace('space-layout',spaceId,pinned,read);
   const state=await this.#state();let layouts=state.layouts;
   if(!layouts){if(!this.ports.layoutSeed)throw new Error('E2EE_PRIVATE_SEED_REQUIRED');layouts=seedPersonalSharedLayouts(await this.ports.layoutSeed(),this.ports.actorId);this.ports.current();}
-  const visible=new Set((await this.#projects(bindings)).filter(row=>row.project.spaceId===spaceId&&!row.project.archivedAt).map(row=>String(row.project.id)));this.ports.current();
-  if(method==='PUT'){const ids=expandedIds(input.expandedIds);if(ids.some(id=>!visible.has(id)))throw new Error('INVALID_SHARED_UI_STATE');const next={...layouts,[spaceId]:ids};await this.ports.personal.write({...state,layouts:next});this.ports.current();await this.ports.personal.flush();this.ports.current();layouts=next;}
+  const ids=method==='GET'?(Object.hasOwn(layouts,spaceId)?layouts[spaceId]:[]):expandedIds(input.expandedIds);
+  const candidates=bindings.filter(row=>row.kind==='project'&&ids.includes(row.resourceId));
+  const visible=new Set(ordinary.map(row=>String(row.id)));
+  for(const {scope,project} of await this.#projects(candidates)){
+   if(project.id!==scope.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+   if(project.spaceId===spaceId&&!project.archivedAt)visible.add(scope.resourceId);
+  }
+  if(method!=='GET'){if(ids.some(id=>!visible.has(id)))throw new Error('INVALID_SHARED_UI_STATE');const next={...layouts,[spaceId]:ids};await this.ports.personal.write({...state,layouts:next});this.ports.current();await this.ports.personal.flush();this.ports.current();}
   // A read never uploads an imported history or changes the current view. A
   // later explicit layout save retains the seeded history in the normal queue.
-  return{expandedIds:(Object.hasOwn(layouts,spaceId)?layouts[spaceId]:[]).filter(id=>visible.has(id))};
+  return{expandedIds:ids.filter(id=>visible.has(id))};
  }
  async #views(bindings:SharedDomainBinding[]){const personal=(await this.#state()).views.filter(row=>!row.deleted),all:SharedSavedView[]=[...personal];
   for(const scope of bindings.filter(row=>row.kind==='space')){const response=await this.ports.request(scope,'GET','views');this.ports.current();for(const row of rows(response.views)){if(row.visibility!=='shared'||row.spaceId!==scope.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');all.push(row as unknown as SharedSavedView);}}
@@ -367,7 +398,8 @@ export class SharedAggregateModel{
  }
  request(method:string,path:string,body:Row={},ordinaryPage?:OrdinarySharedPage){const input=structuredClone(body);return this.#run(async()=>{
   const url=new URL(path,'https://private.invalid'),segments=url.pathname.split('/').filter(Boolean).map(decodeURIComponent);if(segments[0]!=='shared')throw new Error('E2EE_SHARED_REQUEST_INVALID');
-  const mixed=ordinaryPage&&(['overview','notifications','inbox'].includes(segments[1])||
+  const spaceShell=segments[1]==='spaces'&&segments.length===4&&(segments[3]==='ui'||method==='GET'&&['labels','project-categories'].includes(segments[3]));
+  const mixed=ordinaryPage&&(spaceShell||['overview','notifications','inbox'].includes(segments[1])||
    method==='GET'&&(segments[1]==='tasks'||segments[1]==='calendar'||segments[1]==='spaces'&&segments[3]==='search'));
   const selection=mixed&&this.ports.visibleBindings?await this.ports.visibleBindings():null;this.ports.current();
   const bindings=selection?.available??await this.#bindings(),pinned=selection?.pinned??bindings;
@@ -375,7 +407,14 @@ export class SharedAggregateModel{
     bindings.some(active=>!pinned.some(row=>row.scopeId===active.scopeId&&row.kind===active.kind&&row.resourceId===active.resourceId))))throw new Error('E2EE_SHARED_CONTEXT_INVALID');
   if(method==='GET'&&segments[1]==='calendar'&&segments.length===3&&['tasks','previews'].includes(segments[2]))return this.#calendar(bindings,url,segments[2]==='previews',ordinaryPage,pinned);
   if(['overview','inbox','notifications'].includes(segments[1])||segments[1]==='projects'&&segments.length===6&&segments[3]==='tasks'&&['read','watch'].includes(segments[5]))return this.#notificationRequest(method,url,input,bindings,await this.#ordinaryActivity(pinned,ordinaryPage));
-  if(segments[1]==='spaces'&&segments[3]==='ui'&&segments.length===4)return this.#layout(method,segments[2],input,bindings);
+  if(spaceShell){
+   const spaceId=segments[2];assertTechnical(spaceId);
+   if(segments[3]==='ui')return this.#layout(method,spaceId,input,bindings,pinned,ordinaryPage);
+   const scope=bindings.find(row=>row.kind==='space'&&row.resourceId===spaceId);
+   if(scope)return this.ports.request(scope,'GET',segments[3]);
+   const labels=segments[3]==='labels';
+   return{[labels?'labels':'categories']:await this.#ordinarySpace(labels?'space-labels':'space-categories',spaceId,pinned,ordinaryPage)};
+  }
   if(segments[1]==='spaces'&&segments[3]==='mindmaps'&&segments.length>=4&&segments.length<=6)return this.#maps(method,url,input,bindings);
   if(method==='GET'&&(segments[1]==='spaces'&&segments.length===4&&segments[3]==='templates'||segments[1]==='templates'&&segments.length===3))return this.#templates(bindings,segments,url.searchParams);
   if(method==='GET'&&segments[1]==='tasks'&&segments.length===2){if(url.searchParams.get('cursor'))throw new Error('E2EE_SHARED_QUERY_REFRESH_REQUIRED');const filter=parse(url.searchParams.get('filter')??'{}');object(filter);return this.#tasks(bindings,filter,url.searchParams.get('sort')??'position',await this.#ordinaryTasks(pinned,ordinaryPage));}

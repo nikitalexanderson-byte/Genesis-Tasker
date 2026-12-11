@@ -14,27 +14,67 @@ export function persistentDraftProfile(output,options) {
  };
 }
 
+async function inspectLocalDraft(page,title){
+ return page.evaluate(async marker=>{
+  const database=await new Promise((resolve,reject)=>{
+   const open=indexedDB.open('genesis-e2ee-v1',2);open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error);
+  });
+  let records=0,plaintext=0;
+  try{
+   await new Promise((resolve,reject)=>{
+    const tx=database.transaction('records','readonly'),cursor=tx.objectStore('records').openCursor();
+    cursor.onsuccess=()=>{const row=cursor.result;if(!row)return;records++;
+     if(JSON.stringify([row.key,row.value]).includes(marker))plaintext++;
+     row.continue();
+    };
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+   });
+   for(const storage of [localStorage,sessionStorage])for(const key of Object.keys(storage))
+    if(key.includes(marker)||storage.getItem(key)?.includes(marker))plaintext++;
+   return {records,plaintext};
+  }finally{database.close();}
+ },title);
+}
+
 export async function checkOrdinaryColdDraft({page,context,baseURL,fixture,login,unlock,restart,report,save}){
  const {space,project,task}=fixture;
  const routePath='/api/shared/projects/'+project.id+'/tasks/'+task.id;
  const target=new URL('/',baseURL);
  target.search=new URLSearchParams({affairs:'shared',space:space.id,project:project.id,projectView:'board'}).toString();target.hash='projects';
  const enter=async(view)=>{
-  await view.goto(target.href);await view.reload();
-  await unlock(view.locator('.private-vault-dialog'));
-  await view.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+  for(let tries=0;;tries++){
+   let retryAt=0;
+   const observe=response=>{
+    if(response.status()!==429||new URL(response.url()).origin!==baseURL)return;
+    const value=Number(response.headers()['retry-after']);
+    if(Number.isInteger(value)&&value>=1&&value<=600)retryAt=Math.max(retryAt,Date.now()+1000*(value+1));
+   };
+   view.on('response',observe);
+   try{
+    await view.goto(target.href);await view.reload();await unlock(view.locator('.private-vault-dialog'));
+    await view.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+    await view.locator('[data-shared-task-id="'+task.id+'"]').first().waitFor();
+    return;
+   }catch(error){
+    if(!retryAt||tries>=2)throw error;
+    (report.ordinaryColdRateRetries??=[]).push({retryAt});save();
+    await view.waitForTimeout(Math.max(0,retryAt-Date.now()));
+   }finally{view.off('response',observe);}
+  }
  };
- const edit=async(view,title)=>{
+ const edit=async(view,title,beforeSave)=>{
   const card=view.locator('[data-shared-task-id="'+task.id+'"]').first();
   await card.getByRole('button',{name:/^(Edit task|Редактировать задачу)/i}).click();
   await view.locator('#shared-task-edit-form textarea').first().fill(title);
+  await beforeSave?.();
   await view.getByRole('dialog').getByRole('button',{name:/save task|сохранить задачу|^save$|^сохранить$/i}).filter({visible:true}).first().click();
  };
  const rows=report.coldOrdinaryDrafts=[];
  const cleanBrowser=await chromium.launch();const clean=await cleanBrowser.newContext({baseURL});
  try{
-  await login(clean);
-  for(const phase of ['before-commit','after-commit']){
+  const guest=await clean.request.get('/api/qa/login?tier=premium4life');
+  assert(guest.ok()&&(await guest.json()).synthetic===true);
+  for(const phase of ['before-commit','after-commit','offline-at-save']){
    await enter(page);
    const title='Cold ordinary draft '+phase;
    const previous=(await(await clean.request.get(routePath)).json()).task;
@@ -53,15 +93,18 @@ export async function checkOrdinaryColdDraft({page,context,baseURL,fixture,login
     }
     await route.abort('failed');resolveAttempt();
    };
-   await page.route('**'+routePath,intercept);
-   await edit(page,title);
-   await Promise.race([attempt,page.waitForTimeout(10000).then(()=>{throw Error('Missing ordinary PATCH attempt');})]);
+   const offline=phase==='offline-at-save';
+   if(!offline)await page.route('**'+routePath,intercept);
+   await edit(page,title,offline?()=>context.setOffline(true):undefined);
+   if(offline)await page.getByText(/сохранено на устройстве|saved on this device/i).filter({visible:true}).first().waitFor();
+   else await Promise.race([attempt,page.waitForTimeout(10000).then(()=>{throw Error('Missing ordinary PATCH attempt');})]);
    await page.waitForFunction(()=>!document.querySelector('button[form=shared-task-edit-form]')?.disabled);
    const visible=await page.locator('body').innerText();
    state.savedLocally=/сохранено на устройстве|saved on this device/i.test(visible);
    state.shownAsSynced=/Задача сохранена\.|Task saved\./i.test(visible);
    state.formRetainsText=(await page.locator('#shared-task-edit-form textarea').first().inputValue().catch(()=>''))===title;
-   state.requestId=requestId;
+   state.requestId=requestId??null;state.storage=await inspectLocalDraft(page,title);
+   assert(state.storage.records>0&&state.storage.plaintext===0);
    const seen=(await(await clean.request.get(routePath)).json()).task;
    assert.equal(seen.revision,previous.revision+(phase==='after-commit'?1:0));
    state.beforeRestartRevision=seen.revision;save();
@@ -72,11 +115,12 @@ export async function checkOrdinaryColdDraft({page,context,baseURL,fixture,login
    const after=async()=>(await(await clean.request.get(routePath)).json()).task;
    const deadline=Date.now()+15000;
    let committed=await after();
-   while(Date.now()<deadline&&(committed.title!==title||!retried.length)){await page.waitForTimeout(300);committed=await after();}
+   while(Date.now()<deadline&&(committed.title!==title||!retried.length)){await page.waitForTimeout(1000);committed=await after();}
+   if(offline){requestId=retried[0];state.firstSentAfterRestart=Boolean(requestId);state.requestId=requestId??null;}
    state.repeatedOriginal=!!retried.length&&retried.every(id=>id===requestId);
    state.afterRestartRevision=committed.revision;
    state.afterRestartContent=committed.title===title;
-   const receipt=await clean.request.get('/api/shared/projects/'+project.id+'/task-write-receipts/'+requestId);
+   const receipt=await context.request.get('/api/shared/projects/'+project.id+'/task-write-receipts/'+requestId);
    state.receiptStatus=receipt.status();save();
    assert(state.savedLocally&&!state.shownAsSynced,'The editor must distinguish local custody from a server receipt');
    assert(state.repeatedOriginal&&state.afterRestartContent,'The cold process must restore the local ordinary draft and replay its original identity');

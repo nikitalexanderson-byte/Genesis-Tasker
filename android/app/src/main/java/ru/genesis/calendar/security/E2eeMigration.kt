@@ -693,6 +693,7 @@ class E2eeMigration(
             }
             "migration-commit","migration-cancel" -> {
                 if(command.get("action")=="migration-cancel" && result.get("state")=="preparing"){
+                    receipt(initialState!="active")
                     E2eeKeys.exact(result,setOf("state"))
                     if(number(state,"protocol")==4L)state.put("cancelReceipt",JSONObject().put("packet",JSONObject(pending.toString())).put("result",JSONObject(result.toString())))
                     state.put("phase","cancelled")
@@ -859,11 +860,26 @@ class E2eeMigration(
         val job=currentCoroutineContext().job;val base=planningPolicy(input);val current:()->Unit={job.ensureActive();base.current()}
         val policy=PlanningPolicy(base.options,current)
         return fenced{
-            current();check(initialState !in setOf("active","retirement")){"E2EE_DOWNGRADE_FORBIDDEN"}
+            current();check(initialState!="retirement"){"E2EE_DOWNGRADE_FORBIDDEN"}
             val loaded=load();current();val state=loaded.state
+            if(initialState=="active"){
+                val command=nullable(state,"pending")?.getJSONObject("command")
+                val commitHash=when(command?.get("action")){
+                    "migration-commit"->E2eeCommands.hash(command)
+                    "migration-cancel"->command.getJSONObject("payload").opt("pendingCommitHash") as? String
+                    else->null
+                }
+                check(number(state,"protocol")==5L&&state.get("phase")=="verified"&&commitHash!=null){"E2EE_DOWNGRADE_FORBIDDEN"}
+                val expectedHash=hash((state.getString("checkpointHash")+'\u0000'+commitHash).toByteArray(Charsets.UTF_8))
+                var matched=false
+                policy.options.device.savedDirectory(scopeId){frame->
+                    if(frame.state=="active"&&frame.checkpoint.revision==number(state,"directoryRevision")+1&&frame.checkpoint.hash==expectedHash
+                        &&frame.generation==number(lease(state),"generation"))matched=true
+                };current();receipt(matched)
+            }
             ownershipCatalogue(policy).use{it.assertUnchanged();current()}
             if(number(state,"protocol")!=4L){
-                cancelLocked(current);current();ownershipCatalogue(policy).use{it.assertUnchanged();current()};return@fenced
+                cancelLocked(current,true);current();ownershipCatalogue(policy).use{it.assertUnchanged();current()};return@fenced
             }
             val publicKey=planningSigner(policy);assertPlanningPackets(state,publicKey,current);checkOwnedOriginals(state,policy,publicKey)
             val totals=drainHistory(preparedHistory(loaded,policy),current).totals;current()
@@ -925,7 +941,7 @@ class E2eeMigration(
             loaded.state=next;save(loaded,current=current)
         }finally{bytes.fill(0)}
     }
-    private suspend fun cancelLocked(current:()->Unit={vault.requireOpen()}) {
+    private suspend fun cancelLocked(current:()->Unit={vault.requireOpen()},resolveCommitted:Boolean=false) {
         val loaded = load(); val state = loaded.state
         current()
         if(E2eeMigrationStartCancellation.unresolved(state)||state.has("startCancellation")){cancelUnresolvedStart(loaded,current);return}
@@ -946,7 +962,7 @@ class E2eeMigration(
         val next=nullable(state,"pending")?.getJSONObject("command")
         if(next?.get("action")=="migration-cancel" && next.getJSONObject("payload").has("pendingCommitId")){
             replay(loaded,current)
-            check(state.get("phase")!="active"){"E2EE_DOWNGRADE_FORBIDDEN"}
+            check(resolveCommitted||state.get("phase")!="active"){"E2EE_DOWNGRADE_FORBIDDEN"}
             return
         }
         if (!state.isNull("resuming")) try { resume(loaded,current) } catch (error: Exception) { if (error.message != "E2EE_SOURCE_CHANGED") throw error }

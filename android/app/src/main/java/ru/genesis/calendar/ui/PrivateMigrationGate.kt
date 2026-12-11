@@ -198,10 +198,12 @@ private fun migrationSignInActivity(context:android.content.Context):android.app
                 }
                 val next=view.target?.let{controller.prepareSharedPrivateMigration(it,material.secret,suppliedKit,::owns)}?:controller.preparePrivateMigration(material.secret,suppliedKit,::owns);migration=next;owns();prepared.set(next)
                 val cancel=cancellationAttempt.get()==request.attempt
-                if(cancel)next.cancel(material.secret,suppliedKit)else next.run(material.secret,suppliedKit){value->owns();progress=value};owns()
+                val cancelled=if(cancel)next.cancel(material.secret,suppliedKit)=="cancelled" else{
+                    next.run(material.secret,suppliedKit){value->owns();progress=value};false
+                };owns()
                 prepared.compareAndSet(next,null);controller.closePrivateMigration(next);migration=null
-                if(!cancel&&view.target!=null){controller.finishSharedPrivateMigration(view.target);owns()}
-                kit=null;phase=if(cancel)"cancelled"else"done";if(view.target==null)controller.checkSession()
+                if(!cancelled&&view.target!=null){controller.finishSharedPrivateMigration(view.target);owns()}
+                kit=null;phase=if(cancelled)"cancelled"else"done";if(view.target==null)controller.checkSession()
             }finally{
                 activeSecret.compareAndSet(material.secret,null)
                 migration?.let{prepared.compareAndSet(it,null);controller.closePrivateMigration(it)}

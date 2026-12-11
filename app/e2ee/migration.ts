@@ -804,6 +804,7 @@ export class E2eeMigration {
       case 'migration-cancel': {
         const command=pending.command;
         if(command.action==='migration-cancel' && result.state==='preparing'){
+          if(this.#directory.state==='active')throw new Error('E2EE_INVALID_RECEIPT');
           exactKeys(result,['state']);
           if(state.protocol===4)state.cancelReceipt={packet:snapshotE2eeValue(pending),result:snapshotE2eeValue(result)};
           state.phase='cancelled';break;
@@ -970,15 +971,26 @@ export class E2eeMigration {
   async cancelStreamed(options:StreamedPlanningOptions):Promise<void>{
     const {policy,current}=this.#planningPolicy(options);
     return this.#localFence(async()=>{
-      current();if(['active','retirement'].includes(this.#directory.state))throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
+      current();if(String(this.#directory.state)==='retirement')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
       let loaded=await this.#load();current();
+      if(this.#directory.state==='active'){
+        const {state}=loaded,command=state.pending?.command;
+        const commitHash=command?.action==='migration-commit'?await e2eeCommandHash(command):command?.action==='migration-cancel'?command.payload.pendingCommitHash:undefined;
+        if(state.protocol!==5||state.phase!=='verified'||typeof commitHash!=='string')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
+        const expectedHash=await digest(encoder.encode(state.checkpointHash+'\0'+commitHash));current();
+        let matched=false;
+        await policy.device.savedDirectory(this.#directory.scopeId,frame=>{
+          if(frame.state==='active'&&frame.checkpoint.revision===state.directoryRevision+1&&frame.checkpoint.hash===expectedHash&&frame.generation===state.lease?.generation)matched=true;
+        });current();
+        if(!matched)throw new Error('E2EE_INVALID_RECEIPT');
+      }
       // Authenticate every discovered history owner/role before changing the
       // remote attempt. Missing/corrupt/unattributed history cannot be used as
       // evidence that this device never started a migration.
       const catalogue=await this.#ownershipCatalogue(policy,current);
       try{await catalogue.assertUnchanged();current();}finally{catalogue.close();}
       if(loaded.state.protocol!==4){
-        await this.#cancelLocked(current);current();
+        await this.#cancelLocked(current,true);current();
         const checked=await this.#ownershipCatalogue(policy,current);try{await checked.assertUnchanged();current();}finally{checked.close();}return;
       }
       const signer=(await this.#planningSigner(current)).signer;
@@ -1044,7 +1056,7 @@ export class E2eeMigration {
     try{if(bytes.length>4*1024*1024)throw new Error('E2EE_STREAMED_METADATA_LIMIT');await admit?.(bytes.length+65536);current();await this.#save(next,serial,[],current);}
     finally{bytes.fill(0);}
   }
-  async #cancelLocked(current:()=>void=()=>this.#vault.assertUnlocked()):Promise<void> {
+  async #cancelLocked(current:()=>void=()=>this.#vault.assertUnlocked(),resolveCommitted=false):Promise<void> {
     let {state,serial}=await this.#load();
     current();
     if(unresolvedMigrationStart(state)||state.startCancellation!==undefined){await this.#cancelUnresolvedStart(state,serial,current);return;}
@@ -1066,7 +1078,7 @@ export class E2eeMigration {
     }
     if(state.pending?.command.action==='migration-cancel' && 'pendingCommitId' in state.pending.command.payload){
       const resolved=await this.#replay(state,serial,current);
-      if(resolved.state.phase==='active')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
+      if(resolved.state.phase==='active'&&!resolveCommitted)throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
       return;
     }
     if(state.resuming)try{({state,serial}=await this.#resume(state,serial,current));}catch(error){

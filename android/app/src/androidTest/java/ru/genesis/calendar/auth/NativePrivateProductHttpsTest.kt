@@ -14,6 +14,12 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -143,6 +149,85 @@ class NativePrivateProductHttpsTest {
             val result = request("/api/qa/identity-confirmation", "POST", JSONObject().put("confirmed",true).put("intent",intent))
             check(result.getBoolean("synthetic"))
             operation()
+        }
+    }
+
+    @Test fun migrationConsentUsesAllNativeLocalesInLightAndDark()=runBlocking {
+        val args=InstrumentationRegistry.getArguments()
+        val previous=installFixtureTrust(args)
+        var hostAuth:AuthController?=null
+        try {
+            assertRecoveryFixture(args)
+            val owner=signInFixtureAccount()
+            val controller=AuthController.get(app)
+            hostAuth=controller
+            controller.onTrialForeground();controller.checkSession()
+            val account=withTimeout(120000){controller.state.first{it.user?.uid==owner && it.ready && !it.busy && !it.requiresSignIn && it.accountSettings!=null}}
+            val available=request("/api/e2ee/v1/status")
+            assertTrue(available.getBoolean("pilotAllowed"));assertEquals(0,available.getJSONArray("scopes").length())
+            val copy=app.assets.open("migration-copy-v1.json").bufferedReader().use{JSONObject(it.readText())}
+            val shared=app.assets.open("shared-migration-copy-v1.json").bufferedReader().use{JSONObject(it.readText())}
+            val locales=copy.keys().asSequence().toList().sorted();assertEquals(18,locales.size)
+            val language=androidx.compose.runtime.mutableStateOf("en")
+            val theme=androidx.compose.runtime.mutableStateOf("standart")
+            host.scenario.onActivity{activity->activity.setContent{
+                val settings=requireNotNull(account.accountSettings).copy(language=language.value,theme=theme.value)
+                val rtl=android.text.TextUtils.getLayoutDirectionFromLocale(java.util.Locale.forLanguageTag(language.value))==android.view.View.LAYOUT_DIRECTION_RTL
+                CompositionLocalProvider(LocalGenesisLanguage provides language.value,
+                    androidx.compose.ui.platform.LocalLayoutDirection provides if(rtl)androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr){
+                    MaterialTheme(colorScheme=if(theme.value=="standart-dark")ru.genesis.calendar.ui.eveningPalette("green")else ru.genesis.calendar.ui.daylightPalette("green")){
+                        androidx.compose.material3.Surface {
+                            ru.genesis.calendar.ui.PrivateMigrationEntry()
+                            ru.genesis.calendar.ui.PrivateMigrationHost(controller,account.copy(accountSettings=settings))
+                        }
+                    }
+                }
+            }}
+            fun visible(text:String){
+                compose.waitUntil(20000){compose.onAllNodesWithText(text,useUnmergedTree=true).fetchSemanticsNodes().isNotEmpty()}
+                val node=compose.onNodeWithText(text,useUnmergedTree=true)
+                node.performScrollTo().assertIsDisplayed()
+                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult){get->
+                    val layouts=mutableListOf<TextLayoutResult>();assertTrue(get(layouts));assertTrue(layouts.isNotEmpty())
+                    assertTrue("Text clipped for ${language.value}",layouts.none{it.hasVisualOverflow})
+                }
+            }
+            fun secure(){
+                val protected=compose.runOnIdle{android.view.inspector.WindowInspector.getGlobalWindowViews().any{root->
+                    val flags=(root.layoutParams as? android.view.WindowManager.LayoutParams)?.flags?:0
+                    root.isShown && flags and android.view.WindowManager.LayoutParams.FLAG_SECURE!=0
+                }}
+                assertTrue("Expected a visible secure migration dialog",protected)
+            }
+            val instrumentation=InstrumentationRegistry.getInstrumentation()
+            val shots=File(app.filesDir,"migration-locale-entry").apply{mkdirs()}
+            for(lang in locales)for(scheme in listOf("standart","standart-dark")){
+                val labels=copy.getJSONObject(lang);val common=shared.getJSONObject(lang)
+                compose.runOnIdle{language.value=lang;theme.value=scheme}
+                val entry=labels.getString("entry")
+                compose.waitUntil(20000){compose.onAllNodesWithText(entry).fetchSemanticsNodes().isNotEmpty()}
+                compose.onNodeWithText(entry).assertIsDisplayed()
+                if(lang in setOf("en","ru","he","ar","nl")){
+                    assertEquals(app.packageName,UiDevice.getInstance(instrumentation).currentPackageName)
+                    ru.genesis.calendar.captureNativeWindow(File(shots,"${lang}-${scheme}.png"))
+                }
+                compose.onNodeWithText(entry).performClick()
+                visible(labels.getString("title"));secure();visible(labels.getString("intro"))
+                compose.onNodeWithText(labels.getString("generate")).performScrollTo().performClick()
+                visible(labels.getString("secretNote"));visible(labels.getString("saveFile"));visible(labels.getString("saveSecret"))
+                compose.onNodeWithText(labels.getString("saved")).performScrollTo().assertIsNotEnabled()
+                compose.onNodeWithText(labels.getString("close")).performScrollTo().performClick()
+                compose.waitUntil(10000){NativeMigrationUiState.state.value==null}
+                val target=E2eeProductMigration.Target(owner,"project:qa-locale","project","qa-locale")
+                compose.runOnIdle{NativeMigrationUiState.show(owner,lang,true,target)}
+                visible(common.getString("title"));secure();visible(common.getString("intro"));visible(labels.getString("confirm"))
+                compose.runOnIdle{NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}}
+                instrumentation.sendStatus(2,Bundle().apply{putString("stream","GENESIS_LOCALE_PASS $lang $scheme intro generated shared-confirm secure\n")})
+            }
+            assertEquals(0,request("/api/e2ee/v1/status").getJSONArray("scopes").length())
+        } finally {
+            NativeMigrationUiState.state.value?.let{NativeMigrationUiState.close(it.id)}
+            hostAuth?.onTrialBackground();HttpsURLConnection.setDefaultSSLSocketFactory(previous)
         }
     }
 

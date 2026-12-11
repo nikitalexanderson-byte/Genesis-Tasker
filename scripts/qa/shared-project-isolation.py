@@ -67,6 +67,9 @@ def run():
             ordinary = session("premium")
             space = owner("shared/spaces", {"title":"Synthetic space"})["space"]["id"]
             base = f"shared/spaces/{space}"
+            label = owner(base+"/labels",{"title":"Ordinary workspace label"})["label"]
+            category = owner(base+"/project-categories",{"title":"Ordinary workspace category"})["category"]
+            private_space = owner("shared/spaces", {"title":"Separate restricted workspace"})["space"]["id"]
             a, b = [owner(base + "/projects", {"title":"Synthetic " + name})["project"]["id"] for name in ("A","B")]
             owner(base + "/projects", {"title":"Synthetic inherited project", "parentId":a})
             for project in (a,b):
@@ -108,6 +111,12 @@ $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,d
                 index = api(f"shared/storage-index?collection=projects&spaceId={space}")
                 assert index["collection"] == "projects" and index["spaceId"] == space
                 assert {r["id"] for r in index["rows"] if not r["isInbox"]} == {b}
+                tree = api(f"shared/storage-index?collection=space-layout&spaceId={space}")
+                assert tree["available"] and {row["id"] for row in tree["rows"]} == {row["id"] for row in index["rows"]}
+                assert all(set(row) == {"id","parentId"} for row in tree["rows"])
+                for collection, item in [("space-labels",label),("space-categories",category)]:
+                    result = api(f"shared/storage-index?collection={collection}&spaceId={space}")
+                    assert result["available"] and item in result["rows"] and result["spaceId"] == space
                 projection = api(f"shared/storage-index?collection=search&spaceId={space}&page=0")
                 assert projection["available"] and projection["page"] == 0 and not projection["more"]
                 assert {r["id"] for r in projection["projects"] if not r["isInbox"]} == {b}
@@ -189,19 +198,28 @@ $q->execute([$project,$task,$actor,$id,$revision]);if((int)$q->fetchColumn()!==1
             assert removed == {"error":"SHARED_TASK_RECEIPT_COMMITTED","details":receipt}
             assert overlap(f"shared/projects/{b}/task-write-receipts/{operation}")["receipt"] == receipt
             checks.append("technical receipt after recoverable deletion, no former task content returned")
-            personal_fixture = """
+            active_scope_fixture = """
 define('GENESIS_LOCAL_TEST_CONFIG',getenv('GENESIS_FULL_QA_DIR').'/config.php');
 require 'server/src/bootstrap.php';
-$db=genesisDb();$actor=$argv[1];
+$db=genesisDb();[$actor,$kind,$resource]=array_slice($argv,1);
 $db->prepare("INSERT INTO e2ee_scopes(scope_id,owner_id,kind,resource_id,state,directory_revision,crypto_epoch,security_epoch,key_id,generation,recovery_signing_key,recovery_receiving_key,recovery_kit,recovery_capsule,checkpoint_hash,created_at,updated_at)
- VALUES(?,?,'personal',?,'active',1,1,1,'fixture',1,'fixture','fixture','{}','{}','fixture',?,?)")->execute(['personal:'.$actor,$actor,$actor,genesisNow(),genesisNow()]);
+ VALUES(?,?,?,?,'active',1,1,1,'fixture',1,'fixture','fixture','{}','{}','fixture',?,?)")->execute([$kind.':'.$resource,$actor,$kind,$resource,genesisNow(),genesisNow()]);
 """
-            subprocess.run(PHP_ARGS+["-r",personal_fixture,f"qa-{run_id}-premium"],cwd=ROOT,env=env,check=True)
+            subprocess.run(PHP_ARGS+["-r",active_scope_fixture,f"qa-{run_id}-premium","personal",f"qa-{run_id}-premium"],cwd=ROOT,env=env,check=True)
             index = ordinary("shared/storage-index?collection=tasks&page=0")
             assert index["tasks"] == [] and b in {row["id"] for row in index["projects"]}
             unscoped_filter = urllib.parse.urlencode({"filter":json.dumps({"projectIds":[b]})})
             assert ordinary("shared/tasks?"+unscoped_filter,expected_error=409)["error"] == "E2EE_UPGRADE_REQUIRED"
             checks.append("synthetic personally active B-only member reads the bounded index and uses the client for filters")
+            for collection in ("space-layout","space-labels","space-categories"):
+                route=f"shared/storage-index?collection={collection}&spaceId="
+                assert "error" in ordinary(route+private_space,expected_error=404)
+                assert ordinary(route+space)["available"]
+            subprocess.run(PHP_ARGS+["-r",active_scope_fixture,f"qa-{run_id}-business","space",space],cwd=ROOT,env=env,check=True)
+            for collection in ("space-layout","space-labels","space-categories"):
+                result=owner(f"shared/storage-index?collection={collection}&spaceId={space}")
+                assert result["available"] is False and result["rows"] == []
+            checks.append("workspace labels, categories and filtered project ids for three accounts, retained personal privacy, protected space and membership checks")
             print(json.dumps({"result":"PASS","scenarios":checks,"fixture":"SQLite synthetic active-state row; actual PHP HTTP"},indent=2))
         finally:
             server.terminate()

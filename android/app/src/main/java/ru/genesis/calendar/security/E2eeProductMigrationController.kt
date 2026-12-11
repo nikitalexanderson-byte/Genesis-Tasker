@@ -29,11 +29,11 @@ internal class E2eeProductMigrationController private constructor(private val co
     /** A pause preserves the remote lease, journal and exact pending requests.
      * Wait for the whole-job fence before admitting another operation. */
     suspend fun stop(){operation.get()?.let{it.cancel();it.join()}}
-    suspend fun run(secret:ByteArray,savedKit:JSONObject,progress:(String)->Unit={})=execute(secret,savedKit,progress,false)
+    suspend fun run(secret:ByteArray,savedKit:JSONObject,progress:(String)->Unit={}){execute(secret,savedKit,progress,false)}
     suspend fun cancel(secret:ByteArray,savedKit:JSONObject)=execute(secret,savedKit,{},true)
-    private suspend fun execute(secret:ByteArray,savedKit:JSONObject,progress:(String)->Unit,cancelling:Boolean){
+    private suspend fun execute(secret:ByteArray,savedKit:JSONObject,progress:(String)->Unit,cancelling:Boolean):String{
         val held=secret.copyOf();check(running.compareAndSet(false,true)){held.fill(0);"E2EE_MIGRATION_BUSY"}
-        try{val kit=JSONObject(savedKit.toString());withContext(Dispatchers.IO){
+        try{val kit=JSONObject(savedKit.toString());return withContext(Dispatchers.IO){
             val job=currentCoroutineContext()[Job]?:error("E2EE_MIGRATION_JOB_REQUIRED")
             check(operation.compareAndSet(null,job)){"E2EE_MIGRATION_BUSY"}
             fun current(){job.ensureActive();this@E2eeProductMigrationController.current()}
@@ -49,23 +49,28 @@ internal class E2eeProductMigrationController private constructor(private val co
             val maximum=E2eeMigrationSources.BYTE_BUDGET.toLong();val inventory=E2eePrivatePaths.load(context)
             val planning=E2eeStreamedPlanningOptions(device,inventory,E2eeMigrationHistory.Capacity(maximum,10000,128*1024*1024),
                 E2eeRemoteOriginal.readCapacity(),::current,{admit()})
-            if(cancelling){
-                migration.cancelStreamed(planning);current();val response=ports.setup(device).directory(frame.scopeId);current()
-                val cancelled=device.rememberDirectory(frame.scopeId,device.authorityPin,response.getJSONArray("events"),device.ownerId);current()
-                check(cancelled.state=="preparing"&&cancelled.kind==target.kind&&cancelled.resourceId==target.resourceId){"E2EE_DOWNGRADE_FORBIDDEN"}
-                val token=fence.token()?:error("E2EE_LOCAL_FENCE_REQUIRED");current()
-                fence.releaseCancelled(token,cancelled,migration::status);current();directory=cancelled;return@withContext
-            }
-            val content=E2eeStreamedContentPlanningOptions(planning,E2eeContentPlan.Capacity(maximum,8000,8000)){admit()}
-            val options=E2eeProductMigration.Options(target,migration,sources,router,
-                E2eeStagedMigrationOptions(E2eeSourceStage.Capacity(maximum,10000),::current){admit()},planning,content,
-                {session->ports.transport(device,frame,sources,session)},::current,{
+            suspend fun finalizeClientDeny(){
                     current();val response=ports.setup(device).directory(frame.scopeId);current()
                     val active=device.rememberDirectory(frame.scopeId,device.authorityPin,response.getJSONArray("events"),device.ownerId);current()
                     check(active.state=="active"&&active.kind==target.kind&&active.resourceId==target.resourceId){"E2EE_MIGRATION_UNVERIFIED"}
                     fence.activate(active);current();directory=active
-                },progress)
-            E2eeProductMigration.run(options,E2eePrivatePathCatalogue(context));current()
+            }
+            if(cancelling){
+                migration.cancelStreamed(planning);current()
+                val status=migration.status();current()
+                if(status?.phase=="active"){finalizeClientDeny();current();return@withContext "active"}
+                check(status?.phase=="cancelled"){"E2EE_MIGRATION_UNVERIFIED"}
+                val response=ports.setup(device).directory(frame.scopeId);current()
+                val cancelled=device.rememberDirectory(frame.scopeId,device.authorityPin,response.getJSONArray("events"),device.ownerId);current()
+                check(cancelled.state=="preparing"&&cancelled.kind==target.kind&&cancelled.resourceId==target.resourceId){"E2EE_DOWNGRADE_FORBIDDEN"}
+                val token=fence.token()?:error("E2EE_LOCAL_FENCE_REQUIRED");current()
+                fence.releaseCancelled(token,cancelled,migration::status);current();directory=cancelled;return@withContext "cancelled"
+            }
+            val content=E2eeStreamedContentPlanningOptions(planning,E2eeContentPlan.Capacity(maximum,8000,8000)){admit()}
+            val options=E2eeProductMigration.Options(target,migration,sources,router,
+                E2eeStagedMigrationOptions(E2eeSourceStage.Capacity(maximum,10000),::current){admit()},planning,content,
+                {session->ports.transport(device,frame,sources,session)},::current,::finalizeClientDeny,progress)
+            E2eeProductMigration.run(options,E2eePrivatePathCatalogue(context));current();"active"
             }finally{operation.compareAndSet(job,null)}
         }}finally{held.fill(0);try{withContext(NonCancellable+Dispatchers.Main.immediate){NativeMigrationMemory.finishPrepared(device.ownerId)}}finally{running.set(false)}}
     }

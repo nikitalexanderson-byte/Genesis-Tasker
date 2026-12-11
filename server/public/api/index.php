@@ -939,7 +939,12 @@ try {
                     array_diff(array_keys($_GET),['path','collection','spaceId','page'])) throw new InvalidArgumentException('INVALID_TASK_PAGE');
                 genesisJson(genesisSharedSearchProjection($userId,$spaceId,(int)$page));
             }
-            $rows = match ($_GET['collection'] ?? '') {
+            $collection = $_GET['collection'] ?? '';
+            if (in_array($collection,['space-layout','space-labels','space-categories'],true)) {
+                if ($spaceId === null || array_diff(array_keys($_GET),['path','collection','spaceId'])) throw new InvalidArgumentException('INVALID_SPACE');
+                genesisJson(genesisSharedSpaceTreeProjection($userId,$spaceId,$collection));
+            }
+            $rows = match ($collection) {
                 'spaces' => genesisSharedSpaces($userId),
                 'projects' => genesisSharedProjects($userId, $spaceId ?? ''),
                 'archived-projects' => genesisSharedArchivedProjects($userId, $spaceId ?? ''),
