@@ -1,0 +1,25 @@
+name: Android Actions storage smoke
+
+on:
+  push:
+    branches:
+      - codex/genesis-3.4.2-actions-storage-smoke
+
+permissions:
+  contents: read
+
+jobs:
+  upload-probe:
+    if: github.repository == 'nikitalexanderson-byte/Genesis-Tasker'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Make a non-sensitive probe
+        run: printf '%s\n' 'GENESIS Android storage preflight' > probe.txt
+      - name: Verify that Actions accepts artifacts
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: android-release-storage-probe
+          path: probe.txt
+          if-no-files-found: error
+          retention-days: 1
