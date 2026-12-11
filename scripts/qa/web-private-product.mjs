@@ -664,6 +664,32 @@ try{
    await clean.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));await login(clean);other=await clean.newPage();
    other.on('pageerror',error=>report.pageErrors.push('clean browser: '+error.message));await other.goto('/?lang=ru#today');
    const gate=other.locator('.private-vault-dialog');await gate.waitFor();assert.equal(await other.getByText(canary,{exact:true}).count(),0);
+   if (process.env.GENESIS_QA_VERIFY_RECOVERY_KITS === 'true') {
+    const file = gate.locator('input[type=file]');
+    const password = gate.locator('input[type=password]');
+    const unlock = gate.getByRole('button',{name:vault.unlock,exact:true});
+    const choose = value => file.setInputFiles({name:'fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+    const {createRecoveryKit} = await import('../../app/e2ee/keys.ts');
+    const foreign = await createRecoveryKit('synthetic-other-owner');
+    try {
+     await choose(kit);
+     assert(await unlock.isDisabled());
+     await choose(foreign.kit);
+     await gate.getByRole('alert').waitFor();
+     assert.equal(await file.inputValue(), '');
+     assert.equal(await other.getByText(canary,{exact:true}).count(),0);
+     const damaged = structuredClone(kit);
+     const ciphertext = damaged.protectedKeys.ciphertext;
+     assert.equal(typeof ciphertext, 'string');
+     damaged.protectedKeys.ciphertext = (ciphertext[0]==='A'?'B':'A') + ciphertext.slice(1);
+     await choose(damaged);
+     await password.fill(secret);
+     await unlock.click();
+     await gate.getByRole('alert').waitFor();
+     assert.equal(await other.getByText(canary,{exact:true}).count(),0);
+     report.invalidRecoveryInputs={missingSecret:'disabled',foreignKit:'rejected on selection',damagedKit:'rejected on unlock'};
+    } finally {foreign.secret.fill(0);}
+   }
    await recoveryInput(gate,true);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.getByRole('alert').waitFor();
    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
    await other.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
