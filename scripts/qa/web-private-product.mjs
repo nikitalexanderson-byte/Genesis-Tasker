@@ -29,6 +29,7 @@ const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const largeInitial=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial';
 const uploadRateProbe=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='upload-rate';
 const mapHistory=largeInitial||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='map-history';
+const postActivationRateProbe=process.env.GENESIS_QA_POST_ACTIVATION_RATE==='true';
 const largeWindow=4*60*60*1000;
 const initialPuts=new Set();
 const linkPreviewJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='link-previews';
@@ -742,9 +743,38 @@ try{
   assert.equal(state.pilotAllowed,false);assert(state.scopes.some(s=>s.kind==='personal'&&s.state==='active'));
  });
  await check('normal encrypted reader retains the original task',async()=>{
-  await page.reload();const gate=page.locator('.private-vault-dialog');await gate.waitFor();await recoveryInput(gate);
-  await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-  await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
+  const firstObservation=report.rateLimits.length;
+  const readRoute=/\/api\/e2ee\/v1\/read$/;
+  const retryAfterSeconds=3;
+  let limitedAt=0,retriedAt=0,limitedObject;
+  const limitFirstActiveGet=async route=>{
+   const command=route.request().postDataJSON()?.command;
+   if(command?.action!=='get')return route.fallback();
+   if(limitedAt){
+    if(command.payload?.objectId===limitedObject&&!retriedAt)retriedAt=Date.now();
+    return route.fallback();
+   }
+   limitedAt=Date.now();limitedObject=command.payload?.objectId;
+   await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':String(retryAfterSeconds)},
+    body:JSON.stringify({error:'API_RATE_LIMIT'})});
+  };
+  if(postActivationRateProbe)await page.route(readRoute,limitFirstActiveGet);
+  try{
+   await page.reload();const gate=page.locator('.private-vault-dialog');await gate.waitFor();await recoveryInput(gate);
+   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:largeInitial?largeWindow:60000});
+   const startup=page.locator('.workspace-startup-gate');
+   await withRateRetry('workspace becomes interactive after activation',async()=>{
+    await page.getByRole('button',{name:`Завершить задачу «${canary}»`,exact:true}).waitFor();
+    await startup.waitFor({state:'hidden'});
+   },async()=>{
+    const retry=startup.getByRole('button',{name:'Повторить',exact:true});
+    if(await retry.isVisible())await retry.click();
+   },firstObservation);
+   if(postActivationRateProbe){
+    assert(limitedAt>0&&retriedAt-limitedAt>=retryAfterSeconds*1000,'The protected get must honor Retry-After');
+    report.postActivationRateProbe={syntheticFirstResponse:true,retryAfterSeconds,waitMilliseconds:retriedAt-limitedAt};save();
+   }
+  }finally{if(postActivationRateProbe)await page.unroute(readRoute,limitFirstActiveGet);}
  });
  if(linkPreviewJourney)await check('private preview requires consent and keeps the fragment on the client',()=>checkLinkPreview(true));
  await check('normal product edits persist through encrypted queue and reload',async()=>{
