@@ -31,6 +31,8 @@ try{
     mrMigrate($db,'082_shared_mutation_payload_hash.sql');mrMigrate($db,'082_shared_mutation_payload_hash.sql');
     $after=$db->query('SELECT user_id,request_id,action,resource_id,response_json,created_at FROM shared_mutation_receipts')->fetchAll();
     mrCheck($after===$before,'Additive migration changed legacy records');
+    // Current replay also checks the task-specific receipts table introduced after migration 082.
+    mrMigrate($db,'152_shared_task_write_receipts.sql');
     // Released code uses named columns and can still write a legacy receipt after the migration.
     $insert->execute(['u','old-writer','task.create','p',json_encode($legacy,JSON_THROW_ON_ERROR),'fixture']);
     $input=['requestId'=>'first','title'=>'New task','priority'=>0,'customFields'=>['b'=>false,'a'=>['value'=>3,'label'=>'Custom']]];
