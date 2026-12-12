@@ -251,7 +251,8 @@ class NativePrivateProductHttpsTest {
         val fixture = request("/api/qa/identity")
         check(fixture.getBoolean("synthetic") && fixture.getString("runId") == runId)
     }
-    private suspend fun fixtureColdUnlock(auth:AuthController,owner:String,attempt:Int,secret:String="",kit:JSONObject?=null,manual:Boolean=false){
+    private suspend fun fixtureColdUnlock(auth:AuthController,owner:String,attempt:Int,secret:String="",kit:JSONObject?=null,
+        manual:Boolean=false,readyTimeoutMillis:Long=120_000L){
         val outcome=CompletableDeferred<Exception?>()
         val credential=NativeMigrationCredential.captureVault(owner,"controller-cold-$attempt",attempt.toLong(),secret,kit,
             false,false,SystemClock.elapsedRealtime(),auth.privateUiOwnerGuard(owner))
@@ -264,7 +265,7 @@ class NativePrivateProductHttpsTest {
                 }
             }}
             if (manual) {
-                withTimeout(120000) { outcome.await() }?.let { throw it }
+                withTimeout(readyTimeoutMillis) { outcome.await() }?.let { throw it }
                 return
             }
             compose.waitForIdle()
@@ -288,7 +289,7 @@ class NativePrivateProductHttpsTest {
                 .joinToString(""){"%02X".format(it)}
             File(app.getExternalFilesDir(null),"genesis-controller-pin-ready.json")
                 .writeText(JSONObject().put("fixture",fingerprint).put("request",attempt).toString())
-            withTimeout(120000){outcome.await()}?.let{throw it}
+            withTimeout(readyTimeoutMillis){outcome.await()}?.let{throw it}
         } finally {
             credential.close()
             host.scenario.onActivity{it.setContent{}}
@@ -459,6 +460,7 @@ class NativePrivateProductHttpsTest {
         val args=InstrumentationRegistry.getArguments()
         val seedRecovery = args.getString("genesisRecoveryRunId") != null
         val largeInitial = args.getString("genesisLargeInitialPlan") == "true"
+        val readyTimeoutMillis = if (largeInitial) 12 * 60_000L else 120_000L
         check(args.getString("genesisFullQaHttps") == "true" && BuildConfig.DEBUG && AUTH_ORIGIN == "https://localhost:4443")
         check(app.packageName == if (seedRecovery) recoveryFixturePackage else "ru.genesis.calendar.qa1103.debug")
         val previous = installFixtureTrust(args)
@@ -577,7 +579,7 @@ class NativePrivateProductHttpsTest {
             val material=E2eeKeys.createRecoveryKit(owner);recovery=material
             var coldAttempt=0
             suspend fun coldUnlock(){
-                fixtureColdUnlock(auth,owner,++coldAttempt,E2eeEnvelope.encode(material.secret),material.kit)
+                fixtureColdUnlock(auth,owner,++coldAttempt,E2eeEnvelope.encode(material.secret),material.kit,readyTimeoutMillis=readyTimeoutMillis)
             }
             NativeMigrationUiState.show(owner,"en",false)
             val intent=requireNotNull(NativeMigrationUiState.state.value)
@@ -630,17 +632,18 @@ class NativePrivateProductHttpsTest {
                     android.util.Log.i("Genesis336QaThreads",org.json.JSONArray(stacks).toString())
                 }
             }
-            val personalTimeout = if (largeInitial) 4 * 60 * 60_000L else 1_200_000L
+            val personalTimeout = if (largeInitial) 6 * 60 * 60_000L else 1_200_000L
             try{withTimeout(personalTimeout){withSyntheticProvider { migration.run(material.secret,material.kit,::progress) }}}catch(error:Throwable){diagnose("personal-refusal");throw error}finally{sourceDiagnostic.cancel();auth.closePrivateMigration(migration)}
             assertEquals("E2EE_UPGRADE_REQUIRED",request("/api/bootstrap",expected=409).getString("error"))
             val privateSession=request("/api/session")
             assertTrue("The actual identity endpoint declares private routing",requireNotNull(AuthProtocol.identity(privateSession)).privateVault)
             assertNotNull("The actual locked public profile is independently parseable",AccountSettings.fromResponse(privateSession))
+            if (largeInitial) progress("cutover-confirmed")
             NativeMigrationUiState.close(intent.id);auth.checkSession()
             // Identity is adopted before unlocking. A locked private account is
             // deliberately not ready; waiting for ready here prevents the actual
             // production credential UI below from ever being reached.
-            try{withTimeout(120000){auth.state.first{it.user?.uid==owner&&it.user?.privateVault==true&&!it.busy&&!it.requiresSignIn}}}
+            try{withTimeout(readyTimeoutMillis){auth.state.first{it.user?.uid==owner&&it.user?.privateVault==true&&!it.busy&&!it.requiresSignIn}}}
             catch(error:kotlinx.coroutines.TimeoutCancellationException){
                 val panel=auth.state.value
                 throw AssertionError("Private identity checkpoint: sameOwner=${panel.user?.uid==owner}, privateVault=${panel.user?.privateVault==true}, ready=${panel.ready}, busy=${panel.busy}, requiresSignIn=${panel.requiresSignIn}",error)
@@ -749,7 +752,7 @@ class NativePrivateProductHttpsTest {
                 return@runBlocking
             }
             coldUnlock()
-            withTimeout(120000){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title==localProject.title}}}
+            withTimeout(readyTimeoutMillis){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title==localProject.title}}}
             val privateTask = verifyPrivateTaskEdits(accountScope)
             verifyPrivateTaskSync(auth, accountScope, privateTask)
             val uiPreferences=ru.genesis.calendar.data.LocalPreferences(app,accountScope)
@@ -765,7 +768,7 @@ class NativePrivateProductHttpsTest {
             uiPreferences.acknowledge(mapOf("time" to "24h"))
             assertTrue(uiPreferences.pending.first().isEmpty())
             auth.updateSharedPreference("time","12h")
-            withTimeout(120000){auth.state.first{!it.busy&&it.ready&&it.user?.uid==owner&&it.accountSettings?.timeFormat=="12h"}}
+            withTimeout(readyTimeoutMillis){auth.state.first{!it.busy&&it.ready&&it.user?.uid==owner&&it.accountSettings?.timeFormat=="12h"}}
             assertTrue("The real public profile write acknowledged its encrypted pending entry",uiPreferences.pending.first().isEmpty())
             assertFalse(uiPreferences.values.first().use24)
             assertEquals("Private UI writes retain the exact legacy DataStore source",retainedUiOriginal,uiPreferences.backupRaw().toString())
@@ -799,7 +802,7 @@ class NativePrivateProductHttpsTest {
             assertFalse("The acknowledged public preference survives a real cold PIN entry",uiPreferences.values.first().use24)
             assertTrue(uiPreferences.pending.first().isEmpty())
             assertEquals(retainedUiOriginal,uiPreferences.backupRaw().toString())
-            withTimeout(120000){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
+            withTimeout(readyTimeoutMillis){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
             if (largeInitial) {
                 val maps = MindmapRepository(app.database,accountScope,owner,auth.mindmapTransport(owner))
                 val samples = listOf(
@@ -819,6 +822,7 @@ class NativePrivateProductHttpsTest {
                         assertEquals(expected,java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
                     } finally { bytes.fill(0) }
                 }
+                progress("history-bytes-confirmed")
             }
             if (args.getString("genesisPersonalTasksOnly") == "true") return@runBlocking
             transferSharedScopes()
