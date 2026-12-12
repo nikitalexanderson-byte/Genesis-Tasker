@@ -52,7 +52,7 @@ async function createNeighbor(owner,users,spaceId) {
 }
 
 async function enrollMember(owner,member,ownerSession,memberSession,target,ownerClient,memberClient) {
- const useAccess=(user,session,client)=>new E2eeDeviceAccess({
+ const createAccess=(user,session,client)=>new E2eeDeviceAccess({
   ownerId:user.device.ownerId,mode:'online',device:user.device,requireOpen:()=>user.device.requireOpen(),
  },{
   target:async id=>{assert.equal(id,target.scopeId);return target;},
@@ -62,7 +62,7 @@ async function enrollMember(owner,member,ownerSession,memberSession,target,owner
   command:session.transport.command,
   open:async()=>{await client.refresh();},
  });
- const initiator=useAccess(member,memberSession,memberClient),approver=useAccess(owner,ownerSession,ownerClient);
+ const initiator=createAccess(member,memberSession,memberClient),approver=createAccess(owner,ownerSession,ownerClient);
  const intent=await initiator.create(target.scopeId);
  const local=await initiator.request(intent);
  const fingerprint=await deviceAccessFingerprint(local.request);

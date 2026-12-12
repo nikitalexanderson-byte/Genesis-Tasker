@@ -367,9 +367,8 @@ export class E2eeScopeClient {
     const sealed=this.#open().sealedHeads;if(!sealed)return null;
     let heads=this.#sealedCache.get(sealed.hash);
     if(!heads) {
-      let objects:{domain:string;objectId:string;revision:number;payloadHash:string}[]|undefined;
+      const objects:{domain:string;objectId:string;revision:number;payloadHash:string}[]=[];
       const paged=sealed.count>10000,pageSize=paged?256:Math.max(1,sealed.count);
-      objects=[];
       const missing:number[]=[];
       for(let page=0;page<Math.max(1,Math.ceil(sealed.count/pageSize));page++){
         const key=`heads:${sealed.hash}`+(paged?`:${page}`:'');
