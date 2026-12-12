@@ -629,7 +629,7 @@ class NativePrivateProductHttpsTest {
             }
             val diagnosticPhase=java.util.concurrent.atomic.AtomicReference("setup")
             fun progress(phase:String){
-                check(phase in setOf("snapshot","sources","reconciliation","uploading","active"))
+                check(phase in setOf("snapshot","sources","reconciliation","uploading","active","cutover-confirmed","history-bytes-confirmed"))
                 diagnosticPhase.set(phase)
                 android.util.Log.i("Genesis336QaPhase",phase)
                 InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_MIGRATION_PHASE:$phase\n")})
