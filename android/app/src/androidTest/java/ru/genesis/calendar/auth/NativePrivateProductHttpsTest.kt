@@ -456,6 +456,27 @@ class NativePrivateProductHttpsTest {
         check(args.getString("genesisFullQaHttps")=="true"&&args.getString("genesisQueueProcessDeath")==phase)
     }
 
+    private suspend fun verifyLargeMigratedMapHistory(auth:AuthController,accountScope:String,owner:String) {
+        val maps = MindmapRepository(app.database,accountScope,owner,auth.mindmapTransport(owner))
+        val samples = listOf(
+            Triple("qa-initial-map-0",1L,"c47dd9465c00e9a0c8b85e9ea58d3034a0d23b9cf926113602f3460752a4eb96"),
+            Triple("qa-initial-map-99",20L,"49f9735ad5f7e52bfcb7408755d5435c2675a3da991aa0074715adf7e9855cef")
+        )
+        for ((mapId,revision,expected) in samples) {
+            val history = maps.history(mapId)
+            assertEquals((1L..20L).toSet(),history.map { it.revision }.toSet())
+            val doc = history.single { it.revision == revision }.document
+            assertEquals(mapId,doc.id)
+            val image = doc.nodes.single { it.parentId == null }.json().getJSONObject("presentation").getJSONObject("image")
+            val url = image.getString("data")
+            assertTrue(url.startsWith("data:image/png;base64,"))
+            val bytes = Base64.getDecoder().decode(url.substringAfter(','))
+            try {
+                assertEquals(expected,java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+            } finally { bytes.fill(0) }
+        }
+    }
+
     @Test fun personalAndSharedControllerMigrationRetainsNormalEditsThroughLockAndColdUnlock()=runBlocking {
         val args=InstrumentationRegistry.getArguments()
         val seedRecovery = args.getString("genesisRecoveryRunId") != null
@@ -804,24 +825,7 @@ class NativePrivateProductHttpsTest {
             assertEquals(retainedUiOriginal,uiPreferences.backupRaw().toString())
             withTimeout(readyTimeoutMillis){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
             if (largeInitial) {
-                val maps = MindmapRepository(app.database,accountScope,owner,auth.mindmapTransport(owner))
-                val samples = listOf(
-                    Triple("qa-initial-map-0",1L,"c47dd9465c00e9a0c8b85e9ea58d3034a0d23b9cf926113602f3460752a4eb96"),
-                    Triple("qa-initial-map-99",20L,"49f9735ad5f7e52bfcb7408755d5435c2675a3da991aa0074715adf7e9855cef")
-                )
-                for ((mapId,revision,expected) in samples) {
-                    val history = maps.history(mapId)
-                    assertEquals((1L..20L).toSet(),history.map { it.revision }.toSet())
-                    val doc = history.single { it.revision == revision }.document
-                    assertEquals(mapId,doc.id)
-                    val image = doc.nodes.single { it.parentId == null }.json().getJSONObject("presentation").getJSONObject("image")
-                    val url = image.getString("data")
-                    assertTrue(url.startsWith("data:image/png;base64,"))
-                    val bytes = Base64.getDecoder().decode(url.substringAfter(','))
-                    try {
-                        assertEquals(expected,java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
-                    } finally { bytes.fill(0) }
-                }
+                verifyLargeMigratedMapHistory(auth,accountScope,owner)
                 progress("history-bytes-confirmed")
             }
             if (args.getString("genesisPersonalTasksOnly") == "true") return@runBlocking
