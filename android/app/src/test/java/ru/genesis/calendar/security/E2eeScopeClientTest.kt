@@ -341,6 +341,56 @@ class E2eeScopeClientTest {
         assertArrayEquals("original attachment".toByteArray(),reopened.readMigrationOriginal("attachment","initial-file").bytes)
     }
 
+    @Test fun pagedSeedAuthenticatesShortPagesAndFallsBackForAnOmittedObject() {
+        val fixture = Fixture(initialCount = 10001)
+        var pages = 0
+        var gets = 0
+        var mode = "short"
+        val port = object : E2eeScopeTransport by fixture {
+            override fun read(packet: JSONObject): JSONObject {
+                val command = E2eeCommands.verify(packet, fixture.device.keys().signing.public)
+                if (command.getString("action") != "read") {
+                    if (command.getString("action") == "get") gets++
+                    return fixture.read(packet)
+                }
+                pages++
+                val payload = command.getJSONObject("payload")
+                assertEquals(50, payload.getInt("limit"))
+                val row = fixture.objects.values.map { it.toJson() }
+                    .filter { it.getJSONObject("context").getString("domain") == payload.getString("domain") }
+                    .sortedBy { it.getJSONObject("context").getString("objectId") }
+                    .firstOrNull {
+                        val id = it.getJSONObject("context").getString("objectId")
+                        id > payload.getString("after") && (mode != "omit" || id != "initial-file")
+                    }
+                if (mode == "corrupt" && row?.getJSONObject("context")?.getString("objectId") == "initial-file") {
+                    row.put("signature", E2eeEnvelope.encode(ByteArray(64)))
+                }
+                if (mode == "lock") fixture.device.vault.lock()
+                return JSONObject().put("checkpointHash", command.get("checkpointHash"))
+                    .put("directoryRevision", command.get("expectedRevision"))
+                    .put("envelopes", JSONArray().apply { row?.let { put(it) } })
+            }
+        }
+        val client = E2eeScopeClient(fixture.device, fixture.owner, fixture.scope, fixture.recovery.kit.getJSONObject("authority"), port)
+        client.refresh()
+        fun open() = client.withPagedOriginalReads(listOf("attachment")) { read ->
+            requireNotNull(read("attachment", "initial-file")).bytes
+        }
+        val expected = "original attachment".toByteArray()
+        assertArrayEquals(expected, open())
+        assertEquals(3, pages)
+        assertEquals(0, gets)
+        mode = "omit"
+        assertArrayEquals(expected, open())
+        assertEquals(1, gets)
+        mode = "corrupt"
+        assertEquals("E2EE_CORRUPT_FILE", runCatching { open() }.exceptionOrNull()?.message)
+        assertEquals(1, gets)
+        mode = "lock"
+        assertEquals("E2EE_UNLOCK_REQUIRED", runCatching { open() }.exceptionOrNull()?.message)
+    }
+
     @Test fun pagedCatalogueRestoresHistoricalAttachmentAndLatestEditAfterColdReopen() {
         val f=Fixture()
         var client=f.client()

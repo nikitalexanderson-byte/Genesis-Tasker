@@ -342,6 +342,34 @@ test('a signed initial epoch-zero catalogue reopens an original through authenti
     breakSecond=false;assert.equal((await client.originalMigrationManifest()).objectCount,10001);assert.equal(reads,42);
     const reopened=await f.reopen();await reopened.refresh();
     assert.deepEqual((await reopened.readMigrationOriginal('attachment','initial-file')).bytes,body);
+
+    let mode='short', gets=0, pages=0;
+    const read=f.transport.read;
+    f.transport.read=async packet=>{
+      const command=await verifyE2eeCommand(packet,f.keys.signing.publicKey);
+      if(command.action!=='read'){
+        if(command.action==='get')gets++;
+        return read(packet);
+      }
+      const {domain,after,limit}=command.payload;
+      assert.equal(limit,50);pages++;
+      const row=[...f.server.objects.values()]
+        .filter(row=>row.context.domain===domain&&row.context.objectId>after)
+        .sort((a,b)=>a.context.objectId<b.context.objectId?-1:1)
+        .find(row=>mode!=='omit'||row.context.objectId!=='initial-file');
+      const envelopes=row?[structuredClone(row)]:[];
+      if(mode==='corrupt'&&row?.context.objectId==='initial-file'){
+        envelopes[0].signature=encodeE2eeBytes(new Uint8Array(64));
+      }
+      if(mode==='lock')f.device.lock();
+      return {checkpointHash:command.checkpointHash,directoryRevision:command.expectedRevision,envelopes};
+    };
+    const open=()=>reopened.withPagedOriginalReads(['attachment'],read=>read('attachment','initial-file'));
+    assert.deepEqual((await open()).bytes,body);
+    assert.equal(gets,0);assert.equal(pages,3);
+    mode='omit';assert.deepEqual((await open()).bytes,body);assert.equal(gets,1);
+    mode='corrupt';await assert.rejects(open(),/E2EE_CORRUPT_FILE|E2EE_INVALID_SIGNATURE/);assert.equal(gets,1);
+    mode='lock';await assert.rejects(open(),/E2EE_UNLOCK_REQUIRED/);
   }finally{f.device.lock();}
 });
 test('a paged signed rotation preserves a multi-chunk attachment and the latest edit across a cold reopen',async(t)=>{

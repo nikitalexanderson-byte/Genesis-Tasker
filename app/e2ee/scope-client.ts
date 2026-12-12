@@ -26,6 +26,9 @@ export interface ScopeTransport {
 
 export type ReviewedDeviceRole={deviceId:string;role:'owner'|'writer'|'commenter'|'reader'|null};
 type PlanItem={recordId:string;hash:string;expected:number};
+type ScopeDomain = E2eeContext['domain'];
+type ScopeRead = {bytes:Uint8Array;filename:string;mediaType:string;revision:number};
+type EnvelopeReader = (domain:ScopeDomain, objectId:string)=>Promise<E2eeEnvelope|null>;
 type UploadJob={protocol:1;scopeId:string;domain:E2eeContext['domain'];objectId:string;generation:number;cryptoEpoch:number;keyId:string;
   expected:number;size:number;metadata:{filename:string;mediaType:string};originId:string|null;draftId:string;draftParts:number;plan:PlanItem[];uploaded:number;pending:SignedE2eeCommand|null;cancelling:SignedE2eeCommand|null;complete:boolean};
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
@@ -426,12 +429,16 @@ export class E2eeScopeClient {
       finally{floorRecord?.value.fill(0);writes.forEach(write=>write.value.fill(0));}
     }
   }
-  async read(domain:E2eeContext['domain'],objectId:string,expected?:{revision:number;payloadHash:string;currentGeneration?:boolean}):Promise<{bytes:Uint8Array;filename:string;mediaType:string;revision:number}|null> {
+  async read(domain:ScopeDomain,objectId:string,expected?:{revision:number;payloadHash:string;currentGeneration?:boolean}):Promise<ScopeRead|null> {
+    return this.#read(domain,objectId,expected,this.#getEnvelope.bind(this));
+  }
+  async #read(domain:ScopeDomain,objectId:string,expected:{revision:number;payloadHash:string;currentGeneration?:boolean}|undefined,
+    getEnvelope:EnvelopeReader):Promise<ScopeRead|null> {
     await this.#waitForRefresh();
     this.#open();const id=await this.#id(domain,objectId),floorRecord=await this.#device.vault.read('key-check',`floor:${id}`);
     let floor:{revision:number;hash:string}|null=null;
     try{if(floorRecord)floor=JSON.parse(decoder.decode(floorRecord.value));}finally{floorRecord?.value.fill(0);}
-    const envelope=await this.#getEnvelope(domain,objectId);
+    const envelope=await getEnvelope(domain,objectId);
     if(!envelope){if(floor||(await this.#sealedHeads())?.has(`${domain}\0${objectId}`))throw new Error('E2EE_REMOTE_ROLLBACK');return null;}
     const context=envelope.context,directory=this.#history.get(epochKey({cryptoEpoch:context.cryptoEpoch,securityEpoch:context.securityEpoch,keyId:context.keyId,generation:context.dataGeneration}));
     if(!directory||context.ownerId!==this.#owner||context.scopeId!==this.#scopeId||context.domain!==domain||context.objectId!==objectId)throw new Error('E2EE_CONTEXT_MISMATCH');
@@ -444,9 +451,56 @@ export class E2eeScopeClient {
     const signer=await contentSigningKey(directory,context);
     const chunks:E2eeEnvelope[]=[];
     const opened=domain==='shared-comment'?{bytes:await openE2eeEnvelope(root,signer,context,envelope),filename:'',mediaType:'application/json'}
-      :await openE2eeFile(root,signer,context,envelope,async chunkId=>{const chunk=await this.#getEnvelope('attachment',chunkId);if(!chunk)throw new Error('E2EE_CORRUPT_FILE');await this.#historicalHead(chunk);chunks.push(chunk);return chunk;});
+      :await openE2eeFile(root,signer,context,envelope,async chunkId=>{const chunk=await getEnvelope('attachment',chunkId);if(!chunk)throw new Error('E2EE_CORRUPT_FILE');await this.#historicalHead(chunk);chunks.push(chunk);return chunk;});
     try{await this.#rememberRead(id,envelope,chunks,payloadHash);return{...opened,revision:context.revision};}
     catch(error){opened.bytes.fill(0);throw error;}
+  }
+  /** Reuse bounded signed pages while opening the original migrated documents.
+   * Individual reads still verify floors, signing keys, envelopes and chunks. */
+  async withPagedOriginalReads<T>(domains:readonly ScopeDomain[],open:(read:(domain:ScopeDomain,id:string)=>Promise<ScopeRead|null>)=>Promise<T>):Promise<T> {
+    await this.#waitForRefresh();
+    const directory=this.#open(), lifecycle=this.#lifecycle;
+    const heads=await this.#sealedHeads();
+    if(!heads)return open(this.read.bind(this));
+    const current=()=>{
+      const live=this.#open();
+      if(this.#lifecycle!==lifecycle||!this.#refreshed||live.checkpoint.hash!==directory.checkpoint.hash
+        ||live.checkpoint.revision!==directory.checkpoint.revision||live.generation!==directory.generation)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    };
+    const cache=new Map<string,E2eeEnvelope>();
+    let bytes=0, rows=0;
+    try{
+      scan: for(const domain of domains){
+        let after='';
+        for(;;){
+          current();
+          const page=(await this.#readPacket('read',{domain,after,limit:50})).envelopes;
+          current();
+          if(!Array.isArray(page)||page.length>50)throw new Error('E2EE_INVALID_RESPONSE');
+          if(page.length===0)break;
+          rows+=page.length;
+          if(rows>heads.size)break scan;
+          for(const raw of page){
+            const envelope=validateE2eeEnvelope(raw),context=envelope.context;
+            if(context.ownerId!==this.#owner||context.scopeId!==this.#scopeId||context.dataGeneration!==directory.generation
+              ||context.domain!==domain||context.objectId<=after)throw new Error('E2EE_INVALID_RESPONSE');
+            after=context.objectId;
+            const key=`${domain}\0${after}`,head=heads.get(key);
+            if(!head||head.revision!==context.revision)continue;
+            bytes+=JSON.stringify(envelope).length*2;
+            if(bytes>64*1024*1024)break scan;
+            cache.set(key,envelope);
+          }
+        }
+      }
+      const get:EnvelopeReader=async(domain,id)=>{
+        current();
+        return cache.get(`${domain}\0${id}`)??this.#getEnvelope(domain,id);
+      };
+      const result=await open((domain,id)=>this.#read(domain,id,undefined,get));
+      current();
+      return result;
+    }finally{cache.clear();}
   }
   async assertObjectReference(domain:E2eeContext['domain'],objectId:string,revision:number,payloadHash:unknown){
     const directory=this.#open(),envelope=await this.#getEnvelope(domain,objectId);this.#device.requireOpen();

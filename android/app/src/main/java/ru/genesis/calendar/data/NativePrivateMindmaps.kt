@@ -26,39 +26,42 @@ internal class NativePrivateMindmaps(private val scope:String,private val owner:
         for(row in versions){E2eeKeys.exact(row,setOf("document","revision","updatedAt"));MindmapDocument.parse(row.getJSONObject("document"));check(PrivateDiaryState.revision(row.get("revision"))>=1&&DiaryNote.validDate(row.opt("updatedAt"))){"E2EE_MINDMAPS_SOURCE_INVALID"}}
         return JSONObject(value.toString())
     }
-    private fun read(id:String):JSONObject{val row=account.client.read("mindmap",id)?:error("E2EE_MINDMAPS_SOURCE_INVALID")
+    private fun read(id:String,readObject:(String,String)->E2eeScopeClient.Opened?):JSONObject{val row=readObject("mindmap",id)?:error("E2EE_MINDMAPS_SOURCE_INVALID")
         try{check();return E2eeFileManifestJson.readPrivateDocument(row.bytes)}finally{row.bytes.fill(0)}}
-    private fun hydrate(input:JSONObject):MindmapDocument{
+    private fun hydrate(input:JSONObject,readObject:(String,String)->E2eeScopeClient.Opened?):MindmapDocument{
         val value=JSONObject(input.toString());for(node in rows(value.getJSONArray("nodes"))){val presentation=node.optJSONObject("presentation")?:continue;val image=presentation.optJSONObject("image")?:continue
             if(!image.has("dataRef"))continue
             E2eeKeys.exact(image,setOf("alt","fit","dataRef"));val reference=image.getJSONObject("dataRef");E2eeKeys.exact(reference,setOf("objectId","mediaType","size"));val id=reference.getString("objectId");val type=reference.getString("mediaType");val size=PrivateDiaryState.revision(reference.get("size"))
             check(id.matches(Regex("personal-mindmap-image:[a-f0-9-]{36}"))&&type in setOf("image/png","image/jpeg","image/webp")&&size in 1..262500){"E2EE_MINDMAPS_SOURCE_INVALID"}
-            val file=account.client.read("attachment",id)?:error("E2EE_MINDMAPS_ATTACHMENT_REQUIRED")
+            val file=readObject("attachment",id)?:error("E2EE_MINDMAPS_ATTACHMENT_REQUIRED")
             try{check();check(file.bytes.size.toLong()==size&&file.mediaType==type){"E2EE_MINDMAPS_SOURCE_INVALID"};presentation.put("image",JSONObject().put("alt",image.get("alt")).put("fit",image.get("fit")).put("data","data:$type;base64,"+Base64.getEncoder().encodeToString(file.bytes)))}finally{file.bytes.fill(0)}
         };return MindmapDocument.parse(value)
     }
-    private fun seed():JSONObject{
-        val index=read("personal-mindmap-index-v1");E2eeKeys.exact(index,setOf("protocol","ownerId","records","versions"));check(index.get("protocol")==1&&index.get("ownerId")==owner){"E2EE_SCOPE_BINDING_MISMATCH"}
+    private fun seed(readObject:(String,String)->E2eeScopeClient.Opened?):JSONObject{
+        val index=read("personal-mindmap-index-v1",readObject);E2eeKeys.exact(index,setOf("protocol","ownerId","records","versions"));check(index.get("protocol")==1&&index.get("ownerId")==owner){"E2EE_SCOPE_BINDING_MISMATCH"}
         val seen=mutableSetOf<String>();val records=rows(index.getJSONArray("records")).map{entry->
             E2eeKeys.exact(entry,setOf("id","objectId","deleted"));val id=entry.getString("id");check(seen.add(id)&&entry.get("deleted") is Boolean&&entry.getString("objectId").matches(Regex("personal-mindmap-record:[a-f0-9-]{36}"))){"E2EE_MINDMAPS_SOURCE_INVALID"}
-            val row=read(entry.getString("objectId"));E2eeKeys.exact(row,setOf("protocol","ownerId","id","selected","variants"));check(row.get("protocol")==1&&row.get("ownerId")==owner&&row.get("id")==id){"E2EE_SCOPE_BINDING_MISMATCH"}
+            val row=read(entry.getString("objectId"),readObject);E2eeKeys.exact(row,setOf("protocol","ownerId","id","selected","variants"));check(row.get("protocol")==1&&row.get("ownerId")==owner&&row.get("id")==id){"E2EE_SCOPE_BINDING_MISMATCH"}
             val selected=row.getJSONObject("selected");E2eeKeys.exact(selected,setOf("source","document","revision","deleted"));val revision=PrivateDiaryState.revision(selected.get("revision"))
             check(selected.get("deleted")==entry.get("deleted")&&rows(row.getJSONArray("variants")).any{E2eeProductJson.same(it,selected)}){"E2EE_MINDMAPS_SOURCE_INVALID"}
-            val map=if(entry.getBoolean("deleted")){check(selected.isNull("document")){"E2EE_MINDMAPS_SOURCE_INVALID"};null}else hydrate(selected.getJSONObject("document")).also{check(it.id==id){"E2EE_SCOPE_BINDING_MISMATCH"}}
+            val map=if(entry.getBoolean("deleted")){check(selected.isNull("document")){"E2EE_MINDMAPS_SOURCE_INVALID"};null}else hydrate(selected.getJSONObject("document"),readObject).also{check(it.id==id){"E2EE_SCOPE_BINDING_MISMATCH"}}
             JSONObject().put("id",id).put("document",map?.json()?:JSONObject.NULL).put("revision",revision).put("deleted",map==null).put("updatedAt",Instant.EPOCH.toString())
         }
         val versionIds=mutableSetOf<String>();val versions=rows(index.getJSONArray("versions")).map{entry->
             E2eeKeys.exact(entry,setOf("mapId","revision","schemaVersion","updatedAt","objectId"));check(versionIds.add(entry.getString("mapId")+":"+entry.getLong("revision"))&&entry.getString("objectId").matches(Regex("personal-mindmap-version:[a-f0-9-]{36}"))){"E2EE_MINDMAPS_SOURCE_INVALID"}
-            val row=read(entry.getString("objectId"));E2eeKeys.exact(row,setOf("protocol","ownerId","id","revision","schemaVersion","updatedAt","document"))
+            val row=read(entry.getString("objectId"),readObject);E2eeKeys.exact(row,setOf("protocol","ownerId","id","revision","schemaVersion","updatedAt","document"))
             check(row.get("protocol")==1&&row.get("ownerId")==owner&&row.get("id")==entry.get("mapId")&&listOf("revision","schemaVersion","updatedAt").all{E2eeProductJson.same(row.get(it),entry.get(it))}&&entry.getInt("schemaVersion") in 1..2){"E2EE_SCOPE_BINDING_MISMATCH"}
-            val map=hydrate(row.getJSONObject("document"));check(map.id==entry.getString("mapId")){"E2EE_SCOPE_BINDING_MISMATCH"}
+            val map=hydrate(row.getJSONObject("document"),readObject);check(map.id==entry.getString("mapId")){"E2EE_SCOPE_BINDING_MISMATCH"}
             JSONObject().put("document",map.json()).put("revision",entry.get("revision")).put("updatedAt",entry.get("updatedAt"))
         }
         return JSONObject().put("protocol",1).put("ownerId",owner).put("records",array(records)).put("versions",array(versions))
     }
     @Synchronized fun load(refresh:Boolean=false){check();if(view!=null&&!refresh)return
         try{view=document.load(account.offline)}catch(error:IllegalStateException){if(account.offline||error.message!="E2EE_PRIVATE_DOCUMENT_MISSING")throw error
-            val value=seed();val serial=document.save(value,null,0);view=E2eePrivateDocument.Opened(value,serial,0,true)}
+            val value=if((account.directory.sealedHeads?.count?:0)>8000)
+                account.client.withPagedOriginalReads(listOf("mindmap","attachment"),::seed)
+            else seed { domain,id -> account.client.read(domain,id) }
+            val serial=document.save(value,null,0);view=E2eePrivateDocument.Opened(value,serial,0,true)}
     }
     private fun state(write:Boolean=true):E2eePrivateDocument.Opened{check();val value=requireNotNull(view){"E2EE_PRODUCT_READ_REQUIRED"};if(write)check(value.conflict==null){"E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED"};return value}
     @Synchronized fun snapshot():List<NativeMapRecord>{val value=state(false);return rows(value.value.getJSONArray("records")).filterNot{it.getBoolean("deleted")}.map{NativeMapRecord(MindmapDocument.parse(it.getJSONObject("document")),it.getLong("revision"),dirty=value.pending||value.conflict!=null)}}

@@ -35,9 +35,13 @@ export class E2eeMindmapRepository{
   const online=this.#account.mode==='online'&&navigator.onLine;
   try{this.#view=await this.#document.load(online?'online':'offline');}
   catch(error){if(!online||!(error instanceof Error)||error.message!=='E2EE_PRIVATE_DOCUMENT_MISSING')throw error;
-   const client=this.#account.personal().client,read=async(domain:'mindmap',id:string)=>{const row=await client.read(domain,id);this.check();if(!row)throw new Error('E2EE_MINDMAPS_SOURCE_INVALID');
-    try{return parseLegacyMigrationJson(decoder.decode(row.bytes),'E2EE_MINDMAPS_SOURCE_INVALID',64*1024*1024);}finally{row.bytes.fill(0);}};
-   const seed=await readMigratedMindmaps(read,id=>client.read('attachment',id),null,this.#owner);this.check();
+   const {client,directory}=this.#account.personal();
+   const loadSeed=(read:typeof client.read)=>readMigratedMindmaps(async(domain,id)=>{
+    const row=await read(domain,id);this.check();if(!row)throw new Error('E2EE_MINDMAPS_SOURCE_INVALID');
+    try{return parseLegacyMigrationJson(decoder.decode(row.bytes),'E2EE_MINDMAPS_SOURCE_INVALID',64*1024*1024);}finally{row.bytes.fill(0);}
+   },id=>read('attachment',id),null,this.#owner);
+   const seed=await ((directory.sealedHeads?.count??0)>8000
+    ?client.withPagedOriginalReads(['mindmap','attachment'],loadSeed):loadSeed(client.read.bind(client)));this.check();
    const value:State={protocol:1,ownerId:this.#owner,records:seed.records.map(row=>({...row,document:row.document?validateMindmap(row.document):null,updatedAt:row.document&&typeof row.document.updatedAt==='string'?row.document.updatedAt:new Date(0).toISOString()})),
     versions:seed.versions.map(row=>({document:validateMindmap(row.document),revision:Number(row.revision),updatedAt:String(row.updatedAt)}))};
    const serial=await this.#document.save(value,{serial:null,remoteRevision:0});this.#view={value,serial,remoteRevision:0,pending:true,conflict:null};

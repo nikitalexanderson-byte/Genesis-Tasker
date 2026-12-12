@@ -420,10 +420,14 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         sealedHeads()
         return sealedCache.getValue(signed.hash).byId[domain to objectId]
     }
-    @Synchronized fun read(domain: String, objectId: String,expected:JSONObject?=null): Opened? {
+    @Synchronized fun read(domain: String, objectId: String,expected:JSONObject?=null): Opened? =
+        read(domain, objectId, expected, ::envelope)
+
+    private fun read(domain: String, objectId: String, expected: JSONObject?,
+        getEnvelope: (String, String) -> E2eeEnvelope.Envelope?): Opened? {
         current(); val key = id(domain, objectId); val floor = device.vault.read("key-check", "floor:$key")
         val previous = try { floor?.let { JSONObject(it.bytes.toString(Charsets.UTF_8)) } } finally { floor?.bytes?.fill(0) }
-        val envelope = envelope(domain, objectId)
+        val envelope = getEnvelope(domain, objectId)
         if (envelope == null) {
             check(previous == null && sealedHead(domain,objectId) == null) { "E2EE_REMOTE_ROLLBACK" }
             return null
@@ -441,7 +445,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         val chunks=mutableListOf<E2eeEnvelope.Envelope>()
         val opened = if (domain == "shared-comment") E2eeFiles.Opened(E2eeEnvelope.open(root, signer, envelope.context, envelope), "", "application/json")
             else E2eeFiles.open(root, signer, envelope.context, envelope) { chunkId ->
-                (envelope("attachment", chunkId) ?: throw IllegalStateException("E2EE_CORRUPT_FILE")).also { historicalHead(it);chunks+=it }
+                (getEnvelope("attachment", chunkId) ?: throw IllegalStateException("E2EE_CORRUPT_FILE")).also { historicalHead(it);chunks+=it }
             }
         val encoded = JSONObject().put("revision", context.get("revision")).put("hash", payloadHash).toString().toByteArray()
         val writes=mutableListOf(UnlockedE2eeVault.Write("key-check","floor:$key",encoded,floor?.serial))
@@ -451,6 +455,74 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             device.requireOpen(); return Opened(opened.bytes, opened.filename, opened.mediaType, context.getLong("revision"))
         } catch (error: Exception) { opened.bytes.fill(0); throw error } finally { writes.forEach{it.bytes.fill(0)} }
     }
+
+    /** Share ciphertext pages while opening the migration seed. The regular reader
+     * still authenticates each envelope and enforces the stored revision floors. */
+    internal fun <T> withPagedOriginalReads(domains: List<String>,
+        open: ((String, String) -> Opened?) -> T): T {
+        val (directory, heads) = synchronized(this) {
+            val live = current()
+            val sealed = live.sealedHeads ?: return@synchronized live to null
+            sealedHeads()
+            live to sealedCache.getValue(sealed.hash).byId
+        }
+        val readSingle = { domain: String, id: String -> read(domain, id) }
+        if (heads == null) return open(readSingle)
+        val cache = mutableMapOf<Pair<String, String>, E2eeEnvelope.Envelope>()
+        var bytes = 0L
+        var rows = 0L
+        fun assertCurrent() {
+            val live = current()
+            check(refreshed && live.checkpoint == directory.checkpoint && live.generation == directory.generation) {
+                "E2EE_DIRECTORY_CONFLICT"
+            }
+        }
+        try {
+            scan@ for (domain in domains) {
+                var after = ""
+                while (true) {
+                    val page = synchronized(this) {
+                        assertCurrent()
+                        readPacket("read", JSONObject().put("domain", domain).put("after", after).put("limit", 50))
+                            .getJSONArray("envelopes")
+                    }
+                    check(page.length() <= 50) { "E2EE_INVALID_RESPONSE" }
+                    if (page.length() == 0) break
+                    rows += page.length()
+                    if (rows > heads.size) break@scan
+                    for (index in 0 until page.length()) {
+                        val raw = page.getJSONObject(index)
+                        val envelope = E2eeEnvelope.Envelope.fromJson(raw)
+                        val context = envelope.context.toJson()
+                        val id = context.getString("objectId")
+                        check(context.getString("ownerId") == ownerId && context.getString("scopeId") == scopeId &&
+                            context.getLong("dataGeneration") == directory.generation && context.getString("domain") == domain &&
+                            id > after) { "E2EE_INVALID_RESPONSE" }
+                        after = id
+                        val key = domain to id
+                        if (heads[key]?.getLong("revision") != context.getLong("revision")) continue
+                        bytes += raw.toString().length * 2L
+                        if (bytes > 64L * 1024 * 1024) break@scan
+                        cache[key] = envelope
+                    }
+                }
+            }
+            val result = open { domain, id ->
+                synchronized(this) {
+                    assertCurrent()
+                    read(domain, id, null) { partDomain, partId ->
+                        assertCurrent()
+                        cache[partDomain to partId] ?: envelope(partDomain, partId)
+                    }
+                }
+            }
+            synchronized(this) { assertCurrent() }
+            return result
+        } finally {
+            cache.clear()
+        }
+    }
+
     @Synchronized fun assertObjectReference(domain:String,objectId:String,revision:Long,payloadHash:String){
         val value=current();val item=envelope(domain,objectId);device.requireOpen();val context=item?.context?.toJson()
         check(item!=null&&context!=null&&context.get("ownerId")==ownerId&&context.get("scopeId")==scopeId&&context.getLong("dataGeneration")==value.generation
