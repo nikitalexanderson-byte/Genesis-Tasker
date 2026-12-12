@@ -173,6 +173,18 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
  const run=async(binding:Pick<SharedDomainBinding,'kind'|'resourceId'>,relative:string)=>{
   const live=await open(ownerId,binding.kind,binding.resourceId);init.signal?.throwIfAborted();const result=await live.model.request(method,relative+url.search,body);requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();return result;
  };
+ const navigationSnapshot=async(binding:Pick<SharedDomainBinding,'kind'|'resourceId'>)=>{
+  try{
+   const live=await open(ownerId,binding.kind,binding.resourceId);
+   const snapshot=await live.model.request('GET','');
+   requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();
+   return snapshot;
+  }catch(error){
+   requirePrivateAccount(ownerId).requireOpen();init.signal?.throwIfAborted();
+   if(!(error instanceof Error)||error.message!=='E2EE_REVOKED_DEVICE')throw error;
+   return null;
+  }
+ };
  if(method==='GET'&&segments[1]==='tasks'&&(segments.length===4&&segments[3]==='image'||segments.length===5&&segments[3]==='attachments')){
   for(const scope of await bindings(ownerId))if(scope.kind==='project'){const live=await open(ownerId,'project',scope.resourceId),entities=await live.records.index();if(entities.some(row=>row.entityId===`task:${segments[2]}`&&row.kind==='task'&&!row.deleted))return run(scope,`tasks/${segments.slice(2).join('/')}`);}
   throw new Error('E2EE_PRODUCT_ENTITY_MISSING');
@@ -184,15 +196,16 @@ export async function privateSharedRequest(ownerId:string,path:string,init:Reque
    if(projectId!==null){assertTechnical(projectId);url.searchParams.set('spaceId',resourceId);return run({kind:'project',resourceId:projectId},'custom-fields');}
   }
   if(method==='GET'&&kind==='space'&&['projects','archived-projects'].includes(segments[3])&&segments.length===4){const projects=[];
-   for(const scope of await bindings(ownerId,true))if(scope.kind==='project'){const live=await open(ownerId,'project',scope.resourceId),snapshot=await live.model.request('GET','');const project=snapshot.project as Record<string,unknown>;
+   for(const scope of await bindings(ownerId,true))if(scope.kind==='project'){const snapshot=await navigationSnapshot(scope);if(!snapshot)continue;const project=snapshot.project as Record<string,unknown>;
     if(project.spaceId===resourceId&&!!project.archivedAt===(segments[3]==='archived-projects'))projects.push(project);}
    return{projects};
   }
   return run({kind,resourceId},segments.slice(3).join('/'));
  }
- if(method==='GET'&&segments.length===2&&segments[1]==='spaces'){const spaces=[];for(const scope of await bindings(ownerId,true))if(scope.kind==='space'){const snapshot=await(await open(ownerId,'space',scope.resourceId)).model.request('GET','');spaces.push(snapshot.space);}return{spaces};}
+ if(method==='GET'&&segments.length===2&&segments[1]==='spaces'){const spaces=[];for(const scope of await bindings(ownerId,true))if(scope.kind==='space'){const snapshot=await navigationSnapshot(scope);if(snapshot)spaces.push(snapshot.space);}return{spaces};}
  if(method==='GET'&&segments.length===2&&segments[1]==='task-lists'){const lists=[];for(const scope of await bindings(ownerId,true))if(scope.kind==='project'){
-  const snapshot=await(await open(ownerId,'project',scope.resourceId)).model.request('GET',''),project=snapshot.project as Record<string,unknown>,tasks=snapshot.tasks as Record<string,unknown>[];
+  const snapshot=await navigationSnapshot(scope);if(!snapshot)continue;
+  const project=snapshot.project as Record<string,unknown>,tasks=snapshot.tasks as Record<string,unknown>[];
   for(const status of snapshot.statuses as Record<string,unknown>[])lists.push({...status,projectId:scope.resourceId,projectTitle:project.title,spaceId:project.spaceId,role:project.role,taskCount:tasks.filter(task=>task.statusId===status.id).length,openCount:tasks.filter(task=>task.statusId===status.id&&!task.completedAt).length});
  }return{lists};}
  throw new Error('E2EE_SHARED_OPERATION_REVIEW_REQUIRED');

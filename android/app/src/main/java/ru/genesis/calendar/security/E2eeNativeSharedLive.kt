@@ -209,6 +209,15 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
     }
     private fun open(kind:String,resourceId:String):Live=
         openTrusted(trustedResource(kind,resourceId)?:error("E2EE_SHARED_FINGERPRINT_REQUIRED"))
+    private suspend fun navigationSnapshot(binding: JSONObject): JSONObject? {
+        return try {
+            open(binding.getString("kind"), binding.getString("resourceId")).execute("GET", "", JSONObject())
+        } catch (error: IllegalStateException) {
+            current()
+            if (error.message != "E2EE_REVOKED_DEVICE") throw error
+            null
+        }
+    }
     private val bulkRuntime=NativeAdviceProductRuntime(context,"shared-bulk")
     private fun bulkDocument(id:String):E2eeDeviceDocument{E2eeKeys.technical(id);return E2eeDeviceDocument(account.device,"shared-bulk-private:$id",{value->E2eeKeys.exact(value,setOf("format","ownerId","id","input","createdAt","expiresAt","planned","state","items","errorCode"));check(value.get("format")=="genesis-private-bulk-v1"&&value.get("ownerId")==account.ownerId&&value.get("id")==id&&value.get("planned") is Boolean&&value.getJSONArray("items").length()<=100000){"E2EE_PRIVATE_BULK_INVALID"};JSONObject(value.toString())},::current)}
     private fun transferDocument(id:String):E2eeDeviceDocument{E2eeKeys.technical(id);return E2eeDeviceDocument(account.device,"shared-transfer-private:$id",{value->E2eePrivateTransferValues.validate(context,value,account.ownerId,id)},::current)}
@@ -306,15 +315,19 @@ internal class E2eeNativeSharedLive(private val context:Context,private val acco
             if(method=="POST"&&kind=="project"&&parts.size==6&&parts[3]=="tasks"&&parts[5]=="move"&&input.optString("destinationProjectId")!=id)
                 return@withLock bulk("POST","/shared/bulk/transfer-task",JSONObject().put("projectId",id).put("taskId",parts[4]).put("input",JSONObject(input.toString())))
             if(method=="GET"&&kind=="space"&&parts.size==4&&parts[3] in setOf("projects","archived-projects")){
-                val projects=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="project"){val result=open("project",scope.getString("resourceId")).execute("GET","",JSONObject()).getJSONObject("project")
+                val projects=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="project"){val result=navigationSnapshot(scope)?.getJSONObject("project")?:continue
                     if(result.getString("spaceId")==id&&(!result.isNull("archivedAt"))==(parts[3]=="archived-projects"))projects.put(result)}
                 return@withLock JSONObject().put("projects",projects)
             }
             return@withLock open(kind,id).execute(method,parts.drop(3).joinToString("/")+query,input)
         }
-        if(method=="GET"&&parts.size==2&&parts[1]=="spaces"){val result=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="space")result.put(open("space",scope.getString("resourceId")).execute("GET","",JSONObject()).getJSONObject("space"));return@withLock JSONObject().put("spaces",result)}
+        if(method=="GET"&&parts.size==2&&parts[1]=="spaces"){val result=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="space"){
+            val snapshot=navigationSnapshot(scope)?:continue
+            result.put(snapshot.getJSONObject("space"))
+        };return@withLock JSONObject().put("spaces",result)}
         if(method=="GET"&&parts.size==2&&parts[1]=="task-lists"){val result=JSONArray();for(scope in bindings(true))if(scope.getString("kind")=="project"){
-            val snapshot=open("project",scope.getString("resourceId")).execute("GET","",JSONObject());val project=snapshot.getJSONObject("project");val statuses=snapshot.getJSONArray("statuses");val tasks=snapshot.getJSONArray("tasks")
+            val snapshot=navigationSnapshot(scope)?:continue
+            val project=snapshot.getJSONObject("project");val statuses=snapshot.getJSONArray("statuses");val tasks=snapshot.getJSONArray("tasks")
             for(at in 0 until statuses.length()){val row=JSONObject(statuses.getJSONObject(at).toString());val selected=(0 until tasks.length()).map{tasks.getJSONObject(it)}.filter{it.get("statusId")==row.get("id")}
                 result.put(row.put("projectId",scope.get("resourceId")).put("projectTitle",project.get("title")).put("spaceId",project.get("spaceId")).put("role",project.get("role")).put("taskCount",selected.size).put("openCount",selected.count{it.isNull("completedAt")}))}}
             return@withLock JSONObject().put("lists",result)}
