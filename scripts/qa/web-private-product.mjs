@@ -23,7 +23,7 @@ const vault=JSON.parse(readFileSync('contracts/e2ee/vault-copy-v1.json','utf8'))
 const report={synthetic:true,scope:'mounted web product + real PHP/SQLite',status:'RUNNING',checks:[],apiErrors:[],pageErrors:[],caughtCodes:[],caughtFrames:[],storageFailures:[],migrationRefusals:[],migrationErrorFrames:[],networkFailures:[],networkRetries:[],historyGuards:[],rateLimits:[],rateRetries:[],custodyFrames:[],custodyPredicates:[],transferredScopes:[]};
 report.qaSourceSha256=createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex');
 report.keyBundleRefusals=[];
-const browser=await chromium.launch({headless:true});report.browser=browser.version();
+const browser=await chromium.launch({headless:true,args:process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial'?['--disable-gpu']:[]});report.browser=browser.version();
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const largeInitial=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial';
@@ -60,6 +60,14 @@ const cacheCanary='PRIVATE-CACHE-'+crypto.randomUUID();
 const privateMarkers={task:canary, ...(sharedFilesJourney?{attachment:'PRIVATE-FILE-'+crypto.randomUUID()}:{}),
  ...(sharedRecordsJourney?{comment:'PRIVATE-COMMENT-'+crypto.randomUUID()}:{})};
 let sharedFixture,protectedPeer,activeCheck='';
+let recoveryDirectory;
+function retainRecoveryMaterial(extra = {}){
+ if(recoveryDirectory||process.env.GENESIS_QA_PRESERVE_SYNTHETIC!=='true'||!fixtureOwnerId||!secret||!kit)return;
+ const directory=path.resolve(output,'client-state');mkdirSync(directory,{recursive:false,mode:0o700});
+ writeFileSync(path.join(directory,'owner.json'),JSON.stringify({synthetic:true,directory:directory.replaceAll('\\','/'),origin:baseURL}),{mode:0o600,flag:'wx'});
+ writeFileSync(path.join(directory,'recovery.private.json'),JSON.stringify({ownerId:fixtureOwnerId,secret,kit,...extra}),{mode:0o600,flag:'wx'});
+ recoveryDirectory=directory;
+}
 const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
@@ -503,6 +511,7 @@ try{
   assert(await dialog.getByRole('button',{name:migration.saved,exact:true}).isDisabled());
   const secretDownload=page.waitForEvent('download');await dialog.getByRole('button',{name:migration.saveSecret,exact:true}).click();
   secret=(await downloadBytes(await secretDownload)).toString('utf8').trim();assert.match(secret,/^[A-Za-z0-9_-]{43}$/);
+  if(largeInitial)retainRecoveryMaterial();
   await dialog.getByRole('button',{name:migration.saved,exact:true}).click();assert(await dialog.getByRole('button',{name:migration.begin,exact:true}).isDisabled());
  });
  await check('recovery confirmation has no horizontal overflow at all required widths',async()=>{
@@ -1469,13 +1478,11 @@ try{
  if(process.env.GENESIS_QA_PRESERVE_SYNTHETIC==='true'&&fixtureOwnerId&&secret&&kit){
   // Explicitly owned throwaway inputs stay outside the backend dump boundary.
   // This file must never be printed, staged or treated as a production design.
-  const directory=path.resolve(output,'client-state');mkdirSync(directory,{recursive:false,mode:0o700});
-  writeFileSync(path.join(directory,'owner.json'),JSON.stringify({synthetic:true,directory:directory.replaceAll('\\','/'),origin:baseURL}),{mode:0o600,flag:'wx'});
-  await context.storageState({path:path.join(directory,'browser.private.json'),indexedDB:true});
   const digest=async bytes=>bytes?Buffer.from(await crypto.subtle.digest('SHA-256',bytes)).toString('hex'):null;
-  writeFileSync(path.join(directory,'recovery.private.json'),JSON.stringify({ownerId:fixtureOwnerId,secret,kit,backupKey,
+  retainRecoveryMaterial({backupKey,
    shared:sharedFixture?{spaceId:sharedFixture.space.id,projectId:sharedFixture.project.id,taskId:sharedFixture.task.id,title:sharedFixture.task.title,
-    fileSha256:await digest(sharedFixture.file),imageSha256:await digest(sharedFixture.image)}:null}),{mode:0o600,flag:'wx'});
+    fileSha256:await digest(sharedFixture.file),imageSha256:await digest(sharedFixture.image)}:null});
+  await context.storageState({path:path.join(recoveryDirectory,'browser.private.json'),indexedDB:true}).catch(()=>{});
   report.clientStatePreserved=true;
  }
  console.error(redactPrivateText(error.message));
