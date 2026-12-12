@@ -4,6 +4,13 @@ declare(strict_types=1);
 const GENESIS_E2EE_V1_HEADS = 10000;
 const GENESIS_E2EE_HEAD_PAGE = 256;
 
+/** An explicit per-scope rollout for clients with paged initial-plan support. */
+function genesisE2eePagedInitialPlan(string $scopeId): bool
+{
+    $enabled = genesisConfig()['e2ee_paged_initial_plan_scopes'] ?? [];
+    return is_array($enabled) && in_array($scopeId, $enabled, true);
+}
+
 function genesisE2eeHeadQuery(PDO $db, array $scope, ?int $offset = null): PDOStatement
 {
     $sql = 'SELECT domain,object_id AS objectId,revision,payload_hash AS payloadHash
@@ -52,11 +59,10 @@ function genesisE2eeManifest(PDO $db, array $scope): array
     }
 }
 
-function genesisE2eeRetireManifest(PDO $db, array $scope, array $manifest): void
+function genesisE2eeRetireManifest(PDO $db, array $scope, array $manifest, int $epoch): void
 {
     if (!$db->inTransaction()) throw new LogicException('E2EE_TRANSACTION_CONTEXT_INVALID');
     $scopeId = $scope['scope_id'];
-    $epoch = (int)$scope['crypto_epoch'];
     $insert = $db->prepare('INSERT INTO e2ee_retired_manifests VALUES(?,?,?,?,?)');
     $key = [$scopeId, $epoch, $scope['generation'], $manifest['manifestHash']];
     if ($manifest['objectCount'] <= GENESIS_E2EE_V1_HEADS) {
@@ -88,10 +94,11 @@ function genesisE2eeCheckObjectCapacity(PDO $db, array $scope, array|false $stor
     $next = $current + ($stored ? 0 : 1);
     if ($next <= GENESIS_E2EE_V1_HEADS) return;
     if ($next > 0x7fffffff) throw new GenesisResourceLimitException(413, 'E2EE_SCOPE_OBJECT_LIMIT');
-    if (!in_array($scope['state'], ['active','retirement'], true)) throw new GenesisResourceLimitException(413, 'E2EE_SCOPE_OBJECT_LIMIT');
+    $initial = $scope['state'] === 'uploading' && genesisE2eePagedInitialPlan($scope['scope_id']);
+    if (!$initial && !in_array($scope['state'], ['active','retirement'], true)) throw new GenesisResourceLimitException(413, 'E2EE_SCOPE_OBJECT_LIMIT');
     // Older readers understand v1 bytes but cannot verify a >10,000-head
     // retirement checkpoint. Preserve their original boundary until rollout.
-    if ($current === GENESIS_E2EE_V1_HEADS) {
+    if (!$initial && $current === GENESIS_E2EE_V1_HEADS) {
         $allowed = genesisConfig()['e2ee_v1_paged_catalogue_scopes'] ?? [];
         if ($allowed !== true && !(is_array($allowed) && in_array($scope['scope_id'], $allowed, true)))
             throw new GenesisResourceLimitException(413, 'E2EE_SCOPE_OBJECT_LIMIT');

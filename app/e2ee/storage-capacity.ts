@@ -12,6 +12,10 @@ function add(...values:number[]){let sum=0;for(const value of values){integer(va
 /** No arbitrary new byte cap: producers retain their existing content limits.
  * Physical quota, all provider counts and a one-MiB reserve apply to every write. */
 export const E2EE_PROVIDER_STORAGE_BUDGET:E2eeStorageBudget=Object.freeze({maximumRecords:1000000,maximumKeyRecords:65536,maximumUsageBytes:MAX,safetyBytes:1024*1024});
+export const MAX_PLAN_METADATA_BYTES=16*1024*1024;
+// Each plan row owns at least one 43-byte SHA-256 string. Actual UTF-8 bytes,
+// provider counts, physical quota and per-write reservations are also charged.
+export const PAGED_PLAN_ROWS=Math.min(E2EE_PROVIDER_STORAGE_BUDGET.maximumRecords,Math.floor(MAX_PLAN_METADATA_BYTES/43));
 
 export function admitE2eeStorage(usageInput:E2eeProviderUsage,growthInput:E2eeStorageGrowth,budgetInput:E2eeStorageBudget):Readonly<{records:number;keyRecords:number;peakBytes:number}>{
  const usage=snapshotE2eeValue(usageInput),growth=snapshotE2eeValue(growthInput),budget=snapshotE2eeValue(budgetInput);

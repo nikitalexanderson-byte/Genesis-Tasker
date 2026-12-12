@@ -11,13 +11,17 @@ import {openMigrationSourceHistory,type MigrationHistoryOptions} from './migrati
 import type {StagedSourceInput} from './staged-reconciliation.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {validateStreamedPlanningOwnership,type StreamedPlanningOwnership,type OwnedMigrationContentPlan} from './migration-ownership.ts';
-import {ProtectedMigrationContentPlan,inspectMigrationContentPlanAttempt,openMigrationContentPlan,verifyMigrationContentPlanReadback,type MigrationContentPlanCapacity,type MigrationContentPlanAdmission,type MigrationContentPlanReference} from './content-plan.ts';
+import {ProtectedMigrationContentPlan,inspectMigrationContentPlanAttempt,openMigrationContentPlan,readBoundMigrationPlanIndex,verifyMigrationContentPlanReadback,type MigrationContentPlanCapacity,type MigrationContentPlanAdmission,type MigrationContentPlanReference} from './content-plan.ts';
+import {PAGED_PLAN_ROWS} from './storage-capacity.ts';
+import {retryE2eeMigrationCommand} from './read-rate-retry.ts';
+import type {SourceStageReadVault} from './source-stage.ts';
 import {withOwnedContentPlanning,type MigrationContentPlanningSession} from './content-planning-session.ts';
 import {authenticateRemoteOriginalRegistration,describeRemoteOriginal,listRemoteOriginals,withRemoteOriginal,type RemoteOriginalReadOptions,type RemoteOriginalRegistration,type RemoteOriginalReference} from './remote-original.ts';
 import {withOwnedMigrationPlanning,type MigrationPlanningSession} from './migration-session.ts';
 import {UnlockedWebDevice} from './device-vault.ts';
 import {requiredPrivatePaths} from './private-paths.ts';
 import {TEMPLATE_MIGRATION_PUBLICATION_PREFIX} from './protected-template-migration.ts';
+import {sameMigrationRows} from './retained-migration-proof.ts';
 import {openMigrationOwnershipCatalogue} from './migration-ownership-catalogue.ts';
 import {openRetainedSourceHistory,sameRetainedSources,type RetainedSourceScope} from './retained-source-history.ts';
 import {measureE2eeDeviceStorage} from './storage-admission.ts';
@@ -38,12 +42,12 @@ export async function readActiveMigrationLocalContent(device:UnlockedWebDevice,d
  const record=await device.vault.read('local-snapshot',`migration:${await digest(encoder.encode(directory.scopeId))}`);device.requireOpen();
  if(!record)return{availability:'not-on-this-device',content:null};
  try{
-  const state=decodeState(record.value);if(state.phase!=='active'||state.protocol<3||!('source' in state))throw new Error('E2EE_MIGRATION_UNVERIFIED');
+  const state=await decodeStoredState(record.value,device.vault,()=>device.requireOpen());if(state.phase!=='active'||state.protocol<3||!('source' in state))throw new Error('E2EE_MIGRATION_UNVERIFIED');
   validateStagedMigrationSnapshot(state.source,{ownerId:directory.ownerId,scopeId:directory.scopeId,kind:directory.kind},device.vault.localIdentity(),paths.map(path=>path.id));
   if(state.protocol===4||state.protocol===5)validateStreamedPlanningOwnership(state.ownership,{migrationId:state.migrationId,target:state.source.target,actor:device.vault.localIdentity(),
    sourceHash:state.sourceHash,lease:state.lease,checkpointHash:state.protocol===5?state.adopted.checkpointHash:state.checkpointHash,directoryRevision:state.protocol===5?state.adopted.directoryRevision:state.directoryRevision});
   if(state.lease?.generation!==directory.generation)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
-  const entries=validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,allowed),entry=entries.find(row=>row.domain===domain&&row.objectId===objectId);
+  const entries=validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,allowed,compactState(state)),entry=entries.find(row=>row.domain===domain&&row.objectId===objectId);
   const content=entry?await openMigrationLocalContent(device.vault,entry):null;device.requireOpen();return{availability:'present',content};
  }finally{record.value.fill(0);}
 }
@@ -67,7 +71,7 @@ export interface MigrationTransport {
   readAll(): Promise<E2eeEnvelope[]>;
   /** Optional bounded shadow-read ports. A streamed coordinator must require
    * these explicitly; it must never emulate them with aggregate readAll(). */
-  forEachEnvelope?(consume:(envelope:E2eeEnvelope)=>Promise<void>):Promise<number>;
+  forEachEnvelope?(consume:(envelope:E2eeEnvelope)=>Promise<void>,maximum?:number):Promise<number>;
   getEnvelope?(domain:E2eeContext['domain'],objectId:string):Promise<E2eeEnvelope|null>;
 }
 type PlannedEnvelope = { recordId: string; domain: string; objectId: string; hash: string };
@@ -77,7 +81,7 @@ export type MigrationState = { migrationId: string; phase: MigrationPhase; ances
   plan: PlannedEnvelope[]; logical: LogicalContent[]; uploaded: number; manifestHash: string|null; verifiedCheckpoint: string|null;
   pending: SignedE2eeCommand|null; resuming: SignedE2eeCommand|null; checkpointHash: string; directoryRevision: number;
   local?:MigrationLocalEntry[];planned?:boolean;startCancellation?:MigrationStartCancellation } & ({protocol:1|2;snapshotParts:number;snapshotSize:number;snapshotHash:string}|{protocol:3;source:StagedMigrationSnapshot}|{protocol:4;source:StagedMigrationSnapshot;ownership:StreamedPlanningOwnership;cancelReceipt?:{packet:SignedE2eeCommand;result:Record<string,WireValue>}}
-  |{protocol:5;source:StagedMigrationSnapshot;ownership:StreamedPlanningOwnership;adopted:{reference:MigrationContentPlanReference;checkpointHash:string;directoryRevision:number;stateId:string;stateHash:string}});
+  |{protocol:5;source:StagedMigrationSnapshot;ownership:StreamedPlanningOwnership;adopted:{reference:MigrationContentPlanReference;checkpointHash:string;directoryRevision:number;stateId:string;stateHash:string;storage?:'genesis-adopted-plan-cursor-v1'}});
 export type StreamedPlanningOptions=MigrationHistoryOptions&{device:UnlockedWebDevice;originalCapacity:RemoteOriginalReadOptions['capacity']};
 export type StreamedPlanningTicket=Readonly<{migrationId:string;attemptId:string;sourceHash:string;fence:number;generation:number}>;
 export type {MigrationPlanningSession};
@@ -89,11 +93,27 @@ export type StreamedContentPlanningOptions=StreamedPlanningOptions&{planCapacity
 export type StreamedContentPlanningReceipt=Readonly<{ticket:StreamedPlanningTicket;plan:MigrationContentPlanReference}>;
 const encoder = new TextEncoder(), decoder = new TextDecoder('utf-8',{fatal:true});
 async function digest(bytes: Uint8Array) { return encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',new Uint8Array(bytes)))); }
-function decodeState(bytes: Uint8Array): MigrationState {
-  const state = parseLegacyMigrationJson(decoder.decode(bytes),'E2EE_CORRUPT_MIGRATION',4*1024*1024) as unknown as MigrationState;
+function parseState(bytes:Uint8Array){return parseLegacyMigrationJson(decoder.decode(bytes),'E2EE_CORRUPT_MIGRATION',4*1024*1024) as unknown as MigrationState;}
+function decodeState(bytes:Uint8Array){return validateState(parseState(bytes));}
+function compactState(state:MigrationState){return state.protocol===5&&state.adopted?.storage==='genesis-adopted-plan-cursor-v1';}
+function encodeState(state:MigrationState){
+  return encoder.encode(JSON.stringify(compactState(state)?{...state,plan:null,logical:null,local:null}:state));
+}
+async function decodeStoredState(bytes:Uint8Array,vault:SourceStageReadVault,assertCurrent:()=>void):Promise<MigrationState>{
+  assertCurrent();const state=parseState(bytes);
+  if(state.protocol!==5||!compactState(state))return validateState(state);
+  if(state.plan!==null||state.local!==null||state.logical!==null||state.ownership?.protocol!==3||!state.sourceHash||!Array.isArray(state.ownership.plans)||state.ownership.plans.length>64)throw new Error('E2EE_CORRUPT_MIGRATION');
+  const reference=state.adopted.reference;
+  const plans=state.ownership.plans.filter(item=>item.attemptId===reference.attemptId&&item.completion?.attemptId===reference.attemptId&&item.completion.manifestHash===reference.manifestHash);
+  if(plans.length!==1)throw new Error('E2EE_CONTENT_PLAN_CONFLICT');
+  const target=state.source.target,paths=requiredPrivatePaths(target.kind).map(path=>path.id);
+  const {manifest}=await readBoundMigrationPlanIndex({vault,assertCurrent,context:plans[0].context,target,migrationId:state.migrationId,sourceHash:state.sourceHash,paths},reference);
+  assertCurrent();return validateState({...state,plan:manifest.plan,logical:manifest.logical,local:manifest.local});
+}
+function validateState(state:MigrationState):MigrationState{
   try{exactKeys(state,['protocol','migrationId','phase',...(state.protocol>=3?['source']:['snapshotParts','snapshotSize','snapshotHash']),...(state.protocol===4||state.protocol===5?['ownership']:[]),...(state.protocol===5?['adopted']:[]),...(state.protocol===4&&'cancelReceipt'in state?['cancelReceipt']:[]),...('startCancellation'in state?['startCancellation']:[]),'ancestors','sourceHash','lease','plan','logical','uploaded','manifestHash','verifiedCheckpoint','pending','resuming','checkpointHash','directoryRevision',...(state.protocol!==1?['local','planned']:[])]);}catch{throw new Error('E2EE_CORRUPT_MIGRATION');}
   if (![1,2,3,4,5].includes(state.protocol) || !['preparing','uploading','verified','active','cancelled'].includes(state.phase)
-    || !Array.isArray(state.plan) || state.plan.length > 10000 || !Array.isArray(state.logical)
+    || !Array.isArray(state.plan) || state.plan.length > (compactState(state)?PAGED_PLAN_ROWS:10000) || !Array.isArray(state.logical)
     || !Number.isSafeInteger(state.uploaded) || state.uploaded < 0 || state.uploaded > state.plan.length
     || (state.protocol===1||state.protocol===2)&&(!Number.isSafeInteger(state.snapshotParts) || state.snapshotParts < 0 || state.snapshotParts > 256)
     || !Array.isArray(state.ancestors)||state.ancestors.length>32||new Set(state.ancestors).size!==state.ancestors.length
@@ -118,7 +138,7 @@ function decodeState(bytes: Uint8Array): MigrationState {
       if(!state.lease||state.cancelReceipt.result.state!=='preparing')throw new Error('E2EE_CORRUPT_MIGRATION');}
   }
   if(state.protocol===5){
-    exactKeys(state.adopted,['reference','checkpointHash','directoryRevision','stateId','stateHash']);exactKeys(state.adopted.reference,['attemptId','manifestHash']);
+    exactKeys(state.adopted,['reference','checkpointHash','directoryRevision','stateId','stateHash',...(compactState(state)?['storage']:[])]);exactKeys(state.adopted.reference,['attemptId','manifestHash']);
     assertTechnical(state.adopted.reference.attemptId);assertTechnical(state.adopted.stateId);decodeE2eeBytes(state.adopted.reference.manifestHash,32);decodeE2eeBytes(state.adopted.checkpointHash,32);decodeE2eeBytes(state.adopted.stateHash,32);
     if(!state.planned||state.phase==='preparing'||!state.lease||!state.sourceHash||state.ownership.protocol!==3||!Number.isSafeInteger(state.adopted.directoryRevision)||state.adopted.directoryRevision<1)throw new Error('E2EE_CORRUPT_MIGRATION');
   }
@@ -129,7 +149,7 @@ function decodeState(bytes: Uint8Array): MigrationState {
  * never local roots, source-opening records, packets or permission restoration. */
 export async function openDeviceRetainedMigrationHistory(device:UnlockedWebDevice,assertCurrent:()=>void){
  const current=()=>{assertCurrent();device.requireOpen();};current();
- return openMigrationOwnershipCatalogue({device,decode:decodeState,assertCurrent:current,
+ return openMigrationOwnershipCatalogue({device,decode:decodeStoredState,assertCurrent:current,
   capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000,maximumMetadataBytes:128*1024*1024},
   originalCapacity:REMOTE_ORIGINAL_READ_CAPACITY,
   admit:async()=>{const usage=await measureE2eeDeviceStorage(device,current);current();admitE2eeStorage(usage,{records:0,keyRecords:0,writeBytes:0,rewriteBytes:0},E2EE_PROVIDER_STORAGE_BUDGET);}});
@@ -137,7 +157,7 @@ export async function openDeviceRetainedMigrationHistory(device:UnlockedWebDevic
 /** Same typed ownership catalogue for a historical read-only device. Its
  * caller supplies physical provider admission, never a network writer. */
 export async function openReadOnlyDeviceRetainedMigrationHistory(device:import('./migration-ownership-catalogue.ts').MigrationReadDevice,assertCurrent:()=>void,admit:()=>Promise<void>){
- const current=()=>{assertCurrent();device.requireOpen();};current();return openMigrationOwnershipCatalogue({device,decode:decodeState,assertCurrent:current,capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000,maximumMetadataBytes:128*1024*1024},originalCapacity:REMOTE_ORIGINAL_READ_CAPACITY,admit});
+ const current=()=>{assertCurrent();device.requireOpen();};current();return openMigrationOwnershipCatalogue({device,decode:decodeStoredState,assertCurrent:current,capacity:{maximumBytes:E2EE_MIGRATION_BYTE_BUDGET,maximumParts:10000,maximumMetadataBytes:128*1024*1024},originalCapacity:REMOTE_ORIGINAL_READ_CAPACITY,admit});
 }
 
 /** Cold product resume may inspect the authenticated journal without restoring
@@ -147,7 +167,7 @@ export async function readDeviceMigrationResume(device:UnlockedWebDevice,directo
  device.requireOpen();const row=await device.vault.read('local-snapshot',`migration:${await digest(encoder.encode(directory.scopeId))}`);device.requireOpen();
  if(!row)return null;
  try{
-  const state=decodeState(row.value);if(state.protocol<3||!('source'in state))throw new Error('E2EE_STREAMED_SOURCE_REQUIRED');
+  const state=await decodeStoredState(row.value,device.vault,()=>device.requireOpen());if(state.protocol<3||!('source'in state))throw new Error('E2EE_STREAMED_SOURCE_REQUIRED');
   validateStagedMigrationSnapshot(state.source,{ownerId:directory.ownerId,scopeId:directory.scopeId,kind:directory.kind},device.vault.localIdentity(),requiredPrivatePaths(directory.kind).map(path=>path.id));
   return Object.freeze({protocol:state.protocol,phase:state.phase});
  }finally{row.value.fill(0);}
@@ -183,17 +203,17 @@ export class E2eeMigration {
   async status(): Promise<MigrationState|null> {
     const record = await this.#vault.read('local-snapshot',await this.#stateId);
     if (!record) return null;
-    try { const state=decodeState(record.value);this.#localEntries(state);return state; } finally { record.value.fill(0); }
+    try { const state=await decodeStoredState(record.value,this.#vault,()=>this.#vault.assertUnlocked());this.#localEntries(state);return state; } finally { record.value.fill(0); }
   }
   async #load() {
     const record=await this.#vault.read('local-snapshot',await this.#stateId);if(!record)throw new Error('E2EE_SNAPSHOT_REQUIRED');
-    try{const state=decodeState(record.value);this.#localEntries(state);return {state,serial:record.serial,hash:await digest(record.value)};}finally{record.value.fill(0);}
+    try{const state=await decodeStoredState(record.value,this.#vault,()=>this.#vault.assertUnlocked());this.#localEntries(state);return {state,serial:record.serial,hash:await digest(record.value)};}finally{record.value.fill(0);}
   }
   #localEntries(state:MigrationState){
     if(state.protocol===3||state.protocol===4||state.protocol===5)validateStagedMigrationSnapshot(state.source,{ownerId:this.#directory.ownerId,scopeId:this.#directory.scopeId,kind:this.#directory.kind},this.#vault.localIdentity(),this.#required);
     if(state.protocol===4||state.protocol===5)validateStreamedPlanningOwnership(state.ownership,{migrationId:state.migrationId,target:state.source.target,actor:this.#vault.localIdentity(),
       sourceHash:state.sourceHash,lease:state.lease,checkpointHash:state.protocol===5?state.adopted.checkpointHash:state.checkpointHash,directoryRevision:state.protocol===5?state.adopted.directoryRevision:state.directoryRevision});
-    return state.protocol!==1?validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,this.#allowed):[];
+    return state.protocol!==1?validateMigrationLocalEntries(state.local,state.protocol===5?state.adopted.reference.attemptId:state.migrationId,this.#allowed,compactState(state)):[];
   }
   async #verifyLocal(state:MigrationState){for(const entry of this.#localEntries(state)){const content=await openMigrationLocalContent(this.#vault,entry);content.bytes.fill(0);}}
   /** Local-only content has no transport fallback. A missing/corrupt part is an
@@ -205,8 +225,8 @@ export class E2eeMigration {
     return entry?openMigrationLocalContent(this.#vault,entry):null;
   }
   async #save(state: MigrationState, serial: number|null, extra: LocalWrite[] = [],current:()=>void=()=>this.#vault.assertUnlocked()) {
-    const value=encoder.encode(JSON.stringify(state));
-    try {if(state.protocol===4||state.protocol===5){if(value.length>4*1024*1024)throw new Error('E2EE_STREAMED_METADATA_LIMIT');this.#localEntries(decodeState(value));}const objectId=await this.#stateId;current();await this.#vault.write([...extra,{domain:'local-snapshot',objectId,value,expected:serial}],current);current(); }
+    const value=encodeState(state);
+    try {if(state.protocol===4||state.protocol===5){if(value.length>4*1024*1024)throw new Error('E2EE_STREAMED_METADATA_LIMIT');this.#localEntries(compactState(state)?validateState(state):decodeState(value));}const objectId=await this.#stateId;current();await this.#vault.write([...extra,{domain:'local-snapshot',objectId,value,expected:serial}],current);current(); }
     finally { value.fill(0); }
     return serial === null ? 1 : serial+1;
   }
@@ -337,7 +357,7 @@ export class E2eeMigration {
     return{vault:this.#vault,target:{ownerId:this.#directory.ownerId,scopeId:this.#directory.scopeId,kind:this.#directory.kind},capacity:policy.originalCapacity,assertCurrent:current};
   }
   async #ownershipCatalogue(policy:StreamedPlanningOptions,current:()=>void){
-    return openMigrationOwnershipCatalogue({device:policy.device,decode:decodeState,assertCurrent:current,capacity:policy.capacity,originalCapacity:policy.originalCapacity,
+    return openMigrationOwnershipCatalogue({device:policy.device,decode:decodeStoredState,assertCurrent:current,capacity:policy.capacity,originalCapacity:policy.originalCapacity,
       admit:async usage=>{await policy.admit({bytes:usage.bytes,parts:usage.records,metadataBytes:usage.metadataBytes,sources:usage.scopes});current();}});
   }
   /** Read-only, original-actor custody inspection. The returned snapshot cannot
@@ -384,8 +404,8 @@ export class E2eeMigration {
       await this.#assertPlanningCell(loaded,current);const catalogue=await this.#ownershipCatalogue(policy,current);
       try{
         const scope=catalogue.scope(this.#directory.scopeId);if(!scope.root)throw new Error('E2EE_SNAPSHOT_REQUIRED');
-        const left=canonicalE2eeValue(scope.root as unknown as WireValue),right=canonicalE2eeValue(loaded.state as unknown as WireValue);
-        try{if(left.length!==right.length||left.some((byte,at)=>byte!==right[at]))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');}finally{left.fill(0);right.fill(0);}
+        if(scope.serial!==loaded.serial||scope.hash!==loaded.hash)throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
+
         const checked={...scope,root:scope.root};
         if(initial&&!sameRetainedSources(initial,checked))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');initial??=checked;
         await catalogue.assertUnchanged();await this.#assertPlanningCell(loaded,current);current();
@@ -475,6 +495,18 @@ export class E2eeMigration {
       return{ticket,loaded:saved};
   }
   async #assertPlanningCell(cell:LoadedMigration,current:()=>void){
+    if(cell.state.protocol===4){
+      // The captured root has already passed all binding checks. It is
+      // self-contained in protocol 4. Every admission still authenticates the
+      // vault record and verifies the serial and exact bytes from that load.
+      current();const record=await this.#vault.read('local-snapshot',await this.#stateId);
+      if(!record)throw new Error('E2EE_SNAPSHOT_REQUIRED');
+      try{
+        const same=record.serial===cell.serial&&await digest(record.value)===cell.hash;
+        current();if(!same)throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
+      }finally{record.value.fill(0);}
+      return;
+    }
     current();const actual=await this.#load();current();
     if(actual.serial!==cell.serial||actual.hash!==cell.hash)throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
   }
@@ -576,8 +608,8 @@ export class E2eeMigration {
   async planStreamedContent(build:(session:MigrationContentPlanningSession)=>Promise<readonly MigrationCoverage[]>,options:StreamedContentPlanningOptions):Promise<StreamedContentPlanningReceipt>{
     if(typeof build!=='function'||typeof options.admitPlan!=='function')throw new Error('E2EE_STREAMED_PLANNER_REQUIRED');
     const planCapacity={...options.planCapacity},admitPlan=options.admitPlan,{policy,current}=this.#planningPolicy(options);
-    if(!Number.isSafeInteger(planCapacity.maximumBytes)||planCapacity.maximumBytes<1||!Number.isSafeInteger(planCapacity.maximumEnvelopes)||planCapacity.maximumEnvelopes<1||planCapacity.maximumEnvelopes>8000
-      ||!Number.isSafeInteger(planCapacity.maximumLocalParts)||planCapacity.maximumLocalParts<1||planCapacity.maximumLocalParts>8000)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
+    if(!Number.isSafeInteger(planCapacity.maximumBytes)||planCapacity.maximumBytes<1||!Number.isSafeInteger(planCapacity.maximumEnvelopes)||planCapacity.maximumEnvelopes<1||planCapacity.maximumEnvelopes>(planCapacity.pagedJournal?PAGED_PLAN_ROWS:8000)
+      ||!Number.isSafeInteger(planCapacity.maximumLocalParts)||planCapacity.maximumLocalParts<1||planCapacity.maximumLocalParts>(planCapacity.pagedJournal?PAGED_PLAN_ROWS:8000))throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
     return this.#localFence(async()=>{
       const {ticket,loaded:cell}=await this.#prepareStreamedPlanningLocked(policy,current);current();
       const history=await this.#preparedHistory(cell,policy,current);let writer:ProtectedMigrationContentPlan|undefined,rejected=false;
@@ -659,7 +691,7 @@ export class E2eeMigration {
   }
   /** Adopt an authenticated complete plan, retaining its state4/originals.
    * This is the only transition from streamed preparation into upload. */
-  async adoptStreamedContentPlan(reference:MigrationContentPlanReference,options:StreamedPlanningOptions):Promise<void>{
+  async adoptStreamedContentPlan(reference:MigrationContentPlanReference,options:StreamedPlanningOptions,compactCursor=false):Promise<void>{
     const chosen={...reference},{policy,current}=this.#planningPolicy(options);
     return this.#localFence(async()=>{
       const loaded=await this.#load();current();
@@ -678,7 +710,7 @@ export class E2eeMigration {
       const guard=await stagedMigrationPublicationGuard(this.#vault,state.source,current);
       try{
         const next:Extract<MigrationState,{protocol:5}>={...state,protocol:5,phase:'uploading',planned:true,plan:manifest.plan.map(row=>({...row})),logical:manifest.logical.map(row=>({...row})),
-          local:manifest.local.map(row=>({...row})),adopted:{reference:chosen,checkpointHash:state.checkpointHash,directoryRevision:state.directoryRevision,stateId,stateHash:await digest(original)}};
+          local:manifest.local.map(row=>({...row})),adopted:{reference:chosen,checkpointHash:state.checkpointHash,directoryRevision:state.directoryRevision,stateId,stateHash:await digest(original),...(compactCursor?{storage:'genesis-adopted-plan-cursor-v1' as const}:{})}};
         current();await this.#save(next,loaded.serial,[guard,{domain:'local-snapshot',objectId:stateId,value:original,expected:null}],current);current();
       }finally{original.fill(0);guard.value.fill(0);}
     });
@@ -694,7 +726,7 @@ export class E2eeMigration {
       const plan=original.ownership.plans.find(row=>row.completion?.attemptId===state.adopted.reference.attemptId&&row.completion.manifestHash===state.adopted.reference.manifestHash);
       if(!plan)throw new Error('E2EE_CONTENT_PLAN_CONFLICT');const read={...this.#contentPlanRead(state,plan,current),reference:state.adopted.reference};
       const manifest=await openMigrationContentPlan(read);current();
-      if(!same(state.plan,manifest.plan)||!same(state.logical,manifest.logical)||!same(state.local,manifest.local))throw new Error('E2EE_CONTENT_PLAN_CONFLICT');
+      if(!sameMigrationRows(state.plan,manifest.plan)||!sameMigrationRows(state.logical,manifest.logical)||!sameMigrationRows(state.local,manifest.local))throw new Error('E2EE_CONTENT_PLAN_CONFLICT');
       return{read,original};
     }finally{saved?.value.fill(0);}
   }
@@ -757,7 +789,7 @@ export class E2eeMigration {
     current();this.#vault.assertUnlocked();
     if(['migration-verify','migration-commit'].includes(pending.command.action))await this.#verifyLocal(state);
     let result:Record<string,WireValue>;
-    try{result=snapshotE2eeValue(await this.#transport.command(snapshotE2eeValue(pending)));current();}catch(error){
+    try{result=snapshotE2eeValue(await retryE2eeMigrationCommand(()=>this.#transport.command(snapshotE2eeValue(pending)),current));current();}catch(error){
       current();
       if(error instanceof Error && error.message==='E2EE_MIGRATION_FENCED' && state.lease && pending.command.action!=='migration-start'
         && !(pending.command.action==='migration-cancel' && 'pendingCommitId' in pending.command.payload)) {
@@ -810,7 +842,8 @@ export class E2eeMigration {
         pendingOperationId:state.pending?.command.operationId??null,pendingHash:state.pending?await e2eeCommandHash(state.pending.command):null});
       current();serial=await this.#save(state,serial,[],current);
     }
-    current();this.#vault.assertUnlocked();const result=snapshotE2eeValue(await this.#transport.command(snapshotE2eeValue(state.resuming)));current();
+    current();this.#vault.assertUnlocked();const renewal=state.resuming;
+    const result=snapshotE2eeValue(await retryE2eeMigrationCommand(()=>this.#transport.command(snapshotE2eeValue(renewal)),current));current();
     const {fence,leaseUntil,generation,pendingReceipt}=result;
     if(!Number.isSafeInteger(fence)||(fence as number)!==lease.fence+1||!Number.isSafeInteger(leaseUntil)||generation!==lease.generation)
       throw new Error('E2EE_INVALID_RECEIPT');
@@ -1054,7 +1087,7 @@ export class E2eeMigration {
       if(state.resuming)payload.pendingResumeId=state.resuming.command.operationId;
       // The resolver identifies the original signed commit even after a later directory rotation.
       const cancel=await this.#packet(state,'migration-cancel',payload,crypto.randomUUID(),pending.securityEpoch);
-      const archived=encoder.encode(JSON.stringify(state));
+      const archived=encodeState(state);
       try{
         state.pending=cancel;state.resuming=null;
         serial=await this.#save(state,serial,[{domain:'local-snapshot',objectId:state.migrationId+':cancel:'+crypto.randomUUID(),value:archived,expected:null}],current);
@@ -1074,7 +1107,7 @@ export class E2eeMigration {
     }
     if(state.phase==='active')throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
     // Preserve the abandoned pending/renewal request before creating the cancel.
-    const id=`${state.migrationId}:cancel:${crypto.randomUUID()}`,archived=encoder.encode(JSON.stringify(state));
+    const id=`${state.migrationId}:cancel:${crypto.randomUUID()}`,archived=encodeState(state);
     try{serial=await this.#save(state,serial,[{domain:'local-snapshot',objectId:id,value:archived,expected:null}],current);}finally{archived.fill(0);}
     state.resuming=null;
     if(state.lease)await this.#send(state,serial,await this.#packet(state,'migration-cancel',{migrationId:state.migrationId,fence:state.lease.fence}),current);

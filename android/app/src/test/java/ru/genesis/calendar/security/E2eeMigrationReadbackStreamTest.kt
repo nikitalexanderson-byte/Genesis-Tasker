@@ -59,6 +59,13 @@ class E2eeMigrationReadbackStreamTest {
         val pending=async(start=CoroutineStart.UNDISPATCHED){refuses("UNLOCK_REQUIRED"){f.transport.forEachEnvelope{callbacks++;reached.complete(Unit);release.await()}}}
         reached.await();assertEquals(1,f.calls.size);f.device.vault.lock();release.complete(Unit);pending.await();assertEquals(1,callbacks);assertEquals(1,f.calls.size)
     }
+    @Test fun largePlanContinuesPastShortSignedPages()=runBlocking {
+        val f=Rig();val received=mutableListOf<String>()
+        assertEquals(3,f.transport.forEachPlannedEnvelope(8001){received+=it.context.toJson().getString("objectId")})
+        assertEquals(listOf("a","b","chunk-a"),received)
+        assertTrue(f.calls.all{it.getJSONObject("payload").getInt("limit")==50})
+        assertEquals(listOf("","a","b"),f.calls.filter{it.getJSONObject("payload").getString("domain")=="workspace"}.map{it.getJSONObject("payload").getString("after")})
+    }
     @Test fun foreignLoopOversizedDirectoryAndRetiredResponsesCannotComplete()=runBlocking {
         for(mode in listOf("loop","foreign","oversized","directory","retire")){val f=Rig();f.mode=mode;refuses{f.transport.forEachEnvelope{}}}
     }

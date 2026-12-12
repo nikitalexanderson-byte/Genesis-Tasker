@@ -123,7 +123,7 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
       } else requireState(command.action === 'migration-commit' && directory.state === 'preparing');
       if (command.action === 'migration-commit') {
         requireState(Number.isSafeInteger(payload.generation) && (payload.generation as number) >= directory.generation);
-        decodeE2eeBytes(payload.manifestHash,32);requireState(Number.isSafeInteger(payload.objectCount)&&(payload.objectCount as number)>=0&&(payload.objectCount as number)<=10000);
+        decodeE2eeBytes(payload.manifestHash,32);requireState(Number.isSafeInteger(payload.objectCount)&&(payload.objectCount as number)>=0&&(payload.objectCount as number)<=MAX_CATALOGUE_HEADS);
         directory.sealedHeads={cryptoEpoch:0,hash:payload.manifestHash as string,count:payload.objectCount as number};
         directory.state = 'active'; directory.generation = payload.generation as number;
       }

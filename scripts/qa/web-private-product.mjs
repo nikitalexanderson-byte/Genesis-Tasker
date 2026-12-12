@@ -26,6 +26,11 @@ report.keyBundleRefusals=[];
 const browser=await chromium.launch({headless:true});report.browser=browser.version();
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
+const largeInitial=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial';
+const uploadRateProbe=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='upload-rate';
+const mapHistory=largeInitial||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='map-history';
+const largeWindow=4*60*60*1000;
+const initialPuts=new Set();
 const linkPreviewJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='link-previews';
 const profileOnly=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='profile';
 const membershipRetryJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='membership-retry';
@@ -154,7 +159,8 @@ const continueMigration=async(dialog,button,label)=>{
  for(let attempt=0;attempt<3;attempt++){
   const failures=report.networkFailures.length;await recoveryInput(dialog);
   await dialog.getByRole('button',{name:button,exact:true}).click();
-  const outcome=await Promise.race([dialog.waitFor({state:'hidden',timeout:1200000}).then(()=>'active'),dialog.getByRole('alert').waitFor({timeout:1200000}).then(()=>'refused')]);
+  const timeout=largeInitial?largeWindow:1200000;
+  const outcome=await Promise.race([dialog.waitFor({state:'hidden',timeout}).then(()=>'active'),dialog.getByRole('alert').waitFor({timeout}).then(()=>'refused')]);
   if(outcome==='active')return outcome;
   await page.waitForTimeout(100);const failure=report.networkFailures.at(-1),refusal=report.migrationRefusals.at(-1);
   if(attempt===2||report.networkFailures.length===failures||!failure||refusal&&refusal!=='NON_TECHNICAL_ERROR'
@@ -205,20 +211,46 @@ const proveSignedMembershipRetry=async(label,apply)=>{
 };
 try{
  await login(context);page=await context.newPage();page.setDefaultTimeout(20000);
+ if(mapHistory){
+  const runtime=path.resolve(process.env.GENESIS_QA_BACKEND_RUNTIME),owner=JSON.parse(readFileSync(path.join(runtime,'owner.json'),'utf8'));
+  assert.equal(owner.synthetic,true);assert.equal(path.resolve(owner.directory),runtime);assert.equal(owner.origin,baseURL);
+  const source=JSON.parse(readFileSync(path.join(runtime,'initial-plan-source.json'),'utf8'));assert.equal(source.seededE2eeObjects,0);
+  report.mapHistory={source};
+  if(largeInitial)report.largeInitial={source,observedUniquePuts:0};
+ }
+ if(largeInitial){
+  const runtime=path.resolve(process.env.GENESIS_QA_BACKEND_RUNTIME);
+  await page.route(baseURL+'/api/e2ee/v1/directory',async route=>{
+   const scopeId=route.request().postDataJSON()?.scopeId;
+   if(typeof scopeId==='string'&&/^personal:[a-f0-9-]{36}$/.test(scopeId)){
+    const file=path.join(runtime,'initial-plan-scopes.json'),allowed=JSON.parse(readFileSync(file,'utf8'));
+    if(!allowed.length)writeFileSync(file,JSON.stringify([scopeId]));else assert.deepEqual(allowed,[scopeId]);
+   }
+   await route.continue();
+  });
+  page.on('response',response=>{
+   if(!response.ok()||response.url()!==baseURL+'/api/e2ee/v1/command')return;
+   const command=response.request().postDataJSON()?.command;
+   if(command?.action==='put'){
+    initialPuts.add(command.operationId);
+    if(initialPuts.size%250===0){report.largeInitial.observedUniquePuts=initialPuts.size;save();}
+   }
+  });
+ }
  const debug=await context.newCDPSession(page);await debug.send('Debugger.enable');
  if(process.env.GENESIS_QA_DIAGNOSTIC_BUNDLE){
   // A false conditional logpoint observes only public refusal codes without
   // pausing the event loop inside live IndexedDB transactions.
   const assets=path.join(process.env.GENESIS_QA_DIAGNOSTIC_BUNDLE,'assets');
-  const pattern=/\b(?:let|const|var)\s+([\w$]+)=([\w$]+)=>\{(?:let|const|var)\s+([\w$]+)=\2 instanceof Error\?\2.message:(?:``|"");return \3===`E2EE_REAUTH_REQUIRED`/;
+  const pattern=/\b(?:let|const|var)\s+([\w$]+)=([\w$]+)=>\{(?:let|const|var)\s+([\w$]+)=\2 instanceof Error\?\2.message:(?:``|"");return \3===`(?:E2EE_REAUTH_REQUIRED|E2EE_ENROLLMENT_SERVER_UPDATE)`/;
   const candidates=readdirSync(assets).filter(name=>/^private-security-ui-[\w-]+\.js$/.test(name)).map(file=>{const source=readFileSync(path.join(assets,file),'utf8');return{file,source,found:pattern.exec(source)};}).filter(row=>row.found);
   assert(candidates.length>0,'Compiled diagnostic refusal mapper');
   // Immutable bundles retain older chunks for offline clients. Register inert
   // logpoints on each matching URL; only an actually loaded chunk can emit.
   for(const {file,source,found} of candidates){
-   const at=source.indexOf('return '+found[3]+'===`E2EE_REAUTH_REQUIRED`',found.index);
+   const at=found.index+found[0].indexOf('return '+found[3]+'===');
    const before=source.slice(0,at),lineNumber=before.split('\n').length-1,columnNumber=at-before.lastIndexOf('\n')-1;
-   const condition=`(()=>{const qaFailure=${found[2]},message=qaFailure instanceof Error?qaFailure.message:'',technical=/^E2EE_[A-Z_]+$/.test(message);console.info('GENESIS_QA_MIGRATION_REFUSAL '+(technical?message:'NON_TECHNICAL_ERROR'));if(message==='E2EE_PRODUCT_CUSTODY_REVIEW_REQUIRED'||message==='E2EE_CORRUPT_FILE'||!technical){const frames=(typeof qaFailure?.stack==='string'?qaFailure.stack:'').split(String.fromCharCode(10)).slice(1,9).flatMap(frame=>{const match=/[/]assets[/]([a-zA-Z0-9_.-]+[.]js):([0-9]+):([0-9]+)/.exec(frame);return match?[{artifact:match[1],line:Number(match[2]),column:Number(match[3])}]:[];});if(technical)console.info('GENESIS_QA_MIGRATION_FRAMES '+JSON.stringify(frames));else console.info('GENESIS_QA_MIGRATION_ERROR '+JSON.stringify({name:typeof qaFailure?.name==='string'&&/^[A-Za-z]+$/.test(qaFailure.name)?qaFailure.name:typeof qaFailure,frames}));}return false;})()`;
+   const condition=`(()=>{const qaFailure=${found[2]},message=qaFailure instanceof Error?qaFailure.message:'',technical=/^E2EE_[A-Z_]+$/.test(message);console.info('GENESIS_QA_MIGRATION_REFUSAL '+(technical?message:'NON_TECHNICAL_ERROR'));if(${largeInitial}||message==='E2EE_PRODUCT_CUSTODY_REVIEW_REQUIRED'||message==='E2EE_CORRUPT_FILE'||!technical){const frames=(typeof qaFailure?.stack==='string'?qaFailure.stack:'').split(String.fromCharCode(10)).slice(1,9).flatMap(frame=>{const match=/[/]assets[/]([a-zA-Z0-9_.-]+[.]js):([0-9]+):([0-9]+)/.exec(frame);return match?[{artifact:match[1],line:Number(match[2]),column:Number(match[3])}]:[];});if(technical)console.info('GENESIS_QA_MIGRATION_FRAMES '+JSON.stringify(frames));else console.info('GENESIS_QA_MIGRATION_ERROR '+JSON.stringify({name:typeof qaFailure?.name==='string'&&/^[A-Za-z]+$/.test(qaFailure.name)?qaFailure.name:typeof qaFailure,frames}));}return false;})()`;
    await debug.send('Debugger.setBreakpointByUrl',{url:baseURL+'/assets/'+file,lineNumber,columnNumber,condition});
   }
   for(const artifact of readdirSync(assets).filter(name=>/^private-security-ui-[\w-]+\.js$/.test(name))){
@@ -606,13 +638,13 @@ try{
    start:async()=>{await recoveryInput(dialog);await dialog.getByRole('button',{name:migration.begin,exact:true}).click();}});
   if(commitLoss==='before')personalStart=migration.resume;
  });
- if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='interruption')await check('restart resumes a partially uploaded personal migration with the original recovery kit',async()=>{
+ if(largeInitial||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='interruption')await check('restart resumes a partially uploaded personal migration with the original recovery kit',async()=>{
   const endpoint=baseURL+'/api/e2ee/v1/command';
   const isPart=request=>request.url()===endpoint && request.postDataJSON()?.command?.action==='put';
   let accepted=0,disconnected=false;
   const observe=response=>{if(response.ok() && isPart(response.request()))accepted++;};
   const cut=async route=>{
-   if(accepted>0 && !disconnected && isPart(route.request())){
+   if(accepted>(largeInitial?63:0) && !disconnected && isPart(route.request())){
     disconnected=true;
     await context.setOffline(true);
     await route.abort('internetdisconnected');
@@ -623,8 +655,12 @@ try{
   try{
    const dialog=page.locator('.private-migration-dialog');
    await recoveryInput(dialog);
-   const interrupted=page.waitForEvent('requestfailed',{predicate:r=>disconnected && isPart(r),timeout:180000});
-   await Promise.all([interrupted,dialog.getByRole('button',{name:migration.begin,exact:true}).click()]);
+   const interrupted=page.waitForEvent('requestfailed',{predicate:r=>disconnected && isPart(r),timeout:largeInitial?largeWindow:180000});
+   const earlyError=dialog.getByRole('alert').waitFor({timeout:largeInitial?largeWindow:180000}).then(async()=>{
+    if(!disconnected)throw new Error('Migration refused before the interruption: '+await dialog.getByRole('alert').innerText());
+    return interrupted;
+   });
+   await Promise.all([Promise.race([interrupted,earlyError]),dialog.getByRole('button',{name:migration.begin,exact:true}).click()]);
    await dialog.getByRole('alert').waitFor({timeout:60000});
   }finally{
    await page.unroute(endpoint,cut);
@@ -642,15 +678,42 @@ try{
  });
  await check('all personal sources transfer and activate through the mounted controller',async()=>{
   const dialog=page.locator('.private-migration-dialog');
+  const commandRoute=/\/api\/e2ee\/v1\/command$/;
+  const uploadAttempts=[];
+  let firstUpload=null;
+  const limitFirstUpload=async route=>{
+   const request=route.request(),command=request.postDataJSON()?.command;
+   if(command?.action!=='put'||!command.payload?.migrationId||firstUpload&&firstUpload!==command.operationId){
+    await route.fallback();return;
+   }
+   firstUpload=command.operationId;
+   uploadAttempts.push({at:Date.now(),sha256:createHash('sha256').update(request.postDataBuffer()).digest('hex')});
+   if(uploadAttempts.length===1){
+    await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':'2'},
+     body:JSON.stringify({error:'API_RATE_LIMIT'})});
+   }else await route.continue();
+  };
   if(diagnostics)await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
+  if(uploadRateProbe)await page.route(commandRoute,limitFirstUpload);
   const gate=page.locator('.private-vault-dialog:not(.private-migration-dialog)');
   if(commitLoss==='after')await page.locator('.private-vault-dialog:visible, .private-migration-dialog:visible').first().waitFor({timeout:60000});
-  if(commitLoss==='after'&&await gate.isVisible()){
-   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
-  }else if(await continueMigration(dialog,commitLoss==='after'?migration.resume:personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  try{
+   if(commitLoss==='after'&&await gate.isVisible()){
+    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
+   }else if(await continueMigration(dialog,commitLoss==='after'?migration.resume:personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  }finally{
+   if(uploadRateProbe)await page.unroute(commandRoute,limitFirstUpload);
+  }
+  if(uploadRateProbe){
+   assert.equal(uploadAttempts.length,2);
+   assert.equal(uploadAttempts[0].sha256,uploadAttempts[1].sha256);
+   assert(uploadAttempts[1].at-uploadAttempts[0].at>=2000);
+   report.uploadRateProbe={syntheticFirstResponse:true,retryAfterSeconds:2,attempts:uploadAttempts};
+  }
   if(cutCommit)report.commitRecovery=await cutCommit.acknowledge();
   await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
   const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.some(scope=>scope.kind==='personal'&&scope.state==='active'));
+  if(largeInitial){assert(initialPuts.size>10000);report.largeInitial.observedUniquePuts=initialPuts.size;save();}
   const session=await(await context.request.get('/api/session')).json();assert.equal(session.user.privatePreferencesMode,'e2ee');
   // privateVault is a client-derived routing flag. The identity response is
   // deliberately not an independent cryptographic authority or key export.
@@ -759,6 +822,14 @@ try{
    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
    await other.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
    await other.screenshot({path:`${output}/clean-recovery.png`,fullPage:true,animations:'disabled'});
+   if(mapHistory){
+    const {verifyMigratedMapImages}=await import('./web-migrated-map-images.mjs');
+    const moduleUrl=new URL('./web-migrated-map-images.mjs',import.meta.url);
+    report.mapHistory.qaSha256=createHash('sha256').update(readFileSync(moduleUrl)).digest('hex');
+    report.mapHistory.cleanBrowser=await verifyMigratedMapImages({page:other,source:report.mapHistory.source,timeout:largeInitial?largeWindow:120000,
+     unlock:async dialog=>{await dialog.waitFor();await recoveryInput(dialog);await dialog.getByRole('button',{name:vault.unlock,exact:true}).click();await dialog.waitFor({state:'hidden',timeout:largeInitial?largeWindow:60000});}});
+    save();
+   }
   }catch(error){
    if(other){await other.screenshot({path:`${output}/clean-recovery-failure.png`,fullPage:true,animations:'disabled',mask:[other.locator('input[type=password],textarea')]}).catch(()=>{});writeFileSync(`${output}/clean-recovery-failure.txt`,redactPrivateText(await other.locator('body').ariaSnapshot().catch(()=>'')));}
    throw error;

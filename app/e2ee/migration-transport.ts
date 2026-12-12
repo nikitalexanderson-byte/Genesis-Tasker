@@ -10,6 +10,7 @@ import type {MigrationPlanningSession,MigrationLegacyAction} from './migration-s
 import {validatePrivatePathPage} from './private-path-source.ts';
 import {protectedTemplateLineage,type ProtectedTemplateLineage} from './protected-template-record.ts';
 import type {TemplateMigrationReview,TemplateSourceCheckpoint} from './protected-template-migration.ts';
+import {PAGED_PLAN_ROWS} from './storage-capacity.ts';
 import {retryE2eeRead} from './read-rate-retry.ts';
 import type {MigrationStartSource} from './migration-start-cancel.ts';
 
@@ -170,17 +171,19 @@ export class SignedMigrationTransport implements MigrationTransport {
     const page=await retryE2eeRead(()=>this.#call('/read',packet),()=>this.#device.requireOpen());
     if(page.directoryRevision!==this.#revision||page.checkpointHash!==this.#checkpoint)throw new Error('E2EE_DIRECTORY_CONFLICT');return page;
   }
-  /** No aggregate ciphertext list. One structurally validated envelope per
-   * response, then an awaited sink. Empty pages must have pinned headers;
-   * callers still compare the entire expected inventory and authenticate data. */
-  async forEachEnvelope(consume:(envelope:E2eeEnvelope)=>Promise<void>):Promise<number>{return this.#walk(1,consume);}
+  /** Large plans use the existing byte-bounded, signed directory pages.
+   * Await each sink and check the final empty page in every domain. */
+  async forEachEnvelope(consume:(envelope:E2eeEnvelope)=>Promise<void>,maximum=8000):Promise<number>{
+    return this.#walk(maximum>8000?50:1,consume,maximum);
+  }
   async getEnvelope(domain:E2eeContext['domain'],objectId:string):Promise<E2eeEnvelope|null>{
     this.#device.requireOpen();assertTechnical(objectId);if(!this.#domains.includes(domain))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
     const page=await this.#read('get',{domain,objectId});if(!Array.isArray(page.envelopes)||page.envelopes.length>1)throw new Error('E2EE_INVALID_RESPONSE');
     if(page.envelopes.length===0)return null;const envelope=validateE2eeEnvelope(page.envelopes[0]),ctx=envelope.context;
     if(ctx.ownerId!==this.#owner||ctx.scopeId!==this.#scope||ctx.domain!==domain||ctx.objectId!==objectId)throw new Error('E2EE_INVALID_RESPONSE');this.#device.requireOpen();return envelope;
   }
-  async #walk(limit:number,consume:(envelope:E2eeEnvelope)=>Promise<void>){
+  async #walk(limit:number,consume:(envelope:E2eeEnvelope)=>Promise<void>,maximum=8000){
+    if(!Number.isSafeInteger(maximum)||maximum<0||maximum>PAGED_PLAN_ROWS)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
     if(typeof consume!=='function')throw new Error('E2EE_INVALID_READBACK_SINK');const sink=consume;let count=0;
     for(const domain of this.#domains){
       let after='';
@@ -189,7 +192,7 @@ export class SignedMigrationTransport implements MigrationTransport {
         const page=await this.#read('read',{domain,after,limit});
         if(!Array.isArray(page.envelopes)||page.envelopes.length>limit)throw new Error('E2EE_INVALID_RESPONSE');
         if(page.envelopes.length===0)break;
-        if(count+page.envelopes.length>8000)throw new Error('E2EE_MIGRATION_TOO_LARGE');
+        if(count+page.envelopes.length>maximum)throw new Error('E2EE_MIGRATION_TOO_LARGE');
         const envelopes=page.envelopes.map(validateE2eeEnvelope);let cursor=after;
         for(const envelope of envelopes){const ctx=envelope.context;
           if(ctx.ownerId!==this.#owner||ctx.scopeId!==this.#scope||ctx.domain!==domain||ctx.objectId<=cursor)throw new Error('E2EE_INVALID_RESPONSE');cursor=ctx.objectId;

@@ -265,7 +265,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             if($c['action']==='rotate-membership'&&($membershipHash===null||$p['membershipHash']!==$membershipHash))throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
             $retired=genesisE2eeManifest($db,$scope);genesisE2eeDecode($p['retiredManifestHash'],32);genesisE2eeInteger($p['retiredObjectCount']);
             if($retired['manifestHash']!==$p['retiredManifestHash']||$retired['objectCount']!==$p['retiredObjectCount'])throw new DomainException('E2EE_MANIFEST_MISMATCH');
-            genesisE2eeRetireManifest($db,$scope,$retired);
+            genesisE2eeRetireManifest($db,$scope,$retired,(int)$scope['crypto_epoch']);
             if (!is_array($p['revokedDeviceIds']) || !array_is_list($p['revokedDeviceIds']) || count($p['revokedDeviceIds'])>256
                 || !is_array($p['capsules']) || !array_is_list($p['capsules']) || count($p['capsules'])>256
                 || $p['cryptoEpoch']!==(int)$scope['crypto_epoch']+1 || $p['securityEpoch']!==(int)$scope['security_epoch']+1
@@ -621,15 +621,16 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
         genesisE2eeExactFields($p,$reviewed?[...$fields,'reviewedSourceHash']:$fields);
         if($lease['review_hash']!==null && !$reviewed)throw new DomainException('E2EE_TEMPLATE_REKEY_REQUIRED');
         if($lease['review_hash']===null && $reviewed)throw new DomainException('E2EE_CONTEXT_MISMATCH');
-        $heads=genesisE2eeObjectHeads($db,$scope);genesisE2eeInteger($p['objectCount']);
+        $manifest=genesisE2eeManifest($db,$scope);genesisE2eeInteger($p['objectCount']);
         if ($scope['state']!=='verified' || $p['manifestHash']!==$lease['manifest_hash'] || $p['verifiedCheckpoint']!==$lease['verified_checkpoint']
-            || $p['objectCount']!==count($heads) || $p['generation']!==(int)$scope['generation']) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
+            || $p['manifestHash']!==$manifest['manifestHash'] || $p['objectCount']!==$manifest['objectCount']
+            || $p['generation']!==(int)$scope['generation']) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
         if ($reviewed) {
-            $manifestHash=rtrim(strtr(base64_encode(hash('sha256',genesisE2eeCanonical($heads),true)),'+/','-_'),'=');
-            if (!hash_equals($manifestHash,$p['manifestHash'])) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
-            genesisE2eeVerifyTemplateMigrationPublications($db,$scope,$lease,$p['reviewedSourceHash'],$heads);
+            $heads=genesisE2eeHeadQuery($db,$scope);
+            try { genesisE2eeVerifyTemplateMigrationPublications($db,$scope,$lease,$p['reviewedSourceHash'],$heads); }
+            finally { $heads->closeCursor(); }
         } elseif (!hash_equals($lease['source_hash'],genesisE2eeSourceHash($db,$scope))) throw new DomainException('E2EE_MIGRATION_UNVERIFIED');
-        $db->prepare('INSERT INTO e2ee_retired_manifests VALUES(?,0,?,?,?)')->execute([$scope['scope_id'],$scope['generation'],$p['manifestHash'],genesisE2eeJson($heads)]);
+        genesisE2eeRetireManifest($db,$scope,$manifest,0);
         $db->prepare("UPDATE e2ee_scopes SET state='active' WHERE scope_id=?")->execute([$scope['scope_id']]);
         genesisE2eeCheckpointEvent($db,$scope,$packet);
         $result=['state'=>'active','directoryRevision'=>$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash']];
@@ -656,7 +657,8 @@ function genesisE2eeDirectory(string $actor,string $scopeId): array
     $events=array_map(static fn(array $r):array=>json_decode($r['signed_command'],true,512,JSON_THROW_ON_ERROR),$q->fetchAll());$q->closeCursor();
     return ['scopeId'=>$scopeId,'ownerId'=>$scope['owner_id'],'state'=>$scope['state'],'directoryRevision'=>(int)$scope['directory_revision'],
         'cryptoEpoch'=>(int)$scope['crypto_epoch'],'securityEpoch'=>(int)$scope['security_epoch'],'keyId'=>$scope['key_id'],'generation'=>(int)$scope['generation'],
-        'checkpointHash'=>$scope['checkpoint_hash'],'recoveryKit'=>json_decode($scope['recovery_kit'],true,512,JSON_THROW_ON_ERROR),'devices'=>$devices,'events'=>$events];
+        'checkpointHash'=>$scope['checkpoint_hash'],'recoveryKit'=>json_decode($scope['recovery_kit'],true,512,JSON_THROW_ON_ERROR),'devices'=>$devices,'events'=>$events]
+        + (genesisE2eePagedInitialPlan($scopeId) ? ['pagedInitialPlanScope'=>$scopeId] : []);
 }
 
 /** Read ciphertext only through a trusted device proof; owner login alone never returns a raw key. */

@@ -620,14 +620,28 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     @Synchronized fun sharedReadHistory():JSONObject{val result=readPacket("shared-read-history",JSONObject().put("protocol",1));E2eeKeys.exact(result,setOf("history","checkpointHash","directoryRevision"));return result.getJSONObject("history")}
     @Synchronized fun readProductHistory(entityId:String,before:Long,limit:Int=5):JSONObject{E2eeKeys.technical(entityId);check(before in 1..9_007_199_254_740_991L&&limit in 1..10){"E2EE_INVALID_LIMIT"};return readPacket("product-history",JSONObject().put("entityId",entityId).put("before",before).put("limit",limit))}
     @Synchronized fun readAdvicePolicy():JSONObject=readPacket("advice-policy",JSONObject().put("protocol",1))
-    @Synchronized fun originalMigrationManifest():JSONObject{
+    private fun originalMigrationHeads():Pair<E2eeDirectory.SealedHeads,JSONArray>{
         current();val sealed=directoryFrames.values.firstOrNull{it.state=="active"&&it.sealedHeads?.cryptoEpoch==0L}?.sealedHeads?:error("E2EE_MIGRATION_PROOF_REQUIRED")
-        val response=readPacket("sealed-heads",JSONObject().put("cryptoEpoch",0));val objects=response.getJSONArray("objects");check(objects.length()==sealed.count&&E2eeFiles.objectManifestHash(objects)==sealed.hash){"E2EE_MANIFEST_MISMATCH"};device.requireOpen()
+        val paged=sealed.count>10000
+        val pageSize=if(paged)256 else maxOf(1,sealed.count)
+        val pages=maxOf(1,(sealed.count.toLong()+pageSize-1)/pageSize).toInt()
+        val objects=JSONArray()
+        repeat(pages){page->
+            val payload=JSONObject().put("cryptoEpoch",0)
+            if(paged)payload.put("page",page)
+            val rows=readPacket("sealed-heads",payload).getJSONArray("objects");device.requireOpen()
+            check(rows.length()==minOf(pageSize,sealed.count-objects.length())){"E2EE_MANIFEST_MISMATCH"}
+            for(index in 0 until rows.length())objects.put(rows.getJSONObject(index))
+        }
+        check(E2eeFiles.objectManifestHash(objects)==sealed.hash){"E2EE_MANIFEST_MISMATCH"};device.requireOpen()
+        return sealed to objects
+    }
+    @Synchronized fun originalMigrationManifest():JSONObject{
+        val (sealed,_)=originalMigrationHeads()
         return JSONObject().put("manifestHash",sealed.hash).put("objectCount",sealed.count)
     }
     @Synchronized fun readMigrationOriginal(domain:String,objectId:String):Opened{
-        current();val sealed=directoryFrames.values.firstOrNull{it.state=="active"&&it.sealedHeads?.cryptoEpoch==0L}?.sealedHeads?:error("E2EE_MIGRATION_PROOF_REQUIRED")
-        val response=readPacket("sealed-heads",JSONObject().put("cryptoEpoch",0));val objects=response.getJSONArray("objects");check(objects.length()==sealed.count&&E2eeFiles.objectManifestHash(objects)==sealed.hash){"E2EE_MANIFEST_MISMATCH"};device.requireOpen()
+        val (_,objects)=originalMigrationHeads()
         val reference=(0 until objects.length()).map{objects.getJSONObject(it)}.singleOrNull{it.getString("domain")==domain&&it.getString("objectId")==objectId}?:error("E2EE_PRIVATE_SEED_REQUIRED")
         check(reference.getLong("revision")==1L){"E2EE_PRIVATE_SEED_REQUIRED"};return read(domain,objectId,reference)?:error("E2EE_PRIVATE_SEED_REQUIRED")
     }

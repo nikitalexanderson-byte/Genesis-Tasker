@@ -128,11 +128,11 @@ class E2eeMigrationSources(private val ownerId: String, private val scopeId: Str
         check(adapter.id in requiredCoverage&&!stagedReconcilers.containsKey(adapter.id)){"E2EE_INVALID_SOURCE_ADAPTER"};stagedReconcilers[adapter.id]=adapter
     }
     /** Full preflight/callback capture before durable keys, capture or lease. */
-    internal fun stagedReconciliation():E2eeStagedReconciliationPlan {
+    @JvmOverloads internal fun stagedReconciliation(maximumRecords:Int=10000):E2eeStagedReconciliationPlan {
         val registered=paths.associate{path->val adapter=stagedReconcilers[path.id]?:error("E2EE_STAGED_RECONCILER_REQUIRED");val captured=adapter::reconcile
             path.id to object:E2eeStagedPathReconciler{override val id=path.id
                 override suspend fun reconcile(current:E2eeReconciliationPathInput,previous:List<E2eeReconciliationPathInput>,context:E2eeMigrationSourceContext,emit:suspend(E2eeContentPlan.Record)->Unit)=captured(current,previous,context,emit)}}
-        return E2eeStagedReconciliationPlan{input,context,emit,current->E2eeStagedReconciliation.run(ownerId,scopeId,kind,paths,registered,input,context,emit,current)}
+        return E2eeStagedReconciliationPlan{input,context,emit,current->E2eeStagedReconciliation.run(ownerId,scopeId,kind,paths,registered,input,context,emit,current,maximumRecords)}
     }
     internal suspend fun reconcileStaged(input:E2eeStagedSourceInput,context:E2eeMigrationSourceContext,emit:suspend(String,E2eeContentPlan.Record)->Unit,assertCurrent:()->Unit):List<Pair<String,Boolean>> =
         stagedReconciliation().run(input,context,emit,assertCurrent)

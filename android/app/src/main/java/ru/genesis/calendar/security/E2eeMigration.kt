@@ -8,6 +8,7 @@ import kotlinx.coroutines.job
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.genesis.calendar.auth.E2eeRemoteOriginal
+import ru.genesis.calendar.auth.e2eeMigrationWithRateRetry
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
@@ -33,6 +34,7 @@ data class E2eeMigrationStartSource(val sourceHash: String, val templateReviewHa
 /** Explicit capability for streamed shadow verification. The aggregate
  * transport's fail-closed default methods do not grant this capability. */
 interface E2eeBoundedMigrationReadback {
+    suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=forEachEnvelope(consume)
     suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int
     suspend fun getEnvelope(domain:String,objectId:String):E2eeEnvelope.Envelope?
 }
@@ -92,11 +94,11 @@ class E2eeMigration(
             && allowed.all(E2eeEnvelope::supportsDomain)) { "E2EE_COVERAGE_REQUIRED" }
     }
     private fun hash(bytes: ByteArray) = E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes))
-    private fun encoded(value: JSONObject) = value.toString().toByteArray(Charsets.UTF_8)
+    private fun encoded(value:JSONObject)=E2eeMigrationStateCodec.encode(value)
     private fun number(value: JSONObject, key: String, minimum: Long = 0) = E2eeCommands.integer(value.get(key), minimum)
     private fun nullable(value: JSONObject, key: String) = if (value.isNull(key)) null else value.getJSONObject(key)
     private fun decode(bytes:ByteArray):JSONObject=E2eeMigrationStateCodec.read(bytes,vault,E2eeSourceStage.Target(ownerId,scopeId,kind),required,allowed)
-    private fun localEntries(state:JSONObject)=if(number(state,"protocol")!=1L)E2eeMigrationLocal.validate(state.getJSONArray("local"),if(number(state,"protocol")==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId"),allowed)else emptyList()
+    private fun localEntries(state:JSONObject)=if(number(state,"protocol")!=1L)E2eeMigrationLocal.validate(state.getJSONArray("local"),if(number(state,"protocol")==5L)state.getJSONObject("adopted").getJSONObject("reference").getString("attemptId")else state.getString("migrationId"),allowed,E2eeMigrationStateCodec.compact(state))else emptyList()
     private fun verifyLocal(state:JSONObject){for(entry in localEntries(state))E2eeMigrationLocal.open(vault,entry).bytes.fill(0)}
     /** No network/legacy fallback for missing local-only content. */
     fun readLocal(domain:String,objectId:String):E2eeMigrationContent? {
@@ -121,7 +123,10 @@ class E2eeMigration(
         current()
         val bytes = encoded(loaded.state)
         try {
-            if(number(loaded.state,"protocol") in setOf(4L,5L))decode(bytes)
+            if(E2eeMigrationStateCodec.compact(loaded.state)){
+                check(bytes.size<=4*1024*1024){"E2EE_STREAMED_METADATA_LIMIT"}
+                E2eeMigrationStateCodec.validate(loaded.state,vault,E2eeSourceStage.Target(ownerId,scopeId,kind),required,allowed)
+            }else if(number(loaded.state,"protocol") in setOf(4L,5L))decode(bytes)
             vault.write(extra + UnlockedE2eeVault.Write("local-snapshot",stateId,bytes,loaded.serial.takeIf { it > 0 }),current)
             current()
             loaded.serial++;loaded.rawHash=hash(bytes)
@@ -387,6 +392,18 @@ class E2eeMigration(
             return ticket to actual
     }
     private fun assertPlanningCell(cell:Loaded,current:()->Unit){
+        if(number(cell.state,"protocol")==4L){
+            // Protocol 4's fully validated ownership bindings live inside this
+            // one record. Other protocols can reference separate plan pages.
+            current()
+            val record=vault.read("local-snapshot",stateId) ?: throw IllegalStateException("E2EE_SNAPSHOT_REQUIRED")
+            try{
+                val same=record.serial==cell.serial && hash(record.bytes)==cell.rawHash
+                current()
+                check(same){"E2EE_SOURCE_HISTORY_CHANGED"}
+            }finally{record.bytes.fill(0)}
+            return
+        }
         current();val actual=load();current();check(actual.serial==cell.serial&&actual.rawHash==cell.rawHash){"E2EE_SOURCE_HISTORY_CHANGED"}
     }
     private fun advancePlanningCell(cell:Loaded,expected:Loaded,current:()->Unit){
@@ -493,7 +510,7 @@ class E2eeMigration(
     internal suspend fun planStreamedContent(input:E2eeStreamedContentPlanningOptions,build:suspend(E2eeContentPlanningSession)->List<Pair<String,Boolean>>):E2eeStreamedContentPlanningReceipt {
         val ownerJob=currentCoroutineContext().job;val base=planningPolicy(input.planning);val current:()->Unit={ownerJob.ensureActive();base.current()}
         val policy=PlanningPolicy(base.options,current);val capacity=input.capacity.copy();val admit=input.admit
-        check(capacity.maximumBytes in 1..9007199254740991L&&capacity.maximumEnvelopes in 1..8000&&capacity.maximumLocalParts in 1..8000){"E2EE_CONTENT_PLAN_CAPACITY"}
+        check(capacity.maximumBytes in 1..9007199254740991L&&capacity.maximumEnvelopes in 1..(if(capacity.pagedJournal)E2eeContentPlan.pagedRows else 8000)&&capacity.maximumLocalParts in 1..(if(capacity.pagedJournal)E2eeContentPlan.pagedRows else 8000)){"E2EE_CONTENT_PLAN_CAPACITY"}
         return fenced {
             val(ticket,cell)=prepareStreamedPlanningLocked(policy);current();val history=preparedHistory(cell,policy)
             var writer:E2eeContentPlan.Writer?=null;var session:E2eeContentPlanningSession?=null;var rejected:Throwable?=null;val buffer=ByteArray(E2eeFiles.CHUNK_BYTES)
@@ -569,7 +586,7 @@ class E2eeMigration(
     }
     /** Complete-plan adoption is a distinct CAS from preparation. It retains
      * the exact prior state and all raw/staged originals for recovery. */
-    internal suspend fun adoptStreamedContentPlan(reference:E2eeContentPlan.Reference,input:E2eeStreamedPlanningOptions){
+    internal suspend fun adoptStreamedContentPlan(reference:E2eeContentPlan.Reference,input:E2eeStreamedPlanningOptions,compactCursor:Boolean=false){
         val chosen=reference.copy();val policy=planningPolicy(input);val current=policy.current
         return fenced{
             val loaded=load();current();val state=loaded.state
@@ -590,6 +607,7 @@ class E2eeMigration(
                     .put("plan",manifest.getJSONArray("plan")).put("logical",manifest.getJSONArray("logical")).put("local",manifest.getJSONArray("local"))
                     .put("adopted",JSONObject().put("reference",planReferenceJson(chosen)).put("checkpointHash",state.get("checkpointHash")).put("directoryRevision",state.get("directoryRevision"))
                         .put("stateId",originalId).put("stateHash",hash(original)))
+                if(compactCursor)next.getJSONObject("adopted").put("storage",E2eeMigrationStateCodec.COMPACT_CURSOR)
                 val adopted=Loaded(next,loaded.serial);save(adopted,listOf(guard,UnlockedE2eeVault.Write("local-snapshot",originalId,original,null)),current);current()
             }finally{original.fill(0);guard.bytes.fill(0)}
         }
@@ -607,7 +625,7 @@ class E2eeMigration(
             val plans=original.getJSONObject("ownership").getJSONArray("plans")
             val plan=(0 until plans.length()).map{plans.getJSONObject(it)}.find{!it.isNull("completion")&&sameTechnical(it.getJSONObject("completion"),planReferenceJson(reference))}?:error("E2EE_CONTENT_PLAN_CONFLICT")
             val read=contentPlanRead(state,plan,policy);val manifest=E2eeContentPlan.open(read,reference).manifest;current()
-            for(name in listOf("plan","logical","local"))check(sameTechnical(JSONObject().put("values",state.getJSONArray(name)),JSONObject().put("values",manifest.getJSONArray(name)))){"E2EE_CONTENT_PLAN_CONFLICT"}
+            for(name in listOf("plan","logical","local"))check(E2eeRetainedMigrationProof.sameRows(state.getJSONArray(name),manifest.getJSONArray(name))){"E2EE_CONTENT_PLAN_CONFLICT"}
             return read to original
         }finally{saved.bytes.fill(0)}
     }
@@ -660,7 +678,7 @@ class E2eeMigration(
         val state = loaded.state; val pending = nullable(state,"pending") ?: error("E2EE_CORRUPT_MIGRATION")
         current();vault.requireOpen()
         if(pending.getJSONObject("command").getString("action") in setOf("migration-verify","migration-commit"))verifyLocal(state)
-        val result = try { transport.command(JSONObject(pending.toString())) } catch (error: Exception) {
+        val result = try { e2eeMigrationWithRateRetry(pending, current, send = transport::command) } catch (error: Exception) {
             current()
             val command=pending.getJSONObject("command")
             if (error.message != "E2EE_MIGRATION_FENCED" || state.isNull("lease") || command.get("action") == "migration-start"
@@ -715,7 +733,9 @@ class E2eeMigration(
                 .put("pendingOperationId",pending?.get("operationId") ?: JSONObject.NULL).put("pendingHash",pending?.let(E2eeCommands::hash) ?: JSONObject.NULL)))
             current();save(loaded,current=current);current()
         }
-        current();vault.requireOpen(); val result = transport.command(JSONObject(state.getJSONObject("resuming").toString()));current(); vault.requireOpen()
+        current();vault.requireOpen()
+        val result = e2eeMigrationWithRateRetry(state.getJSONObject("resuming"), current, send = transport::command)
+        current(); vault.requireOpen()
         receipt(number(result,"fence",1) == number(lease,"fence",1)+1 && number(result,"generation",1) == number(lease,"generation",1))
         state.put("lease",JSONObject().put("fence",result.get("fence")).put("leaseUntil",number(result,"leaseUntil",1)).put("generation",lease.get("generation")))
         if (!result.isNull("pendingReceipt")) {

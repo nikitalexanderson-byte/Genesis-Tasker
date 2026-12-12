@@ -1,4 +1,5 @@
 import {assertTechnical} from './keys.ts';
+import {PAGED_PLAN_ROWS} from './storage-capacity.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {E2EE_CHUNK_BYTES,E2EE_MAX_FILE_BYTES} from './files.ts';
 import type {PrivatePath,PrivateScopeKind} from './migration-sources.ts';
@@ -65,8 +66,10 @@ class TrackedPath {
  * sink remain inert quarantine until the separate complete-plan publication. */
 export async function reconcileStagedPrivatePaths(options:{ownerId:string;scopeId:string;kind:PrivateScopeKind;paths:readonly PrivatePath[];
  reconcilers:ReadonlyMap<string,StagedPathReconciler>;input:StagedSourceInput;context:MigrationSourceContext;
- emit:(path:string,record:MigrationContentStream)=>Promise<void>;assertCurrent:()=>void}):Promise<MigrationCoverage[]>{
+ emit:(path:string,record:MigrationContentStream)=>Promise<void>;assertCurrent:()=>void;maximumRecords?:number}):Promise<MigrationCoverage[]>{
  const ownerId=options.ownerId,scopeId=options.scopeId,kind=options.kind,guard=options.assertCurrent,sink=options.emit;
+ const maximumRecords=options.maximumRecords??10000;
+ if(!Number.isSafeInteger(maximumRecords)||maximumRecords<1||maximumRecords>PAGED_PLAN_ROWS)throw new Error('E2EE_CONTENT_PLAN_CAPACITY');
  const context=Object.freeze({...options.context}),paths=options.paths.map(path=>({...path,domains:[...path.domains]}));guard();
  if(context.ownerId!==ownerId||context.scopeId!==scopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');assertTechnical(context.migrationId);decodeE2eeBytes(context.sourceHash,32);
  if(!Number.isSafeInteger(context.fence)||context.fence<1||!Number.isSafeInteger(context.generation)||context.generation<1)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
@@ -86,7 +89,7 @@ export async function reconcileStagedPrivatePaths(options:{ownerId:string;scopeI
    guard();if(!active)closed();if(writing)throw new Error('E2EE_SOURCE_OUTPUT_BUSY');record={...input};assertTechnical(record.objectId);
    const identity=record.domain+'\0'+record.objectId;
    if(!path.domains.includes(record.domain)||!['remote','local'].includes(record.placement)||!Number.isSafeInteger(record.size)||record.size<0||record.size>E2EE_MAX_FILE_BYTES
-    ||record.domain==='shared-comment'&&record.size>65536||seen.has(identity)||++records>10000)throw new Error('E2EE_INVALID_SOURCE_RESULT');
+    ||record.domain==='shared-comment'&&record.size>65536||seen.has(identity)||++records>maximumRecords)throw new Error('E2EE_INVALID_SOURCE_RESULT');
    seen.add(identity);writing=true;
    }catch(error){failed=true;failure??=error;throw error;}
    pending=(async()=>{try{await sink(path.id,record);guard();}catch(error){failed=true;failure??=error;throw error;}finally{writing=false;}})();

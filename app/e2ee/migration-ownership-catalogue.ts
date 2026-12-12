@@ -6,12 +6,12 @@ import {signingPublicKey} from './directory.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {requiredPrivatePaths} from './private-paths.ts';
 import {validateStagedMigrationSnapshot} from './migration-stage.ts';
-import {inspectSourceStages,openSourceStage,authenticateInterruptedSourceStage,type SourceStageTarget} from './source-stage.ts';
+import {inspectSourceStages,openSourceStage,authenticateInterruptedSourceStage,type SourceStageTarget,type SourceStageReadVault} from './source-stage.ts';
 import {openLegacyMigrationSnapshot,captureLegacyMigrationSnapshotReference} from './legacy-snapshot-stream.ts';
 import {validateStreamedPlanningOwnership} from './migration-ownership.ts';
 import {authenticateRemoteOriginalRegistration,verifyRemoteOriginals,listRemoteOriginals,type RemoteOriginalReadOptions} from './remote-original.ts';
 import {inspectMigrationContentPlanAttempt,openMigrationContentPlan,retainedMigrationPlanValues} from './content-plan.ts';
-import {authenticateRetainedMigrationControls,inspectRetainedLegacyPlan,type RetainedMigrationFrame} from './retained-migration-proof.ts';
+import {authenticateRetainedMigrationControls,inspectRetainedLegacyPlan,sameMigrationRows,type RetainedMigrationFrame} from './retained-migration-proof.ts';
 import {E2EE_PROVIDER_STORAGE_BUDGET} from './storage-capacity.ts';
 import {inspectDeviceControlCustody} from './device-control-custody.ts';
 import {inspectRetainedProductCustody} from './retained-product-custody.ts';
@@ -23,11 +23,11 @@ import type {MigrationState} from './migration.ts';
 type Identity=Readonly<{ownerId:string;scopeId:string;deviceId:string}>;
 type Row=Readonly<{domain:E2eeContext['domain'];id:string;serial:number;hash:string;bytes:number}>;
 type Frame=RetainedMigrationFrame;
-type Scope=Readonly<{target:SourceStageTarget;resourceId:string;stateId:string;root:MigrationState|null;ancestors:readonly MigrationState[]}>;
+type Scope=Readonly<{target:SourceStageTarget;resourceId:string;stateId:string;serial:number|null;hash:string|null;root:MigrationState|null;ancestors:readonly MigrationState[]}>;
 type Role=Readonly<{scopeId:string;role:string}>;
 export type MigrationOwnershipUsage=Readonly<{bytes:number;records:number;metadataBytes:number;scopes:number}>;
 export type MigrationReadDevice=Pick<UnlockedWebDevice,'ownerId'|'deviceId'|'authorityPin'|'requireOpen'|'savedDirectory'|'readKeys'>&{vault:E2eeDeviceReadVault};
-type Options={device:MigrationReadDevice;decode:(bytes:Uint8Array)=>MigrationState;assertCurrent:()=>void;
+type Options={device:MigrationReadDevice;decode:(bytes:Uint8Array,vault:SourceStageReadVault,current:()=>void)=>MigrationState|Promise<MigrationState>;assertCurrent:()=>void;
  capacity:Readonly<{maximumBytes:number;maximumParts:number;maximumMetadataBytes:number}>;
  originalCapacity:RemoteOriginalReadOptions['capacity'];admit:(usage:MigrationOwnershipUsage)=>Promise<void>};
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
@@ -98,7 +98,7 @@ export async function openMigrationOwnershipCatalogue(source:Options){
  };
  // State decoding consumes the loan inside its read scope, never afterwards.
  const stateAt=async(id:string)=>{const row=await read('local-snapshot',id);if(!row)invalid();try{
-  if(row.value.length<1||row.value.length>4*1024*1024)invalid();return{state:options.decode(row.value),serial:row.serial,hash:hash(row.value)};
+  if(row.value.length<1||row.value.length>4*1024*1024)invalid();return{state:await options.decode(row.value,vault,current),serial:row.serial,hash:hash(row.value)};
  }finally{row.value.fill(0);}};
  const currentIds=await list('local-snapshot','migration:'),directoryIds=await list('key-check','directory-');
  const savedDirectories=new Map<string,{id:string;ownerId:string;scopeId:string}>();
@@ -129,7 +129,7 @@ export async function openMigrationOwnershipCatalogue(source:Options){
   });current();if(!latest||latest.ownerId!==saved.ownerId)invalid();
   coordinates??={ownerId:latest.ownerId,scopeId:latest.scopeId,kind:latest.kind};
   if(coordinates.ownerId!==latest.ownerId||coordinates.scopeId!==latest.scopeId||coordinates.kind!==latest.kind)invalid();
-  const scope:Scope=Object.freeze({target:Object.freeze(coordinates),resourceId:latest.resourceId,stateId,root,ancestors:Object.freeze(ancestors)});scopes.push(scope);
+  const scope:Scope=Object.freeze({target:Object.freeze(coordinates),resourceId:latest.resourceId,stateId,serial:loaded?.serial??null,hash:loaded?.hash??null,root,ancestors:Object.freeze(ancestors)});scopes.push(scope);
   const nodes=root?[...ancestors,root]:[];
   claim('key-check',saved.id,coordinates.scopeId,'directory');if(root)claim('local-snapshot',stateId,coordinates.scopeId,'current');
   for(const node of nodes){
@@ -257,7 +257,7 @@ export async function openMigrationOwnershipCatalogue(source:Options){
    values.add({scope:{...scope.target,resourceId:scope.resourceId},migrationId:state.migrationId,attemptId:plan.attemptId,root,signer,...retained});
    if(inspected.reference){const manifest=await asSource(scope.target.scopeId,()=>openMigrationContentPlan({vault,root,signer,context:plan.context,target:scope.target,migrationId:state.migrationId,sourceHash:state.sourceHash!,paths,assertCurrent:current,reference:inspected.reference!}));
     if(state.protocol===5&&plan.attemptId===state.adopted.reference.attemptId){
-     if(!plan.completion||!same(plan.completion,state.adopted.reference)||!same(state.plan,manifest.plan)||!same(state.logical,manifest.logical)||!same(state.local,manifest.local))invalid();adoptedPlanFound=true;
+     if(!plan.completion||!same(plan.completion,state.adopted.reference)||!sameMigrationRows(state.plan,manifest.plan)||!sameMigrationRows(state.logical,manifest.logical)||!sameMigrationRows(state.local,manifest.local))invalid();adoptedPlanFound=true;
     }
    }
   }
@@ -265,9 +265,9 @@ export async function openMigrationOwnershipCatalogue(source:Options){
  }
  const assertUnchanged=async()=>{
   current();for(const expected of rows.values()){const row=await base.read(expected.domain,expected.id);try{current();if(!row||row.serial!==expected.serial||row.value.length!==expected.bytes||hash(row.value)!==expected.hash)throw new Error('E2EE_SOURCE_HISTORY_CHANGED');}finally{row?.value.fill(0);}}
-  for(const[coordinate,expected]of lists){const at=coordinate.indexOf('\0'),domain=coordinate.slice(0,at) as E2eeContext['domain'],prefix=coordinate.slice(at+1),actual=(await base.listLocal(domain,prefix)).sort();current();if(!same(actual,expected))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');}
+  for(const[coordinate,expected]of lists){const at=coordinate.indexOf('\0'),domain=coordinate.slice(0,at) as E2eeContext['domain'],prefix=coordinate.slice(at+1),actual=(await base.listLocal(domain,prefix)).sort();current();if(!sameMigrationRows(actual,expected))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');}
   const afterCopies=(await base.listMigrationHistoryCopies()).sort(),afterSources=(await base.listMigrationOriginalParts()).sort(),afterOutputs=await base.listMigrationPlanOutputs(),afterStates=(await base.listMigrationStateRoles()).sort(),afterJobs=(await base.listProductJobHistory()).sort(),afterControls=(await base.listProductControlHistory()).sort();current();
-  if(!same(afterCopies,copyIds)||!same(afterSources,[...sourceParts].sort())||!same(afterStates,[...stateRoles].sort())||!same(afterJobs,[...jobHistory].sort())||!same(afterControls,[...controlHistory].sort())||!same([...afterOutputs.remote].sort(),[...outputs.remote].sort())||!same([...afterOutputs.local].sort(),[...outputs.local].sort()))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
+  if(!sameMigrationRows(afterCopies,copyIds)||!sameMigrationRows(afterSources,[...sourceParts].sort())||!sameMigrationRows(afterStates,[...stateRoles].sort())||!sameMigrationRows(afterJobs,[...jobHistory].sort())||!sameMigrationRows(afterControls,[...controlHistory].sort())||!sameMigrationRows([...afterOutputs.remote].sort(),[...outputs.remote].sort())||!sameMigrationRows([...afterOutputs.local].sort(),[...outputs.local].sort()))throw new Error('E2EE_SOURCE_HISTORY_CHANGED');
  };
  await assertUnchanged();current();
  const contents=values.list();

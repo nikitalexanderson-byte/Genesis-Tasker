@@ -128,7 +128,7 @@ internal object E2eeMigrationOwnershipCatalogue {
                 values.add(scope.target,scope.resourceId,value.getString("migrationId"),plan.getString("attemptId"),planRoot,signer,retained.getJSONArray("plan"),retained.getJSONArray("logical"),retained.getJSONArray("local"))
                 inspected.reference?.let{reference->val manifest=asSource(scope.target.scopeId){E2eeContentPlan.open(readPlan,reference).manifest}
                     if(number(value,"protocol")==5L&&plan.get("attemptId")==value.getJSONObject("adopted").getJSONObject("reference").get("attemptId")){
-                        if(completion==null||completion!=reference||!same(value.getJSONArray("plan"),manifest.getJSONArray("plan"))||!same(value.getJSONArray("logical"),manifest.getJSONArray("logical"))||!same(value.getJSONArray("local"),manifest.getJSONArray("local")))invalid();adoptedFound=true
+                        if(completion==null||completion!=reference||listOf("plan","logical","local").any{!E2eeRetainedMigrationProof.sameRows(value.getJSONArray(it),manifest.getJSONArray(it))})invalid();adoptedFound=true
                     }
                 }
             }

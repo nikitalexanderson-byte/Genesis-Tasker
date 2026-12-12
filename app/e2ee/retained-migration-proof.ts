@@ -1,5 +1,5 @@
 import {sha256} from '@noble/hashes/sha2.js';
-import {canonicalE2eeValue,e2eeCommandHash,verifyE2eeCommand,type SignedE2eeCommand,type WireValue} from './commands.ts';
+import {e2eeCommandHash,verifyE2eeCommand,type SignedE2eeCommand} from './commands.ts';
 import {E2EE_SUITE,decodeE2eeBytes,encodeE2eeBytes,openE2eeEnvelope,validateE2eeEnvelope,type E2eeContext} from './envelope.ts';
 import {E2EE_CHUNK_BYTES,E2EE_MAX_FILE_BYTES,envelopePayloadHash,objectManifestHash,openE2eeFileStream} from './files.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
@@ -7,6 +7,7 @@ import {signingPublicKey,type VerifiedDirectory,type VerifiedDevice} from './dir
 import {validateMigrationLocalEntries} from './migration-local.ts';
 import {requiredPrivatePaths} from './private-paths.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
+import {E2EE_PROVIDER_STORAGE_BUDGET} from './storage-capacity.ts';
 import type {SourceStageReadVault,SourceStageTarget} from './source-stage.ts';
 import type {MigrationState} from './migration.ts';
 import {unresolvedMigrationStart,authenticateMigrationStartCancellation,validateMigrationStartPayload} from './migration-start-cancel.ts';
@@ -14,7 +15,34 @@ import {unresolvedMigrationStart,authenticateMigrationStartCancellation,validate
 export type RetainedMigrationFrame=Readonly<Pick<VerifiedDirectory,'ownerId'|'scopeId'|'resourceId'|'kind'|'cryptoEpoch'|'securityEpoch'|'keyId'|'checkpoint'>&{own:VerifiedDevice|null}>;
 const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 function invalid():never{throw new Error('E2EE_MIGRATION_HISTORY_REVIEW_REQUIRED');}
-function equal(a:unknown,b:unknown){const left=canonicalE2eeValue(a as WireValue),right=canonicalE2eeValue(b as WireValue);try{return left.length===right.length&&left.every((byte,at)=>byte===right[at]);}finally{left.fill(0);right.fill(0);}}
+/** Compare decoded flat manifest rows or physical record names. Each input has
+ * already been validated by its producer. File names may contain any UTF-16
+ * code units; the signed command codec only accepts technical ASCII. */
+export function sameMigrationRows(left:unknown,right:unknown):boolean{
+ if(!Array.isArray(left)||!Array.isArray(right)||left.length!==right.length)return false;
+ const size=left.length;
+ if(size>E2EE_PROVIDER_STORAGE_BUDGET.maximumRecords+E2EE_PROVIDER_STORAGE_BUDGET.maximumKeyRecords
+  ||Reflect.ownKeys(left).length!==size+1||Reflect.ownKeys(right).length!==size+1)return false;
+ const data=(value:object,key:string)=>{
+  const field=Object.getOwnPropertyDescriptor(value,key);
+  if(!field?.enumerable||!Object.hasOwn(field,'value'))invalid();
+  return field.value;
+ };
+ for(let index=0;index<size;index++){
+  const a=data(left,String(index)),b=data(right,String(index));
+  if(typeof a==='string'){if(a!==b)return false;continue;}
+  if(!a||!b||typeof a!=='object'||typeof b!=='object'
+   ||![Object.prototype,null].includes(Object.getPrototypeOf(a))||![Object.prototype,null].includes(Object.getPrototypeOf(b)))return false;
+  const keys=Reflect.ownKeys(a);
+  if(keys.length<1||keys.length>128||keys.length!==Reflect.ownKeys(b).length)return false;
+  for(const key of keys){
+   if(typeof key!=='string'||!Object.hasOwn(b,key))return false;
+   const value=data(a,key);
+   if(typeof value!=='string'&&!Number.isSafeInteger(value)||value!==data(b,key))return false;
+  }
+ }
+ return true;
+}
 function positive(value:unknown):asserts value is number{if(!Number.isSafeInteger(value)||(value as number)<1)invalid();}
 
 /** Authenticate the ACTION as well as its signature. These packets are retained
@@ -115,7 +143,7 @@ export async function inspectRetainedLegacyPlan(options:{vault:SourceStageReadVa
   }finally{digest.destroy();}
  }
  if(used.size!==state.plan.length)invalid();
- const exact=async(domain:E2eeContext['domain'],prefix:string,expected:string[])=>{const actual=(await vault.listLocal(domain,prefix)).sort();current();if(!equal(actual,[...expected].sort()))invalid();};
+ const exact=async(domain:E2eeContext['domain'],prefix:string,expected:string[])=>{const actual=(await vault.listLocal(domain,prefix)).sort();current();if(!sameMigrationRows(actual,[...expected].sort()))invalid();};
  await exact('outbox',state.migrationId+':',state.plan.map(item=>item.recordId));
  await exact('local-snapshot',state.migrationId+':private:',local.flatMap(item=>Array.from({length:item.parts},(_,at)=>`${item.recordId}:${at}`)));
  for(const item of local){

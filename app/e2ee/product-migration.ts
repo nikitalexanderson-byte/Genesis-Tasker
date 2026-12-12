@@ -37,7 +37,7 @@ export async function migratePrivateProductScope(options:{target:Target;migratio
  resumeCapture?:(migrationId:string)=>Promise<void>;sealCapture?:(migrationId:string)=>Promise<void>;
  progress?:(phase:'snapshot'|'sources'|'reconciliation'|'uploading'|'active')=>void}){
  const {target,migration,sources,router,assertCurrent}=options;sources.assertBinding(target.ownerId,target.scopeId,target.kind);
- const capture=sources.stagedCapture(),reconcile=sources.stagedReconciliation();assertCurrent();
+ const capture=sources.stagedCapture(),reconcile=sources.stagedReconciliation(options.content.planCapacity.pagedJournal?options.content.planCapacity.maximumEnvelopes:10000);assertCurrent();
  let status=await migration.status();assertCurrent();
  if(status?.phase==='active'){await options.finalizeClientDeny();assertCurrent();options.progress?.('active');return;}
  if(!status||status.phase==='cancelled'){
@@ -54,7 +54,7 @@ export async function migratePrivateProductScope(options:{target:Target;migratio
     await options.sealCapture?.(context.migrationId);assertCurrent();return coverage;});}
    finally{replay.close();}
   },options.content);assertCurrent();
-  await migration.adoptStreamedContentPlan(planned.plan,options.planning);assertCurrent();
+  await migration.adoptStreamedContentPlan(planned.plan,options.planning,options.content.planCapacity.pagedJournal===true);assertCurrent();
  }
  options.progress?.('uploading');const phase=await migration.runStreamed(options.planning);assertCurrent();
  if(phase!=='active')throw new Error('E2EE_MIGRATION_UNVERIFIED');await options.finalizeClientDeny();assertCurrent();options.progress?.('active');

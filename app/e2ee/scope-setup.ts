@@ -9,7 +9,7 @@ import {E2EE_SUITE,sealE2eeEnvelope,openE2eeEnvelope,type E2eeContext} from './e
 
 type Target={ownerId:string;scopeId:string;kind:PrivateScopeKind;resourceId:string};
 type Plan={protocol:1;target:Target;packet:SignedE2eeCommand;complete:boolean};
-export interface ScopeSetupTransport{bootstrap:(packet:SignedE2eeCommand)=>Promise<unknown>;directory:(scopeId:string)=>Promise<{events:SignedE2eeCommand[]}>}
+export interface ScopeSetupTransport{bootstrap:(packet:SignedE2eeCommand)=>Promise<unknown>;directory:(scopeId:string)=>Promise<{events:SignedE2eeCommand[];pagedInitialPlanScope?:string}>}
 /** Initial scopes are explicit owner operations, separate from identity and
  * from the later all-path migration. An immutable signed packet precedes IO;
  * neither an HTTP retry nor a lost receipt can replace its independent root. */

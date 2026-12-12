@@ -619,16 +619,27 @@ export class E2eeScopeClient {
   async sharedReadHistory(){const result=await this.#readPacket('shared-read-history',{protocol:1});exactKeys(result,['history','checkpointHash','directoryRevision']);return result.history;}
   async readProductHistory(entityId:string,before:number,limit=5){assertTechnical(entityId);if(!Number.isSafeInteger(before)||before<1||!Number.isInteger(limit)||limit<1||limit>10)throw new Error('E2EE_INVALID_LIMIT');return this.#readPacket('product-history',{entityId,before,limit});}
   async readAdvicePolicy():Promise<unknown>{return this.#readPacket('advice-policy',{protocol:1});}
-  async originalMigrationManifest(){
+  async #originalMigrationHeads(){
     this.#open();const frame=[...this.#directoryFrames.values()].find(frame=>frame.state==='active'&&frame.sealedHeads?.cryptoEpoch===0),sealed=frame?.sealedHeads;
-    if(!sealed)throw new Error('E2EE_MIGRATION_PROOF_REQUIRED');const response=await this.#readPacket('sealed-heads',{cryptoEpoch:0});
-    if(!response.objects||response.objects.length!==sealed.count||await objectManifestHash(response.objects)!==sealed.hash)throw new Error('E2EE_MANIFEST_MISMATCH');
-    this.#device.requireOpen();return{manifestHash:sealed.hash,objectCount:sealed.count};
+    if(!sealed)throw new Error('E2EE_MIGRATION_PROOF_REQUIRED');
+    const objects:{domain:string;objectId:string;revision:number;payloadHash:string}[]=[];
+    const paged=sealed.count>10000,pageSize=paged?256:Math.max(1,sealed.count);
+    for(let page=0;page<Math.max(1,Math.ceil(sealed.count/pageSize));page++){
+      const payload:Record<string,WireValue>={cryptoEpoch:0};if(paged)payload.page=page;
+      const rows=(await this.#readPacket('sealed-heads',payload)).objects;
+      this.#device.requireOpen();
+      if(!Array.isArray(rows)||rows.length!==Math.min(pageSize,sealed.count-objects.length))throw new Error('E2EE_MANIFEST_MISMATCH');
+      objects.push(...rows);
+    }
+    if(await objectManifestHash(objects)!==sealed.hash)throw new Error('E2EE_MANIFEST_MISMATCH');
+    this.#device.requireOpen();return{sealed,objects};
+  }
+  async originalMigrationManifest(){
+    const {sealed}=await this.#originalMigrationHeads();return{manifestHash:sealed.hash,objectCount:sealed.count};
   }
   async readMigrationOriginal(domain:E2eeContext['domain'],objectId:string){
-    this.#open();const frame=[...this.#directoryFrames.values()].find(frame=>frame.state==='active'&&frame.sealedHeads?.cryptoEpoch===0),sealed=frame?.sealedHeads;if(!sealed)throw new Error('E2EE_MIGRATION_PROOF_REQUIRED');
-    const response=await this.#readPacket('sealed-heads',{cryptoEpoch:0});this.#device.requireOpen();if(!response.objects||response.objects.length!==sealed.count||await objectManifestHash(response.objects)!==sealed.hash)throw new Error('E2EE_MANIFEST_MISMATCH');
-    const reference=response.objects.find(row=>row.domain===domain&&row.objectId===objectId);if(!reference||reference.revision!==1)throw new Error('E2EE_PRIVATE_SEED_REQUIRED');
+    const {objects}=await this.#originalMigrationHeads();
+    const reference=objects.find(row=>row.domain===domain&&row.objectId===objectId);if(!reference||reference.revision!==1)throw new Error('E2EE_PRIVATE_SEED_REQUIRED');
     const opened=await this.read(domain,objectId,reference);if(!opened)throw new Error('E2EE_PRIVATE_SEED_REQUIRED');return opened;
   }
   async authorizeMembership(intentId:string,changeHash:string){

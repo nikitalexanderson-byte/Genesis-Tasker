@@ -16,8 +16,8 @@ internal object E2eeMigrationLocal {
     }
     private fun hash(bytes:ByteArray)=E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(bytes))
     private fun text(row:JSONObject,key:String)=row.get(key) as? String?:error("E2EE_CORRUPT_LOCAL_CONTENT")
-    fun validate(rows:JSONArray,migrationId:String,allowed:Set<String>):List<Entry> {
-        E2eeKeys.technical(migrationId);check(rows.length()<=10000){"E2EE_CORRUPT_LOCAL_CONTENT"}
+    @JvmOverloads fun validate(rows:JSONArray,migrationId:String,allowed:Set<String>,paged:Boolean=false):List<Entry> {
+        E2eeKeys.technical(migrationId);check(rows.length()<=(if(paged)E2eeContentPlan.pagedRows else 10000)){"E2EE_CORRUPT_LOCAL_CONTENT"}
         val result=mutableListOf<Entry>();val seen=mutableSetOf<String>();var total=0L
         for(index in 0 until rows.length()){
             val row=rows.getJSONObject(index)

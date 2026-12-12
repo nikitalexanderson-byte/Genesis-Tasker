@@ -23,7 +23,7 @@ internal object E2eeProductMigration{
     }
     suspend fun run(options:Options,catalogue:E2eePrivatePathCatalogue){
         val target=options.target;val migration=options.migration;val sources=options.sources;val current=options.assertCurrent
-        sources.assertBinding(target.ownerId,target.scopeId,target.kind);val local=sources.stagedCapture();val reconciliation=sources.stagedReconciliation();current()
+        sources.assertBinding(target.ownerId,target.scopeId,target.kind);val local=sources.stagedCapture();val reconciliation=sources.stagedReconciliation(if(options.content.capacity.pagedJournal)options.content.capacity.maximumEnvelopes else 10000);current()
         var status=migration.status();current()
         if(status?.phase=="active"){options.finalizeClientDeny();current();options.progress("active");return}
         if(status==null||status.phase=="cancelled"){options.progress("snapshot");migration.prepareRetainedStaged(local,options.staged,options.planning);current();status=migration.status()}
@@ -36,7 +36,7 @@ internal object E2eeProductMigration{
                 E2eeOriginalSourceReplay(session,current).use{replay->options.router.use(replay){
                     val coverage=reconciliation.run(session.sources,context,{path,record->session.emit(path,record)},current);replay.drain();current();coverage
                 }}
-            };current();migration.adoptStreamedContentPlan(planned.plan,options.planning);current()
+            };current();migration.adoptStreamedContentPlan(planned.plan,options.planning,options.content.capacity.pagedJournal);current()
         }
         options.progress("uploading");check(migration.runStreamed(options.planning)=="active"){"E2EE_MIGRATION_UNVERIFIED"};current()
         options.finalizeClientDeny();current();options.progress("active")

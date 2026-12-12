@@ -66,7 +66,8 @@ internal class E2eeProductMigrationController private constructor(private val co
                 val token=fence.token()?:error("E2EE_LOCAL_FENCE_REQUIRED");current()
                 fence.releaseCancelled(token,cancelled,migration::status);current();directory=cancelled;return@withContext "cancelled"
             }
-            val content=E2eeStreamedContentPlanningOptions(planning,E2eeContentPlan.Capacity(maximum,8000,8000)){admit()}
+            val capacityDirectory=ports.setup(device).directory(frame.scopeId);current()
+            val content=E2eeStreamedContentPlanningOptions(planning,E2eeContentPlan.capacity(maximum,capacityDirectory.opt("pagedInitialPlanScope")==frame.scopeId)){admit()}
             val options=E2eeProductMigration.Options(target,migration,sources,router,
                 E2eeStagedMigrationOptions(E2eeSourceStage.Capacity(maximum,10000),::current){admit()},planning,content,
                 {session->ports.transport(device,frame,sources,session)},::current,::finalizeClientDeny,progress)

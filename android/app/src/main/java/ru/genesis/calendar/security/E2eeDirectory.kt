@@ -141,7 +141,7 @@ object E2eeDirectory {
                         epochs[cryptoEpoch]=keyId
                     }
                     "migration-commit" -> {trust(current.state=="preparing");val generation=E2eeCommands.integer(payload.get("generation"),1);trust(generation>=current.generation)
-                        val hash=payload.getString("manifestHash");E2eeEnvelope.decode(hash,32);val count=E2eeCommands.integer(payload.get("objectCount"));trust(count<=10000)
+                        val hash=payload.getString("manifestHash");E2eeEnvelope.decode(hash,32);val count=E2eeCommands.integer(payload.get("objectCount"));trust(count<=Int.MAX_VALUE.toLong())
                         current.sealedHeads=SealedHeads(0,hash,count.toInt());current.state="active";current.generation=generation}
                     else -> trust(false)
                 }

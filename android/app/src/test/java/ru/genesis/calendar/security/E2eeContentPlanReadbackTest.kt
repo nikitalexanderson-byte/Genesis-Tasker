@@ -20,7 +20,7 @@ class E2eeContentPlanReadbackTest {
         override fun commit(changes:List<E2eeStorageChange>,requireOpen:()->Unit){requireOpen();for(row in changes)check(rows[row.key]?.serial==row.expected){"E2EE_LOCAL_CONFLICT"};for(row in changes)if(row.value==null)rows.remove(row.key)else rows[row.key]=row.value;writes++}
     }
     private val inventory by lazy{val file=generateSequence(File(requireNotNull(System.getProperty("user.dir")))){it.parentFile}.map{File(it,"contracts/e2ee/private-paths-v1.json")}.first{it.isFile};E2eePrivatePaths(JSONObject(file.readText()))}
-    private inner class Rig(localOnly:Boolean=false,kind:String="personal") {
+    private inner class Rig(localOnly:Boolean=false,kind:String="personal",large:Boolean=false) {
         val memory=Memory();val keys=E2eeKeys.generateDeviceKeys();val root=E2eeKeys.freshSecret().let{try{E2eeEnvelope.importRoot(it)}finally{it.fill(0)}}
         val vault=UnlockedE2eeVault(memory,UnlockedE2eeVault.Scope("actor-owner","device:plan-readback","plan-device",1,1,1,"local-root",keys.signing.private,mapOf("local-root" to root)){if(it=="plan-device")keys.signing.public else null})
         val context=E2eeEnvelope.Context.fromJson(JSONObject().put("cryptoProtocol",1).put("suite",E2eeEnvelope.SUITE).put("ownerId","content-owner").put("scopeId","$kind:plan-readback")
@@ -33,10 +33,12 @@ class E2eeContentPlanReadbackTest {
             override suspend fun getEnvelope(domain:String,objectId:String):E2eeEnvelope.Envelope? {gets++;yield();return values["$domain\u0000$objectId"]?.let{E2eeEnvelope.Envelope.fromJson(it.toJson())}}
         }
         init{
-            val writer=E2eeContentPlan.create(E2eeContentPlan.Options(read,keys.signing.private,E2eeContentPlan.Capacity(128L*1024*1024,8000,8000),{},{},{}))
+            val capacity=if(large)E2eeContentPlan.Capacity(128L*1024*1024,8001,8000,pagedJournal=true,pagedManifest=true)else E2eeContentPlan.Capacity(128L*1024*1024,8000,8000)
+            val writer=E2eeContentPlan.create(E2eeContentPlan.Options(read,keys.signing.private,capacity,{},{},{}))
             val bytes=ByteArray(if(kind=="project")3 else E2eeFiles.CHUNK_BYTES*2+17){(it*37).toByte()}
             writer.append(read.paths.first(),E2eeContentPlan.Record(if(localOnly)"local" else "remote",if(kind=="project")"shared-comment" else "workspace","record",bytes.size,bytes.inputStream(),"α😀","application/json"));bytes.fill(0)
             if(kind=="personal"&&!localOnly)writer.append("personal.local-work",E2eeContentPlan.Record("local","workspace","local",3,byteArrayOf(9,8,7).inputStream()))
+            if(large)repeat(8000){index->writer.append(read.paths.first(),E2eeContentPlan.Record("remote","shared-comment","comment-$index",1,byteArrayOf(index.toByte()).inputStream()))}
             reference=writer.finish(read.paths.map{it to true});manifest=E2eeContentPlan.open(read,reference).manifest
             val plan=manifest.getJSONArray("plan");for(index in 0 until plan.length()){val item=plan.getJSONObject(index);val row=requireNotNull(vault.read("outbox",item.getString("recordId")));try{values[item.getString("domain")+"\u0000"+item.getString("objectId")]=E2eeEnvelope.Envelope.fromJson(JSONObject(row.bytes.toString(Charsets.UTF_8)))}finally{row.bytes.fill(0)}}
         }
@@ -46,6 +48,24 @@ class E2eeContentPlanReadbackTest {
     private fun flip(value:String)=(if(value[0]=='A')"B" else "A")+value.substring(1)
     @Test fun completeInventoryAndEveryOriginalByteAreVerifiedWithoutLocalWrites() {runBlocking{
         val f=Rig();val before=f.memory.rows.toMap();val writes=f.memory.writes;val receipt=f.verify();assertEquals(f.reference,receipt.reference);assertEquals(4,receipt.envelopes);assertEquals(1,receipt.remoteRecords);assertEquals(1,receipt.localRecords);assertEquals(4,f.gets);assertEquals(writes,f.memory.writes);for((key,row)in before)assertSame(row,f.memory.rows[key])
+    }}
+    @Test fun largeReadbackAuthenticatesBothWalksWithoutIndividualGets() {runBlocking{
+        org.junit.Assume.assumeTrue(System.getenv("GENESIS_QA_SCOPED_LARGE_PLAN")=="1")
+        val f=Rig(kind="project",large=true)
+        val receipt=f.verify()
+        assertEquals(8001,receipt.envelopes);assertEquals(8001,receipt.remoteRecords);assertEquals(2,f.walks);assertEquals(0,f.gets)
+        f.walks=0
+        refuses{f.verify(object:E2eeBoundedMigrationReadback by f.port {
+            override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {
+                assertEquals(8001,maximum)
+                if(f.walks==0)return f.port.forEachEnvelope(consume)
+                f.walks++
+                val bad=f.values.values.first().toJson().also{it.put("signature",flip(it.getString("signature")))}
+                consume(E2eeEnvelope.Envelope.fromJson(bad))
+                error("Invalid second-walk signature accepted")
+            }
+        })}
+        assertEquals(2,f.walks);assertEquals(0,f.gets)
     }}
     @Test fun missingExtraDuplicateAndIncorrectCountNeverPassCompleteness() {runBlocking{
         val f=Rig();val all=f.values.values.toList()
