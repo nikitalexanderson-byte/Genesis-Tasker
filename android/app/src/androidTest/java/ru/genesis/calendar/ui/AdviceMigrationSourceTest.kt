@@ -118,7 +118,9 @@ class AdviceMigrationSourceTest {
 
     @Test fun actualRoomCacheSnapshotsAndProvenLegacyCopiesOpenUnderNewRootAfterOldAliasIsRemoved()=runBlocking{
         val f=Rig();try{
-            f.seed();val before=f.originals();val result=withTimeout(90000){f.run()};assertTrue(result.complete);assertEquals(1,f.reads.get());assertEquals(15,f.publicReads.get());assertEquals(6,result.content.size)
+            f.seed();val before=f.originals();val result=withTimeout(90000){f.run()};assertTrue(result.complete);assertEquals(1,f.reads.get())
+            assertEquals(1 + adviceMigrationLanguages.size, f.publicReads.get())
+            assertEquals(6,result.content.size)
             for(row in result.content){assertEquals("workspace",row.domain);assertFalse(row.objectId.contains(Rig.DAY));assertFalse(row.objectId.contains(Rig.ID));f.vault.write(listOf(UnlockedE2eeVault.Write(row.domain,row.objectId,row.bytes,null)));row.bytes.fill(0)}
             f.eraseOldAlias();val history=requireNotNull(f.vault.read("workspace","personal-advice-local-history-v1"))
             try{val value=JSONObject(history.bytes.toString(Charsets.UTF_8));assertTrue(value.getJSONArray("rendered").toString().contains("Previous native Advice body"));assertFalse(value.toString().contains("canNext"));assertFalse(value.toString().contains("dailyLimit"))}finally{history.bytes.fill(0)}
