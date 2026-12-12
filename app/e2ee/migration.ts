@@ -13,6 +13,7 @@ import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {validateStreamedPlanningOwnership,type StreamedPlanningOwnership,type OwnedMigrationContentPlan} from './migration-ownership.ts';
 import {ProtectedMigrationContentPlan,inspectMigrationContentPlanAttempt,openMigrationContentPlan,readBoundMigrationPlanIndex,verifyMigrationContentPlanReadback,type MigrationContentPlanCapacity,type MigrationContentPlanAdmission,type MigrationContentPlanReference} from './content-plan.ts';
 import {PAGED_PLAN_ROWS} from './storage-capacity.ts';
+import {retryE2eeMigrationCommand} from './read-rate-retry.ts';
 import type {SourceStageReadVault} from './source-stage.ts';
 import {withOwnedContentPlanning,type MigrationContentPlanningSession} from './content-planning-session.ts';
 import {authenticateRemoteOriginalRegistration,describeRemoteOriginal,listRemoteOriginals,withRemoteOriginal,type RemoteOriginalReadOptions,type RemoteOriginalRegistration,type RemoteOriginalReference} from './remote-original.ts';
@@ -788,7 +789,7 @@ export class E2eeMigration {
     current();this.#vault.assertUnlocked();
     if(['migration-verify','migration-commit'].includes(pending.command.action))await this.#verifyLocal(state);
     let result:Record<string,WireValue>;
-    try{result=snapshotE2eeValue(await this.#transport.command(snapshotE2eeValue(pending)));current();}catch(error){
+    try{result=snapshotE2eeValue(await retryE2eeMigrationCommand(()=>this.#transport.command(snapshotE2eeValue(pending)),current));current();}catch(error){
       current();
       if(error instanceof Error && error.message==='E2EE_MIGRATION_FENCED' && state.lease && pending.command.action!=='migration-start'
         && !(pending.command.action==='migration-cancel' && 'pendingCommitId' in pending.command.payload)) {
@@ -841,7 +842,8 @@ export class E2eeMigration {
         pendingOperationId:state.pending?.command.operationId??null,pendingHash:state.pending?await e2eeCommandHash(state.pending.command):null});
       current();serial=await this.#save(state,serial,[],current);
     }
-    current();this.#vault.assertUnlocked();const result=snapshotE2eeValue(await this.#transport.command(snapshotE2eeValue(state.resuming)));current();
+    current();this.#vault.assertUnlocked();const renewal=state.resuming;
+    const result=snapshotE2eeValue(await retryE2eeMigrationCommand(()=>this.#transport.command(snapshotE2eeValue(renewal)),current));current();
     const {fence,leaseUntil,generation,pendingReceipt}=result;
     if(!Number.isSafeInteger(fence)||(fence as number)!==lease.fence+1||!Number.isSafeInteger(leaseUntil)||generation!==lease.generation)
       throw new Error('E2EE_INVALID_RECEIPT');

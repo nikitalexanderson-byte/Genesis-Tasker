@@ -8,6 +8,7 @@ import kotlinx.coroutines.job
 import org.json.JSONArray
 import org.json.JSONObject
 import ru.genesis.calendar.auth.E2eeRemoteOriginal
+import ru.genesis.calendar.auth.e2eeMigrationWithRateRetry
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
@@ -677,7 +678,7 @@ class E2eeMigration(
         val state = loaded.state; val pending = nullable(state,"pending") ?: error("E2EE_CORRUPT_MIGRATION")
         current();vault.requireOpen()
         if(pending.getJSONObject("command").getString("action") in setOf("migration-verify","migration-commit"))verifyLocal(state)
-        val result = try { transport.command(JSONObject(pending.toString())) } catch (error: Exception) {
+        val result = try { e2eeMigrationWithRateRetry(pending, current, send = transport::command) } catch (error: Exception) {
             current()
             val command=pending.getJSONObject("command")
             if (error.message != "E2EE_MIGRATION_FENCED" || state.isNull("lease") || command.get("action") == "migration-start"
@@ -732,7 +733,9 @@ class E2eeMigration(
                 .put("pendingOperationId",pending?.get("operationId") ?: JSONObject.NULL).put("pendingHash",pending?.let(E2eeCommands::hash) ?: JSONObject.NULL)))
             current();save(loaded,current=current);current()
         }
-        current();vault.requireOpen(); val result = transport.command(JSONObject(state.getJSONObject("resuming").toString()));current(); vault.requireOpen()
+        current();vault.requireOpen()
+        val result = e2eeMigrationWithRateRetry(state.getJSONObject("resuming"), current, send = transport::command)
+        current(); vault.requireOpen()
         receipt(number(result,"fence",1) == number(lease,"fence",1)+1 && number(result,"generation",1) == number(lease,"generation",1))
         state.put("lease",JSONObject().put("fence",result.get("fence")).put("leaseUntil",number(result,"leaseUntil",1)).put("generation",lease.get("generation")))
         if (!result.isNull("pendingReceipt")) {

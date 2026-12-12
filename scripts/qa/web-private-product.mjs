@@ -27,6 +27,7 @@ const browser=await chromium.launch({headless:true});report.browser=browser.vers
 let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const largeInitial=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial';
+const uploadRateProbe=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='upload-rate';
 const mapHistory=largeInitial||process.env.GENESIS_QA_FOLLOWUP_SCOPE==='map-history';
 const largeWindow=4*60*60*1000;
 const initialPuts=new Set();
@@ -648,12 +649,38 @@ try{
  });
  await check('all personal sources transfer and activate through the mounted controller',async()=>{
   const dialog=page.locator('.private-migration-dialog');
+  const commandRoute=/\/api\/e2ee\/v1\/command$/;
+  const uploadAttempts=[];
+  let firstUpload=null;
+  const limitFirstUpload=async route=>{
+   const request=route.request(),command=request.postDataJSON()?.command;
+   if(command?.action!=='put'||!command.payload?.migrationId||firstUpload&&firstUpload!==command.operationId){
+    await route.fallback();return;
+   }
+   firstUpload=command.operationId;
+   uploadAttempts.push({at:Date.now(),sha256:createHash('sha256').update(request.postDataBuffer()).digest('hex')});
+   if(uploadAttempts.length===1){
+    await route.fulfill({status:429,contentType:'application/json',headers:{'Retry-After':'2'},
+     body:JSON.stringify({error:'API_RATE_LIMIT'})});
+   }else await route.continue();
+  };
   if(diagnostics)await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
+  if(uploadRateProbe)await page.route(commandRoute,limitFirstUpload);
   const gate=page.locator('.private-vault-dialog:not(.private-migration-dialog)');
   if(commitLoss==='after')await page.locator('.private-vault-dialog:visible, .private-migration-dialog:visible').first().waitFor({timeout:60000});
-  if(commitLoss==='after'&&await gate.isVisible()){
-   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
-  }else if(await continueMigration(dialog,commitLoss==='after'?migration.resume:personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  try{
+   if(commitLoss==='after'&&await gate.isVisible()){
+    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
+   }else if(await continueMigration(dialog,commitLoss==='after'?migration.resume:personalStart,'personal')!=='active')throw new Error('Product migration refused: '+report.caughtCodes.join(', ')+'; '+await dialog.getByRole('alert').innerText());
+  }finally{
+   if(uploadRateProbe)await page.unroute(commandRoute,limitFirstUpload);
+  }
+  if(uploadRateProbe){
+   assert.equal(uploadAttempts.length,2);
+   assert.equal(uploadAttempts[0].sha256,uploadAttempts[1].sha256);
+   assert(uploadAttempts[1].at-uploadAttempts[0].at>=2000);
+   report.uploadRateProbe={syntheticFirstResponse:true,retryAfterSeconds:2,attempts:uploadAttempts};
+  }
   if(cutCommit)report.commitRecovery=await cutCommit.acknowledge();
   await debug.send('Debugger.setPauseOnExceptions',{state:'none'});
   const status=await(await context.request.get('/api/e2ee/v1/status')).json();assert(status.scopes.some(scope=>scope.kind==='personal'&&scope.state==='active'));

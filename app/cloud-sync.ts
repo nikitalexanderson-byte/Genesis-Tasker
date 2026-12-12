@@ -4893,6 +4893,10 @@ export async function e2eeRequest<T>(path:'/status'|'/bootstrap'|'/command'|'/re
     if(['/read','/status','/directory','/membership-graph','/membership-state','/membership-atomic-preview'].includes(path)&&!observation&&error instanceof GenesisApiError&&error.status===429&&error.retryAfterSeconds!==null){
       const {E2eeReadRateError}=await import('./e2ee/read-rate-retry');throw new E2eeReadRateError(error.retryAfterSeconds);
     }
+    if(path==='/command'&&!observation&&error instanceof GenesisApiError&&error.status===429&&error.retryAfterSeconds!==null&&error.retryAfterSeconds>0){
+      const {isRateRetryableMigrationCommand,E2eeMigrationRateError}=await import('./e2ee/read-rate-retry');
+      if(isRateRetryableMigrationCommand(body))throw new E2eeMigrationRateError(error.retryAfterSeconds);
+    }
     const code=error instanceof GenesisApiError?e2eeHttpErrorCode(error.status,error.payload):null;
     if(code==='E2EE_REAUTH_REQUIRED')throw error;
     if(!code&&error instanceof GenesisApiError&&error.status===404&&e2eeWirePath(path,body)!==path)throw new Error('E2EE_ENROLLMENT_SERVER_UPDATE');

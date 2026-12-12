@@ -1,6 +1,7 @@
 package ru.genesis.calendar.auth
 
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 
 private const val MAX_READ_RATE_RETRIES = 2
 private const val MAX_RETRY_AFTER_SECONDS = 600
@@ -16,6 +17,28 @@ internal fun e2eeReadRetrySeconds(failure: AuthFailure, retries: Int): Int? =
 internal suspend fun <T> e2eeReadWithRateRetry(
     current: () -> Unit,
     wait: suspend (Long) -> Unit = { delay(it) },
+    request: suspend () -> T
+): T = e2eeWithBoundedRateRetry(current, wait, request)
+
+/** The coordinator has durably saved this exact signed command. Only the
+ * migration upload and finalization protocol can replay it after rate limiting. */
+internal suspend fun e2eeMigrationWithRateRetry(
+    signed: JSONObject,
+    current: () -> Unit,
+    wait: suspend (Long) -> Unit = { delay(it) },
+    send: suspend (JSONObject) -> JSONObject
+): JSONObject {
+    val wire = signed.toString()
+    val command = signed.getJSONObject("command")
+    val retryable = command.getString("action") in setOf("put", "migration-resume", "migration-verify", "migration-commit") &&
+        command.getJSONObject("payload").opt("migrationId") is String
+    if (!retryable) return send(JSONObject(wire))
+    return e2eeWithBoundedRateRetry(current, wait) { send(JSONObject(wire)) }
+}
+
+private suspend fun <T> e2eeWithBoundedRateRetry(
+    current: () -> Unit,
+    wait: suspend (Long) -> Unit,
     request: suspend () -> T
 ): T {
     var retries=0
