@@ -70,7 +70,7 @@ class E2eeContentPlanReadbackTest {
     @Test fun missingExtraDuplicateAndIncorrectCountNeverPassCompleteness() {runBlocking{
         val f=Rig();val all=f.values.values.toList()
         for(mode in listOf("missing","extra","duplicate","count"))refuses{f.verify(object:E2eeBoundedMigrationReadback by f.port {
-            override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {
+            override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {
                 val rows=when(mode){"missing"->all.drop(1);"duplicate"->all+all.first();"extra"->all+E2eeEnvelope.Envelope.fromJson(all.first().toJson().also{it.getJSONObject("context").put("objectId","unplanned")});else->all}
                 for(value in rows)consume(value);return if(mode=="count")0 else rows.size
             }
@@ -78,7 +78,7 @@ class E2eeContentPlanReadbackTest {
     }}
     @Test fun forgedSignaturesAndSwallowedCallbackErrorsCannotPassWithMatchingPayloadHashes() {runBlocking{
         val f=Rig();val all=f.values.values.toList();refuses{f.verify(object:E2eeBoundedMigrationReadback by f.port {
-            override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {
+            override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {
                 val bad=E2eeEnvelope.Envelope.fromJson(all.first().toJson().also{it.put("signature",flip(it.getString("signature")))});try{consume(bad)}catch(_:Exception){};for(value in all)try{consume(value)}catch(_:Exception){};return all.size
             }
         })};assertEquals(0,f.gets)
@@ -91,21 +91,21 @@ class E2eeContentPlanReadbackTest {
         })}
     }}
     @Test fun lateCallbacksAreRevokedAndActorRetirementNeverProducesSuccess() {runBlocking{
-        val f=Rig();var late:(suspend(E2eeEnvelope.Envelope)->Unit)?=null;f.verify(object:E2eeBoundedMigrationReadback by f.port {override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {late=consume;return f.port.forEachEnvelope(consume)}})
+        val f=Rig();var late:(suspend(E2eeEnvelope.Envelope)->Unit)?=null;f.verify(object:E2eeBoundedMigrationReadback by f.port {override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {late=consume;return f.port.forEachEnvelope(consume)}})
         refuses{requireNotNull(late)(f.values.values.first())}
         for(mode in listOf("walk","get")){val g=Rig();refuses{g.verify(object:E2eeBoundedMigrationReadback by g.port {
-            override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {val count=g.port.forEachEnvelope(consume);if(mode=="walk")g.live=false;return count}
+            override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {val count=g.port.forEachEnvelope(consume);if(mode=="walk")g.live=false;return count}
             override suspend fun getEnvelope(domain:String,objectId:String):E2eeEnvelope.Envelope? {val value=g.port.getEnvelope(domain,objectId);if(mode=="get")g.live=false;return value}
         })}}
     }}
     @Test fun localOnlyPlansRequireZeroRemoteObjectsAndSharedCommentsAreAuthenticated() {runBlocking{
         val local=Rig(true);val receipt=local.verify();assertEquals(0,receipt.envelopes);assertEquals(1,receipt.localRecords);assertEquals(0,local.gets);assertEquals(1,local.walks)
-        refuses{local.verify(object:E2eeBoundedMigrationReadback by local.port {override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit)=1})}
+        refuses{local.verify(object:E2eeBoundedMigrationReadback by local.port {override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit)=1})}
         val shared=Rig(kind="project");assertEquals(1,shared.verify().envelopes);assertEquals(1,shared.gets)
     }}
     @Test fun disappearingLocalOnlyPartsAreNotAcceptedAfterRemoteAwaits() {runBlocking{
         val f=Rig();val id=f.manifest.getJSONArray("local").getJSONObject(0).getString("recordId")+":0";val key=f.memory.rows.keys.single{it.endsWith(id)}
-        refuses{f.verify(object:E2eeBoundedMigrationReadback by f.port {override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {val count=f.port.forEachEnvelope(consume);f.memory.rows.remove(key);return count}})}
+        refuses{f.verify(object:E2eeBoundedMigrationReadback by f.port {override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int {val count=f.port.forEachEnvelope(consume);f.memory.rows.remove(key);return count}})}
     }}
     @Test fun suspendedFileReaderAwaitsAcknowledgementAndWipesBorrowedPlaintextOnCancellation() {runBlocking{
         val f=Rig();val bytes=ByteArray(E2eeFiles.CHUNK_BYTES*2+17){(it*31).toByte()};val sealed=E2eeFiles.seal(f.root,f.keys.signing.private,f.context,bytes,"file","application/octet-stream")
