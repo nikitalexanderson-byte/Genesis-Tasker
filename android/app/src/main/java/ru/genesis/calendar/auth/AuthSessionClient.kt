@@ -25,6 +25,8 @@ internal fun taskLinkPreviewPayload(url: String, protectedAccount: Boolean): JSO
 internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     E2eeTransportProtocol.allowedRoute(method, path) || allowedReferralRoute(method, path) ||
     (method == "GET" && path.matches(Regex("/shared/projects/[A-Za-z0-9_-]{1,160}/storage-mode"))) ||
+    (method in setOf("GET","POST") && path.matches(Regex("/shared/projects/[a-f0-9-]{36}/comments"))) ||
+    (method == "GET" && path.matches(Regex("/shared/projects/[a-f0-9-]{36}/comments[?]board=[a-f0-9-]{36}"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=tasks&page=(?:0|[1-9][0-9]?)"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=activity(?:&before=[a-f0-9-]{36})?"))) ||
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=search&spaceId=[A-Za-z0-9_-]{1,160}&page=(?:0|[1-9][0-9]?)"))) ||
@@ -831,7 +833,7 @@ internal class AuthSessionClient(context: Context,
                 ru.genesis.calendar.security.UpdateGate.requireOpen()
                 val storage = CloudAccountSnapshot.scopeFor(privateOwner)
                 val products = ru.genesis.calendar.security.NativePrivateProducts
-                val route = Regex("/shared/projects/([A-Za-z0-9_-]{1,160})(?:/activity|/(?:members|tasks)/[A-Za-z0-9_-]{1,160})?").matchEntire(path.substringBefore('?'))
+                val route = Regex("/shared/projects/([A-Za-z0-9_-]{1,160})(?:/(?:activity|comments)|/(?:members|tasks)/[A-Za-z0-9_-]{1,160})?").matchEntire(path.substringBefore('?'))
                 if (route != null && method in setOf("GET","PATCH","POST") && !products.isOffline(storage)) {
                     val account = products.account(storage, privateOwner)
                     val projectId = route.groupValues[1]

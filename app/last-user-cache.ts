@@ -59,3 +59,23 @@ export async function retainPrivateUserCache(ownerId:string,retain:(raw:string)=
  if(storage.getItem(LAST_USER_CACHE_KEY)!==raw)throw new Error('E2EE_LOCAL_WORK_CAPTURE_CHANGED');
  current();storage.setItem(LAST_USER_CACHE_KEY,JSON.stringify(projection(user)));
 }
+
+/** Undo the profile projection made before commit. The migration caller has
+ * verified the signed cancellation and still owns the matching local fence.
+ * The ordinary session refresh repopulates preferences from the current user. */
+export function releaseCancelledProfileProjection(ownerId:string,scopeId:string,token:string,storage:CacheStorage=localStorage){
+ const marker=localMigrationMarker(ownerId,storage);
+ if(marker?.phase!=='preparing'||marker.scopeId!==scopeId||marker.token!==token||privateWorkspaceProtected(ownerId))
+  throw new Error('E2EE_LOCAL_DOWNGRADE_FORBIDDEN');
+ const raw=storage.getItem(LAST_USER_CACHE_KEY);
+ if(raw!==null){
+  const cached=profile(raw);
+  if(cached.uid===ownerId&&cached.privatePreferencesMode==='e2ee'){
+   delete cached.privatePreferencesMode;delete cached.privateVault;
+   const next=JSON.stringify(cached);
+   storage.setItem(LAST_USER_CACHE_KEY,next);
+   if(storage.getItem(LAST_USER_CACHE_KEY)!==next)throw new Error('E2EE_STORAGE_UNAVAILABLE');
+  }
+ }
+ privateOwners.delete(ownerId);
+}

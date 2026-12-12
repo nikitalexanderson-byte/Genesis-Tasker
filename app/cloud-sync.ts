@@ -1140,7 +1140,7 @@ async function api<T>(path: string, init: RequestInit = {}, feedback: ApiFeedbac
     if(permit)throw new Error('E2EE_LEGACY_WRITE_FORBIDDEN');const owner=confirmedTransportOwnerId,current=captureAccountSessionGuard();current();
     const {privateSharedRequest}=await import('./e2ee/shared-web-live');
     const method=(init.method??'GET').toUpperCase();
-    const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/activity|\/(?:members|tasks)\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
+    const project=/^\/shared\/projects\/([A-Za-z0-9_-]{1,160})(?:\/(?:activity|comments)|\/(?:members|tasks)\/[A-Za-z0-9_-]{1,160})?(?:\?|$)/.exec(path);
     const account=requirePrivateAccount(owner);
     if(project && account.mode==='online' && ['GET','PATCH','POST'].includes(method) && await isOrdinaryProject(account,project[1],current,init.signal)){
       current();account.requireOpen();
@@ -2887,6 +2887,17 @@ export function sharedDataCameFromOfflineCache() {
   const owner=confirmedTransportOwnerId;
   if(owner&&serverProtectedTransportOwners.has(owner))return requirePrivateAccount(owner).mode==='offline';
   return sharedReadAvailability().size > 0;
+}
+
+/** Read only the device draft so an offline editor can keep showing its actual delivery state. */
+export async function ordinaryTaskEditStatus(projectId:string,taskId:string){
+  const owner=confirmedTransportOwnerId;
+  if(!owner||!serverProtectedTransportOwners.has(owner))return null;
+  const account=requirePrivateAccount(owner),current=captureAccountSessionGuard();
+  const {ordinaryTaskDrafts}=await import('./e2ee/ordinary-task-drafts');
+  const draft=(await ordinaryTaskDrafts(account).list()).find(row=>row.projectId===projectId&&row.taskId===taskId);
+  current();account.requireOpen();
+  return draft?{ownerId:owner,projectId,taskId,error:draft.error}:null;
 }
 
 export async function queuedSharedMutations(projectId: string) {

@@ -55,7 +55,7 @@ class AdviceMigrationSourceTest {
                 val hash=sha(bytes);val path="advice-catalogues/v1/daily/native-advice-qa-v1/$language.$hash.json";files[path]=bytes
                 manifest.getJSONArray("catalogues").put(JSONObject().put("kind","daily").put("version","native-advice-qa-v1").put("language",language).put("bytes",bytes.size).put("sha256",hash).put("path",path))
             }
-            files["advice-catalogues/v1/manifest.json"]=manifest.toString().toByteArray()
+            files["advice-catalogues/v2/manifest.json"]=manifest.toString().toByteArray()
         }
         fun check(){check(current.get()&&app.workspaceScope==account&&app.workspaceEpoch==epoch){"E2EE_ACCOUNT_CHANGED"};vault.requireOpen()}
         fun value(day:String=DAY,body:String="Current native Advice body"):JSONObject {
@@ -118,7 +118,9 @@ class AdviceMigrationSourceTest {
 
     @Test fun actualRoomCacheSnapshotsAndProvenLegacyCopiesOpenUnderNewRootAfterOldAliasIsRemoved()=runBlocking{
         val f=Rig();try{
-            f.seed();val before=f.originals();val result=withTimeout(90000){f.run()};assertTrue(result.complete);assertEquals(1,f.reads.get());assertEquals(15,f.publicReads.get());assertEquals(6,result.content.size)
+            f.seed();val before=f.originals();val result=withTimeout(90000){f.run()};assertTrue(result.complete);assertEquals(1,f.reads.get())
+            assertEquals(1 + adviceMigrationLanguages.size, f.publicReads.get())
+            assertEquals(6,result.content.size)
             for(row in result.content){assertEquals("workspace",row.domain);assertFalse(row.objectId.contains(Rig.DAY));assertFalse(row.objectId.contains(Rig.ID));f.vault.write(listOf(UnlockedE2eeVault.Write(row.domain,row.objectId,row.bytes,null)));row.bytes.fill(0)}
             f.eraseOldAlias();val history=requireNotNull(f.vault.read("workspace","personal-advice-local-history-v1"))
             try{val value=JSONObject(history.bytes.toString(Charsets.UTF_8));assertTrue(value.getJSONArray("rendered").toString().contains("Previous native Advice body"));assertFalse(value.toString().contains("canNext"));assertFalse(value.toString().contains("dailyLimit"))}finally{history.bytes.fill(0)}

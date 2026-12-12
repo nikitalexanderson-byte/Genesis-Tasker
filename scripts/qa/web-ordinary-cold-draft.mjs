@@ -96,11 +96,12 @@ export async function checkOrdinaryColdDraft({page,context,baseURL,fixture,login
    const offline=phase==='offline-at-save';
    if(!offline)await page.route('**'+routePath,intercept);
    await edit(page,title,offline?()=>context.setOffline(true):undefined);
-   if(offline)await page.getByText(/сохранено на устройстве|saved on this device/i).filter({visible:true}).first().waitFor();
-   else await Promise.race([attempt,page.waitForTimeout(10000).then(()=>{throw Error('Missing ordinary PATCH attempt');})]);
+   if(!offline)await Promise.race([attempt,page.waitForTimeout(10000).then(()=>{throw Error('Missing ordinary PATCH attempt');})]);
    await page.waitForFunction(()=>!document.querySelector('button[form=shared-task-edit-form]')?.disabled);
+   const editorStatus=page.locator('[data-shared-local-edit]').filter({visible:true});
+   await editorStatus.waitFor({timeout:30000});
    const visible=await page.locator('body').innerText();
-   state.savedLocally=/сохранено на устройстве|saved on this device/i.test(visible);
+   state.savedLocally=/сохранено на устройстве|saved on this device/i.test(await editorStatus.innerText());
    state.shownAsSynced=/Задача сохранена\.|Task saved\./i.test(visible);
    state.formRetainsText=(await page.locator('#shared-task-edit-form textarea').first().inputValue().catch(()=>''))===title;
    state.requestId=requestId??null;state.storage=await inspectLocalDraft(page,title);

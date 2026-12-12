@@ -7,7 +7,7 @@
   "ru": {
     "action": "Отменить переход",
     "confirm": "Я хочу отменить этот переход. Исходные данные, зашифрованные снимки и неотправленные изменения должны сохраниться. Уже активированную область вернуть к прежней схеме нельзя.",
-    "done": "Переход отменён. Исходные данные и сохранённые копии сохранены."
+    "done": "Переход отменён. Исходные данные и их копии сохранены."
   },
   "de": {
     "action": "Übertragung abbrechen",
@@ -46,7 +46,7 @@
   },
   "pt": {
     "action": "Cancelar transferência",
-    "confirm": "Quero cancelar esta transferência. Os dados originais, as imagens encriptadas e as alterações não enviadas devem ser mantidos. Um âmbito já ativado não pode voltar ao modo anterior.",
+    "confirm": "Quero cancelar esta transferência. Os dados originais, as cópias instantâneas cifradas e as alterações não enviadas devem ser mantidos. Um âmbito já ativado não pode voltar ao modo anterior.",
     "done": "A transferência foi cancelada. Os dados originais e as cópias guardadas são mantidos."
   },
   "sr": {
@@ -62,7 +62,7 @@
   "uk": {
     "action": "Скасувати перехід",
     "confirm": "Я хочу скасувати цей перехід. Початкові дані, зашифровані знімки та ненадіслані зміни мають зберегтися. Уже активовану область повернути до попередньої схеми не можна.",
-    "done": "Перехід скасовано. Початкові дані та збережені копії збережено."
+    "done": "Перехід скасовано. Початкові дані та їхні копії збережено."
   },
   "zh": {
     "action": "取消转移",
@@ -70,13 +70,13 @@
     "done": "转移已取消。原始数据和已保存的副本均已保留。"
   },
   "he": {
-    "action": "בטל העברה",
-    "confirm": "אני רוצה לבטל את ההעברה הזו. הנתונים המקוריים, התמונות המוצפןות ושינויים שלא נשלחו חייבים להישאר. לא ניתן להחזיר טווח שכבר הופעל.",
-    "done": "ההעברה בוטלה. הנתונים המקוריים והעותקים שנשמרו נשמרים."
+    "action": "ביטול ההעברה",
+    "confirm": "ברצוני לבטל את ההעברה. יש לשמור על נתוני המקור, על צילומי המצב המוצפנים ועל השינויים שטרם נשלחו. אי אפשר להחזיר אזור שכבר הופעל למצב הקודם.",
+    "done": "ההעברה בוטלה. נתוני המקור והעותקים שלהם נשמרו."
   },
   "ar": {
     "action": "إلغاء النقل",
-    "confirm": "أريد إلغاء هذا النقل. يجب الاحتفاظ بالبيانات الأصلية، والصور السريعة المشفرة، والتغييرات غير المرسلة. لا يمكن إرجاع نطاق تم تنشيطه بالفعل.",
+    "confirm": "أريد إلغاء هذا النقل. يجب الاحتفاظ بالبيانات الأصلية ولقطات الحالة المشفّرة والتغييرات التي لم تُرسل بعد. لا يمكن إعادة نطاق سبق تفعيله إلى وضعه السابق.",
     "done": "تم إلغاء عملية النقل وتم الاحتفاظ بالبيانات الأصلية والنسخ المحفوظة."
   },
   "ko": {
@@ -86,7 +86,7 @@
   },
   "nl": {
     "action": "Overdracht annuleren",
-    "confirm": "Ik wil deze overdracht annuleren. Oorspronkelijke gegevens, versleutelde snapshots en niet-verzonden wijzigingen moeten worden bewaard. Een reeds geactiveerde scope kan niet worden teruggedraaid.",
+    "confirm": "Ik wil deze overdracht annuleren. De oorspronkelijke gegevens, versleutelde momentopnamen en niet-verzonden wijzigingen moeten bewaard blijven. Een gebied dat al is geactiveerd, kan niet terug naar de vorige modus.",
     "done": "De overdracht is geannuleerd. Originele gegevens en opgeslagen kopieën blijven behouden."
   }
 }

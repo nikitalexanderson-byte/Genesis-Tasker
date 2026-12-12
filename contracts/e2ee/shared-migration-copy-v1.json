@@ -1,5 +1,5 @@
 {
- "en":{"title":"Encrypt shared data","intro":"Transfer this project or space using your existing recovery kit. Original data and unsent changes are preserved. Other members need approved devices and verified access.","done":"Shared data transferred. Preparing encrypted content…","transfer":"Encrypt or resume shared data"},
+ "en":{"title":"Encrypt shared data","intro":"Transfer this project or space using your existing recovery kit. Original data and unsent changes are preserved. Other members need approved devices and verified access.","done":"Shared data transferred. Preparing encrypted content…","transfer":"Start or resume encryption of shared data"},
  "ru":{"title":"Зашифровать общие данные","intro":"Перенесите этот проект или пространство с вашим сохранённым комплектом восстановления. Прежние данные и неотправленные изменения сохраняются. Другим участникам нужны одобренные устройства и проверенный доступ.","done":"Общие данные перенесены. Подготавливаем зашифрованное содержимое…","transfer":"Зашифровать или продолжить перенос"},
  "el":{"title":"Κρυπτογράφηση κοινών δεδομένων","intro":"Μεταφέρετε αυτό το έργο ή τον χώρο με το υπάρχον κιτ ανάκτησης. Τα αρχικά δεδομένα και οι μη απεσταλμένες αλλαγές διατηρούνται. Τα άλλα μέλη χρειάζονται εγκεκριμένες συσκευές και επαληθευμένη πρόσβαση.","done":"Τα κοινά δεδομένα μεταφέρθηκαν. Προετοιμασία κρυπτογραφημένου περιεχομένου…","transfer":"Κρυπτογράφηση ή συνέχιση μεταφοράς"},
  "de":{"title":"Gemeinsame Daten verschlüsseln","intro":"Übertragen Sie dieses Projekt oder diesen Bereich mit Ihrem vorhandenen Wiederherstellungskit. Ursprüngliche Daten und ungesendete Änderungen bleiben erhalten. Andere Mitglieder benötigen genehmigte Geräte und überprüften Zugriff.","done":"Gemeinsame Daten übertragen. Verschlüsselte Inhalte werden vorbereitet…","transfer":"Verschlüsseln oder Übertragung fortsetzen"},
@@ -29,12 +29,12 @@
     "title": "공유 데이터 암호화",
     "intro": "기존 복구 키트를 사용하여 이 프로젝트 또는 공간을 전송합니다. 원본 데이터와 보내지 않은 변경 사항이 보존됩니다. 다른 구성원은 승인된 장치 및 인증된 액세스가 필요합니다.",
     "done": "공유 데이터 전송됨. 암호화된 내용 준비 중...",
-    "transfer": "공유 데이터 암호화 또는 재개"
+    "transfer": "공유 데이터 암호화 시작 또는 재개"
   },
   "nl": {
     "title": "Gedeelde gegevens versleutelen",
     "intro": "Zet dit project of deze ruimte over met je bestaande herstelkit. Oorspronkelijke gegevens en niet-verzonden wijzigingen blijven behouden, maar andere leden hebben goedgekeurde apparaten en geverifieerde toegang nodig.",
     "done": "Gedeelde gegevens overgedragen. Versleutelde inhoud wordt voorbereid…",
-    "transfer": "Gedeelde gegevens versleutelen of hervatten"
+    "transfer": "Versleuteling van gedeelde gegevens starten of hervatten"
   }
 }

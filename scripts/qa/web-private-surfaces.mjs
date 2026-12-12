@@ -13,7 +13,7 @@ export function trackPrivateMarkers(context, markers) {
       if (message.text().includes(value)) consoleHits.add(type);
     }
   });
-  return async (page, output) => {
+  return async (page, output, filename='surface-scan.json') => {
     const observed = await page.evaluate(async entries => {
       const hits = {};
       function scan(surface, value) {
@@ -60,7 +60,7 @@ export function trackPrivateMarkers(context, markers) {
       markers: Object.fromEntries(Object.entries(markers).map(([type, value]) => [type, createHash('sha256').update(value).digest('hex')])),
       consoleMessages, consoleHits: [...consoleHits], serverHits, ...observed
     };
-    writeFileSync(path.join(output, 'surface-scan.json'), JSON.stringify(result, null, 2));
+    writeFileSync(path.join(output, filename), JSON.stringify(result, null, 2));
     assert.deepEqual(result.hits, {}, 'Private marker in browser storage or a displayed notification');
     assert.deepEqual(result.consoleHits, [], 'Private marker in a browser console message');
     assert.deepEqual(serverHits, [], 'Private marker in the PHP development server journal');

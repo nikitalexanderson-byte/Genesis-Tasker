@@ -19,6 +19,7 @@ import type {VerifiedDirectory} from './directory.ts';
 import type {E2eeMigrationSources} from './migration-sources.ts';
 import type {WebProductMigrationFence} from './legacy-transport-fence.ts';
 import {retainEncryptedUserCache} from './user-cache-retention.ts';
+import {releaseCancelledProfileProjection} from '../last-user-cache.ts';
 import {holdPrivateProductMutations} from './product-mutation-fence.ts';
 import {LegacyStorageRetirement} from './legacy-storage-retirement.ts';
 
@@ -174,8 +175,10 @@ export class WebProductMigration{
     if(cancelled.state!=='preparing'||cancelled.kind!==this.target.kind||cancelled.resourceId!==this.target.resourceId)throw new Error('E2EE_DOWNGRADE_FORBIDDEN');
     const token=await fence.token();current();if(!token)throw new Error('E2EE_LOCAL_FENCE_REQUIRED');
     await retirement?.restoreCancelled();current();
+    if(this.target.kind==='personal')releaseCancelledProfileProjection(this.target.ownerId,this.target.scopeId,token);
     await fence.releaseCancelled(token,cancelled,()=>migration.status());current();
-    if(this.target.kind==='personal')releaseCancelledLocalMigrationFence(this.target.ownerId,this.target.scopeId,token);current();this.directory=cancelled;return 'cancelled' as const;
+    if(this.target.kind==='personal')releaseCancelledLocalMigrationFence(this.target.ownerId,this.target.scopeId,token);
+    current();this.directory=cancelled;return 'cancelled' as const;
    }
    const capacityDirectory=await this.ports.setup.directory(this.target.scopeId);current();
    const content:StreamedContentPlanningOptions={...planning,planCapacity:migrationPlanCapacity(E2EE_MIGRATION_BYTE_BUDGET,capacityDirectory.pagedInitialPlanScope===this.target.scopeId),admitPlan:admit};

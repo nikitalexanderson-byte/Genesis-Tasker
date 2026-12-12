@@ -1085,7 +1085,7 @@ export class E2eeMigration {
       const payload:Record<string,WireValue>={migrationId:state.migrationId,fence:this.#lease(state).fence,
         pendingCommitId:pending.operationId,pendingCommitHash:await e2eeCommandHash(pending)};
       if(state.resuming)payload.pendingResumeId=state.resuming.command.operationId;
-      // Retain the original commit's signing epoch and compact local archive.
+      // The resolver identifies the original signed commit even after a later directory rotation.
       const cancel=await this.#packet(state,'migration-cancel',payload,crypto.randomUUID(),pending.securityEpoch);
       const archived=encodeState(state);
       try{
