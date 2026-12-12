@@ -1101,11 +1101,19 @@ class NativePrivateProductHttpsTest {
             assertTrue(runCatching { controller.sharedProject(protectedProject) }.isFailure)
             assertTrue(request("/api/shared/projects/$protectedProject", expected = 404).has("error"))
             val title = "Ordinary edit from an independent member"
-            val changed = controller.updateSharedTask(ordinary, taskId, JSONObject()
-                .put("expectedRevision", revision).put("title", title)).getJSONObject("task")
+            val requestId = UUID.randomUUID().toString()
+            val changed = request("/api/shared/projects/$ordinary/tasks/$taskId", "POST", JSONObject()
+                .put("requestId", requestId).put("expectedRevision", revision).put("title", title)).getJSONObject("task")
             assertEquals(title, changed.getString("title"))
             assertEquals(revision + 1, changed.getInt("revision"))
-            assertEquals(revision + 1, changed.getJSONObject("writeReceipt").getInt("acceptedRevision"))
+            // An ordinary account still accepts the legacy update response.
+            // Verify its durable acknowledgement using the same operation ID.
+            val receipt = request("/api/shared/projects/$ordinary/task-write-receipts/$requestId").getJSONObject("receipt")
+            assertEquals("committed", receipt.getString("state"))
+            assertEquals(requestId, receipt.getString("requestId"))
+            assertEquals(ordinary, receipt.getString("projectId"))
+            assertEquals(taskId, receipt.getString("taskId"))
+            assertEquals(revision + 1, receipt.getInt("acceptedRevision"))
         } finally {
             auth?.onTrialBackground()
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)

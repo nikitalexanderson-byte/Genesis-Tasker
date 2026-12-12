@@ -55,7 +55,7 @@ class AdviceMigrationSourceTest {
                 val hash=sha(bytes);val path="advice-catalogues/v1/daily/native-advice-qa-v1/$language.$hash.json";files[path]=bytes
                 manifest.getJSONArray("catalogues").put(JSONObject().put("kind","daily").put("version","native-advice-qa-v1").put("language",language).put("bytes",bytes.size).put("sha256",hash).put("path",path))
             }
-            files["advice-catalogues/v1/manifest.json"]=manifest.toString().toByteArray()
+            files["advice-catalogues/v2/manifest.json"]=manifest.toString().toByteArray()
         }
         fun check(){check(current.get()&&app.workspaceScope==account&&app.workspaceEpoch==epoch){"E2EE_ACCOUNT_CHANGED"};vault.requireOpen()}
         fun value(day:String=DAY,body:String="Current native Advice body"):JSONObject {
