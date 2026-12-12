@@ -487,7 +487,7 @@ export async function verifyMigrationContentPlanReadback(input:Common&{reference
  if(typeof walk!=='function'||typeof get!=='function')throw new Error('E2EE_STREAMED_READBACK_REQUIRED');
  const each=walk.bind(port),fetch=get.bind(port),options=captured(input),reference={...input.reference};current(options);
  const manifest=await openMigrationContentPlan({...options,reference});current(options);
- const expected=new Map(manifest.plan.map(item=>[item.domain+'\0'+item.objectId,item])),seen=new Set<string>();
+ const expected=new Map(manifest.plan.map(item=>[item.domain+'\0'+item.objectId,item]));
  const mismatch=():never=>{throw new Error('E2EE_CONTENT_READBACK_MISMATCH');};
  const checked=async(item:PlanEnvelope,value:E2eeEnvelope|null)=>{
   current(options);const envelope=validateE2eeEnvelope(value??mismatch()),context={...options.context,domain:item.domain,objectId:item.objectId,operationId:envelope.context.operationId};
@@ -495,21 +495,33 @@ export async function verifyMigrationContentPlanReadback(input:Common&{reference
   const valid=await verifyE2eeEnvelope(envelope,context,options.signer);current(options);
   if(await envelopePayloadHash(valid)!==item.hash)mismatch();current(options);return valid;
  };
- let closed=false,busy=false,failed=false,failure:unknown;
- const consume=async(value:E2eeEnvelope)=>{
-  if(closed)throw new Error('E2EE_READBACK_CLOSED');
-  let entered=false;
+ const verifyInventory=async()=>{
+  const seen=new Set<string>();let closed=false,busy=false,failed=false,failure:unknown;
+  const consume=async(value:E2eeEnvelope)=>{
+   if(closed)throw new Error('E2EE_READBACK_CLOSED');
+   let entered=false;
+   try{
+    current(options);if(failed)throw failure;if(busy)throw new Error('E2EE_READBACK_BUSY');busy=true;entered=true;
+    const envelope=validateE2eeEnvelope(value),key=envelope.context.domain+'\0'+envelope.context.objectId,item=expected.get(key)??mismatch();
+    if(seen.has(key))mismatch();await checked(item,envelope);if(closed)throw new Error('E2EE_READBACK_CLOSED');current(options);seen.add(key);
+   }catch(error){if(!failed){failed=true;failure=error;}throw error;}finally{if(entered)busy=false;}
+  };
   try{
-   current(options);if(failed)throw failure;if(busy)throw new Error('E2EE_READBACK_BUSY');busy=true;entered=true;
-   const envelope=validateE2eeEnvelope(value),key=envelope.context.domain+'\0'+envelope.context.objectId,item=expected.get(key)??mismatch();
-   if(seen.has(key))mismatch();await checked(item,envelope);if(closed)throw new Error('E2EE_READBACK_CLOSED');current(options);seen.add(key);
-  }catch(error){if(!failed){failed=true;failure=error;}throw error;}finally{if(entered)busy=false;}
+   const count=await each(consume,manifest.plan.length);current(options);if(failed)throw failure;
+   if(busy||count!==manifest.plan.length||seen.size!==manifest.plan.length)mismatch();
+  }finally{closed=true;}
  };
- try{
-  const count=await each(consume,manifest.plan.length);current(options);if(failed)throw failure;
-  if(busy||count!==manifest.plan.length||seen.size!==manifest.plan.length)mismatch();
- }finally{closed=true;}
- await verifyRecords(options,manifest,async item=>{current(options);const value=await fetch(item.domain,item.objectId);current(options);return checked(item,value);});current(options);
+ await verifyInventory();
+ if(manifest.plan.length>8000){
+  // Match every signed server envelope against the exact plan again. The
+  // authenticated local copies have those same payload hashes, and the
+  // logical verifier opens them without retaining a second remote inventory.
+  await verifyInventory();
+  await verifyRecords(options,manifest,item=>sealed(options,item).then(value=>checked(item,value)));
+ }else{
+  await verifyRecords(options,manifest,async item=>{current(options);const value=await fetch(item.domain,item.objectId);current(options);return checked(item,value);});
+ }
+ current(options);
  // Re-open the exact complete reference after remote awaits: vanished or
  // changed quarantine/local-only records cannot yield a success receipt.
  await openMigrationContentPlan({...options,reference});current(options);

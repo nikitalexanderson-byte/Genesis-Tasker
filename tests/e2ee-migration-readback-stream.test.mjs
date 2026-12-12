@@ -35,6 +35,13 @@ test('a pending sink blocks the next request and retirement after acknowledgemen
  const pending=f.transport.forEachEnvelope(async()=>{callbacks++;hit();await new Promise(resolve=>{release=resolve;});});
  await reached;assert.equal(f.calls.length,1);f.retire();release();await assert.rejects(pending,/UNLOCK_REQUIRED/);assert.equal(f.calls.length,1);assert.equal(callbacks,1);
 });
+test('large plan pages continue through short responses and stay bound to the signed cursor',async()=>{
+ const f=await fixture(),received=[];
+ assert.equal(await f.transport.forEachEnvelope(async value=>{received.push(value.context.objectId);},8001),3);
+ assert.deepEqual(received,['a','b','chunk-a']);
+ assert.ok(f.calls.every(row=>row.payload.limit===50));
+ assert.deepEqual(f.calls.filter(row=>row.payload.domain==='workspace').map(row=>row.payload.after),['','a','b']);
+});
 test('a readback rate limit retries the exact signed page without replaying accepted records',async()=>{
  const f=await fixture(),received=[];f.setMode('rate');
  assert.equal(await f.transport.forEachEnvelope(async envelope=>{received.push(envelope.context.objectId);}),3);

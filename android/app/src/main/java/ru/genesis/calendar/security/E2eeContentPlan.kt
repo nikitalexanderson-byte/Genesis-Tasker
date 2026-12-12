@@ -368,22 +368,31 @@ internal object E2eeContentPlan {
             // The payload hash excludes the signature. Both are mandatory.
             val valid=E2eeEnvelope.verify(envelope,context,binding.signer);binding.current();if(E2eeEnvelope.payloadHash(valid)!=item.get("hash"))mismatch();binding.current();return valid
         }
-        val gate=Any();val seen=mutableSetOf<String>();var closed=false;var busy=false;var failure:Throwable?=null
-        try{
-            val count=port.forEachPlannedEnvelope(plan.length()){raw->
-                var entered=false
-                try{
-                    synchronized(gate){check(!closed){"E2EE_READBACK_CLOSED"};binding.current();failure?.let{throw it};check(!busy){"E2EE_READBACK_BUSY"};busy=true;entered=true}
-                    val envelope=E2eeEnvelope.Envelope.fromJson(raw.toJson());val ctx=envelope.context.toJson();val key=text(ctx,"domain")+"\u0000"+text(ctx,"objectId")
-                    val item=synchronized(gate){if(key in seen)mismatch();expected[key]?:mismatch()};checked(item,envelope)
-                    synchronized(gate){check(!closed){"E2EE_READBACK_CLOSED"};binding.current();seen.add(key)}
-                }catch(error:Throwable){synchronized(gate){if(failure==null)failure=error};throw error}
-                finally{if(entered)synchronized(gate){busy=false}}
-            }
-            synchronized(gate){binding.current();failure?.let{throw it};if(busy||count!=plan.length()||seen.size!=plan.length())mismatch()}
-        }finally{synchronized(gate){closed=true}}
+        suspend fun verifyInventory() {
+            val gate=Any();val seen=mutableSetOf<String>();var closed=false;var busy=false;var failure:Throwable?=null
+            try{
+                val count=port.forEachPlannedEnvelope(plan.length()){raw->
+                    var entered=false
+                    try{
+                        synchronized(gate){check(!closed){"E2EE_READBACK_CLOSED"};binding.current();failure?.let{throw it};check(!busy){"E2EE_READBACK_BUSY"};busy=true;entered=true}
+                        val envelope=E2eeEnvelope.Envelope.fromJson(raw.toJson());val ctx=envelope.context.toJson();val key=text(ctx,"domain")+"\u0000"+text(ctx,"objectId")
+                        val item=synchronized(gate){if(key in seen)mismatch();expected[key]?:mismatch()};checked(item,envelope)
+                        synchronized(gate){check(!closed){"E2EE_READBACK_CLOSED"};binding.current();seen.add(key)}
+                    }catch(error:Throwable){synchronized(gate){if(failure==null)failure=error};throw error}
+                    finally{if(entered)synchronized(gate){busy=false}}
+                }
+                synchronized(gate){binding.current();failure?.let{throw it};if(busy||count!=plan.length()||seen.size!=plan.length())mismatch()}
+            }finally{synchronized(gate){closed=true}}
+        }
+        val usePagedReadback=plan.length()>8000
+        verifyInventory()
+        // Both server walks bind every signature and payload hash to the plan.
+        // Open the matching local envelopes without buffering the remote pages.
+        if(usePagedReadback)verifyInventory()
         suspend fun load(item:JSONObject):E2eeEnvelope.Envelope {
-            binding.current();val raw=port.getEnvelope(text(item,"domain"),text(item,"objectId"));binding.current();return checked(item,raw)
+            binding.current()
+            val raw=if(usePagedReadback)sealed(binding,item)else port.getEnvelope(text(item,"domain"),text(item,"objectId"))
+            return checked(item,raw)
         }
         val used=mutableSetOf<String>()
         for(index in 0 until logical.length()){

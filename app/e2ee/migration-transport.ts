@@ -171,10 +171,11 @@ export class SignedMigrationTransport implements MigrationTransport {
     const page=await retryE2eeRead(()=>this.#call('/read',packet),()=>this.#device.requireOpen());
     if(page.directoryRevision!==this.#revision||page.checkpointHash!==this.#checkpoint)throw new Error('E2EE_DIRECTORY_CONFLICT');return page;
   }
-  /** No aggregate ciphertext list. One structurally validated envelope per
-   * response, then an awaited sink. Empty pages must have pinned headers;
-   * callers still compare the entire expected inventory and authenticate data. */
-  async forEachEnvelope(consume:(envelope:E2eeEnvelope)=>Promise<void>,maximum=8000):Promise<number>{return this.#walk(1,consume,maximum);}
+  /** Large plans use the existing byte-bounded, signed directory pages.
+   * Await each sink and check the final empty page in every domain. */
+  async forEachEnvelope(consume:(envelope:E2eeEnvelope)=>Promise<void>,maximum=8000):Promise<number>{
+    return this.#walk(maximum>8000?50:1,consume,maximum);
+  }
   async getEnvelope(domain:E2eeContext['domain'],objectId:string):Promise<E2eeEnvelope|null>{
     this.#device.requireOpen();assertTechnical(objectId);if(!this.#domains.includes(domain))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
     const page=await this.#read('get',{domain,objectId});if(!Array.isArray(page.envelopes)||page.envelopes.length>1)throw new Error('E2EE_INVALID_RESPONSE');

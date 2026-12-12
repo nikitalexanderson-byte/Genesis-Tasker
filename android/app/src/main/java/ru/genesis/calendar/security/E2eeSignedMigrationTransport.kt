@@ -174,7 +174,8 @@ class E2eeSignedMigrationTransport private constructor(private val device: E2eeS
     /** One bounded response, awaited sink, then the next request. The caller
      * still verifies exact expected hashes/context/signatures and plaintext. */
     override suspend fun forEachEnvelope(consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=walk(1,8000,consume)
-    override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=walk(1,maximum,consume)
+    override suspend fun forEachPlannedEnvelope(maximum:Int,consume:suspend(E2eeEnvelope.Envelope)->Unit):Int=
+        walk(if(maximum>8000)50 else 1,maximum,consume)
     override suspend fun getEnvelope(domain:String,objectId:String):E2eeEnvelope.Envelope? {
         device.requireOpen();E2eeKeys.technical(objectId);check(domain in domains){"E2EE_SCOPE_BINDING_MISMATCH"}
         val page=read("get",JSONObject().put("domain",domain).put("objectId",objectId));val values=page.getJSONArray("envelopes");check(values.length()<=1){"E2EE_INVALID_RESPONSE"}

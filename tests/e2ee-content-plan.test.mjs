@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {ProtectedMigrationContentPlan,openMigrationContentPlan,inspectMigrationContentPlanAttempt,retainedMigrationPlanValues,migrationPlanCapacity} from '../app/e2ee/content-plan.ts';
+import {ProtectedMigrationContentPlan,openMigrationContentPlan,inspectMigrationContentPlanAttempt,retainedMigrationPlanValues,migrationPlanCapacity,verifyMigrationContentPlanReadback} from '../app/e2ee/content-plan.ts';
 import {UnlockedE2eeVault} from '../app/e2ee/storage.ts';
 import {freshSecret,generateDeviceKeys} from '../app/e2ee/keys.ts';
 import {E2EE_SUITE,encodeE2eeBytes,importE2eeRoot} from '../app/e2ee/envelope.ts';
@@ -207,7 +207,27 @@ if(process.env.GENESIS_QA_SCOPED_LARGE_PLAN==='1')test('an opted-in scoped plan 
   assert.equal(manifest.logical[i].objectId,'comment-'+i);
   assert.equal(manifest.logical[i].plaintextHash,await digest(Uint8Array.of(i%251)));
  }
- t.diagnostic(JSON.stringify({plannedRemoteEnvelopes:count,verifiedLogicalRecords:manifest.logical.length,
+ let walks=0,mode='valid';
+ const port={
+  async forEachEnvelope(consume,maximum){
+   assert.equal(maximum,count);walks++;
+   for(const [index,item] of manifest.plan.entries()){
+    const value=await envelope(f.vault,item.recordId);
+    if(walks===2&&index===0){
+     if(mode==='signature')value.signature=(value.signature[0]==='A'?'B':'A')+value.signature.slice(1);
+     if(mode==='retire')f.retire();
+    }
+    await consume(value);
+   }
+   return count;
+  },
+  async getEnvelope(){assert.fail('Large plans must not do per-object reads');}
+ };
+ const verify=()=>verifyMigrationContentPlanReadback({...f.options,reference},port);
+ const receipt=await verify();assert.equal(receipt.envelopes,count);assert.equal(receipt.remoteRecords,count);assert.equal(walks,2);
+ walks=0;mode='signature';await assert.rejects(verify(),/E2EE_/);assert.equal(walks,2);
+ walks=0;mode='retire';await assert.rejects(verify(),/E2EE_ACCOUNT_CHANGED/);assert.equal(walks,2);
+ t.diagnostic(JSON.stringify({plannedRemoteEnvelopes:count,verifiedLogicalRecords:receipt.remoteRecords,
   writeMs,publishedMs,totalMs:Math.round(performance.now()-start),peakRssKiB:process.resourceUsage().maxRSS,transport:'none, encrypted component quarantine'}));
 });
 
