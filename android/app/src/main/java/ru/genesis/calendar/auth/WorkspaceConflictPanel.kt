@@ -3,10 +3,10 @@ package ru.genesis.calendar.auth
 import ru.genesis.calendar.ui.AlertDialog
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
@@ -40,45 +39,63 @@ private val conflictCollections = mapOf("projects" to "Проекты", "categor
     "rewardTransactions" to "Награды", "sleepPlans" to "Сон", "sleepEntries" to "Сон", "moodEntries" to "Настроение")
 private val conflictProperties = mapOf("title" to "Название", "description" to "Описание", "active" to "Активность", "schedule" to "Расписание",
     "qualityValue" to "Качество", "lifetimeXp" to "XP", "laurelsBalance" to "Лавры", "currentStreak" to "Текущая серия", "longestStreak" to "Лучшая серия")
+private const val INITIAL_CONFLICT_COUNT = 5
 
 /** The exact immutable comparison opened by the user is also the confirmation guard. */
 @Composable internal fun WorkspaceConflictDialog(preview: WorkspaceConflictPreview, busy: Boolean, onKeepLocal: () -> Unit,
     onKeepRemote: () -> Unit, onDismiss: () -> Unit) {
-    var visible by rememberSaveable(preview.fingerprint) { mutableIntStateOf(5) }
+    var showAll by rememberSaveable(preview.fingerprint) { mutableStateOf(false) }
+    val visibleCount = if (showAll) preview.fields.size else minOf(INITIAL_CONFLICT_COUNT, preview.fields.size)
+    val canChoose = !busy && visibleCount == preview.fields.size
     val phoneAction = genesisTranslate("Оставить изменения телефона")
     val websiteAction = genesisTranslate("Оставить изменения сайта")
     AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, shape = AffairsLayout.shape, modifier = Modifier.testTag("workspace-conflict-dialog"),
         title = { Text("Какую версию оставить?") },
         text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Выбор относится ко всем показанным конфликтам. Остальные изменения сохранятся.", style = MaterialTheme.typography.bodySmall)
-                if (visible < preview.fields.size) Text("Покажите все конфликты перед выбором.", style = MaterialTheme.typography.bodySmall)
-                for (field in preview.fields.take(visible)) key(preview.fingerprint, field.path) {
-                    val parts = field.path.split('/')
-                    val collection = genesisTranslate(conflictCollections[parts.first()] ?: "Данные")
-                    val property = conflictProperties[parts.last()]?.let { genesisTranslate(it) }
-                    MaterialText(listOfNotNull(collection, property).joinToString(" · "), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
-                    field.title?.let { MaterialText(it, style = MaterialTheme.typography.bodySmall) }
-                    ConflictValue("Версия телефона", field.localJson, "workspace-conflict-local-${field.path}")
-                    ConflictValue("Версия сайта", field.remoteJson, "workspace-conflict-remote-${field.path}")
-                    var original by rememberSaveable { mutableStateOf(false) }
-                    AffairsIconButton("Исходная версия", AffairsAction.HISTORY, { original = !original }, enabled = !busy)
-                    if (original) ConflictValue("Исходная версия", field.baseJson, "workspace-conflict-base-${field.path}")
-                    HorizontalDivider()
+            key(preview.fingerprint) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp).testTag("workspace-conflict-fields"),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item {
+                        Text("Выбор относится ко всем показанным конфликтам. Остальные изменения сохранятся.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    items(visibleCount, key = { preview.fields[it].path }) { index ->
+                        val field = preview.fields[index]
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val parts = field.path.split('/')
+                            val collection = genesisTranslate(conflictCollections[parts.first()] ?: "Данные")
+                            val property = conflictProperties[parts.last()]?.let { genesisTranslate(it) }
+                            MaterialText(listOfNotNull(collection, property).joinToString(" · "), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall)
+                            field.title?.let { MaterialText(it, style = MaterialTheme.typography.bodySmall) }
+                            ConflictValue("Версия телефона", field.localJson, "workspace-conflict-local-${field.path}")
+                            ConflictValue("Версия сайта", field.remoteJson, "workspace-conflict-remote-${field.path}")
+                            var original by rememberSaveable { mutableStateOf(false) }
+                            AffairsIconButton("Исходная версия", AffairsAction.HISTORY, { original = !original }, enabled = !busy)
+                            if (original) ConflictValue("Исходная версия", field.baseJson, "workspace-conflict-base-${field.path}")
+                            HorizontalDivider()
+                        }
+                    }
                 }
-                if (visible < preview.fields.size) AffairsIconButton("Показать ещё", AffairsAction.EXPAND, { visible += 5 }, Modifier.testTag("workspace-conflict-more"), !busy)
             }
         },
         confirmButton = {
-            DialogActionRow(
-                DialogIconAction("Отмена", AffairsAction.BACK, onDismiss, enabled = !busy,
-                    modifier = Modifier.testTag("workspace-conflict-cancel")),
-                DialogIconAction(phoneAction, AffairsAction.PHONE, onKeepLocal, enabled = !busy && visible >= preview.fields.size,
-                    modifier = Modifier.testTag("workspace-conflict-keep-local")),
-                DialogIconAction(websiteAction, AffairsAction.WEBSITE, onKeepRemote, enabled = !busy && visible >= preview.fields.size,
-                    modifier = Modifier.testTag("workspace-conflict-keep-remote")),
-                modifier = Modifier.testTag("workspace-conflict-footer")
-            )
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (visibleCount < preview.fields.size) {
+                    Text("Покажите все конфликты перед выбором.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { showAll = true }, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("workspace-conflict-more")) {
+                        Text("Показать ещё")
+                    }
+                }
+                DialogActionRow(
+                    DialogIconAction("Отмена", AffairsAction.BACK, onDismiss, enabled = !busy,
+                        modifier = Modifier.testTag("workspace-conflict-cancel")),
+                    DialogIconAction(phoneAction, AffairsAction.PHONE, onKeepLocal, enabled = canChoose,
+                        modifier = Modifier.testTag("workspace-conflict-keep-local")),
+                    DialogIconAction(websiteAction, AffairsAction.WEBSITE, onKeepRemote, enabled = canChoose,
+                        modifier = Modifier.testTag("workspace-conflict-keep-remote")),
+                    modifier = Modifier.testTag("workspace-conflict-footer")
+                )
+            }
         })
 }
 

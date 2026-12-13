@@ -55,26 +55,36 @@ class WorkspaceConflictReviewTest {
         val folder = File(compose.activity.getExternalFilesDir(null), "workspace-conflict-captures").apply { mkdirs() }
         assertTrue(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).takeScreenshot(File(folder, "$name.png")))
     }
-    @Test fun paginationRequiresAllFieldsAndKeepsEscapedContentAnd48dpActions() {
+    @Test fun allConflictsCanBeRevealedWithoutScrollingToUnlockBothChoices() {
         check(BuildConfig.DEBUG && compose.activity.packageName.endsWith(".debug"))
-        var selected = ""; val value = preview(7)
+        var selected = ""
+        var value by mutableStateOf(preview(12))
         compose.setContent { CompositionLocalProvider(LocalGenesisLanguage provides "ru") {
             MaterialTheme(colorScheme = standart) { WorkspaceConflictDialog(value, false,
                 { selected = "phone" }, { selected = "website" }, { selected = "cancel" }) }
         } }
         compose.onNodeWithTag("workspace-conflict-keep-local").assertIsNotEnabled()
+        compose.onNodeWithTag("workspace-conflict-keep-remote").assertIsNotEnabled()
         compose.onNodeWithTag("workspace-conflict-local-projects/p0/title").assertTextEquals("Телефон <script>alert(0)</script>")
         capture("light-first-page")
-        compose.onNodeWithTag("workspace-conflict-more").performScrollTo().performClick()
-        compose.onNodeWithTag("workspace-conflict-remote-projects/p6/title").performScrollTo().assertTextEquals("Сайт 6")
+        compose.onNodeWithTag("workspace-conflict-more").assertIsDisplayed().assertHeightIsAtLeast(48.dp).performClick()
+        compose.onNodeWithTag("workspace-conflict-more").assertDoesNotExist()
+        compose.onNodeWithTag("workspace-conflict-fields").performScrollToKey("projects/p9/title")
+        compose.onNodeWithTag("workspace-conflict-remote-projects/p9/title").assertIsDisplayed().assertTextEquals("Сайт 9")
         compose.onNodeWithTag("workspace-conflict-keep-local").assertIsEnabled().assertHeightIsAtLeast(48.dp)
         capture("light-last-page")
         compose.onNodeWithTag("workspace-conflict-keep-remote").assertHeightIsAtLeast(48.dp).performClick()
         assertEquals("website", selected)
+        compose.onNodeWithTag("workspace-conflict-keep-local").performClick()
+        assertEquals("phone", selected)
+        compose.runOnIdle { value = preview(13) }
+        compose.onNodeWithTag("workspace-conflict-more").assertIsDisplayed()
+        compose.onNodeWithTag("workspace-conflict-keep-local").assertIsNotEnabled()
+        compose.onNodeWithTag("workspace-conflict-keep-remote").assertIsNotEnabled()
     }
     @Test fun cancelAndBusyNeverApplyEitherVersion() {
         check(BuildConfig.DEBUG && compose.activity.packageName.endsWith(".debug"))
-        var writes = 0; var cancelled = 0; var busy by mutableStateOf(true); val value = preview(1)
+        var writes = 0; var cancelled = 0; var busy by mutableStateOf(true); val value = preview(7)
         compose.setContent { CompositionLocalProvider(LocalGenesisLanguage provides "ru") {
             MaterialTheme(colorScheme = evening) { WorkspaceConflictDialog(value, busy,
                 { writes++ }, { writes++ }, { cancelled++ }) }
@@ -82,6 +92,7 @@ class WorkspaceConflictReviewTest {
         compose.onNodeWithTag("workspace-conflict-keep-local").assertIsNotEnabled()
         compose.onNodeWithTag("workspace-conflict-keep-remote").assertIsNotEnabled()
         compose.onNodeWithTag("workspace-conflict-cancel").assertIsNotEnabled()
+        compose.onNodeWithTag("workspace-conflict-more").assertIsNotEnabled()
         capture("dark-busy")
         compose.runOnIdle { busy = false }
         compose.onNodeWithTag("workspace-conflict-cancel").performClick()
