@@ -1,0 +1,56 @@
+{
+  "en": [
+    "When sync finds several conflicts, you can now show them all with one tap and choose which version to keep."
+  ],
+  "ru": [
+    "Если при синхронизации возникло несколько конфликтов, теперь можно показать их все одним нажатием и выбрать, какую версию оставить."
+  ],
+  "el": [
+    "Όταν ο συγχρονισμός εντοπίζει πολλές διενέξεις, μπορείτε πλέον να τις δείτε όλες με ένα πάτημα και να επιλέξετε ποια έκδοση θα διατηρήσετε."
+  ],
+  "de": [
+    "Wenn bei der Synchronisierung mehrere Konflikte auftreten, können Sie jetzt alle mit einem Tippen anzeigen und die gewünschte Version behalten."
+  ],
+  "fr": [
+    "Si la synchronisation détecte plusieurs conflits, vous pouvez tous les afficher d’un seul geste et choisir la version à conserver."
+  ],
+  "es": [
+    "Si la sincronización detecta varios conflictos, ahora puedes verlos todos con un toque y elegir qué versión conservar."
+  ],
+  "it": [
+    "Se la sincronizzazione rileva più conflitti, ora puoi visualizzarli tutti con un tocco e scegliere quale versione conservare."
+  ],
+  "pt": [
+    "Se a sincronização detetar vários conflitos, pode agora vê-los todos com um toque e escolher a versão a manter."
+  ],
+  "pl": [
+    "Gdy synchronizacja wykryje kilka konfliktów, możesz teraz wyświetlić je wszystkie jednym dotknięciem i wybrać wersję do zachowania."
+  ],
+  "sr": [
+    "Када синхронизација открије више сукоба, сада их можете све приказати једним додиром и изабрати коју верзију да задржите."
+  ],
+  "uk": [
+    "Якщо під час синхронізації виникло кілька конфліктів, тепер їх можна показати одним дотиком і вибрати, яку версію зберегти."
+  ],
+  "zh": [
+    "同步时如果出现多处冲突，现在轻点一次即可查看所有冲突，并选择要保留的版本。"
+  ],
+  "tr": [
+    "Eşitleme sırasında birden fazla çakışma bulunursa artık tek dokunuşla hepsini görebilir ve hangi sürümü saklayacağınızı seçebilirsiniz."
+  ],
+  "ja": [
+    "同期で複数の競合が発生した場合、1回のタップで競合をすべて表示し、残すバージョンを選べるようになりました。"
+  ],
+  "he": [
+    "כשהסנכרון מזהה כמה התנגשויות, אפשר כעת להציג את כולן בהקשה אחת ולבחור איזו גרסה לשמור."
+  ],
+  "ar": [
+    "عندما تكتشف المزامنة عدة تعارضات، يمكنك الآن عرضها كلها بنقرة واحدة واختيار الإصدار الذي تريد الاحتفاظ به."
+  ],
+  "ko": [
+    "동기화 중 충돌이 여러 개 발견되면 이제 한 번 눌러 모두 확인하고 유지할 버전을 선택할 수 있습니다."
+  ],
+  "nl": [
+    "Als er bij het synchroniseren meerdere conflicten zijn, kun je ze nu met één tik allemaal bekijken en kiezen welke versie je wilt behouden."
+  ]
+}
