@@ -79,9 +79,10 @@ export class WebPrivateAccount{
   assertTechnical(ownerId);const held=retainE2eeSecret(secret);
   let device:UnlockedWebDevice|undefined,account:WebPrivateAccount|undefined;
   try{
-   const kit=recoveryKit===undefined?undefined:snapshotE2eeValue(recoveryKit),storage=new IndexedDbE2eeStorage(),keys=new IndexedDbDeviceKeyStorage();
-   current();const status=validateStatus(await transport.status());current();
+   const kit=recoveryKit===undefined?undefined:snapshotE2eeValue(recoveryKit);
+   const status=validateStatus(await retryE2eeRead(()=>transport.status(),current));current();
    const personal=status.scopes.filter(scope=>scope.kind==='personal'&&scope.resourceId===ownerId);if(personal.length!==1)throw new Error('E2EE_PERSONAL_SCOPE_REQUIRED');
+   const storage=new IndexedDbE2eeStorage(),keys=new IndexedDbDeviceKeyStorage();
    const record=await keys.get(ownerId);current();
    if(record)device=await UnlockedWebDevice.unlock(ownerId,held,storage,keys);
    else{
@@ -189,7 +190,7 @@ export class WebPrivateAccount{
   if(kit.authority.signingKey!==this.device.authorityPin.signingKey||kit.authority.receivingKey!==this.device.authorityPin.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
   const id=`enrollment:${scopeId}`,previous=await this.device.vault.read('outbox',id);this.requireOpen();let packet:SignedE2eeCommand;
   try{
-    const response=await this.#transport.directory(scopeId);this.requireOpen();
+    const response=await retryE2eeRead(()=>this.#transport.directory(scopeId),()=>this.requireOpen());this.requireOpen();
     const frames=new Map<number,VerifiedDirectory>();const directory=await verifyDeviceDirectory(this.ownerId,scopeId,kit.authority,response.events,undefined,frame=>frames.set(frame.cryptoEpoch,frame));this.requireOpen();
     const publicKeys=await publicDeviceKeys(this.device.keys());this.requireOpen();
     const known=directory.devices.get(this.device.deviceId);
@@ -217,7 +218,7 @@ export class WebPrivateAccount{
      {domain:'outbox',objectId:id,value:bytes,expected:previous?.serial??null}]);}finally{bytes.fill(0);}
    let deliveryFailure:unknown;
    try{await this.#transport.command(packet);}catch(error){if(error instanceof Error&&error.name==='AbortError')throw error;deliveryFailure=error;}this.requireOpen();
-   const finalResponse=await this.#transport.directory(scopeId);this.requireOpen();const finalDirectory=await this.device.rememberDirectory(scopeId,kit.authority,finalResponse.events,this.ownerId);this.requireOpen();
+   const finalResponse=await retryE2eeRead(()=>this.#transport.directory(scopeId),()=>this.requireOpen());this.requireOpen();const finalDirectory=await this.device.rememberDirectory(scopeId,kit.authority,finalResponse.events,this.ownerId);this.requireOpen();
    const enrolled=finalDirectory.devices.get(this.device.deviceId),keys=await publicDeviceKeys(this.device.keys());
    if(!enrolled||enrolled.revoked||enrolled.userId!==this.ownerId||enrolled.signingKey!==keys.signingKey||enrolled.receivingKey!==keys.receivingKey){if(deliveryFailure)throw deliveryFailure;throw new Error('E2EE_UNTRUSTED_DEVICE');}
   }finally{previous?.value.fill(0);}

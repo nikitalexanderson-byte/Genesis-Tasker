@@ -150,6 +150,23 @@ test('rate-limited scope discovery retries only while its account remains open',
  try{assert.deepEqual(await account.scopeSummaries(),scopes);assert.equal(calls,2);retire=true;await assert.rejects(account.scopeSummaries(),/E2EE_UNLOCK_REQUIRED/);assert.equal(calls,3);}
  finally{account.close();}
 });
+test('clean recovery respects the status retry window and stops on account change',async()=>{
+ const secret=new Uint8Array(32);
+ let calls=0,changed=false,cancelOnRequest=false;
+ const transport={status:async()=>{
+  calls++;
+  if(cancelOnRequest)changed=true;
+  if(calls===1||changed)throw new E2eeReadRateError(0);
+  return{pilotAllowed:true,cryptoProtocol:1,scopes:[]};
+ }};
+ try{
+  await assert.rejects(WebPrivateAccount.open('owner',secret,transport,()=>{}),/E2EE_PERSONAL_SCOPE_REQUIRED/);
+  assert.equal(calls,2);
+  cancelOnRequest=true;
+  await assert.rejects(WebPrivateAccount.open('owner',secret,transport,()=>{if(changed)throw new Error('E2EE_ACCOUNT_CHANGED');}),/E2EE_ACCOUNT_CHANGED/);
+  assert.equal(calls,3);
+ }finally{secret.fill(0);}
+});
 test('closing a scope during a directory rate refusal prevents another directory request',async()=>{
  const f=await fixture(),client=f.make();await client.refresh();const before=structuredClone(f.storage.rows);let calls=0;
  f.transport.directory=async()=>{calls++;client.close();throw new E2eeReadRateError(0);};

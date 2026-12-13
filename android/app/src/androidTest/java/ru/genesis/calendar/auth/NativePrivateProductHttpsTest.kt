@@ -477,6 +477,40 @@ class NativePrivateProductHttpsTest {
         }
     }
 
+    @Test fun cleanAndroidReadsLargeMigratedMapHistory() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("genesisColdLargeMaps") == "true")
+        val previous = installFixtureTrust(args)
+        val input = File(app.filesDir, "qa-large-web-material.json")
+        var auth: AuthController? = null
+        try {
+            assertRecoveryFixture(args)
+            val saved = JSONObject(input.readText())
+            val owner = signInFixtureAccount()
+            assertEquals(saved.getString("ownerId"), owner)
+            val scope = CloudAccountSnapshot.scopeFor(owner)
+            val controller = AuthController.get(app)
+            auth = controller
+            controller.onTrialForeground()
+            controller.checkSession()
+            val timeout = 12 * 60_000L
+            withTimeout(timeout) {
+                controller.state.first { it.user?.uid == owner && it.user?.privateVault == true && !it.busy && !it.requiresSignIn }
+            }
+            assertEquals(scope, app.workspaceScope)
+            assertFalse(NativePrivateProducts.isOpen(scope))
+            fixtureColdUnlock(controller, owner, 1, saved.getString("secret"), saved.getJSONObject("kit"),
+                readyTimeoutMillis = timeout)
+            verifyLargeMigratedMapHistory(controller, scope, owner)
+            InstrumentationRegistry.getInstrumentation().sendStatus(2,
+                Bundle().apply { putString("stream", "GENESIS_LARGE_HISTORY_COLD_PASS\n") })
+        } finally {
+            auth?.onTrialBackground()
+            if (input.isFile) check(input.delete())
+            HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
     @Test fun personalAndSharedControllerMigrationRetainsNormalEditsThroughLockAndColdUnlock()=runBlocking {
         val args=InstrumentationRegistry.getArguments()
         val seedRecovery = args.getString("genesisRecoveryRunId") != null
@@ -775,7 +809,7 @@ class NativePrivateProductHttpsTest {
             coldUnlock()
             withTimeout(readyTimeoutMillis){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title==localProject.title}}}
             val privateTask = verifyPrivateTaskEdits(accountScope)
-            verifyPrivateTaskSync(auth, accountScope, privateTask)
+            verifyPrivateTaskSync(auth, accountScope, privateTask,readyTimeoutMillis)
             val uiPreferences=ru.genesis.calendar.data.LocalPreferences(app,accountScope)
             val retainedUiOriginal=uiPreferences.backupRaw().toString()
             uiPreferences.set("weatherTemperatureUnit","fahrenheit")
@@ -1597,13 +1631,13 @@ class NativePrivateProductHttpsTest {
         return edited
     }
 
-    private suspend fun verifyPrivateTaskSync(auth: AuthController, scope: String, task: LocalTask) {
+    private suspend fun verifyPrivateTaskSync(auth: AuthController, scope: String, task: LocalTask,timeoutMillis:Long) {
         val pending = ru.genesis.calendar.data.PrivatePersonalDocuments.observePendingWrites(
             scope, app.database.dao().observePendingOutbox(scope)
         )
         assertTrue("The drawer observes the encrypted edit before acknowledgement", pending.first())
         withContext(Dispatchers.Main) { auth.syncPending() }
-        withTimeout(120_000) { pending.first { !it } }
+        withTimeout(timeoutMillis) { pending.first { !it } }
         val remoteDescription = "Confirmed in a second product view"
         withContext(Dispatchers.IO) {
             val other = E2eePersonalProduct(NativePrivateProducts.currentAccount(scope))
@@ -1619,7 +1653,7 @@ class NativePrivateProductHttpsTest {
         assertNotEquals(remoteDescription, app.repository.get(task.id)?.description)
         // Use the ordinary foreground refresh. A previous flush can still be returning from IO
         // after its acknowledgement has become visible in the pending flow.
-        withTimeout(120_000) {
+        withTimeout(timeoutMillis) {
             while (app.repository.get(task.id)?.description != remoteDescription) {
                 withContext(Dispatchers.Main) { auth.refreshIfReady() }
                 delay(250)

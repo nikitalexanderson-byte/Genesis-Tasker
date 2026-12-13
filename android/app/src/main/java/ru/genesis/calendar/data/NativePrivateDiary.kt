@@ -17,18 +17,19 @@ internal class NativePrivateDiary(private val scope:String,private val owner:Str
     private var view:E2eePrivateDocument.Opened?=null;private var device:E2eeDeviceDocument.Opened?=null
     private fun check(){account.requireOpen();check(NativePrivateProducts.account(scope,owner)===account){"E2EE_ACCOUNT_CHANGED"}}
     private fun state():Pair<E2eePrivateDocument.Opened,E2eeDeviceDocument.Opened>{check();val value=requireNotNull(view){"E2EE_PRODUCT_READ_REQUIRED"};check(value.conflict==null){"E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED"};return value to requireNotNull(device){"E2EE_PRODUCT_READ_REQUIRED"}}
-    private fun read(id:String):JSONObject{val row=account.client.read("diary",id)?:error("E2EE_DIARY_SOURCE_INVALID");check()
+    private fun read(id:String,readObject:((String,String)->E2eeScopeClient.Opened?)?=null):JSONObject{
+        val row=(if(readObject==null)account.client.read("diary",id)else readObject("diary",id))?:error("E2EE_DIARY_SOURCE_INVALID");check()
         try{return E2eeFileManifestJson.readPrivateDocument(row.bytes)}finally{row.bytes.fill(0)}}
     private fun history(id:String)=NativePrivateProducts.history(scope,owner,"diary",id).also{check();check(it.availability!="present"||it.content!=null){"E2EE_DIARY_LOCAL_CONTENT_REQUIRED"}}
-    private fun migrated(deviceOnly:Boolean):List<JSONObject>{
+    private fun migrated(deviceOnly:Boolean,readRemote:(String)->JSONObject={id->read(id)}):List<JSONObject>{
         val index=if(deviceOnly){val result=history("personal-diary-local-index-v1");check(result.availability=="present"){"E2EE_DIARY_LOCAL_CONTENT_REQUIRED"}
-            try{E2eeFileManifestJson.readPrivateDocument(requireNotNull(result.content).bytes)}finally{result.content?.bytes?.fill(0)}}else read("personal-diary-index-v1")
+            try{E2eeFileManifestJson.readPrivateDocument(requireNotNull(result.content).bytes)}finally{result.content?.bytes?.fill(0)}}else readRemote("personal-diary-index-v1")
         E2eeKeys.exact(index,setOf("protocol","ownerId","records","references"));check(index.get("protocol")==1&&index.get("ownerId")==owner){"E2EE_SCOPE_BINDING_MISMATCH"}
         val seen=mutableSetOf<String>();return PrivateDiaryState.rows(index.getJSONArray("records")).map{entry->
             E2eeKeys.exact(entry,setOf("id","objectId","deleted"));val id=entry.getString("id");val objectId=entry.getString("objectId")
             check(DiaryNote.idPattern.matches(id)&&seen.add(id)&&objectId.matches(Regex("personal-diary-record:[a-f0-9-]{36}"))&&entry.get("deleted") is Boolean){"E2EE_DIARY_SOURCE_INVALID"}
             val row=if(deviceOnly){val result=history(objectId);check(result.availability=="present"){"E2EE_DIARY_LOCAL_CONTENT_REQUIRED"}
-                try{E2eeFileManifestJson.readPrivateDocument(requireNotNull(result.content).bytes)}finally{result.content?.bytes?.fill(0)}}else read(objectId)
+                try{E2eeFileManifestJson.readPrivateDocument(requireNotNull(result.content).bytes)}finally{result.content?.bytes?.fill(0)}}else readRemote(objectId)
             E2eeKeys.exact(row,setOf("protocol","ownerId","id","selected","variants"));check(row.get("protocol")==1&&row.get("ownerId")==owner&&row.get("id")==id){"E2EE_SCOPE_BINDING_MISMATCH"}
             val selected=row.getJSONObject("selected");E2eeKeys.exact(selected,setOf("source","note","revision","deleted"));val revision=PrivateDiaryState.revision(selected.get("revision"))
             check(selected.get("deleted")==entry.get("deleted")&&PrivateDiaryState.rows(row.getJSONArray("variants")).any{E2eeCommands.canonical(it).contentEquals(E2eeCommands.canonical(selected))}){"E2EE_DIARY_SOURCE_INVALID"}
@@ -39,7 +40,12 @@ internal class NativePrivateDiary(private val scope:String,private val owner:Str
     @Synchronized fun load(refresh:Boolean=false){
         check();if(view==null||refresh){
             try{view=remote.load(account.offline)}catch(error:IllegalStateException){if(account.offline||error.message!="E2EE_PRIVATE_DOCUMENT_MISSING")throw error
-                val records=migrated(false);val metadata=read("personal-diary-settings-v1");E2eeKeys.exact(metadata,setOf("protocol","ownerId","settings","dreamSettings","noteHistory","execution"))
+                val (records,metadata)=if((account.directory.sealedHeads?.count?:0)>8000)
+                    account.client.withPagedOriginalReads(listOf("diary","attachment")) { readObject ->
+                        migrated(false) { id -> read(id,readObject) } to read("personal-diary-settings-v1",readObject)
+                    }
+                else migrated(false) to read("personal-diary-settings-v1")
+                E2eeKeys.exact(metadata,setOf("protocol","ownerId","settings","dreamSettings","noteHistory","execution"))
                 check(metadata.get("protocol")==1&&metadata.get("ownerId")==owner&&metadata.get("execution")=="history-only"){"E2EE_DIARY_SOURCE_INVALID"}
                 val settings=metadata.getJSONArray("settings");val dreams=metadata.getJSONArray("dreamSettings");check(settings.length()<=1&&dreams.length()<=1){"E2EE_DIARY_SOURCE_INVALID"}
                 val enabled=if(settings.length()==0)true else settings.getJSONObject(0).get("sync_enabled").let{check(it in setOf(0,1)){"E2EE_DIARY_SOURCE_INVALID"};it==1}

@@ -1,4 +1,5 @@
 import {requirePrivateAccount} from './product-session.ts';
+import type {E2eeScopeClient} from './scope-client.ts';
 import {E2eePrivateDocument,type PrivateDocumentView} from './product-repository.ts';
 import {E2eeDeviceDocument,type DeviceDocumentView} from './device-document.ts';
 import {readActiveMigrationLocalContent} from './migration.ts';
@@ -38,7 +39,8 @@ export class E2eeDiaryRepository{
  get localHistory(){return this.#device?.value.migrationHistory??null;}
  #operation<T>(run:()=>Promise<T>):Promise<T>{const task=this.#serial.catch(()=>undefined).then(async()=>{this.check();return run();});this.#serial=task;return task;}
  #state(){this.check();if(!this.#view||!this.#device)throw new Error('E2EE_PRODUCT_READ_REQUIRED');if(this.#view.conflict)throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');return{remote:this.#view,local:this.#device};}
- async #read(id:string){const row=await this.#account.personal().client.read('diary',id);this.check();if(!row)throw new Error('E2EE_DIARY_SOURCE_INVALID');
+ async #read(id:string,read?:E2eeScopeClient['read']){
+  const row=await (read?read('diary',id):this.#account.personal().client.read('diary',id));this.check();if(!row)throw new Error('E2EE_DIARY_SOURCE_INVALID');
   try{return parseDiaryMigrationJson(decoder.decode(row.bytes));}finally{row.bytes.fill(0);}}
  async #history(id:string){const value=await readActiveMigrationLocalContent(this.#account.device,this.#account.personal().directory,'diary',id);this.check();
   if(value.availability==='not-on-this-device')return value;if(!value.content)throw new Error('E2EE_DIARY_LOCAL_CONTENT_REQUIRED');return value;}
@@ -46,7 +48,13 @@ export class E2eeDiaryRepository{
   this.check();if(!this.#view||refresh){
    try{this.#view=await this.#remote.load(this.#account.mode);}
    catch(error){if(this.#account.mode!=='online'||!(error instanceof Error)||error.message!=='E2EE_PRIVATE_DOCUMENT_MISSING')throw error;
-    const seed=await readMigratedDiary((_domain,id)=>this.#read(id),null,this.#owner),metadata=await this.#read('personal-diary-settings-v1');
+    const {client,directory}=this.#account.personal();
+    const loadSeed=async(read:E2eeScopeClient['read'])=>{
+     const seed=await readMigratedDiary((_domain,id)=>this.#read(id,read),null,this.#owner);
+     return{seed,metadata:await this.#read('personal-diary-settings-v1',read)};
+    };
+    const {seed,metadata}=await ((directory.sealedHeads?.count??0)>8000
+     ?client.withPagedOriginalReads(['diary','attachment'],loadSeed):loadSeed(client.read.bind(client)));
     exactKeys(metadata,['protocol','ownerId','settings','dreamSettings','noteHistory','execution']);
     if(metadata.protocol!==1||metadata.ownerId!==this.#owner||metadata.execution!=='history-only'||!Array.isArray(metadata.settings)||metadata.settings.length>1||!Array.isArray(metadata.dreamSettings)||metadata.dreamSettings.length>1)throw new Error('E2EE_DIARY_SOURCE_INVALID');
     const settings=metadata.settings[0] as {sync_enabled:0|1;revision:number}|undefined,dream=metadata.dreamSettings[0] as {today_mode:DreamSettings['todayMode'];revision:number}|undefined;
