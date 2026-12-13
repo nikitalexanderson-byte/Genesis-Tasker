@@ -1631,7 +1631,7 @@ class NativePrivateProductHttpsTest {
         return edited
     }
 
-    private suspend fun verifyPrivateTaskSync(auth: AuthController, scope: String, task: LocalTask,timeoutMillis:Long) {
+    private suspend fun verifyPrivateTaskSync(auth: AuthController, scope: String, task: LocalTask,timeoutMillis:Long=120_000L) {
         val pending = ru.genesis.calendar.data.PrivatePersonalDocuments.observePendingWrites(
             scope, app.database.dao().observePendingOutbox(scope)
         )
