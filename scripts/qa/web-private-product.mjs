@@ -858,7 +858,8 @@ try{
     } finally {clean.off('request',watchRejectedInput);foreign.secret.fill(0);}
    }
    await recoveryInput(gate,true);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.getByRole('alert').waitFor();
-   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden',timeout:60000});
+   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+   await gate.waitFor({state:'hidden',timeout:largeInitial?largeWindow:60000});
    await other.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
    await other.screenshot({path:`${output}/clean-recovery.png`,fullPage:true,animations:'disabled'});
    if(mapHistory){
