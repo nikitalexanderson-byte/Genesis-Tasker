@@ -185,6 +185,9 @@ try{
   const concurrent=client();await concurrent.login('business');await concurrent.req('auth/google/native/e2ee-challenge',{intent:refused.intent},409);
   const oauth=await c.req('auth/google/start?purpose=e2ee-confirm&intent='+refused.intent,undefined,302);
   assert.equal(oauth.hostname,'accounts.google.com');assert.equal(oauth.searchParams.get('max_age'),'0');assert(oauth.searchParams.get('nonce'));assert.equal(oauth.searchParams.get('access_type'),'online');
+  assert.deepEqual(JSON.parse(oauth.searchParams.get('claims')), {id_token:{auth_time:{essential:true}}});
+  const normalLogin=await client().req('auth/google/start',undefined,302);
+  assert.equal(normalLogin.searchParams.has('claims'),false);
   await confirm(c,refused.intent,false);assert.equal((await status()).scopes.length,0);await confirm(c,refused.intent);
   if(process.argv.includes('--expire')){
     await new Promise(resolve=>setTimeout(resolve,301000));

@@ -75,6 +75,10 @@ function genesisGoogleAuthUrl(string $state, string $challenge, string $purpose 
     ];
     if ($nonce !== null) $parameters['nonce']=$nonce;
     if (in_array($purpose,['reauth','e2ee-confirm','recovery'],true)) $parameters['max_age']='0';
+    if ($purpose === 'e2ee-confirm') {
+        // Google requires an explicit request for this claim and Session age claims in the OAuth project.
+        $parameters['claims'] = '{"id_token":{"auth_time":{"essential":true}}}';
+    }
     if (($purpose === 'services' || $drive) && is_string($loginHint) && $loginHint !== '') {
         $parameters['login_hint'] = $loginHint;
     }
