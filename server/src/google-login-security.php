@@ -71,10 +71,15 @@ function genesisGoogleVerifyStepUp(string $owner,string $token,array $challenge,
 {
     $profile=genesisVerifyNativeGoogleToken($token,(string)genesisConfig()['google_client_id'],$challenge,time(),$certificates??static fn():array=>genesisNativeGoogleCertificates($_SESSION,time()));
     $claims=json_decode(genesisNativeDecodeSegment(explode('.',$token)[1]),true,16,JSON_THROW_ON_ERROR);
-    if(!is_int($claims['auth_time']??null)||$claims['auth_time']<$challenge['issuedAt']-60||$claims['auth_time']>time()+60)throw new GenesisResourceLimitException(403,'GOOGLE_FRESH_AUTH_NOT_PROVEN');
+    $authTime = $claims['auth_time'] ?? null;
+    if (!is_int($authTime) || $authTime < $challenge['issuedAt'] - 60 || $authTime > time() + 60) {
+        // Record the category only. Token contents and authentication timestamps stay private.
+        genesisLogError(is_int($authTime) ? 'Google step-up time outside freshness window.' : 'Google step-up time missing or invalid.');
+        throw new GenesisResourceLimitException(403,'GOOGLE_FRESH_AUTH_NOT_PROVEN');
+    }
     $identity=genesisGoogleLoginIdentity($owner,$profile['sub']);$user=genesisFindUser($owner);
     if(!$identity||!$identity['active'])throw new GenesisResourceLimitException(403,'GOOGLE_IDENTITY_NOT_LINKED');
-    return ['owner'=>$owner,'sub'=>$profile['sub'],'epoch'=>(int)$user['security_epoch'],'expiresAt'=>time()+300,'authTime'=>$claims['auth_time']];
+    return ['owner'=>$owner,'sub'=>$profile['sub'],'epoch'=>(int)$user['security_epoch'],'expiresAt'=>time()+300,'authTime'=>$authTime];
 }
 function genesisGoogleCreateRecoveryCode(string $owner): string
 {

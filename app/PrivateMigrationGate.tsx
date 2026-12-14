@@ -52,15 +52,25 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  const controller=useRef<WebProductMigration|null>(null),alive=useRef(true),started=useRef(false),fileRequest=useRef(0),ownerId=state.ownerId;
  const attempt=useRef<{stopping:boolean;drained:Promise<void>}|null>(null);
  const dialogRef=useDialogAccessibility<HTMLFormElement>(()=>{}),dialogNode=useRef<HTMLFormElement|null>(null);
+ const recoveryFile=useRef<HTMLInputElement|null>(null);
  const current=()=>{if(!alive.current||privateMigrationUi()?.id!==state.id)throw new Error('E2EE_ACCOUNT_CHANGED');};
  const frozen=()=>{current();if(attempt.current?.stopping)throw new Error('E2EE_OPERATION_STOPPED');const content=document.getElementById('genesis-app-content');if(!content?.inert||!document.contains(dialogNode.current)||document.visibilityState!=='visible')throw new Error('E2EE_EDITOR_FENCE_REQUIRED');};
  useEffect(()=>{
   alive.current=true;const releaseFence=holdPrivateEditorFence();
-  const clearSecrets=()=>{if(document.visibilityState==='visible')return;fileRequest.current++;controller.current?.close();controller.current=null;setSecret('');setKit(undefined);setFileBusy(false);setGenerated(null);setSavedFile(false);setSavedSecret(false);setCancelConfirmed(false);setPhase(state.target||started.current?'confirm':'intro');setError(copy.error);};
+  const clearSecrets=()=>{
+   if(document.visibilityState==='visible')return;
+   fileRequest.current++;
+   if(recoveryFile.current)recoveryFile.current.value='';
+   controller.current?.close();controller.current=null;
+   setSecret('');setKit(undefined);setFileBusy(false);setGenerated(null);
+   setSavedFile(false);setSavedSecret(false);setCancelConfirmed(false);
+   setPhase(state.target||started.current?'confirm':'intro');
+   setError(current=>current===copy.reauthRequired?current:copy.error);
+  };
   document.addEventListener('visibilitychange',clearSecrets);
   return()=>{alive.current=false;fileRequest.current++;controller.current?.close();controller.current=null;document.removeEventListener('visibilitychange',clearSecrets);
    releaseFence();};
- },[copy.error]);
+ },[copy.error,copy.reauthRequired]);
  useEffect(()=>{let live=true;if(!state.target&&state.reason==='setup')void new IndexedDbDeviceKeyStorage().get(ownerId).then(record=>{if(live)setPhase(record?'confirm':'intro');}).catch(()=>{if(live){setError(copy.error);setPhase('confirm');}});return()=>{live=false;};},[ownerId,state.reason,state.target,copy.error]);
  const failure=(reason:unknown)=>{
   const code=reason instanceof Error?reason.message:'';
@@ -143,7 +153,7 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
     </section>:null}
     {creationReady?<>
     <p>{copy.confirm}</p>
-    <label className="workspace-recovery-field"><span>{vaultCopy.kit}</span><input type="file" accept=".json,application/json" disabled={busy||fileBusy} required={!kit} onChange={async event=>{
+    <label className="workspace-recovery-field"><span>{vaultCopy.kit}</span><input ref={recoveryFile} type="file" accept=".json,application/json" disabled={busy||fileBusy} required={!kit} onChange={async event=>{
      const input=event.currentTarget,file=input.files?.[0],request=++fileRequest.current;setKit(undefined);setError('');if(!file)return;setFileBusy(true);
      try{if(file.size<1||file.size>65536)throw new Error('E2EE_INVALID_RECOVERY_KIT');const value=parseLegacyMigrationJson(await file.text(),'E2EE_INVALID_RECOVERY_KIT',65536) as RecoveryKit;
       current();if(request!==fileRequest.current)return;if(value.protocol!==1||value.ownerId!==ownerId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');setKit(value);

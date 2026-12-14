@@ -130,6 +130,21 @@ async function checkLinkPreview(protectedAccount) {
 await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
 async function confirmThroughForm(dialog){
  const pattern='**/api/auth/google/start?*';
+ const confirm=dialog.getByRole('button',{name:migration.reauth,exact:true});
+ await confirm.waitFor();
+ await page.evaluate(()=>{
+  const previous=Object.getOwnPropertyDescriptor(document,'visibilityState');
+  Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+  try{document.dispatchEvent(new Event('visibilitychange'));}
+  finally{
+   if(previous)Object.defineProperty(document,'visibilityState',previous);
+   else delete document.visibilityState;
+  }
+  document.dispatchEvent(new Event('visibilitychange'));
+ });
+ await confirm.waitFor({timeout:3000});
+ assert.equal(await dialog.locator('input[type=file]').inputValue(),'','A hidden tab discards its chosen recovery file');
+ assert.equal(await dialog.locator('input[type=password]').inputValue(),'','A hidden tab discards its recovery secret');
  let delivered=false;
  const provider=async route=>{
   const url=new URL(route.request().url()),intent=url.searchParams.get('intent');assert.equal(url.searchParams.get('purpose'),'e2ee-confirm');assert.match(intent,/^[a-f0-9]{48}$/);
@@ -142,7 +157,7 @@ async function confirmThroughForm(dialog){
   delivered=true;await route.fulfill({status:302,headers:{location:target.href}});
  };
  await page.route(pattern,provider);
- try{await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),dialog.getByRole('button',{name:migration.reauth,exact:true}).click()]);}
+ try{await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),confirm.click()]);}
  finally{await page.unroute(pattern,provider);}
  assert(delivered,'Explicit confirmation must reach the scoped provider flow');
 }
