@@ -113,6 +113,54 @@ test('migration rejects malformed or unknown event fields instead of accepting l
     await assert.rejects(f.run(),/EVENT_REVIEW_REQUIRED/);
   }
 });
+test('migration preserves an encrypted Android achievement with its canonical ID and revision',async()=>{
+  const unlock={achievementId:'first-step',unlockedAt:clock.updatedAt};
+  const newer={...clock,version:3};
+  const syncMetadata={schemaVersion:1,entities:{achievementUnlocks:{'achievement:first-step':clock,'first-step':newer}},
+    fields:{},tombstones:[{collection:'achievementUnlocks',id:'seven-sunrises',...clock}]};
+  const f=await fixture({remote:{trackerSchemaVersion:16,achievementUnlocks:[unlock],syncMetadata}});
+  const {content}=await f.run();
+  const migrated=decode(content[0].bytes);
+  assert.deepEqual(migrated.achievementUnlocks,[{...unlock,id:'achievement:first-step'}]);
+  assert.deepEqual(migrated.syncMetadata.entities.achievementUnlocks,{'achievement:first-step':newer});
+  assert.deepEqual(migrated.syncMetadata.tombstones,[{collection:'achievementUnlocks',id:'achievement:seven-sunrises',...clock}]);
+});
+
+test('Android and web achievements share one identity and review disagreements about their unlock date',async()=>{
+  const unlock={achievementId:'first-step',unlockedAt:clock.updatedAt};
+  const local={...unlock,id:'achievement:first-step',unlockedAt:'2026-11-17T00:00:00Z',userId:'self'};
+  const f=await fixture({remote:{achievementUnlocks:[unlock]},local:{achievementUnlocks:[local]},
+    review(conflicts){
+      assert.equal(conflicts.length,1);
+      assert.equal(conflicts[0].entityId,local.id);
+      assert.equal(conflicts[0].field,'unlockedAt');
+      return {[conflicts[0].key]:'remote'};
+    }});
+  const {content}=await f.run();
+  assert.deepEqual(decode(content[0].bytes).achievementUnlocks,[{...local,unlockedAt:unlock.unlockedAt}]);
+});
+
+test('an Android achievement deletion matches a web record even when the Android row is gone',async()=>{
+  const unlock={id:'achievement:first-step',achievementId:'first-step',unlockedAt:clock.updatedAt};
+  const base=prepared({achievementUnlocks:[unlock]});
+  const deletion={collection:'achievementUnlocks',id:'first-step',...clock,version:2};
+  const f=await fixture({base,local:base,remote:{achievementUnlocks:[],
+    syncMetadata:{schemaVersion:1,entities:{},fields:{},tombstones:[deletion]}}});
+  const {content}=await f.run();
+  const migrated=decode(content[0].bytes);
+  assert.deepEqual(migrated.achievementUnlocks,[]);
+  assert.deepEqual(migrated.syncMetadata.tombstones,[{...deletion,id:unlock.id}]);
+});
+
+test('migration still rejects invalid or duplicate Android achievement identities',async()=>{
+  const unlock={achievementId:'first-step',unlockedAt:clock.updatedAt};
+  for(const rows of [[{...unlock,unlockedAt:'invalid'}],[{...unlock,achievementId:''}],
+    [unlock,{...unlock,id:'achievement:first-step'}]]){
+    const f=await fixture({remote:{achievementUnlocks:rows}});
+    await assert.rejects(f.run(),/E2EE_WORKSPACE_SOURCE_INVALID/);
+  }
+});
+
 test('large valid legacy ciphertext does not overflow a base64 parser stack',async()=>{
   const f=await fixture({remote:{projects:[project('large','x'.repeat(512*1024))],categories:[]}});
   assert.equal(decode((await f.run()).content[0].bytes).projects[0].title.length,512*1024);

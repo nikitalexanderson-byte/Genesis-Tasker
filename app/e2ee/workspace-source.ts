@@ -1,5 +1,6 @@
-import {WORKSPACE_SYNC_COLLECTIONS,WORKSPACE_SYNC_FIELDS,workspaceSyncEntityId,prepareWorkspaceForSync,mergeWorkspaceDocuments,
-  type SyncableWorkspaceDocument,type WorkspaceSyncMetadata,type WorkspaceFieldConflict,type WorkspaceConflictChoices} from '../workspace-sync-state.ts';
+import {WORKSPACE_SYNC_COLLECTIONS,WORKSPACE_SYNC_FIELDS,workspaceSyncEntityId,prepareWorkspaceForSync,mergeWorkspaceDocuments,revisionOrder,
+  type SyncableWorkspaceDocument,type WorkspaceSyncMetadata,type WorkspaceRevision,type WorkspaceFieldConflict,type WorkspaceConflictChoices} from '../workspace-sync-state.ts';
+import {isAchievementId} from '../achievements.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {mergeHabitMeasurementEvents,normalizeHabitRuleHistory} from '../habit-measurement.ts';
@@ -58,6 +59,27 @@ function metadata(value:unknown):asserts value is WorkspaceSyncMetadata{
     revision({version:row.version,updatedAt:row.updatedAt,deviceId:row.deviceId});}
 }
 function safeId(id:string){if(!id||['__proto__','prototype','constructor'].includes(id))throw new Error('E2EE_WORKSPACE_SOURCE_INVALID');}
+function achievementSyncId(id:string):string{
+  return isAchievementId(id)?`achievement:${id}`:id;
+}
+function canonicalMetadata(value:unknown):WorkspaceSyncMetadata{
+  metadata(value);
+  const clocks=value.entities.achievementUnlocks;
+  const entities={...value.entities};
+  if(clocks){
+    const revisions=new Map<string,WorkspaceRevision>();
+    for(const [id,revision] of Object.entries(clocks)){
+      const canonical=achievementSyncId(id);
+      const previous=revisions.get(canonical);
+      if(!previous||revisionOrder(revision,previous)>0)revisions.set(canonical,revision);
+    }
+    entities.achievementUnlocks=Object.fromEntries(revisions);
+  }
+  // Android uses the bare achievement ID, including deletes with no live row.
+  const tombstones=value.tombstones.map(row=>row.collection==='achievementUnlocks'
+    ?{...row,id:achievementSyncId(row.id)}:row);
+  return {...value,entities,tombstones};
+}
 function includesOriginal(original:unknown,normalized:unknown):boolean{
   if(Array.isArray(original))return Array.isArray(normalized)&&original.length===normalized.length&&original.every((item,i)=>includesOriginal(item,normalized[i]));
   if(original&&typeof original==='object')return Boolean(normalized)&&typeof normalized==='object'&&!Array.isArray(normalized)
@@ -86,10 +108,20 @@ function document(value:unknown,localCache=false):SyncableWorkspaceDocument{
   for(const collection of WORKSPACE_SYNC_COLLECTIONS){
     if(!(collection in output))continue;
     const rows=output[collection];if(!Array.isArray(rows)||rows.length>10000)throw new Error('E2EE_WORKSPACE_SOURCE_INVALID');
-    const ids=new Set<string>();for(const row of rows){object(row);const id=workspaceSyncEntityId(collection,row);
-      safeId(id);if(ids.has(id))throw new Error('E2EE_WORKSPACE_SOURCE_INVALID');ids.add(id);}
+    const ids=new Set<string>();
+    output[collection]=rows.map(row=>{
+      object(row);
+      if(collection==='achievementUnlocks'&&!Object.hasOwn(row,'id')){
+        if(!isAchievementId(row.achievementId))throw new Error('E2EE_WORKSPACE_SOURCE_INVALID');
+        timestamp(row.unlockedAt);
+        row={...row,id:achievementSyncId(row.achievementId)};
+      }
+      const id=workspaceSyncEntityId(collection,row);
+      safeId(id);if(ids.has(id))throw new Error('E2EE_WORKSPACE_SOURCE_INVALID');ids.add(id);
+      return row;
+    });
   }
-  if(output.syncMetadata!==undefined)metadata(output.syncMetadata);
+  if(output.syncMetadata!==undefined)output.syncMetadata=canonicalMetadata(output.syncMetadata);
   // Ordinary feature mergers may project/drop malformed or future event fields.
   // Migration must first prove that each original event survives that parser.
   immutableRecords(output.habitMeasurements,mergeHabitMeasurementEvents);
@@ -190,14 +222,14 @@ export class PersonalWorkspaceSource implements PrivatePathAdapter{
       const cacheRaw=values.get(`genesis-workspace-sync-state-v1:${this.#owner}`);
       if(cacheRaw){const cache=parse(cacheRaw);exactKeys(cache,['version','base','baseMetadata','metadata']);integer(cache.version);
         cachedVersion=Math.max(cachedVersion,cache.version);
-        if(cache.base!==null)base=document(cache.base);if(cache.metadata!==null){metadata(cache.metadata);localMetadata=cache.metadata;}
-        if(cache.baseMetadata!==null){metadata(cache.baseMetadata);baseMetadata=cache.baseMetadata;}}
+        if(cache.base!==null)base=document(cache.base);if(cache.metadata!==null)localMetadata=canonicalMetadata(cache.metadata);
+        if(cache.baseMetadata!==null)baseMetadata=canonicalMetadata(cache.baseMetadata);}
       if(snapshot.memory.base!==null){const memoryBase=document(snapshot.memory.base);
         if(base&&json(base)!==json(memoryBase))throw new Error('E2EE_WORKSPACE_LOCAL_BASE_REVIEW_REQUIRED');base=memoryBase;}
-      if(snapshot.memory.metadata!==null){metadata(snapshot.memory.metadata);
-        if(localMetadata&&json(localMetadata)!==json(snapshot.memory.metadata))throw new Error('E2EE_WORKSPACE_LOCAL_BASE_REVIEW_REQUIRED');localMetadata=snapshot.memory.metadata;}
-      if(snapshot.memory.baseMetadata!==null){metadata(snapshot.memory.baseMetadata);
-        if(baseMetadata&&json(baseMetadata)!==json(snapshot.memory.baseMetadata))throw new Error('E2EE_WORKSPACE_LOCAL_BASE_REVIEW_REQUIRED');baseMetadata=snapshot.memory.baseMetadata;}
+      if(snapshot.memory.metadata!==null){const memoryMetadata=canonicalMetadata(snapshot.memory.metadata);
+        if(localMetadata&&json(localMetadata)!==json(memoryMetadata))throw new Error('E2EE_WORKSPACE_LOCAL_BASE_REVIEW_REQUIRED');localMetadata=memoryMetadata;}
+      if(snapshot.memory.baseMetadata!==null){const memoryBaseMetadata=canonicalMetadata(snapshot.memory.baseMetadata);
+        if(baseMetadata&&json(baseMetadata)!==json(memoryBaseMetadata))throw new Error('E2EE_WORKSPACE_LOCAL_BASE_REVIEW_REQUIRED');baseMetadata=memoryBaseMetadata;}
       const currentRaw=values.get(`genesis-calendar-v2:${this.#owner}`),localVariants:unknown[]=[];
       if(currentRaw!==null)localVariants.push(parse(currentRaw!));
       if(snapshot.memory.current!==null){

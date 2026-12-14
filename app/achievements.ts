@@ -77,7 +77,7 @@ export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
 
 const ACHIEVEMENT_IDS = new Set<AchievementId>(ACHIEVEMENTS.map((achievement) => achievement.id));
 
-function isAchievementId(value: unknown): value is AchievementId {
+export function isAchievementId(value: unknown): value is AchievementId {
   return typeof value === "string" && ACHIEVEMENT_IDS.has(value as AchievementId);
 }
 

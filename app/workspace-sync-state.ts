@@ -134,7 +134,7 @@ function normalizeRevision(value: unknown, fallback: WorkspaceClock): WorkspaceR
   };
 }
 
-function revisionOrder(left: WorkspaceRevision, right: WorkspaceRevision) {
+export function revisionOrder(left: WorkspaceRevision, right: WorkspaceRevision) {
   if (left.version !== right.version) return left.version - right.version;
   const timestamp = left.updatedAt.localeCompare(right.updatedAt);
   if (timestamp) return timestamp;
