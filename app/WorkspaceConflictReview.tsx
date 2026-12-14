@@ -9,7 +9,7 @@ import { DialogCloseButton } from "./DialogCloseButton";
 import { useDialogAccessibility } from "./use-dialog-accessibility";
 import "./workspace-conflict-review.css";
 
-const fieldNames: Record<string, string> = { workspace: "Рабочее пространство", tasks: "Задачи", title: "Название", description: "Описание", name: "Название", color: "Цвет", position: "Порядок", status: "Статус", tags: "Теги", priority: "Приоритет", completedTimes: "Выполнено", habitSettings: "Настройки привычек", userProgress: "Прогресс" };
+const fieldNames: Record<string, string> = { title: "Название", description: "Описание", name: "Название", color: "Цвет", position: "Порядок", status: "Статус", tags: "Теги", priority: "Приоритет", completedTimes: "Выполнено", habitSettings: "Настройки привычек", userProgress: "Прогресс" };
 
 export function WorkspaceConflictDialog({ request, language, onClose, requireExplicit = false }: { request: WorkspaceConflictReviewRequest; language: Language; onClose: (saved: boolean) => void; requireExplicit?: boolean }) {
   const c = workspaceConflictCopy(language);
@@ -19,6 +19,10 @@ export function WorkspaceConflictDialog({ request, language, onClose, requireExp
   const [error, setError] = useState("");
   const [stale, setStale] = useState(false);
   const missingChoice = requireExplicit && review.conflicts.some(row => !Object.hasOwn(choices,row.key));
+  const fieldTitle = (row: WorkspaceConflictReviewRequest["conflicts"][number]) => {
+    if (row.key === "private-workspace") return c.workspace;
+    return !row.entityId && fieldNames[row.title] ? translateText(fieldNames[row.title], language) : row.title;
+  };
   const close = () => { if (!busy) { review.cancel(); onClose(false); } };
   const dialog = useDialogAccessibility<HTMLFormElement>(close);
   useEffect(() => {
@@ -46,7 +50,7 @@ export function WorkspaceConflictDialog({ request, language, onClose, requireExp
       <p id="workspace-conflict-intro">{c.intro}</p>
       <div className="workspace-conflict-fields">
         {review.conflicts.map((row, index) => <fieldset key={row.key} disabled={busy}>
-          <legend><strong>{!row.entityId && fieldNames[row.title] ? translateText(fieldNames[row.title], language) : row.title}</strong><span>{row.field ? (fieldNames[row.field] ? translateText(fieldNames[row.field], language) : `${c.field}: ${row.field}`) : c.field} · {index + 1}/{review.conflicts.length}</span></legend>
+          <legend><strong>{fieldTitle(row)}</strong><span>{row.field ? (fieldNames[row.field] ? translateText(fieldNames[row.field], language) : `${c.field}: ${row.field}`) : c.field} · {index + 1}/{review.conflicts.length}</span></legend>
           <div className="workspace-conflict-options">{(["remote", "local"] as const).map(side => <label key={side} className={(choices[row.key] ?? (requireExplicit ? null : "remote")) === side ? "selected" : ""}>
             <span><input type="radio" name={row.key} value={side} checked={(choices[row.key] ?? (requireExplicit ? null : "remote")) === side} onChange={() => setChoices(current => ({ ...current, [row.key]: side }))} /><strong>{c[side]}</strong></span>
             <pre>{format(row[side])}</pre>

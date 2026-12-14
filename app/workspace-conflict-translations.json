@@ -14,7 +14,8 @@
     "empty": "Пусто",
     "field": "Поле",
     "pending": "Изменения ждут проверки",
-    "privacy": "Все версии сохраняются до вашего решения."
+    "privacy": "Все версии сохраняются до вашего решения.",
+    "workspace": "Рабочее пространство"
   },
   "en": {
     "title": "Compare changes",
@@ -31,7 +32,8 @@
     "empty": "Empty",
     "field": "Field",
     "pending": "Changes need review",
-    "privacy": "All versions are kept until you decide."
+    "privacy": "All versions are kept until you decide.",
+    "workspace": "Workspace"
   },
   "el": {
     "title": "Σύγκριση αλλαγών",
@@ -48,7 +50,8 @@
     "empty": "Κενό",
     "field": "Πεδίο",
     "pending": "Αλλαγές προς έλεγχο",
-    "privacy": "Όλες οι εκδόσεις διατηρούνται μέχρι να αποφασίσετε."
+    "privacy": "Όλες οι εκδόσεις διατηρούνται μέχρι να αποφασίσετε.",
+    "workspace": "Χώρος εργασίας"
   },
   "de": {
     "title": "Änderungen vergleichen",
@@ -65,7 +68,8 @@
     "empty": "Leer",
     "field": "Feld",
     "pending": "Änderungen prüfen",
-    "privacy": "Alle Versionen bleiben bis zu Ihrer Entscheidung erhalten."
+    "privacy": "Alle Versionen bleiben bis zu Ihrer Entscheidung erhalten.",
+    "workspace": "Arbeitsbereich"
   },
   "fr": {
     "title": "Comparer les modifications",
@@ -82,7 +86,8 @@
     "empty": "Vide",
     "field": "Champ",
     "pending": "Modifications à vérifier",
-    "privacy": "Toutes les versions sont conservées jusqu’à votre décision."
+    "privacy": "Toutes les versions sont conservées jusqu’à votre décision.",
+    "workspace": "Espace de travail"
   },
   "es": {
     "title": "Comparar cambios",
@@ -99,7 +104,8 @@
     "empty": "Vacío",
     "field": "Campo",
     "pending": "Cambios por revisar",
-    "privacy": "Todas las versiones se conservan hasta que decidas."
+    "privacy": "Todas las versiones se conservan hasta que decidas.",
+    "workspace": "Espacio de trabajo"
   },
   "it": {
     "title": "Confronta le modifiche",
@@ -116,7 +122,8 @@
     "empty": "Vuoto",
     "field": "Campo",
     "pending": "Modifiche da verificare",
-    "privacy": "Tutte le versioni restano disponibili fino alla tua scelta."
+    "privacy": "Tutte le versioni restano disponibili fino alla tua scelta.",
+    "workspace": "Spazio di lavoro"
   },
   "pt": {
     "title": "Comparar alterações",
@@ -133,7 +140,8 @@
     "empty": "Vazio",
     "field": "Campo",
     "pending": "Alterações para rever",
-    "privacy": "Todas as versões são mantidas até à sua decisão."
+    "privacy": "Todas as versões são mantidas até à sua decisão.",
+    "workspace": "Espaço de trabalho"
   },
   "pl": {
     "title": "Porównaj zmiany",
@@ -150,7 +158,8 @@
     "empty": "Puste",
     "field": "Pole",
     "pending": "Zmiany do sprawdzenia",
-    "privacy": "Wszystkie wersje są zachowane do Twojej decyzji."
+    "privacy": "Wszystkie wersje są zachowane do Twojej decyzji.",
+    "workspace": "Obszar roboczy"
   },
   "sr": {
     "title": "Упореди измене",
@@ -167,7 +176,8 @@
     "empty": "Празно",
     "field": "Поље",
     "pending": "Измене за проверу",
-    "privacy": "Све верзије се чувају до ваше одлуке."
+    "privacy": "Све верзије се чувају до ваше одлуке.",
+    "workspace": "Радни простор"
   },
   "uk": {
     "title": "Порівняти зміни",
@@ -184,7 +194,8 @@
     "empty": "Порожньо",
     "field": "Поле",
     "pending": "Зміни чекають перевірки",
-    "privacy": "Усі версії зберігаються до вашого рішення."
+    "privacy": "Усі версії зберігаються до вашого рішення.",
+    "workspace": "Робочий простір"
   },
   "zh": {
     "title": "比较更改",
@@ -201,7 +212,8 @@
     "empty": "空",
     "field": "字段",
     "pending": "更改需要确认",
-    "privacy": "在您决定之前，所有版本都会被保留。"
+    "privacy": "在您决定之前，所有版本都会被保留。",
+    "workspace": "工作区"
   },
   "tr": {
     "title": "Değişiklikleri karşılaştır",
@@ -218,7 +230,8 @@
     "empty": "Boş",
     "field": "Alan",
     "pending": "İncelenecek değişiklikler",
-    "privacy": "Siz karar verene kadar tüm sürümler korunur."
+    "privacy": "Siz karar verene kadar tüm sürümler korunur.",
+    "workspace": "Çalışma alanı"
   },
   "ja": {
     "title": "変更を比較",
@@ -235,7 +248,8 @@
     "empty": "空",
     "field": "項目",
     "pending": "変更の確認が必要です",
-    "privacy": "決定するまですべてのバージョンが保持されます。"
+    "privacy": "決定するまですべてのバージョンが保持されます。",
+    "workspace": "ワークスペース"
   },
   "he": {
     "title": "השוואת שינויים",
@@ -252,7 +266,8 @@
     "empty": "ריק",
     "field": "שדה",
     "pending": "שינויים זקוקים לסקירה",
-    "privacy": "כל הגרסאות נשמר עד שאתה מחליט."
+    "privacy": "כל הגרסאות נשמר עד שאתה מחליט.",
+    "workspace": "סביבת עבודה"
   },
   "ar": {
     "title": "مقارنة التغييرات",
@@ -269,7 +284,8 @@
     "empty": "فارغ",
     "field": "الميدان",
     "pending": "التغييرات بحاجة إلى استعراض",
-    "privacy": "جميع النسخ محفوظة حتى تقرر."
+    "privacy": "جميع النسخ محفوظة حتى تقرر.",
+    "workspace": "مساحة العمل"
   },
   "ko": {
     "title": "변경 사항 비교",
@@ -286,7 +302,8 @@
     "empty": "비어 있음",
     "field": "필드",
     "pending": "검토가 필요한 변경 사항",
-    "privacy": "모든 버전은 결정할 때까지 보관됩니다."
+    "privacy": "모든 버전은 결정할 때까지 보관됩니다.",
+    "workspace": "작업 공간"
   },
   "nl": {
     "title": "Wijzigingen vergelijken",
@@ -303,6 +320,7 @@
     "empty": "Leeg",
     "field": "Veld",
     "pending": "Veranderingen moeten worden beoordeeld",
-    "privacy": "Alle versies worden bewaard totdat u beslist."
+    "privacy": "Alle versies worden bewaard totdat u beslist.",
+    "workspace": "Werkruimte"
   }
 }
