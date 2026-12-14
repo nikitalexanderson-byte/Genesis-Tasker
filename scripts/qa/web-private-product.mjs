@@ -814,6 +814,90 @@ try{
   await page.reload();const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
   await page.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
  });
+ if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='personal-conflict')await check('two independent devices resolve a conflicting task through the locked workspace',async()=>{
+  const otherContext=await browser.newContext(options);
+  const endpoint='**/api/e2ee/v1/command';
+  const taskPut=request=>{
+   if(new URL(request.url()).pathname!=='/api/e2ee/v1/command'||request.method()!=='POST')return false;
+   const value=request.postDataJSON()?.command;
+   return value?.action==='put'&&value.payload?.envelope?.context?.objectId==='personal-product-live-v1';
+  };
+  const unlock=async target=>{
+   const gate=target.locator('.private-vault-dialog');await recoveryInput(gate);
+   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+  };
+  const edit=async(target,original,replacement)=>{
+   await target.getByRole('button',{name:'Редактировать задачу «'+original+'»',exact:true}).click();
+   const editor=target.getByRole('dialog',{name:'Задача и её контекст',exact:true});
+   await editor.getByRole('textbox',{name:'Название',exact:true}).fill(replacement);
+   await editor.getByRole('button',{name:/^Сохранить(?: задачу)?$/}).click();
+  };
+  const completed=(target,title)=>target.getByRole('button',{name:'Вернуть задачу «'+title+'»',exact:true});
+  const ready=async(target,title)=>{
+   await completed(target,title).waitFor();
+   const gate=target.locator('.workspace-startup-gate');
+   const retry=gate.getByRole('button',{name:'Повторить',exact:true});
+   if(await retry.isVisible())await retry.click();
+   await gate.waitFor({state:'hidden',timeout:45000});
+  };
+  try{
+   await otherContext.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+   await otherContext.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));
+   await login(otherContext);
+   const other=await otherContext.newPage();other.setDefaultTimeout(45000);
+   await other.goto('/?lang=ru#today');await unlock(other);await ready(other,canary);
+   console.log('CONFLICT_QA second-open');
+   await page.bringToFront();await page.reload();await unlock(page);await ready(page,canary);
+   console.log('CONFLICT_QA first-open');
+   const local=canary+' local',remote=canary+' remote';
+   let blocked=0;
+   await page.route(endpoint,route=>{
+    if(!taskPut(route.request()))return route.fallback();
+    blocked++;return route.abort('failed');
+   });
+   const failed=page.waitForEvent('requestfailed',{predicate:taskPut,timeout:45000});void failed.catch(()=>{});
+   await edit(page,canary,local);await failed;assert(blocked>=1);
+   console.log('CONFLICT_QA first-draft');
+   await page.reload();await page.locator('.private-vault-dialog').waitFor();await page.unroute(endpoint);
+   await other.bringToFront();
+   if(await other.locator('.private-vault-dialog').isVisible())await unlock(other);
+   await ready(other,canary);
+   const remoteReceipt=other.waitForResponse(response=>response.ok()&&taskPut(response.request()),{timeout:45000});void remoteReceipt.catch(()=>{});
+   await edit(other,canary,remote);await remoteReceipt;await ready(other,remote);
+   console.log('CONFLICT_QA second-write');
+   await page.bringToFront();await unlock(page);
+   const dialog=page.getByRole('dialog',{name:'Сравнить изменения',exact:true});
+   await dialog.waitFor({timeout:45000});
+   console.log('CONFLICT_QA review-open');
+   const saveChoice=dialog.getByRole('button',{name:'Сохранить выбор',exact:true});
+   assert(await saveChoice.isDisabled());
+   assert.equal(await dialog.getByRole('radio').count(),2);
+   assert(await dialog.getByText(local,{exact:false}).count()>0);
+   assert(await dialog.getByText(remote,{exact:false}).count()>0);
+   const previousTheme=await page.locator('html').getAttribute('data-genesis-theme');
+   for(const theme of ['standart','standart-dark']){
+    await page.evaluate(value=>document.documentElement.setAttribute('data-genesis-theme',value),theme);
+    for(const width of [360,390,768,1440]){
+     await page.setViewportSize({width,height:900});
+     assert(await saveChoice.isVisible());
+     const bounds=await dialog.boundingBox();assert(bounds&&bounds.x>=0&&bounds.x+bounds.width<=width+1);
+     await dialog.screenshot({path:output+'/task-conflict-'+theme+'-'+width+'.png',animations:'disabled'});
+    }
+   }
+   await page.evaluate(value=>document.documentElement.setAttribute('data-genesis-theme',value),previousTheme);
+   await dialog.getByRole('radio',{name:/^На этом устройстве/}).check();
+   assert(await saveChoice.isEnabled());
+   const accepted=page.waitForResponse(response=>response.ok()&&taskPut(response.request()),{timeout:45000});void accepted.catch(()=>{});
+   await saveChoice.click();await accepted;await completed(page,local).waitFor();
+   await other.bringToFront();await other.reload();await unlock(other);await ready(other,local);
+   await page.bringToFront();
+   if(await page.locator('.private-vault-dialog').isVisible())await unlock(page);
+   await ready(page,local);
+   const restored=page.waitForResponse(response=>response.ok()&&taskPut(response.request()),{timeout:45000});void restored.catch(()=>{});
+   await edit(page,local,canary);await restored;await completed(page,canary).waitFor();
+   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,layouts:8};
+  }finally{await otherContext.close();}
+ });
  await check('offline unlock restores encrypted preferences and the edited task',async()=>{
   await context.setOffline(true);
   try{

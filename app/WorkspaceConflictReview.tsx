@@ -40,7 +40,7 @@ export function WorkspaceConflictDialog({ request, language, onClose, requireExp
     finally { setBusy(false); }
   };
   return <div className="modal-backdrop workspace-conflict-backdrop">
-    <form ref={dialog} className="workspace-conflict-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-conflict-title" aria-describedby="workspace-conflict-intro" aria-busy={busy} tabIndex={-1} onSubmit={async event => {
+    <form ref={dialog} className="workspace-conflict-dialog" role="dialog" aria-modal="true" aria-labelledby="workspace-conflict-title" aria-describedby="workspace-conflict-intro" aria-busy={busy} data-dialog-header="none" tabIndex={-1} onSubmit={async event => {
       event.preventDefault(); if (busy || stale || missingChoice) return;
       setBusy(true); setError("");
       try { await review.confirm(Object.fromEntries(review.conflicts.map(row => [row.key, choices[row.key] ?? "remote"]))); onClose(true); }
@@ -52,7 +52,7 @@ export function WorkspaceConflictDialog({ request, language, onClose, requireExp
         {review.conflicts.map((row, index) => <fieldset key={row.key} disabled={busy}>
           <legend><strong>{fieldTitle(row)}</strong><span>{row.field ? (fieldNames[row.field] ? translateText(fieldNames[row.field], language) : `${c.field}: ${row.field}`) : c.field} · {index + 1}/{review.conflicts.length}</span></legend>
           <div className="workspace-conflict-options">{(["remote", "local"] as const).map(side => <label key={side} className={(choices[row.key] ?? (requireExplicit ? null : "remote")) === side ? "selected" : ""}>
-            <span><input type="radio" name={row.key} value={side} checked={(choices[row.key] ?? (requireExplicit ? null : "remote")) === side} onChange={() => setChoices(current => ({ ...current, [row.key]: side }))} /><strong>{c[side]}</strong></span>
+            <span><input type="radio" aria-label={c[side]} name={row.key} value={side} checked={(choices[row.key] ?? (requireExplicit ? null : "remote")) === side} onChange={() => setChoices(current => ({ ...current, [row.key]: side }))} /><strong>{c[side]}</strong></span>
             <pre>{format(row[side])}</pre>
           </label>)}</div>
         </fieldset>)}
