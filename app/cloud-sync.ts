@@ -2052,10 +2052,7 @@ async function loadGenesisWorkspaceSnapshot(): Promise<GenesisWorkspace> {
     if(!identity||identity.uid!==protectedOwner)throw new Error('E2EE_ACCOUNT_CHANGED');
     await waitForPrivateAccount(protectedOwner,identity.language);requireActiveLocalSession(generation);
     const product=await privatePersonalProduct(protectedOwner);
-    let snapshot=await product.load(account.mode,reviewOpenPrivateWorkspace);requireActiveLocalSession(generation);
-    if(account.mode==='online'&&snapshot.pending){
-      await product.flush();snapshot=await product.load('offline');requireActiveLocalSession(generation);
-    }
+    const snapshot=await product.load(account.mode,reviewOpenPrivateWorkspace);requireActiveLocalSession(generation);
     const structure=structureFromDocument(snapshot.workspace as SyncableWorkspaceDocument);
     workspaceUserId=protectedOwner;backupDataGeneration=requirePrivateAccount(protectedOwner).personal().directory.generation;
     workspaceVersion=0;workspaceKey='';workspaceBase=null;workspaceBaseMetadata=null;workspaceSyncMetadata=null;
@@ -4096,8 +4093,8 @@ export async function pendingPrivateStoicheion(){const owner=confirmedTransportO
 function observePrivateProduct(ownerId:string,listener:(workspace:GenesisWorkspace)=>void,onError?:(error:Error)=>void){
   let active=true,busy=false;const current=captureAccountSessionGuard();
   const poll=async()=>{if(busy||document.visibilityState!=='visible')return;busy=true;
-    try{current();if(navigator.onLine)await flushOrdinaryTaskEdits(requirePrivateAccount(ownerId));current();
-      const workspace=await loadGenesisWorkspace();current();if(active)listener(workspace);
+    try{current();const workspace=await loadGenesisWorkspace();current();if(active)listener(workspace);
+      if(navigator.onLine){await flushOrdinaryTaskEdits(requirePrivateAccount(ownerId));current();await (await privatePersonalProduct(ownerId)).flush();}
     }catch(error){if(active)onError?.(error instanceof Error?error:new Error('E2EE_PRIVATE_CONTENT_UNAVAILABLE'));}finally{busy=false;}
   };
   const refresh=()=>{void poll();};

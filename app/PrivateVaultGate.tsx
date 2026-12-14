@@ -48,7 +48,7 @@ function PrivateVaultForm({state}:{state:PrivateAccountView}){
  const [review,setReview]=useState<WorkspaceConflictReviewRequest|null>(null);
  const pendingReview=useRef<{resolve:(choices:WorkspaceConflictChoices)=>void;reject:(reason:Error)=>void}|null>(null);
  const language=isLanguage(state.language)?state.language:'en',copy=PRIVATE_VAULT_COPY[language],busy=state.phase==='unlocking'||fileBusy;
- const dialogRef=useDialogAccessibility<HTMLFormElement>(()=>{});
+ const dialogRef=useDialogAccessibility<HTMLFormElement>(()=>{},!review);
  useEffect(()=>{let active=true;if(state.ownerId)void new IndexedDbDeviceKeyStorage().get(state.ownerId).then(row=>{if(active)setCanOffline(row!==null);}).catch(()=>{if(active)setCanOffline(false);});return()=>{active=false;};},[state.ownerId]);
  useEffect(()=>holdPrivateEditorFence(),[]);
  const finishReview=useCallback((choices?:WorkspaceConflictChoices)=>{
@@ -74,7 +74,9 @@ function PrivateVaultForm({state}:{state:PrivateAccountView}){
    else if(!(reason instanceof Error&&reason.message==='E2EE_PRODUCT_REVIEW_DISMISSED'))setError(true);
   }
  };
- if(review)return <Suspense fallback={null}><WorkspaceConflictDialog request={review} language={language} requireExplicit onClose={()=>setReview(null)}/></Suspense>;
+ if(review)return <div className="private-vault-gate" data-no-translate>
+  <Suspense fallback={null}><WorkspaceConflictDialog request={review} language={language} requireExplicit onClose={()=>setReview(null)}/></Suspense>
+ </div>;
  return <div className="private-vault-gate" data-no-translate>
   <form ref={dialogRef} className="workspace-recovery-dialog private-vault-dialog" role="dialog" aria-modal="true" aria-labelledby="private-vault-title" aria-describedby="private-vault-description" tabIndex={-1} onSubmit={submit} lang={isLanguage(state.language)?state.language:'en'}>
    <svg className="private-vault-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3"/><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M12 15v3"/></svg>
