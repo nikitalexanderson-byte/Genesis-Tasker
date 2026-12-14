@@ -817,11 +817,13 @@ try{
  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='personal-conflict')await check('two independent devices resolve a conflicting task through the locked workspace',async()=>{
   const otherContext=await browser.newContext(options);
   const endpoint='**/api/e2ee/v1/command';
-  const taskPut=request=>{
+  const personalPut=(request,objectId)=>{
    if(new URL(request.url()).pathname!=='/api/e2ee/v1/command'||request.method()!=='POST')return false;
    const value=request.postDataJSON()?.command;
-   return value?.action==='put'&&value.payload?.envelope?.context?.objectId==='personal-product-live-v1';
+   return value?.action==='put'&&value.payload?.envelope?.context?.objectId===objectId;
   };
+  const taskPut=request=>personalPut(request,'personal-product-live-v1');
+  const preferencePut=request=>personalPut(request,'personal-preferences-live-v1');
   const unlock=async target=>{
    const gate=target.locator('.private-vault-dialog');await recoveryInput(gate);
    await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
@@ -845,9 +847,24 @@ try{
    await otherContext.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));
    await login(otherContext);
    const other=await otherContext.newPage();other.setDefaultTimeout(45000);
+   const preferenceModule=other.waitForResponse(response=>{
+    const url=new URL(response.url());return response.ok()&&url.origin===baseURL&&/^\/assets\/preferences-product-[\w-]+\.js$/.test(url.pathname);
+   },{timeout:45000});void preferenceModule.catch(()=>{});
    await other.goto('/?lang=ru#today');await unlock(other);await ready(other,canary);
    console.log('CONFLICT_QA second-open');
+   // The second device confirms its initialized preferences while the first
+   // browser still holds the same seed in its encrypted local queue.
+   const initialized=other.waitForResponse(response=>response.ok()&&preferencePut(response.request()),{timeout:45000});void initialized.catch(()=>{});
+   await other.evaluate(async url=>{
+    const session=await(await fetch('/api/session',{cache:'no-store'})).json();
+    const {privatePreferences}=await import(url);
+    await privatePreferences(session.user.uid).update({});
+   },(await preferenceModule).url());
+   await initialized;
+   const reconciledPreferences=page.waitForResponse(response=>response.ok()&&preferencePut(response.request())
+    &&response.request().postDataJSON().command.payload.expectedObjectRevision===1,{timeout:45000});void reconciledPreferences.catch(()=>{});
    await page.bringToFront();await page.reload();await unlock(page);await ready(page,canary);
+   await reconciledPreferences;
    console.log('CONFLICT_QA first-open');
    const local=canary+' local',remote=canary+' remote';
    let blocked=0;
@@ -895,7 +912,7 @@ try{
    await ready(page,local);
    const restored=page.waitForResponse(response=>response.ok()&&taskPut(response.request()),{timeout:45000});void restored.catch(()=>{});
    await edit(page,local,canary);await restored;await completed(page,canary).waitFor();
-   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,layouts:8};
+   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,identicalPreferencesConfirmed:true,layouts:8};
   }finally{await otherContext.close();}
  });
  await check('offline unlock restores encrypted preferences and the edited task',async()=>{

@@ -2,6 +2,7 @@ import {E2eeFeatureDocument} from './feature-document.ts';
 import {requirePrivateAccount,type WebPrivateAccount} from './product-session.ts';
 import {exactKeys} from './keys.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
+import {samePrivateJson} from './product-json.ts';
 import {validateAdviceMigrationPreferences} from './advice-source.ts';
 import {uiVisibility,DEFAULT_UI_VISIBILITY,type UiVisibility,type AccountLayout} from '../ui-visibility.ts';
 import type {AdvicePreferences} from '../daily-advice.ts';
@@ -39,9 +40,18 @@ export class E2eePrivatePreferences{
   }});
  }
  #operation<T>(run:()=>Promise<T>):Promise<T>{const task=this.#serial.catch(()=>undefined).then(async()=>{this.account.requireOpen();if(requirePrivateAccount(this.account.ownerId)!==this.account)throw new Error('E2EE_ACCOUNT_CHANGED');return run();});this.#serial=task;return task;}
- read(){return this.#operation(async()=>{const view=await this.#document.read();if(view.conflict)throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');return structuredClone(view.document);});}
- apply(user:GenesisUser){return this.#operation(async()=>{if(user.uid!==this.account.ownerId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');const view=await this.#document.read();if(view.conflict)throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');return{...user,...structuredClone({advicePreferences:view.document.advicePreferences,uiVisibility:view.document.uiVisibility,syncRouting:view.document.syncRouting})};});}
- update(patch:PrivatePreferencePatch){const input=structuredClone(patch);return this.#operation(async()=>{const view=await this.#document.read();if(view.conflict)throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');const prior=view.document;
+ async #read(){
+  const view=await this.#document.read();
+  if(!view.conflict)return view.document;
+  if(!samePrivateJson(view.document,view.conflict.document))throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');
+  // Two devices can initialize the same migrated settings independently.
+  await this.#document.resolve(view.conflict.document,view.conflict.revision);
+  return (await this.#document.flush()).document;
+ }
+ read(){return this.#operation(async()=>structuredClone(await this.#read()));}
+ apply(user:GenesisUser){return this.#operation(async()=>{if(user.uid!==this.account.ownerId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  const {advicePreferences,uiVisibility,syncRouting}=await this.#read();return{...user,...structuredClone({advicePreferences,uiVisibility,syncRouting})};});}
+ update(patch:PrivatePreferencePatch){const input=structuredClone(patch);return this.#operation(async()=>{const prior=await this.#read();
   const value=validate({...prior,advicePreferences:input.advicePreferences?{...prior.advicePreferences,...input.advicePreferences}:prior.advicePreferences,
    uiVisibility:{...prior.uiVisibility,...input.uiVisibility,...input.uiLayout},syncRouting:input.syncRouting??prior.syncRouting},this.account.ownerId);
   await this.#document.write(value);await this.#document.flush();return value;
