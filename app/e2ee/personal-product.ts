@@ -1,11 +1,14 @@
 import {E2eePrivateDocument,type PrivateDocumentView} from './product-repository.ts';
 import {validateMigrationTask} from './tasks-source.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
+import {samePrivateJson} from './product-json.ts';
+import {mergeWorkspaceDocuments,workspaceSyncEntityId,WORKSPACE_SYNC_COLLECTIONS,type WorkspaceFieldConflict,type WorkspaceConflictChoices,type SyncableWorkspaceDocument} from '../workspace-sync-state.ts';
 import type {WebPrivateAccount} from './product-session.ts';
 
 type Row=Record<string,unknown>;
 export type PrivatePersonalTasks={protocol:1;ownerId:string;tasks:{id:string;value:ReturnType<typeof validateMigrationTask>|null;deleted:boolean}[];externalCopy:'requires-new-consent'};
-type PersonalState={protocol:1;ownerId:string;contentRevision:number;workspace:Row;tasks:PrivatePersonalTasks};
+export type PersonalState={protocol:1;ownerId:string;contentRevision:number;workspace:Row;tasks:PrivatePersonalTasks};
+export type PersonalWorkspaceConflictReview=(conflicts:WorkspaceFieldConflict[])=>Promise<WorkspaceConflictChoices>;
 export function validatePrivatePersonalTasks(input:unknown,ownerId:string):PrivatePersonalTasks{
  exactKeys(input,['protocol','ownerId','tasks','externalCopy']);
  if(input.protocol!==1||input.ownerId!==ownerId||input.externalCopy!=='requires-new-consent'||!Array.isArray(input.tasks)||input.tasks.length>100000)throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');
@@ -17,6 +20,55 @@ function workspace(input:unknown):Row{
  if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');const row=input as Row;
  for(const name of ['projects','categories','taskListLinks','taskLists'])if(!Array.isArray(row[name])||(row[name] as unknown[]).length>100000)throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');
  if(['user','csrf','key','rawKey','recoveryCode','billing','entitlements','devices','tasks'].some(name=>Object.hasOwn(row,name)))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');return row;
+}
+const prefer=(local:unknown,remote:unknown,base:unknown,hasBase:boolean)=>{
+ if(samePrivateJson(local,remote)||hasBase&&samePrivateJson(local,base))return 'remote';
+ if(hasBase&&samePrivateJson(remote,base))return 'local';
+ return null;
+};
+type WorkspaceVersions={left:SyncableWorkspaceDocument;right:SyncableWorkspaceDocument;base:SyncableWorkspaceDocument};
+function hasUntrackedDeletion(side:SyncableWorkspaceDocument,other:SyncableWorkspaceDocument,base:SyncableWorkspaceDocument){
+ return WORKSPACE_SYNC_COLLECTIONS.some(collection=>{
+  const ids=(document:SyncableWorkspaceDocument)=>((document[collection]??[]) as Row[]).map(row=>workspaceSyncEntityId(collection,row));
+  const live=new Set(ids(side)),retained=new Set(ids(other));
+  const deleted=new Set(side.syncMetadata?.tombstones.filter(row=>row.collection===collection).map(row=>row.id));
+  return ids(base).some(id=>!live.has(id)&&retained.has(id)&&!deleted.has(id));
+ });
+}
+function reconcilePersonalProductVersions(local:PersonalState,remote:PersonalState,base:PersonalState|null,
+ versions:WorkspaceVersions|null,choices?:WorkspaceConflictChoices){
+ const conflicts:WorkspaceFieldConflict[]=[];
+ const choose=(row:WorkspaceFieldConflict)=>{
+  const choice=choices&&Object.hasOwn(choices,row.key)?choices[row.key]:undefined;
+  if(choice!=='local'&&choice!=='remote')conflicts.push(row);
+  return choice==='local'?'local':'remote';
+ };
+ let combined:Row;
+ const workspaceChoice=prefer(local.workspace,remote.workspace,base?.workspace,base!==null);
+ if(workspaceChoice)combined=workspaceChoice==='local'?local.workspace:remote.workspace;
+ else if(versions){
+  const clock=(state:PersonalState,deviceId:string)=>({version:state.contentRevision,updatedAt:'1970-01-01T00:00:00.000Z',deviceId});
+  const reviewed=mergeWorkspaceDocuments({...versions,leftFallback:clock(local,'local'),
+   rightFallback:clock(remote,'remote'),reviewConflicts:true,choices});
+  combined=reviewed.document;
+  conflicts.push(...reviewed.conflicts);
+ }else{
+  const choice=choose({key:'private-workspace',collection:'workspace',entityId:'',title:'workspace',field:'',
+   local:local.workspace,remote:remote.workspace});
+  combined=choice==='local'?local.workspace:remote.workspace;
+ }
+ const byId=(value:PrivatePersonalTasks)=>new Map(value.tasks.map(row=>[row.id,row]));
+ const left=byId(local.tasks),right=byId(remote.tasks),prior=base?byId(base.tasks):null;
+ const tasks=[...new Set([...right.keys(),...left.keys()])].flatMap(id=>{
+  const l=left.get(id),r=right.get(id);
+  const choice=prefer(l,r,prior?.get(id),prior!==null)??choose({key:JSON.stringify(['tasks',id]),
+   collection:'tasks',entityId:id,title:l?.value?.title??r?.value?.title??'tasks',field:'',local:l?.value??null,remote:r?.value??null});
+  const row=choice==='local'?l:r;
+  return row?[row]:[];
+ });
+ const contentRevision=Math.max(local.contentRevision,remote.contentRevision)+1;
+ if(!Number.isSafeInteger(contentRevision))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');
+ return {conflicts,value:{...remote,workspace:combined,tasks:{...remote.tasks,tasks},contentRevision}};
 }
 /** One CAS transaction covers the user's workspace, tasks and tombstones.
  * Migration objects stay immutable, readable seeds. A fresh normal-operation
@@ -37,7 +89,7 @@ export class E2eePersonalProduct{
  #operation<T>(run:()=>Promise<T>):Promise<T>{const work=this.#serial.catch(()=>undefined).then(async()=>{this.#account.requireOpen();return run();});this.#serial=work;return work;}
  #state(){this.#account.requireOpen();if(!this.#view||this.#view.conflict)throw new Error(this.#view?.conflict?'E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED':'E2EE_PRODUCT_READ_REQUIRED');return this.#view;}
  snapshot():Row&{tasks:(ReturnType<typeof validateMigrationTask>&{syncToGoogle:boolean;syncAccountIds:string[]})[]}{const value=this.#state().value;return{...structuredClone(value.workspace),tasks:value.tasks.tasks.filter(row=>!row.deleted).map(row=>({...structuredClone(row.value!),syncToGoogle:false,syncAccountIds:[]}))};}
- async load(mode:'online'|'offline'='online'){
+ async load(mode:'online'|'offline'='online',review?:PersonalWorkspaceConflictReview){
   return this.#operation(async()=>{
    try{this.#view=await this.#document.load(mode);}
    catch(error){
@@ -54,9 +106,37 @@ export class E2eePersonalProduct{
      if(this.#view.pending||JSON.stringify(this.#view.value)!==JSON.stringify(value))throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');
     }finally{original?.bytes.fill(0);tasks?.bytes.fill(0);}
    }
+   if(mode==='online'&&this.#view?.conflict)await this.#reconcile(review);
    const value=this.#state();return{workspace:structuredClone(value.value.workspace),tasks:this.snapshot().tasks,
     deletedTaskIds:value.value.tasks.tasks.filter(row=>row.deleted).map(row=>row.id),pending:value.pending};
   });
+ }
+ async #reconcile(review?:PersonalWorkspaceConflictReview){
+  const prior=this.#view!,conflict=prior.conflict!;
+  const base=await this.#document.readMergeBase(prior);
+  let versions:WorkspaceVersions|null=null;
+  if(base&&!prefer(prior.value.workspace,conflict.value.workspace,base.workspace,true)){
+   const {canonicalPrivateWorkspace}=await import('./workspace-source.ts');
+   try{const common=canonicalPrivateWorkspace(base.workspace),left=canonicalPrivateWorkspace(prior.value.workspace),right=canonicalPrivateWorkspace(conflict.value.workspace);
+    if(!hasUntrackedDeletion(left,right,common)&&!hasUntrackedDeletion(right,left,common))versions={left,right,base:common};
+   }catch(error){if(!(error instanceof Error)||!/^E2EE_WORKSPACE_/.test(error.message))throw error;}
+  }
+  let plan=reconcilePersonalProductVersions(prior.value,conflict.value,base,versions);
+  if(plan.conflicts.length){
+   if(!review)throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');
+   const fields=plan.conflicts.map(row=>row.key),choices=await review(structuredClone(plan.conflicts));
+   this.#account.requireOpen();
+   if(!choices||Object.keys(choices).length!==fields.length||fields.some(key=>!Object.hasOwn(choices,key)||!['local','remote'].includes(choices[key])))
+    throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');
+   const latest=await this.#document.load('online');
+   if(latest.serial!==prior.serial||latest.remoteRevision!==prior.remoteRevision||latest.conflict?.revision!==conflict.revision)
+    throw new Error('E2EE_CONFLICT_REVIEW_STALE');
+   plan=reconcilePersonalProductVersions(prior.value,conflict.value,base,versions,choices);
+   if(plan.conflicts.length)throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');
+  }
+  const serial=await this.#document.reviewConflict(plan.value,{serial:prior.serial,remoteRevision:conflict.revision},conflict.value);
+  this.#view={value:plan.value,serial,remoteRevision:conflict.revision,pending:true,conflict:null};
+  await this.#flush();
  }
  async #stage(next:PersonalState,onQueued?:()=>void){const prior=this.#state();next={...next,contentRevision:prior.value.contentRevision+1};if(!Number.isSafeInteger(next.contentRevision))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');const serial=await this.#document.save(next,prior);
   this.#view={...prior,value:next,serial,pending:true};onQueued?.();}

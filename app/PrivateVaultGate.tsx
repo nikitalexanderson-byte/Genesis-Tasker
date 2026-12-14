@@ -1,7 +1,7 @@
 'use client';
-import {useEffect,useLayoutEffect,useState,useSyncExternalStore,type FormEvent} from 'react';
+import {lazy,Suspense,useCallback,useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type FormEvent} from 'react';
 import {privateAccountView,subscribePrivateAccount,type PrivateAccountView} from './e2ee/product-session';
-import {unlockCurrentPrivateAccount,signOutFromGoogle,privateAccountAppearance} from './cloud-sync';
+import {unlockCurrentPrivateAccount,signOutFromGoogle,privateAccountAppearance,type WorkspaceConflictReviewRequest} from './cloud-sync';
 import {privateMigrationUi,subscribePrivateMigrationUi,showPrivateMigration} from './private-migration-ui';
 import {parseLegacyMigrationJson} from './e2ee/legacy-json';
 import type {RecoveryKit} from './e2ee/keys';
@@ -14,8 +14,11 @@ import personalEntryCopy from '../contracts/e2ee/personal-device-entry-copy-v1.j
 import {holdPrivateEditorFence} from './private-ui-fence';
 import {normalizeWebTheme} from './web-theme';
 import {effectiveDarkPalette} from './dark-palettes';
+import type {PersonalWorkspaceConflictReview} from './e2ee/personal-product';
+import type {WorkspaceConflictChoices} from './workspace-sync-state';
 
 const initial:PrivateAccountView=Object.freeze({ownerId:null,phase:'closed',reason:'unlock',language:'en'});
+const WorkspaceConflictDialog=lazy(()=>import('./WorkspaceConflictReview').then(module=>({default:module.WorkspaceConflictDialog})));
 /** A protected account's workspace does not mount from legacy plaintext while
  * this gate waits. Dismissal never grants access; sign-out retires capabilities. */
 export function PrivateVaultGate(){
@@ -42,16 +45,36 @@ function PrivateVaultForm({state}:{state:PrivateAccountView}){
  },[theme,palette]);
  const [trusted,setTrusted]=useState(false);
  const [secret,setSecret]=useState(''),[kit,setKit]=useState<RecoveryKit>(),[error,setError]=useState(false),[fileBusy,setFileBusy]=useState(false),[canOffline,setCanOffline]=useState(false);
- const copy=PRIVATE_VAULT_COPY[isLanguage(state.language)?state.language:'en'],busy=state.phase==='unlocking'||fileBusy;
+ const [review,setReview]=useState<WorkspaceConflictReviewRequest|null>(null);
+ const pendingReview=useRef<{resolve:(choices:WorkspaceConflictChoices)=>void;reject:(reason:Error)=>void}|null>(null);
+ const language=isLanguage(state.language)?state.language:'en',copy=PRIVATE_VAULT_COPY[language],busy=state.phase==='unlocking'||fileBusy;
  const dialogRef=useDialogAccessibility<HTMLFormElement>(()=>{});
  useEffect(()=>{let active=true;if(state.ownerId)void new IndexedDbDeviceKeyStorage().get(state.ownerId).then(row=>{if(active)setCanOffline(row!==null);}).catch(()=>{if(active)setCanOffline(false);});return()=>{active=false;};},[state.ownerId]);
  useEffect(()=>holdPrivateEditorFence(),[]);
+ const finishReview=useCallback((choices?:WorkspaceConflictChoices)=>{
+  const pending=pendingReview.current;
+  pendingReview.current=null;setReview(null);
+  if(choices)pending?.resolve(choices);else pending?.reject(new Error('E2EE_PRODUCT_REVIEW_DISMISSED'));
+ },[]);
+ useEffect(()=>{
+  const hide=()=>{if(document.visibilityState!=='visible'&&pendingReview.current)finishReview();};
+  document.addEventListener('visibilitychange',hide);
+  return()=>{document.removeEventListener('visibilitychange',hide);const pending=pendingReview.current;
+   pendingReview.current=null;pending?.reject(new Error('E2EE_ACCOUNT_CHANGED'));};
+ },[finishReview]);
+ const requestReview:PersonalWorkspaceConflictReview=conflicts=>new Promise((resolve,reject)=>{
+  if(document.visibilityState!=='visible'||pendingReview.current){reject(new Error('E2EE_ACCOUNT_CHANGED'));return;}
+  pendingReview.current={resolve,reject};
+  setReview({conflicts,confirm:async choices=>finishReview(choices),cancel:()=>finishReview()});
+ });
  const submit=async(event:FormEvent)=>{
-  event.preventDefault();if(busy||trusted)return;setError(false);
-  try{await unlockCurrentPrivateAccount(secret,kit);}catch(reason){
-   if(reason instanceof Error&&reason.message==='E2EE_MIGRATION_RESUME_REQUIRED'&&state.ownerId)showPrivateMigration(state.ownerId,state.language,'resume');else setError(true);
-  }finally{setSecret('');}
+  event.preventDefault();if(busy||trusted)return;setError(false);setSecret('');
+  try{await unlockCurrentPrivateAccount(secret,kit,'online',requestReview);}catch(reason){
+   if(reason instanceof Error&&reason.message==='E2EE_MIGRATION_RESUME_REQUIRED'&&state.ownerId)showPrivateMigration(state.ownerId,state.language,'resume');
+   else if(!(reason instanceof Error&&reason.message==='E2EE_PRODUCT_REVIEW_DISMISSED'))setError(true);
+  }
  };
+ if(review)return <Suspense fallback={null}><WorkspaceConflictDialog request={review} language={language} requireExplicit onClose={()=>setReview(null)}/></Suspense>;
  return <div className="private-vault-gate" data-no-translate>
   <form ref={dialogRef} className="workspace-recovery-dialog private-vault-dialog" role="dialog" aria-modal="true" aria-labelledby="private-vault-title" aria-describedby="private-vault-description" tabIndex={-1} onSubmit={submit} lang={isLanguage(state.language)?state.language:'en'}>
    <svg className="private-vault-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3"/><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M12 15v3"/></svg>

@@ -60,9 +60,16 @@ export class E2eePrivateDocument<T>{
  }
  async flush(){this.#current();this.#write();const revision=await this.#queue.flush();this.#current();return revision;}
  async rebasePending(revision:number){this.#current();this.#write();return this.#queue.rebasePending(revision);}
- async reviewConflict(input:T,expected:{serial:number;remoteRevision:number}){
-  this.#current();this.#write();const value=await this.#validate(structuredClone(input));this.#current();this.#write();const bytes=encoder.encode(JSON.stringify(value));
-  try{const serial=await this.#queue.reviewConflict(bytes,expected.serial,expected.remoteRevision);this.#current();return serial;}finally{bytes.fill(0);}
+ async readMergeBase(expected:{serial:number;remoteRevision:number}){
+  this.#current();const base=await this.#queue.readMergeBase(expected.serial,expected.remoteRevision);
+  if(!base)return null;
+  try{return await this.#decode(base);}finally{base.fill(0);}
+ }
+ async reviewConflict(input:T,expected:{serial:number;remoteRevision:number},verifiedBase?:T){
+  this.#current();this.#write();const value=await this.#validate(structuredClone(input));
+  const base=verifiedBase===undefined?undefined:await this.#validate(structuredClone(verifiedBase));
+  this.#current();this.#write();const bytes=encoder.encode(JSON.stringify(value)),baseBytes=base===undefined?undefined:encoder.encode(JSON.stringify(base));
+  try{const serial=await this.#queue.reviewConflict(bytes,expected.serial,expected.remoteRevision,undefined,baseBytes);this.#current();return serial;}finally{bytes.fill(0);baseBytes?.fill(0);}
  }
 }
 

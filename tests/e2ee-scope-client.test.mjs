@@ -16,6 +16,7 @@ import {holdPrivateProductMutations,requirePrivateProductMutation} from '../app/
 import {inspectRetainedProductCustody} from '../app/e2ee/retained-product-custody.ts';
 import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
+import {E2eePersonalProduct} from '../app/e2ee/personal-product.ts';
 import {encodeProtectedTemplatePayload,protectedTemplateRosterFingerprint,sealProtectedTemplateAudit,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import {membershipAtomicDigest,membershipTemplateRotationHash,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
@@ -331,6 +332,71 @@ async function fixture(options={}){
   };
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
+
+async function personalConflictFixture(workspace,tasks=[]){
+  const f=await fixture(),objectId='personal-product-live-v1',ownerId=f.device.ownerId;
+  const write=async(client,revision,workspace,tasks)=>{
+    const body={protocol:1,ownerId,contentRevision:revision+1,workspace,
+      tasks:{protocol:1,ownerId,externalCopy:'requires-new-consent',tasks:tasks.map(value=>({id:value.id,value,deleted:false}))}};
+    await client.prepare('workspace',objectId,bytes(JSON.stringify(body)),revision);
+    await client.flush('workspace',objectId);
+  };
+  const product=async(client)=>{
+    const directory=await client.refresh(),device=f.device;
+    return new E2eePersonalProduct({ownerId,device,mode:'online',requireOpen:()=>device.requireOpen(),personal:()=>({client,directory})});
+  };
+  const client=f.make(),model=await product(client);
+  await write(client,0,workspace,tasks);
+  await model.load();
+  return{f,client,objectId,write,model,cold:async()=>product(await f.reopen())};
+}
+
+const emptyPersonalWorkspace={projects:[],categories:[],taskListLinks:[],taskLists:[]};
+
+test('a cold personal workspace merges a legacy queued habit edit with a newer signed task and achievement',async()=>{
+  const baseline={...emptyPersonalWorkspace,habits:[{id:'habit',title:'Original'}],achievementUnlocks:[]};
+  const {f,client,objectId,write,model,cold}=await personalConflictFixture(baseline);
+  try{
+    const local={...baseline,habits:[{id:'habit',title:'Local edit'}]};
+    await model.stageSnapshot({...local,tasks:[]});
+    const digest=await crypto.subtle.digest('SHA-256',bytes(`${f.rootContext.scopeId}\0workspace\0${objectId}`));
+    const rowId=`editor:${encodeE2eeBytes(new Uint8Array(digest))}`;
+    const row=await f.device.vault.read('draft',rowId),legacy=JSON.parse(text(row.value));
+    delete legacy.mergeBase;
+    await f.device.vault.write([{domain:'draft',objectId:rowId,value:bytes(JSON.stringify(legacy)),expected:row.serial}]);
+    const achievement={achievementId:'first-step',unlockedAt:'2026-12-15T00:00:00.000Z'};
+    await write(client,1,{...baseline,achievementUnlocks:[achievement]},[{id:'remote-task',title:'Phone task'}]);
+    const reopened=await cold(),merged=await reopened.load();
+    assert.equal(merged.pending,false);
+    assert.equal(merged.workspace.habits[0].title,'Local edit');
+    assert.deepEqual(merged.workspace.achievementUnlocks,[{...achievement,id:'achievement:first-step'}]);
+    assert.deepEqual(merged.tasks.map(row=>row.id),['remote-task']);
+    const confirmed=await (await cold()).load();
+    assert.deepEqual(confirmed,merged);
+  }finally{f.device.lock();}
+});
+
+test('personal conflicts wait for explicit choices and reject review after a newer signed revision',async()=>{
+  const original={id:'same-task',title:'Original'},local={...original,title:'Browser edit'},remote={...original,title:'Phone edit'};
+  const {f,client,write,model,cold}=await personalConflictFixture(emptyPersonalWorkspace,[original]);
+  try{
+    await model.stageSnapshot({...emptyPersonalWorkspace,tasks:[local]});
+    await write(client,1,emptyPersonalWorkspace,[remote]);
+    const reopened=await cold(),initialWrites=f.server.writes;
+    await assert.rejects(reopened.load('online',async()=>({})),/E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED/);
+    assert.equal(f.server.writes,initialWrites);
+    const withWriter=f.make();await withWriter.refresh();
+    await assert.rejects(reopened.load('online',async([row])=>{
+      assert.deepEqual([row.local,row.remote],[local,remote]);
+      await write(withWriter,2,emptyPersonalWorkspace,[remote,{id:'later-task',title:'Later edit'}]);
+      return{[row.key]:'local'};
+    }),/E2EE_CONFLICT_REVIEW_STALE/);
+    assert.equal(f.server.objects.get('workspace\0personal-product-live-v1').context.revision,3);
+    const merged=await reopened.load('online',async([row])=>({[row.key]:'local'}));
+    assert.equal(merged.pending,false);
+    assert.deepEqual(merged.tasks.map(row=>row.title),['Browser edit','Later edit']);
+  }finally{f.device.lock();}
+});
 
 test('a signed initial epoch-zero catalogue reopens an original through authenticated pages',async()=>{
   const body=bytes('original attachment');

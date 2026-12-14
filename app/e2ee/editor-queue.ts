@@ -10,9 +10,10 @@ import {requirePrivateProductMutation} from './product-mutation-fence.ts';
 
 type Metadata={filename:string;mediaType:string};
 type Draft={id:string;size:number;parts:number;metadata:Metadata};
+type MergeBase={id:string;revision:number};
 export type EditorHistoryCursor={id:string;hash:string};
 type EditorState={protocol:1|2;scopeId:string;domain:E2eeContext['domain'];objectId:string;remoteRevision:number;latest:Draft;
-  pending:string[];history:Draft[];review?:{originId:string;remoteRevision:number};preparing?:string;historyHead?:EditorHistoryCursor};
+  pending:string[];history:Draft[];review?:{originId:string;remoteRevision:number};preparing?:string;historyHead?:EditorHistoryCursor;mergeBase?:MergeBase|null};
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true});
 const MAX_RETAINED_DRAFTS=1024;
 
@@ -47,6 +48,9 @@ export class E2eeEditorQueue {
       if(state.review&&(typeof state.review!=='object'||Object.keys(state.review).length!==2||state.review.remoteRevision!==state.remoteRevision||!state.pending.includes(state.review.originId)))throw new Error('E2EE_CORRUPT_EDITOR');
       if(state.preparing!==undefined&&!state.pending.includes(state.preparing))throw new Error('E2EE_CORRUPT_EDITOR');
       if(state.historyHead){exactKeys(state.historyHead,['id','hash']);assertTechnical(state.historyHead.id);decodeE2eeBytes(state.historyHead.hash,32);}
+      if(state.mergeBase!==undefined&&state.mergeBase!==null){exactKeys(state.mergeBase,['id','revision']);assertTechnical(state.mergeBase.id);
+        if(state.mergeBase.revision!==state.remoteRevision||state.remoteRevision<1||state.pending.includes(state.mergeBase.id)
+          ||!state.history.some(row=>row.id===state.mergeBase!.id))throw new Error('E2EE_CORRUPT_EDITOR');}
       return {state,serial:row.serial};
     }finally{row.value.fill(0);}
   }
@@ -73,6 +77,27 @@ export class E2eeEditorQueue {
     try{this.#vault.assertUnlocked();return{bytes,metadata:{...value.state.latest.metadata},serial:value.serial,remoteRevision:value.state.remoteRevision,pending:value.state.pending.length>0};}
     catch(error){bytes.fill(0);throw error;}
   }
+  #mergeBase(state:EditorState):MergeBase|null{
+    if(state.mergeBase!==undefined)return state.mergeBase;
+    if(state.remoteRevision===0)return null;
+    if(!state.pending.length)return{id:state.latest.id,revision:state.remoteRevision};
+    // Older personal workspace editors only cached verified reads or appended
+    // edits after their last acknowledgement. Adopt the predecessor only
+    // while the entire pending suffix is still present in the journal.
+    if(this.#domain!=='workspace'||this.#objectId!=='personal-product-live-v1'||state.review||state.historyHead)return null;
+    const first=state.history.length-state.pending.length;
+    if(first<1||state.pending.some((id,index)=>state.history[first+index]?.id!==id))return null;
+    return{id:state.history[first-1].id,revision:state.remoteRevision};
+  }
+  async readMergeBase(expectedSerial:number,revision:number):Promise<Uint8Array|null>{
+    const saved=await this.#load();
+    if(!saved||saved.serial!==expectedSerial||saved.state.remoteRevision!==revision)throw new Error('E2EE_LOCAL_CONFLICT');
+    const base=this.#mergeBase(saved.state);
+    if(!base)return null;
+    const draft=saved.state.history.find(row=>row.id===base.id);
+    if(!draft)throw new Error('E2EE_CORRUPT_EDITOR');
+    return this.#bytes(draft);
+  }
   /** Caller keeps its previous serial; another tab's acknowledged edit is never overwritten. */
   async stage(source:Uint8Array,expectedSerial:number|null,baseRevision:number,metadata:Metadata={filename:'',mediaType:'application/json'}):Promise<number>{
     return this.#stage(source,expectedSerial,baseRevision,metadata,'edit');
@@ -89,8 +114,8 @@ export class E2eeEditorQueue {
       return await this.#stage(bytes,expectedSerial,remoteRevision,metadata,mode);
     }finally{bytes.fill(0);}
   }
-  async #stage(source:Uint8Array,expectedSerial:number|null,baseRevision:number,metadata:Metadata,mode:'edit'|'merge'|'cache'|'review'):Promise<number>{
-    if(!Number.isSafeInteger(baseRevision)||baseRevision<0||source.length>E2EE_MAX_FILE_BYTES
+  async #stage(source:Uint8Array,expectedSerial:number|null,baseRevision:number,metadata:Metadata,mode:'edit'|'merge'|'cache'|'review',verifiedBase?:Uint8Array):Promise<number>{
+    if(!Number.isSafeInteger(baseRevision)||baseRevision<0||source.length>E2EE_MAX_FILE_BYTES||(verifiedBase?.length??0)>E2EE_MAX_FILE_BYTES
       ||typeof metadata.filename!=='string'||metadata.filename.length>512||typeof metadata.mediaType!=='string'||metadata.mediaType.length>128)throw new Error('E2EE_INVALID_EDITOR_INPUT');
     const bytes=new Uint8Array(source),changes:LocalWrite[]=[];metadata={filename:metadata.filename,mediaType:metadata.mediaType};
     try {
@@ -100,20 +125,28 @@ export class E2eeEditorQueue {
       if(previous&&(mode==='edit'?previous.state.remoteRevision!==baseRevision:baseRevision<previous.state.remoteRevision)
         ||mode==='cache'&&previous?.state.pending.length||previous?.state.review&&mode!=='edit'&&mode!=='review')throw new Error('E2EE_EDITOR_CONFLICT');
       let history=[...previous?.state.history??[]],pending=[...previous?.state.pending??[]],historyHead=previous?.state.historyHead;
-      if(history.length>=MAX_RETAINED_DRAFTS){
+      let mergeBase=previous&&previous.state.remoteRevision===baseRevision?this.#mergeBase(previous.state):null;
+      if(history.length+(verifiedBase?2:1)>MAX_RETAINED_DRAFTS){
         // Every possible upload origin has a durable preparing claim before
         // crypto starts. Coalescing keeps that origin, the current job/review
         // and latest version; older content remains in authenticated pages.
-        const job=await this.#writerClient().localJob(this.#domain,this.#objectId),keep=new Set([previous!.state.latest.id,previous!.state.preparing,previous!.state.review?.originId,job?.originId]);
+        const job=await this.#writerClient().localJob(this.#domain,this.#objectId),keep=new Set([previous!.state.latest.id,previous!.state.preparing,previous!.state.review?.originId,job?.originId,mergeBase?.id]);
         const archived=history.filter(row=>!keep.has(row.id));history=history.filter(row=>keep.has(row.id));pending=pending.filter(id=>keep.has(id));
         if(!archived.length)throw new Error('E2EE_EDITOR_BUSY');
         const id=`editor-history:${crypto.randomUUID()}`,value=encoder.encode(JSON.stringify({protocol:1,scopeId:this.#scopeId,domain:this.#domain,objectId:this.#objectId,previous:historyHead??null,drafts:archived}));
         historyHead={id,hash:encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',value)))};changes.push({domain:'local-snapshot',objectId:id,value,expected:null});
       }
-      const draft:Draft={id:`edit:${crypto.randomUUID()}`,size:bytes.length,parts:Math.ceil(bytes.length/E2EE_CHUNK_BYTES),metadata};
-      for(let part=0;part<draft.parts;part++)changes.push({domain:'draft',objectId:`${draft.id}:${part}`,value:bytes.slice(part*E2EE_CHUNK_BYTES,(part+1)*E2EE_CHUNK_BYTES),expected:null});
+      const storeDraft=(value:Uint8Array):Draft=>{
+        const draft={id:`edit:${crypto.randomUUID()}`,size:value.length,parts:Math.ceil(value.length/E2EE_CHUNK_BYTES),metadata};
+        for(let part=0;part<draft.parts;part++)changes.push({domain:'draft',objectId:`${draft.id}:${part}`,value:value.slice(part*E2EE_CHUNK_BYTES,(part+1)*E2EE_CHUNK_BYTES),expected:null});
+        history.push(draft);
+        return draft;
+      };
+      if(verifiedBase)mergeBase={id:storeDraft(verifiedBase).id,revision:baseRevision};
+      const draft=storeDraft(bytes);
+      if(mode==='cache')mergeBase={id:draft.id,revision:baseRevision};
       const state:EditorState={protocol:2,scopeId:this.#scopeId,domain:this.#domain,objectId:this.#objectId,remoteRevision:baseRevision,
-        latest:draft,pending:mode==='cache'?[]:[...pending,draft.id],history:[...history,draft],
+        latest:draft,pending:mode==='cache'?[]:[...pending,draft.id],history,mergeBase,
         // A verified merge supersedes an origin claimed before prepare failed.
         // Replaying that old draft at the new base would publish unmerged text.
         ...(historyHead?{historyHead}:{}),...(previous?.state.preparing&&mode!=='cache'&&mode!=='merge'?{preparing:previous.state.preparing}:{}),
@@ -129,6 +162,7 @@ export class E2eeEditorQueue {
       // A verified remote reconciliation may already have advanced past this
       // accepted local write. Acknowledge its origin without lowering the base.
       if(state.review&&state.review.originId!==originId&&revision>state.review.remoteRevision)throw new Error('E2EE_CONFLICT_REVIEW_STALE');
+      if(revision>=state.remoteRevision)state.mergeBase={id:originId,revision};
       state.remoteRevision=Math.max(state.remoteRevision,revision);state.pending=state.pending.slice(index+1);
       if(state.review&&!state.pending.includes(state.review.originId))delete state.review;
       if(state.preparing&&!state.pending.includes(state.preparing))delete state.preparing;
@@ -168,9 +202,10 @@ export class E2eeEditorQueue {
   }
   /** Explicit reviewed merge. Its intent is durable before cancel/replace I/O;
    * retry cannot send the superseded old packet after a process interruption. */
-  async reviewConflict(source:Uint8Array,expectedSerial:number,remoteRevision:number,metadata:Metadata={filename:'',mediaType:'application/json'}){
-    const bytes=new Uint8Array(source);try{await this.#writerClient().assertVerifiedRevision(this.#domain,this.#objectId,remoteRevision);
-      return await this.#stage(bytes,expectedSerial,remoteRevision,metadata,'review');}finally{bytes.fill(0);}
+  async reviewConflict(source:Uint8Array,expectedSerial:number,remoteRevision:number,metadata:Metadata={filename:'',mediaType:'application/json'},verifiedBase?:Uint8Array){
+    const bytes=new Uint8Array(source),base=verifiedBase&&new Uint8Array(verifiedBase);
+    try{await this.#writerClient().assertVerifiedRevision(this.#domain,this.#objectId,remoteRevision);
+      return await this.#stage(bytes,expectedSerial,remoteRevision,metadata,'review',base);}finally{bytes.fill(0);base?.fill(0);}
   }
   /** Epoch/concurrency conflicts are explicit; every later local edit stays queued. */
   async rebasePending(expectedRemoteRevision:number){

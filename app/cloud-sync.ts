@@ -1868,12 +1868,14 @@ function adoptSavedWorkspace(
 export type WorkspaceConflictReviewRequest = {
   conflicts: import("./workspace-sync-state").WorkspaceFieldConflict[];
   confirm: (choices: import("./workspace-sync-state").WorkspaceConflictChoices) => Promise<void>;
-  refresh: () => Promise<WorkspaceConflictReviewRequest>;
+  refresh?: () => Promise<WorkspaceConflictReviewRequest>;
   cancel: () => void;
+  requireExplicit?: boolean;
 };
 let workspaceConflictHandler: ((request: WorkspaceConflictReviewRequest) => void) | null = null;
 let cancelWorkspaceConflict: (() => void) | null = null;
 let dismissedWorkspaceConflict = "";
+let dismissedPrivateWorkspaceConflict = false;
 
 export function registerWorkspaceConflictReviewHandler(handler: (request: WorkspaceConflictReviewRequest) => void) {
   workspaceConflictHandler = handler;
@@ -1881,10 +1883,34 @@ export function registerWorkspaceConflictReviewHandler(handler: (request: Worksp
 }
 
 export async function retryPendingWorkspaceSync() {
+  if(confirmedTransportOwnerId&&serverProtectedTransportOwners.has(confirmedTransportOwnerId)){
+    dismissedPrivateWorkspaceConflict=false;
+    window.dispatchEvent(new Event(PERSONAL_DOCUMENT_READY_EVENT));
+    return;
+  }
   dismissedWorkspaceConflict = "";
   await flushPendingMutations();
   await refreshWorkspaceFromCloud();
 }
+
+const reviewOpenPrivateWorkspace:import('./e2ee/personal-product').PersonalWorkspaceConflictReview=conflicts=>{
+  const handler=workspaceConflictHandler;
+  if(!handler||cancelWorkspaceConflict||dismissedPrivateWorkspaceConflict||document.visibilityState!=='visible')
+    return Promise.reject(new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED'));
+  return new Promise((resolve,reject)=>{
+    const clear=()=>{if(cancelWorkspaceConflict!==cancel)return false;cancelWorkspaceConflict=null;return true;};
+    const cancel=()=>{
+      if(!clear())return;
+      dismissedPrivateWorkspaceConflict=true;
+      reject(new Error('E2EE_PRODUCT_REVIEW_DISMISSED'));
+    };
+    cancelWorkspaceConflict=cancel;
+    handler({conflicts,requireExplicit:true,cancel,confirm:async choices=>{
+      if(!clear())throw new Error('E2EE_ACCOUNT_CHANGED');
+      resolve(choices);
+    }});
+  });
+};
 
 function requireWorkspaceReceipt(response: WorkspaceSaveResponse, body: WorkspaceEnvelopeRequest) {
   if (!response?.workspace || !Number.isSafeInteger(response.workspace.version)
@@ -2025,7 +2051,11 @@ async function loadGenesisWorkspaceSnapshot(): Promise<GenesisWorkspace> {
     const identity=account.mode==='offline'?privateIdentityCache:await loadGenesisSession();requireActiveLocalSession(generation);
     if(!identity||identity.uid!==protectedOwner)throw new Error('E2EE_ACCOUNT_CHANGED');
     await waitForPrivateAccount(protectedOwner,identity.language);requireActiveLocalSession(generation);
-    const product=await privatePersonalProduct(protectedOwner),snapshot=await product.load(account.mode);requireActiveLocalSession(generation);
+    const product=await privatePersonalProduct(protectedOwner);
+    let snapshot=await product.load(account.mode,reviewOpenPrivateWorkspace);requireActiveLocalSession(generation);
+    if(account.mode==='online'&&snapshot.pending){
+      await product.flush();snapshot=await product.load('offline');requireActiveLocalSession(generation);
+    }
     const structure=structureFromDocument(snapshot.workspace as SyncableWorkspaceDocument);
     workspaceUserId=protectedOwner;backupDataGeneration=requirePrivateAccount(protectedOwner).personal().directory.generation;
     workspaceVersion=0;workspaceKey='';workspaceBase=null;workspaceBaseMetadata=null;workspaceSyncMetadata=null;
@@ -4066,7 +4096,7 @@ export async function pendingPrivateStoicheion(){const owner=confirmedTransportO
 function observePrivateProduct(ownerId:string,listener:(workspace:GenesisWorkspace)=>void,onError?:(error:Error)=>void){
   let active=true,busy=false;const current=captureAccountSessionGuard();
   const poll=async()=>{if(busy||document.visibilityState!=='visible')return;busy=true;
-    try{current();const product=await privatePersonalProduct(ownerId);if(navigator.onLine){await flushOrdinaryTaskEdits(requirePrivateAccount(ownerId));await product.flush();}current();
+    try{current();if(navigator.onLine)await flushOrdinaryTaskEdits(requirePrivateAccount(ownerId));current();
       const workspace=await loadGenesisWorkspace();current();if(active)listener(workspace);
     }catch(error){if(active)onError?.(error instanceof Error?error:new Error('E2EE_PRIVATE_CONTENT_UNAVAILABLE'));}finally{busy=false;}
   };
@@ -4882,14 +4912,16 @@ export async function replaceCurrentPrivatePersonalDeviceEntry(oldSecret:Uint8Ar
  const {owner,scopeId,ports,current}=await personalDeviceEntryForeground(assertForeground),{ComparedPersonalDeviceTarget}=await import('./e2ee/personal-device-target'),{WebPersonalDeviceEntry}=await import('./e2ee/personal-device-entry'),{parseLegacyMigrationJson}=await import('./e2ee/legacy-json');current();
  const target=ComparedPersonalDeviceTarget.compare(parseLegacyMigrationJson(input,'E2EE_DEVICE_ACCESS_INVALID',8192),comparedFingerprint,owner);if(target.target.scopeId!==scopeId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');return WebPersonalDeviceEntry.replaceRevoked(target,oldSecret,newSecret,ports,current);
 }
-export async function unlockCurrentPrivateAccount(secret:string,kit?:import('./e2ee/keys').RecoveryKit,mode:'online'|'offline'='online'){
+export async function unlockCurrentPrivateAccount(secret:string,kit?:import('./e2ee/keys').RecoveryKit,mode:'online'|'offline'='online',
+ review?:import('./e2ee/personal-product').PersonalWorkspaceConflictReview){
   const check=captureAccountSessionGuard(),owner=confirmedTransportOwnerId;
   if(!owner||!serverProtectedTransportOwners.has(owner))throw new Error('E2EE_ACCOUNT_BINDING_REQUIRED');
+  dismissedPrivateWorkspaceConflict=false;
   await unlockPrivateAccount(secret,privateAccountHttpTransport(),()=>{check();if(confirmedTransportOwnerId!==owner)throw new Error('E2EE_ACCOUNT_CHANGED');},kit,async account=>{
     const {retainEncryptedUserCache}=await import('./e2ee/user-cache-retention');check();account.requireOpen();
     await retainEncryptedUserCache(account.device,()=>{check();account.requireOpen();});check();
     const {E2eePersonalProduct}=await import('./e2ee/personal-product');check();account.requireOpen();
-    const product=new E2eePersonalProduct(account);await product.load(account.mode);check();account.requireOpen();
+    const product=new E2eePersonalProduct(account);await product.load(account.mode,review);check();account.requireOpen();
     privatePersonalProducts.set(account,product);installPrivateWorkspaceStorage(owner,`${GENESIS_USER_WORKSPACE_STORAGE_PREFIX}${owner}`,{
       assertCurrent:()=>{check();account.requireOpen();},read:()=>product.snapshot(),write:value=>product.stageSnapshot(value)});
   },mode);

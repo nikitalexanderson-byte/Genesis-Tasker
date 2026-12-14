@@ -133,6 +133,9 @@ function document(value:unknown,localCache=false):SyncableWorkspaceDocument{
   }
   return structuredClone(output);
 }
+export function canonicalPrivateWorkspace(value:unknown):SyncableWorkspaceDocument{
+  return document(value);
+}
 type Clock={version:number;updatedAt:string;deviceId:string};
 type Variant={document:SyncableWorkspaceDocument;clock:Clock;base:SyncableWorkspaceDocument|null};
 
