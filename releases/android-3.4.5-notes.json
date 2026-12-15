@@ -1,0 +1,56 @@
+{
+  "en": [
+    "In Settings → Security, you can now revoke a trusted device’s access to encrypted personal sync."
+  ],
+  "ru": [
+    "В разделе «Настройки → Безопасность» теперь можно отозвать доступ доверенного устройства к зашифрованной синхронизации личных данных."
+  ],
+  "el": [
+    "Στις Ρυθμίσεις → Ασφάλεια μπορείτε πλέον να ανακαλέσετε την πρόσβαση μιας έμπιστης συσκευής στον κρυπτογραφημένο συγχρονισμό προσωπικών δεδομένων."
+  ],
+  "de": [
+    "Unter Einstellungen → Sicherheit können Sie einem vertrauenswürdigen Gerät den Zugriff auf die verschlüsselte Synchronisierung persönlicher Daten entziehen."
+  ],
+  "fr": [
+    "Dans Paramètres → Sécurité, vous pouvez désormais retirer à un appareil de confiance l’accès à la synchronisation chiffrée des données personnelles."
+  ],
+  "es": [
+    "En Ajustes → Seguridad ya puedes quitar a un dispositivo de confianza el acceso a la sincronización cifrada de datos personales."
+  ],
+  "it": [
+    "In Impostazioni → Sicurezza puoi ora revocare a un dispositivo attendibile l’accesso alla sincronizzazione crittografata dei dati personali."
+  ],
+  "pt": [
+    "Em Definições → Segurança, pode retirar a um dispositivo de confiança o acesso à sincronização encriptada dos dados pessoais."
+  ],
+  "pl": [
+    "W sekcji Ustawienia → Bezpieczeństwo możesz teraz odebrać zaufanemu urządzeniu dostęp do szyfrowanej synchronizacji danych osobistych."
+  ],
+  "sr": [
+    "У одељку Подешавања → Безбедност сада можете да опозовете приступ поузданог уређаја шифрованој синхронизацији личних података."
+  ],
+  "uk": [
+    "У розділі «Налаштування → Безпека» тепер можна відкликати доступ довіреного пристрою до зашифрованої синхронізації особистих даних."
+  ],
+  "zh": [
+    "现在，你可以在“设置 → 安全”中撤销受信任设备对个人数据加密同步的访问权限。"
+  ],
+  "tr": [
+    "Artık Ayarlar → Güvenlik bölümünden bir güvenilen cihazın şifreli kişisel veri eşitlemesine erişimini iptal edebilirsiniz."
+  ],
+  "ja": [
+    "「設定 → セキュリティ」で、信頼済みデバイスから個人データの暗号化同期へのアクセスを取り消せるようになりました。"
+  ],
+  "he": [
+    "בהגדרות → אבטחה אפשר כעת לבטל את הגישה של מכשיר מהימן לסנכרון מוצפן של נתונים אישיים."
+  ],
+  "ar": [
+    "يمكنك الآن إلغاء وصول جهاز موثوق إلى المزامنة المشفّرة للبيانات الشخصية من الإعدادات ← الأمان."
+  ],
+  "ko": [
+    "이제 설정 → 보안에서 신뢰하는 기기의 암호화된 개인 데이터 동기화 접근 권한을 철회할 수 있습니다."
+  ],
+  "nl": [
+    "Via Instellingen → Beveiliging kun je een vertrouwd apparaat de toegang tot versleutelde synchronisatie van persoonlijke gegevens ontnemen."
+  ]
+}
