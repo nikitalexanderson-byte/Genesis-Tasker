@@ -195,6 +195,10 @@ const continueMigration=async(dialog,button,label)=>{
  }
  throw new Error('Migration network retry budget exhausted');
 };
+const recordRateLimit=async(response,action=null)=>{
+ const observedAt=Date.now(),header=await response.headerValue('retry-after'),seconds=/^[0-9]{1,3}$/.test(header??'')?Number(header):600;
+ report.rateLimits.push({path:new URL(response.url()).pathname,action,observedAt,retryAfterSeconds:seconds>=1&&seconds<=600?seconds:600});save();
+};
 const withRateRetry=async(label,operation,beforeRetry,firstObservation=report.rateLimits.length)=>{
  for(let attempt=0;attempt<4;attempt++){
   const previous=attempt===0?firstObservation:report.rateLimits.length;
@@ -358,10 +362,7 @@ try{
    const packet=response.request().postDataJSON();const action=packet?.command?.action;
    console.log('TRANSPORT '+path+' '+(typeof action==='string'?action:'')+' '+response.status());
    const key=path+':'+(typeof action==='string'?action:'directory-or-status')+':'+response.status();report.transportCounts??={};report.transportCounts[key]=(report.transportCounts[key]??0)+1;
-   if(response.status()===429){
-    const observedAt=Date.now(),header=await response.headerValue('retry-after'),seconds=/^[0-9]{1,3}$/.test(header??'')?Number(header):600;
-    report.rateLimits.push({path,action:typeof action==='string'?action:null,observedAt,retryAfterSeconds:seconds>=1&&seconds<=600?seconds:600});save();
-   }
+   if(response.status()===429)await recordRateLimit(response,typeof action==='string'?action:null);
   }
   if(response.url().startsWith(baseURL+'/api/')&&response.status()>=400){const body=await response.json().catch(()=>null);report.apiErrors.push({path:new URL(response.url()).pathname,status:response.status(),code:typeof body?.error==='string'&&/^[A-Z0-9_]+$/.test(body.error)?body.error:null});}
  });
@@ -814,22 +815,15 @@ try{
   await page.reload();const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
   await page.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
  });
- const personalPut=(request,objectId)=>{
-  if(new URL(request.url()).pathname!=='/api/e2ee/v1/command'||request.method()!=='POST')return false;
-  const command=request.postDataJSON()?.command;
-  return command?.action==='put'&&command.payload?.envelope?.context?.objectId===objectId;
- };
- const personalProductPut=request=>personalPut(request,'personal-product-live-v1');
- const personalProductRead=response=>{
-  const request=response.request();
-  if(!response.ok()||new URL(request.url()).pathname!=='/api/e2ee/v1/read'||request.method()!=='POST')return false;
-  const command=request.postDataJSON()?.command;
-  return command?.action==='get'&&command.payload?.objectId==='personal-product-live-v1';
- };
  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='personal-conflict')await check('two independent devices resolve a conflicting task through the locked workspace',async()=>{
   const otherContext=await browser.newContext(options);
   const endpoint='**/api/e2ee/v1/command';
-  const taskPut=personalProductPut;
+  const personalPut=(request,objectId)=>{
+   if(new URL(request.url()).pathname!=='/api/e2ee/v1/command'||request.method()!=='POST')return false;
+   const value=request.postDataJSON()?.command;
+   return value?.action==='put'&&value.payload?.envelope?.context?.objectId===objectId;
+  };
+  const taskPut=request=>personalPut(request,'personal-product-live-v1');
   const preferencePut=request=>personalPut(request,'personal-preferences-live-v1');
   const unlock=async target=>{
    const gate=target.locator('.private-vault-dialog');await recoveryInput(gate);
@@ -919,17 +913,33 @@ try{
    await ready(page,local);
    const restored=page.waitForResponse(response=>response.ok()&&taskPut(response.request()),{timeout:45000});void restored.catch(()=>{});
    await edit(page,local,canary);await restored;await completed(page,canary).waitFor();
-   let idleWrites=0;
+   await otherContext.close();
+   let idleWrites=0,idleReads=0;
    const countWrite=request=>{if(taskPut(request))idleWrites++;};
+   const personalRead=response=>{
+    const request=response.request();
+    if(!response.ok()||new URL(request.url()).pathname!=='/api/e2ee/v1/read'||request.method()!=='POST')return false;
+    const command=request.postDataJSON()?.command;
+    return command?.action==='get'&&command.payload?.objectId==='personal-product-live-v1';
+   };
+   const countRead=response=>{if(personalRead(response))idleReads++;};
    page.on('request',countWrite);
+   page.on('response',countRead);
    try{
-    const refreshed=page.waitForResponse(personalProductRead,{timeout:45000});void refreshed.catch(()=>{});
+    const refreshed=page.waitForResponse(personalRead,{timeout:45000});void refreshed.catch(()=>{});
     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
     await refreshed;
     await page.waitForLoadState('networkidle',{timeout:15000});
     assert.equal(idleWrites,0,'An unchanged rendered snapshot must never upload a new revision');
-   }finally{page.off('request',countWrite);}
-   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,identicalPreferencesConfirmed:true,idleWrites,layouts:8};
+    idleReads=0;
+    // Both protected observers poll every 30 seconds. Observe two cycles
+    // after foreground reads have settled, with no synthetic refresh events.
+    await new Promise(resolve=>setTimeout(resolve,65000));
+    await page.waitForLoadState('networkidle',{timeout:15000});
+    assert(idleReads>=2,'The protected workspace must actually be read while idle');
+    assert.equal(idleWrites,0,'Background reads must not attempt a personal workspace write');
+   }finally{page.off('request',countWrite);page.off('response',countRead);}
+   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,identicalPreferencesConfirmed:true,idleReads,idleWrites,layouts:8};
   }finally{await otherContext.close();}
  });
  await check('offline unlock restores encrypted preferences and the edited task',async()=>{
@@ -948,6 +958,9 @@ try{
   try{
    await clean.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
    await clean.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));await login(clean);other=await clean.newPage();
+   if(report.personalConflict)other.on('response',response=>{
+    if(response.status()===429&&response.url().startsWith(baseURL+'/api/e2ee/v1/'))void recordRateLimit(response);
+   });
    other.on('pageerror',error=>report.pageErrors.push('clean browser: '+error.message));await other.goto('/?lang=ru#today');
    const gate=other.locator('.private-vault-dialog');await gate.waitFor();assert.equal(await other.getByText(canary,{exact:true}).count(),0);
    if (process.env.GENESIS_QA_VERIFY_RECOVERY_KITS === 'true') {
@@ -990,26 +1003,22 @@ try{
      report.invalidRecoveryInputs={missingSecret:'disabled',foreignKit:'rejected on selection',damagedKit:'rejected on unlock'};
     } finally {clean.off('request',watchRejectedInput);foreign.secret.fill(0);}
    }
-   await recoveryInput(gate,true);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.getByRole('alert').waitFor();
-   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
-   await gate.waitFor({state:'hidden',timeout:largeInitial?largeWindow:60000});
+   const verifyWrongSecret=async()=>{
+    await recoveryInput(gate,true);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.getByRole('alert').waitFor();
+   };
+   const verifyValidSecret=async()=>{
+    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+    await gate.waitFor({state:'hidden',timeout:largeInitial?largeWindow:60000});
+   };
+   if(report.personalConflict){
+    const reloadClean=async()=>{await other.reload();await gate.waitFor();};
+    await withRateRetry('wrong secret after idle poll',verifyWrongSecret,reloadClean);
+    await withRateRetry('valid secret after idle poll',verifyValidSecret,reloadClean);
+   }else{
+    await verifyWrongSecret();await verifyValidSecret();
+   }
    await other.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
    await other.screenshot({path:`${output}/clean-recovery.png`,fullPage:true,animations:'disabled'});
-   if(report.personalConflict){
-    await other.waitForLoadState('networkidle',{timeout:15000});
-    let reads=0,writes=0;
-    const countRead=response=>{if(personalProductRead(response))reads++;};
-    const countWrite=request=>{if(personalProductPut(request))writes++;};
-    other.on('response',countRead);other.on('request',countWrite);
-    try{
-     // Observe two actual 30-second polling cycles after recovery has settled.
-     await new Promise(resolve=>setTimeout(resolve,65000));
-     await other.waitForLoadState('networkidle',{timeout:15000});
-     assert(reads>=2,'The protected workspace must be read while idle');
-     assert.equal(writes,0,'Background reads must not attempt a personal workspace write');
-     report.personalConflict.idleReads=reads;
-    }finally{other.off('response',countRead);other.off('request',countWrite);}
-   }
    if(mapHistory){
     const {verifyMigratedMapImages}=await import('./web-migrated-map-images.mjs');
     const moduleUrl=new URL('./web-migrated-map-images.mjs',import.meta.url);
