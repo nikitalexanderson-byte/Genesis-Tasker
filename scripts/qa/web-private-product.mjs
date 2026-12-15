@@ -814,15 +814,22 @@ try{
   await page.reload();const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
   await page.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
  });
+ const personalPut=(request,objectId)=>{
+  if(new URL(request.url()).pathname!=='/api/e2ee/v1/command'||request.method()!=='POST')return false;
+  const command=request.postDataJSON()?.command;
+  return command?.action==='put'&&command.payload?.envelope?.context?.objectId===objectId;
+ };
+ const personalProductPut=request=>personalPut(request,'personal-product-live-v1');
+ const personalProductRead=response=>{
+  const request=response.request();
+  if(!response.ok()||new URL(request.url()).pathname!=='/api/e2ee/v1/read'||request.method()!=='POST')return false;
+  const command=request.postDataJSON()?.command;
+  return command?.action==='get'&&command.payload?.objectId==='personal-product-live-v1';
+ };
  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='personal-conflict')await check('two independent devices resolve a conflicting task through the locked workspace',async()=>{
   const otherContext=await browser.newContext(options);
   const endpoint='**/api/e2ee/v1/command';
-  const personalPut=(request,objectId)=>{
-   if(new URL(request.url()).pathname!=='/api/e2ee/v1/command'||request.method()!=='POST')return false;
-   const value=request.postDataJSON()?.command;
-   return value?.action==='put'&&value.payload?.envelope?.context?.objectId===objectId;
-  };
-  const taskPut=request=>personalPut(request,'personal-product-live-v1');
+  const taskPut=personalProductPut;
   const preferencePut=request=>personalPut(request,'personal-preferences-live-v1');
   const unlock=async target=>{
    const gate=target.locator('.private-vault-dialog');await recoveryInput(gate);
@@ -912,32 +919,17 @@ try{
    await ready(page,local);
    const restored=page.waitForResponse(response=>response.ok()&&taskPut(response.request()),{timeout:45000});void restored.catch(()=>{});
    await edit(page,local,canary);await restored;await completed(page,canary).waitFor();
-   let idleWrites=0,idleReads=0;
+   let idleWrites=0;
    const countWrite=request=>{if(taskPut(request))idleWrites++;};
-   const personalRead=response=>{
-    const request=response.request();
-    if(!response.ok()||new URL(request.url()).pathname!=='/api/e2ee/v1/read'||request.method()!=='POST')return false;
-    const command=request.postDataJSON()?.command;
-    return command?.action==='get'&&command.payload?.objectId==='personal-product-live-v1';
-   };
-   const countRead=response=>{if(personalRead(response))idleReads++;};
    page.on('request',countWrite);
-   page.on('response',countRead);
    try{
-    const refreshed=page.waitForResponse(personalRead,{timeout:45000});void refreshed.catch(()=>{});
+    const refreshed=page.waitForResponse(personalProductRead,{timeout:45000});void refreshed.catch(()=>{});
     await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
     await refreshed;
     await page.waitForLoadState('networkidle',{timeout:15000});
     assert.equal(idleWrites,0,'An unchanged rendered snapshot must never upload a new revision');
-    idleReads=0;
-    // Both protected observers poll every 30 seconds. Observe two cycles
-    // after foreground reads have settled, with no synthetic refresh events.
-    await new Promise(resolve=>setTimeout(resolve,65000));
-    await page.waitForLoadState('networkidle',{timeout:15000});
-    assert(idleReads>=2,'The protected workspace must actually be read while idle');
-    assert.equal(idleWrites,0,'Background reads must not attempt a personal workspace write');
-   }finally{page.off('request',countWrite);page.off('response',countRead);}
-   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,identicalPreferencesConfirmed:true,idleReads,idleWrites,layouts:8};
+   }finally{page.off('request',countWrite);}
+   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,identicalPreferencesConfirmed:true,idleWrites,layouts:8};
   }finally{await otherContext.close();}
  });
  await check('offline unlock restores encrypted preferences and the edited task',async()=>{
@@ -1003,6 +995,21 @@ try{
    await gate.waitFor({state:'hidden',timeout:largeInitial?largeWindow:60000});
    await other.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
    await other.screenshot({path:`${output}/clean-recovery.png`,fullPage:true,animations:'disabled'});
+   if(report.personalConflict){
+    await other.waitForLoadState('networkidle',{timeout:15000});
+    let reads=0,writes=0;
+    const countRead=response=>{if(personalProductRead(response))reads++;};
+    const countWrite=request=>{if(personalProductPut(request))writes++;};
+    other.on('response',countRead);other.on('request',countWrite);
+    try{
+     // Observe two actual 30-second polling cycles after recovery has settled.
+     await new Promise(resolve=>setTimeout(resolve,65000));
+     await other.waitForLoadState('networkidle',{timeout:15000});
+     assert(reads>=2,'The protected workspace must be read while idle');
+     assert.equal(writes,0,'Background reads must not attempt a personal workspace write');
+     report.personalConflict.idleReads=reads;
+    }finally{other.off('response',countRead);other.off('request',countWrite);}
+   }
    if(mapHistory){
     const {verifyMigratedMapImages}=await import('./web-migrated-map-images.mjs');
     const moduleUrl=new URL('./web-migrated-map-images.mjs',import.meta.url);
