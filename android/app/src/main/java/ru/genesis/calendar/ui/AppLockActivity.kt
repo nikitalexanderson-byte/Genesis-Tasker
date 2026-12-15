@@ -171,4 +171,5 @@ internal fun AppLockSettings(language: String) {
         }
         if (host?.saveFailed == true) androidx.compose.material3.Text(securityUpdateCopy(language).error)
     }
+    PersonalTrustedDevicesSettings(language)
 }

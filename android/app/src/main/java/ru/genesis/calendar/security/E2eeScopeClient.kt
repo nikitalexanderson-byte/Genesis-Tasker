@@ -566,21 +566,106 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         };error("E2EE_DIRECTORY_CONFLICT")
     }
     @Synchronized fun readProductIndex(after:String="",limit:Int=50):JSONObject{if(after.isNotEmpty())E2eeKeys.technical(after);check(limit in 1..50){"E2EE_INVALID_LIMIT"};return readPacket("product-index",JSONObject().put("after",after).put("limit",limit))}
-    @Synchronized fun contentHeads():JSONObject{
+    @Synchronized fun contentHeads():JSONObject = readContentHeads("content-heads", false) {}
+
+    private fun readContentHeads(action: String, requireSettled: Boolean, guard: () -> Unit): JSONObject {
         val value=current();check(refreshed&&value.state in setOf("active","retirement")){"E2EE_REFRESH_REQUIRED"}
         val objects=JSONArray();var manifestHash:String?=null;var count=-1L
-        do{val response=readPacket("content-heads",JSONObject().put("offset",objects.length()).put("manifestHash",manifestHash?:JSONObject.NULL));device.requireOpen()
+        do{guard();val response=readPacket(action,JSONObject().put("offset",objects.length()).put("manifestHash",manifestHash?:JSONObject.NULL));guard();device.requireOpen()
             val rows=response.getJSONArray("objects");val nextCount=E2eeCommands.integer(response.get("objectCount"));val nextHash=response.getString("manifestHash");E2eeEnvelope.decode(nextHash,32)
             check(nextCount in 0..Int.MAX_VALUE.toLong()&&rows.length()<=50&&(manifestHash==null||manifestHash==nextHash&&count==nextCount)){"E2EE_MANIFEST_MISMATCH"};manifestHash=nextHash;count=nextCount
             for(at in 0 until rows.length()){val row=rows.getJSONObject(at);E2eeKeys.exact(row,setOf("domain","objectId","revision","payloadHash"));E2eeKeys.technical(row.getString("objectId"));E2eeEnvelope.decode(row.getString("payloadHash"),32);E2eeCommands.integer(row.get("revision"),1)
                 check(row.getString("domain") in setOf("workspace","diary","dream-journal","mindmap","physis","aurora","stoicheion","shared-project","shared-comment","attachment","local-snapshot","outbox","draft","key-check")){"E2EE_MANIFEST_MISMATCH"};objects.put(JSONObject(row.toString()))}
             check(objects.length()<=count&&(rows.length()!=0||objects.length()>=count)){"E2EE_MANIFEST_MISMATCH"}
         }while(objects.length()<count)
-        check(E2eeFiles.objectManifestHash(objects)==manifestHash){"E2EE_MANIFEST_MISMATCH"};assertKnownHeads(objects,false)
+        check(E2eeFiles.objectManifestHash(objects)==manifestHash){"E2EE_MANIFEST_MISMATCH"};assertKnownHeads(objects,requireSettled)
         val heads=(0 until objects.length()).associate{val row=objects.getJSONObject(it);(row.getString("domain")+"\u0000"+row.getString("objectId")) to row}
         sealedHeads()?.let{floors->for(at in 0 until floors.length()){val floor=floors.getJSONObject(at);val row=heads[floor.getString("domain")+"\u0000"+floor.getString("objectId")]?:error("E2EE_REMOTE_ROLLBACK")
             check(row.getLong("revision")>floor.getLong("revision")||row.getLong("revision")==floor.getLong("revision")&&row.get("payloadHash")==floor.get("payloadHash")){"E2EE_REMOTE_ROLLBACK"}}}
         device.requireOpen();check(current()===value){"E2EE_DIRECTORY_CONFLICT"};return JSONObject().put("objects",objects).put("manifestHash",manifestHash).put("objectCount",count)
+    }
+
+    internal data class PersonalDeviceReview(
+        val scopeId: String,
+        val checkpoint: E2eeDirectory.Checkpoint,
+        val currentDevice: String,
+        val devices: List<String>,
+    )
+
+    @Synchronized internal fun reviewPersonalDevices(): PersonalDeviceReview {
+        refresh()
+        val directory = personalDirectoryForRotation()
+        val devices = directory.devices.values.filter { !it.revoked }.map { it.deviceId }.sorted()
+        return PersonalDeviceReview(scopeId, directory.checkpoint, device.deviceId, devices)
+    }
+
+    private fun personalDirectoryForRotation(): E2eeDirectory.Verified {
+        val directory = current()
+        val own = directory.devices[device.deviceId]
+        check(refreshed && directory.kind == "personal" && directory.state == "active" &&
+            directory.ownerId == device.ownerId && own?.userId == device.ownerId &&
+            own.role == "owner" && !own.revoked) { "E2EE_OWNER_REQUIRED" }
+        return directory
+    }
+
+    @Synchronized internal fun revokePersonalDevice(
+        review: PersonalDeviceReview,
+        targetId: String,
+        guard: () -> Unit,
+    ) {
+        guard()
+        refresh()
+        val directory = personalDirectoryForRotation()
+        val devices = directory.devices.values.filter { !it.revoked }
+        check(review.scopeId == scopeId && review.currentDevice == device.deviceId &&
+            review.checkpoint == directory.checkpoint && review.devices == devices.map { it.deviceId }.sorted()) {
+            "E2EE_DEVICE_REVIEW_STALE"
+        }
+        check(targetId != device.deviceId && devices.any { it.deviceId == targetId }) { "E2EE_DEVICE_REVOKE_TARGET" }
+        val manifest = readContentHeads("active-heads", true, guard)
+        val heads = manifest.getJSONArray("objects")
+        verifyPersonalRotationEnvelopes(directory, heads, guard)
+        val epoch = directory.cryptoEpoch + 1
+        val keyId = UUID.randomUUID().toString()
+        val root = E2eeKeys.freshSecret()
+        val signed = try {
+            fun seal(id: String, key: String) =
+                E2eeKeys.sealRoot(root, key, E2eeKeys.RootRecipient(ownerId, scopeId, epoch, keyId, id))
+
+            val survivors = JSONArray()
+            for (entry in devices) {
+                if (entry.deviceId == targetId) continue
+                guard()
+                survivors.put(JSONObject().put("deviceId", entry.deviceId)
+                    .put("capsule", seal(entry.deviceId, entry.receivingKey)))
+            }
+            val recovery = seal("recovery", directory.recoveryKit.getJSONObject("authority").getString("receivingKey"))
+            packet("rotate", JSONObject()
+                .put("revokedDeviceIds", JSONArray().put(targetId))
+                .put("cryptoEpoch", epoch)
+                .put("securityEpoch", directory.securityEpoch + 1)
+                .put("keyId", keyId)
+                .put("capsules", survivors)
+                .put("recoveryCapsule", recovery)
+                .put("retiredManifestHash", manifest.getString("manifestHash"))
+                .put("retiredObjectCount", manifest.getLong("objectCount")))
+        } finally {
+            root.fill(0)
+        }
+        guard()
+        assertKnownHeads(heads)
+        guard()
+        check(current() === directory) { "E2EE_DIRECTORY_CONFLICT" }
+        // The server invalidates the account's sessions on commit. Do not retry
+        // a possibly delivered command or keep the old directory writable.
+        refreshed = false
+        val receipt = transport.command(signed)
+        val next = hash(directory.checkpoint.hash + "\u0000" + E2eeCommands.hash(signed.getJSONObject("command")))
+        check(receipt.getLong("directoryRevision") == directory.checkpoint.revision + 1 &&
+            receipt.getString("checkpointHash") == next &&
+            receipt.getLong("cryptoEpoch") == epoch &&
+            receipt.getLong("securityEpoch") == directory.securityEpoch + 1 &&
+            receipt.get("signInRequired") == true) { "E2EE_INVALID_RECEIPT" }
     }
     @Synchronized fun readStoicheionState():JSONObject=readPacket("stoicheion-state",JSONObject().put("protocol",1))
     @Synchronized fun readBootstrapState(afterPart:Int=-1):JSONObject{check(afterPart in -1..4095){"E2EE_INVALID_LIMIT"};return readPacket("product-bootstrap-state",JSONObject().put("afterPart",if(afterPart == -1)JSONObject.NULL else afterPart))}
@@ -999,6 +1084,54 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             try{device.vault.write(listOf(UnlockedE2eeVault.Write("outbox",key,bytes,null)));device.requireOpen()}finally{bytes.fill(0)};return signed
         }finally{prior?.bytes?.fill(0)}
     }
+    private fun verifyPersonalRotationEnvelopes(directory: E2eeDirectory.Verified, heads: JSONArray, guard: () -> Unit) {
+        val byDomain = (0 until heads.length()).map(heads::getJSONObject).groupBy { it.getString("domain") }
+        for ((domain, entries) in byDomain) {
+            val expected = entries.sortedBy { it.getString("objectId") }
+            var verified = 0
+            var after = ""
+            while (verified < expected.size) {
+                guard()
+                val page = readPacket("read", JSONObject().put("domain", domain).put("after", after).put("limit", 50))
+                    .getJSONArray("envelopes")
+                check(page.length() in 1..minOf(50, expected.size - verified)) { "E2EE_MANIFEST_MISMATCH" }
+                for (index in 0 until page.length()) {
+                    guard()
+                    val head = expected[verified++]
+                    verifyRotationEnvelope(directory, head, E2eeEnvelope.Envelope.fromJson(page.getJSONObject(index)))
+                    after = head.getString("objectId")
+                }
+            }
+        }
+        guard()
+    }
+
+    private fun verifyRotationEnvelope(directory: E2eeDirectory.Verified, head: JSONObject, envelope: E2eeEnvelope.Envelope) {
+        val domain = head.getString("domain")
+        val objectId = head.getString("objectId")
+        val context = envelope.context.toJson()
+        check(context.getLong("revision") == head.getLong("revision") &&
+            E2eeEnvelope.payloadHash(envelope) == head.getString("payloadHash")) { "E2EE_MANIFEST_MISMATCH" }
+        val frame = history[epochKey(context)] ?: error("E2EE_CONTEXT_MISMATCH")
+        check(context.getString("ownerId") == ownerId && context.getString("scopeId") == scopeId &&
+            context.getString("domain") == domain && context.getString("objectId") == objectId &&
+            context.getLong("dataGeneration") == directory.generation) { "E2EE_CONTEXT_MISMATCH" }
+        E2eeEnvelope.verify(envelope, envelope.context, E2eeDirectory.contentSigningKey(frame, context))
+        historicalHead(envelope)
+        val floor = device.vault.read("key-check", "floor:" + id(domain, objectId))
+        try {
+            if (floor != null) {
+                val stored = E2eeFileManifestJson.readPrivateDocument(floor.bytes)
+                check(head.getLong("revision") > stored.getLong("revision") ||
+                    head.getLong("revision") == stored.getLong("revision") && head.get("payloadHash") == stored.get("hash")) {
+                    "E2EE_REMOTE_ROLLBACK"
+                }
+            }
+        } finally {
+            floor?.bytes?.fill(0)
+        }
+    }
+
     /** A complete human-reviewed roster, never implicit consent to a preview.
      * The independent future root exists only while HPKE capsules are prepared. */
     @Synchronized fun prepareMembershipRotation(changeHash:String,reviewed:JSONArray,manifest:JSONObject,expected:JSONObject):JSONObject{
@@ -1031,12 +1164,10 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             val heads=(0 until objects.length()).associate{val row=objects.getJSONObject(it);(row.getString("domain")+"\u0000"+row.getString("objectId")) to row}
             val sealed=sealedHeads();if(sealed!=null)for(at in 0 until sealed.length()){val floor=sealed.getJSONObject(at);val head=heads[floor.getString("domain")+"\u0000"+floor.getString("objectId")]?:error("E2EE_REMOTE_ROLLBACK")
                 check(head.getLong("revision")>floor.getLong("revision")||head.getLong("revision")==floor.getLong("revision")&&head.get("payloadHash")==floor.get("payloadHash")){"E2EE_REMOTE_ROLLBACK"}}
-            for(at in 0 until objects.length()){val head=objects.getJSONObject(at);val item=envelope(head.getString("domain"),head.getString("objectId"))?:error("E2EE_MANIFEST_MISMATCH");val context=item.context.toJson()
-                check(context.getLong("revision")==head.getLong("revision")&&E2eeEnvelope.payloadHash(item)==head.getString("payloadHash")){"E2EE_MANIFEST_MISMATCH"}
-                val frame=history[epochKey(context)]?:error("E2EE_CONTEXT_MISMATCH");check(context.getString("ownerId")==ownerId&&context.getString("scopeId")==scopeId&&context.getString("domain")==head.getString("domain")&&context.getString("objectId")==head.getString("objectId")&&context.getLong("dataGeneration")==value.generation){"E2EE_CONTEXT_MISMATCH"}
-                E2eeEnvelope.verify(item,item.context,E2eeDirectory.contentSigningKey(frame,context));historicalHead(item)
-                val floor=device.vault.read("key-check","floor:"+id(context.getString("domain"),context.getString("objectId")))
-                try{if(floor!=null){val stored=E2eeFileManifestJson.readPrivateDocument(floor.bytes);check(head.getLong("revision")>stored.getLong("revision")||head.getLong("revision")==stored.getLong("revision")&&head.get("payloadHash")==stored.get("hash")){"E2EE_REMOTE_ROLLBACK"}}}finally{floor?.bytes?.fill(0)}
+            for (index in 0 until objects.length()) {
+                val head = objects.getJSONObject(index)
+                val item = envelope(head.getString("domain"), head.getString("objectId")) ?: error("E2EE_MANIFEST_MISMATCH")
+                verifyRotationEnvelope(value, head, item)
             }
             check(current()===value){"E2EE_DIRECTORY_CONFLICT"};val root=E2eeKeys.freshSecret();val keyId=UUID.randomUUID().toString();val nextEpoch=value.cryptoEpoch+1
             try{val capsules=JSONArray();val revoked=JSONArray();val changes=JSONArray()

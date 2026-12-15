@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -23,6 +25,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -66,6 +70,7 @@ import ru.genesis.calendar.data.WorkspaceStructureRepository
 import ru.genesis.calendar.domain.RecurrenceConfig
 import ru.genesis.calendar.security.*
 import ru.genesis.calendar.ui.LocalGenesisLanguage
+import ru.genesis.calendar.ui.PersonalTrustedDevicesSettings
 import ru.genesis.calendar.ui.PrivateBackupDialog
 import ru.genesis.calendar.ui.PrivateBackupHandoffHost
 import ru.genesis.calendar.ui.RecoveryCredentialActivity
@@ -73,6 +78,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.net.URL
 import java.security.KeyStore
+import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.util.Base64
 import java.util.UUID
@@ -775,6 +781,10 @@ class NativePrivateProductHttpsTest {
                 auth.unlockPrivateVaultMaterial(material.secret, material.kit, false, false, auth.privateUiOwnerGuard(owner))
                 val task = verifyPrivateTaskEdits(accountScope)
                 verifyPrivateTaskSync(auth, accountScope, task)
+                if (args.getString("genesisVerifyPersonalRevocation") == "true") {
+                    verifyPersonalRevocation(auth, accountScope, task, material.kit)
+                    return@runBlocking
+                }
                 val reference = JSONObject().put("kit", material.kit)
                     .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
                     .put("taskId", task.id).put("title", task.title)
@@ -960,6 +970,116 @@ class NativePrivateProductHttpsTest {
             controller?.onTrialBackground()
             secret?.fill(0)
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    private suspend fun verifyPersonalRevocation(
+        auth: AuthController,
+        scope: String,
+        task: LocalTask,
+        kit: JSONObject,
+    ) {
+        val account = NativePrivateProducts.currentAccount(scope)
+        val owner = account.ownerId
+        val ownId = account.device.deviceId
+        val roster = auth.reviewPersonalDevices(account) {}
+        assertEquals(listOf(ownId), roster.devices)
+        assertEquals("E2EE_DEVICE_REVOKE_TARGET",
+            runCatching { auth.revokePersonalDevice(account, roster, ownId) {} }.exceptionOrNull()?.message)
+
+        val peerId = UUID.randomUUID().toString()
+        val peerKeys = E2eeKeys.generateDeviceKeys()
+        val challenge = request("/api/e2ee/v1/challenge", "POST", JSONObject()
+            .put("scopeId", roster.scopeId).put("deviceId", peerId).put("keys", E2eeKeys.publicKeys(peerKeys)))
+        val challengeBytes = E2eeDeviceAccessContract.proof(challenge)
+        val selfProof = try {
+            Signature.getInstance("SHA256withECDSA").run {
+                initSign(peerKeys.signing.private)
+                update(challengeBytes)
+                E2eeEnvelope.encode(E2eeEnvelope.derToP1363(sign()))
+            }
+        } finally { challengeBytes.fill(0) }
+        val pin = kit.getJSONObject("authority")
+        val join = JSONObject().put("format", "genesis-device-access-request-v1")
+            .put("target", JSONObject().put("ownerId", owner).put("scopeId", roster.scopeId)
+                .put("kind", "personal").put("resourceId", owner).put("authority", pin))
+            .put("challenge", challenge).put("selfProof", selfProof)
+        val enrollment = withContext(Dispatchers.IO) {
+            account.client.prepareDeviceAccess(join, E2eeDeviceAccessContract.fingerprint(join))
+        }
+        request("/api/e2ee/v1/command", "POST", enrollment)
+        assertEquals("E2EE_DEVICE_REVIEW_STALE",
+            runCatching { auth.revokePersonalDevice(account, roster, peerId) {} }.exceptionOrNull()?.message)
+        val latest = auth.reviewPersonalDevices(account) {}
+        val queued = app.repository.save(requireNotNull(app.repository.get(task.id))
+            .copy(description = "Queued before personal-device revocation"))
+        assertTrue(NativePrivateProducts.hasPendingPersonalChanges(scope))
+        assertEquals("E2EE_PENDING_SAVE_REQUIRED",
+            runCatching { auth.revokePersonalDevice(account, latest, peerId) {} }.exceptionOrNull()?.message)
+        NativePrivateProducts.flush(scope)
+        assertEquals(queued.description, readServerPersonalTask(scope, queued.id).getString("description"))
+
+        fun directory(): E2eeDirectory.Verified = E2eeDirectory.verify(owner, roster.scopeId, pin,
+            request("/api/e2ee/v1/directory", "POST", JSONObject().put("scopeId", roster.scopeId)).getJSONArray("events"))
+        fun peerRead(frame: E2eeDirectory.Verified, expected: Int): JSONObject {
+            val packet = E2eeCommands.sign(JSONObject().put("protocol", 1).put("ownerId", owner)
+                .put("scopeId", frame.scopeId).put("deviceId", peerId).put("action", "get")
+                .put("expectedRevision", frame.checkpoint.revision).put("checkpointHash", frame.checkpoint.hash)
+                .put("securityEpoch", frame.securityEpoch).put("operationId", UUID.randomUUID().toString())
+                .put("payload", JSONObject().put("domain", "workspace").put("objectId", "personal-product-live-v1")),
+                peerKeys.signing.private)
+            return request("/api/e2ee/v1/read", "POST", packet, expected)
+        }
+        val before = directory()
+        assertEquals(1, peerRead(before, 200).getJSONArray("envelopes").length())
+        host.scenario.onActivity { activity ->
+            activity.setContent {
+                MaterialTheme {
+                    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        PersonalTrustedDevicesSettings("en")
+                    }
+                }
+            }
+        }
+        val load = "personal-devices-load"
+        val target = "personal-device-revoke-$peerId"
+        val confirm = "personal-device-confirm-revoke"
+        compose.onNodeWithTag(load).performScrollTo().performClick()
+        compose.waitUntil(30_000) { compose.onAllNodesWithTag(target).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("personal-device-revoke-$ownId").assertDoesNotExist()
+        compose.onNodeWithTag(target).performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        assertEquals(before.checkpoint, directory().checkpoint)
+        compose.onNodeWithTag(target).performScrollTo().performClick()
+        compose.onNodeWithTag(confirm).assertIsEnabled().performClick()
+        withTimeout(120_000) { auth.state.first { it.requiresSignIn && !it.ready } }
+        assertFalse(NativePrivateProducts.isOpen(scope))
+        request("/api/e2ee/v1/status", expected = 401)
+
+        assertEquals(owner, signInFixtureAccount())
+        val after = directory()
+        assertEquals(before.cryptoEpoch + 1, after.cryptoEpoch)
+        assertEquals(before.securityEpoch + 1, after.securityEpoch)
+        assertTrue(requireNotNull(after.devices[peerId]).revoked)
+        assertFalse(requireNotNull(after.devices[ownId]).revoked)
+        assertEquals("E2EE_REVOKED_DEVICE", peerRead(after, 409).getString("error"))
+        File(app.filesDir, "qa-recovery-kit.json").writeText(JSONObject().put("kit", kit)
+            .put("originalDevice", ownId).put("taskId", task.id).put("title", task.title)
+            .put("revokedDevice", peerId).put("rotatedEpoch", after.cryptoEpoch).toString())
+    }
+
+    @Test fun survivingPersonalDeviceReadsAndWritesAfterRevocation() = runBlocking {
+        withSharedDeviceFixture(fresh = false, renewSession = true) { _, scope, reference ->
+            val account = NativePrivateProducts.currentAccount(scope)
+            assertEquals(reference.getString("originalDevice"), account.device.deviceId)
+            assertEquals(reference.getLong("rotatedEpoch"), account.directory.cryptoEpoch)
+            assertTrue(account.directory.devices.getValue(reference.getString("revokedDevice")).revoked)
+            val task = requireNotNull(app.repository.get(reference.getString("taskId")))
+            assertEquals(reference.getString("title"), task.title)
+            assertTrue(task.done)
+            val changed = app.repository.save(task.copy(description = "Saved by the remaining trusted device"))
+            NativePrivateProducts.flush(scope)
+            assertEquals(changed.description, readServerPersonalTask(scope, task.id).getString("description"))
         }
     }
 

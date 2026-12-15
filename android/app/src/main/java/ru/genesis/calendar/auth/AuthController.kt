@@ -988,6 +988,65 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         return e2eeCompleteSources(uid,directory,transport,adapters,{ru.genesis.calendar.security.NativeMigrationMemory.localWork(uid,::current)},independentPhysisUnlock)
     }
     fun privateVaultDeviceExists(uid:String):Boolean=ru.genesis.calendar.security.E2eeDeviceVault(app,uid).exists()
+
+    internal suspend fun reviewPersonalDevices(
+        account: ru.genesis.calendar.security.E2eeProductAccount,
+        guard: () -> Unit,
+    ): ru.genesis.calendar.security.E2eeScopeClient.PersonalDeviceReview = withContext(Dispatchers.IO) {
+        guard()
+        account.requireOpen()
+        check(!account.offline) { "E2EE_ONLINE_REQUIRED" }
+        account.client.reviewPersonalDevices().also { guard(); account.requireOpen() }
+    }
+
+    internal suspend fun revokePersonalDevice(
+        account: ru.genesis.calendar.security.E2eeProductAccount,
+        review: ru.genesis.calendar.security.E2eeScopeClient.PersonalDeviceReview,
+        target: String,
+        onCommitted: () -> Unit = {},
+        guard: () -> Unit,
+    ) {
+        val products = ru.genesis.calendar.security.NativePrivateProducts
+        val owner = account.ownerId
+        val accountScope = CloudAccountSnapshot.scopeFor(owner)
+        val generation = client.currentGeneration()
+        val ownerGuard = privateUiOwnerGuard(owner)
+        var committed = false
+        try {
+            withContext(Dispatchers.IO) {
+                products.withPersonalRestore(account) { product ->
+                    fun current() {
+                        guard()
+                        ownerGuard()
+                        account.requireOpen()
+                        check(!account.offline && products.account(accountScope, owner) === account) { "E2EE_ONLINE_REQUIRED" }
+                    }
+                    current()
+                    check(!product.hasPendingChanges()) { "E2EE_PENDING_SAVE_REQUIRED" }
+                    account.client.revokePersonalDevice(review, target, ::current)
+                    committed = true
+                }
+            }
+        } finally {
+            if (committed) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                val previous = mutableState.value
+                if (client.isCurrent(generation) && app.workspaceScope == accountScope && previous.user?.uid == owner) {
+                    privateVaultLifecycle.incrementAndGet()
+                    products.lock()
+                    publish(generation, previous.copy(ready = false, busy = false, requiresSignIn = true))
+                    withContext(Dispatchers.IO) {
+                        try {
+                            if (client.isCurrent(generation)) client.clear(generation)
+                        } catch (error: AuthFailure) {
+                            logCloudFailure("personal-device-revocation", error)
+                        }
+                    }
+                    onCommitted()
+                }
+            }
+        }
+    }
+
     /** Called after Android's credential confirmation. Recovery input is kept
      * in this call only; the server receives signed public enrollment proofs. */
     suspend fun unlockPrivateVault(secretText:String?=null,recoveryKit:JSONObject?=null,offline:Boolean=false,restoreHardware:Boolean=false){
