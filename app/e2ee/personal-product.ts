@@ -2,6 +2,8 @@ import {E2eePrivateDocument,type PrivateDocumentView} from './product-repository
 import {validateMigrationTask} from './tasks-source.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
 import {samePrivateJson} from './product-json.ts';
+import {normalizeHabitWorkspace,type HabitWorkspace} from '../habits.ts';
+import type {CalendarMode} from '../calendar-data.ts';
 import {mergeWorkspaceDocuments,workspaceSyncEntityId,WORKSPACE_SYNC_COLLECTIONS,type WorkspaceFieldConflict,type WorkspaceConflictChoices,type SyncableWorkspaceDocument} from '../workspace-sync-state.ts';
 import type {WebPrivateAccount} from './product-session.ts';
 
@@ -26,6 +28,20 @@ const prefer=(local:unknown,remote:unknown,base:unknown,hasBase:boolean)=>{
  if(hasBase&&samePrivateJson(remote,base))return 'local';
  return null;
 };
+/** Reading on web can fill optional habit fields or project an Android
+ * achievement ID. Preserve the signed representation when the rendered
+ * data describes the same habit state. */
+function retainUneditedHabitFields(previous:Row,rendered:Row,calendarMode:CalendarMode):Row{
+ const before=normalizeHabitWorkspace(previous as Partial<HabitWorkspace>,calendarMode);
+ const after=normalizeHabitWorkspace(rendered as Partial<HabitWorkspace>,calendarMode);
+ const next={...previous,...rendered};
+ for(const field of Object.keys(before) as (keyof HabitWorkspace)[]){
+  if(!samePrivateJson(before[field],after[field]))continue;
+  if(Object.hasOwn(previous,field))next[field]=previous[field];
+  else delete next[field];
+ }
+ return next;
+}
 type WorkspaceVersions={left:SyncableWorkspaceDocument;right:SyncableWorkspaceDocument;base:SyncableWorkspaceDocument};
 function hasUntrackedDeletion(side:SyncableWorkspaceDocument,other:SyncableWorkspaceDocument,base:SyncableWorkspaceDocument){
  return WORKSPACE_SYNC_COLLECTIONS.some(collection=>{
@@ -138,27 +154,34 @@ export class E2eePersonalProduct{
   this.#view={value:plan.value,serial,remoteRevision:conflict.revision,pending:true,conflict:null};
   await this.#flush();
  }
- async #stage(next:PersonalState,onQueued?:()=>void){const prior=this.#state();next={...next,contentRevision:prior.value.contentRevision+1};if(!Number.isSafeInteger(next.contentRevision))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');const serial=await this.#document.save(next,prior);
-  this.#view={...prior,value:next,serial,pending:true};onQueued?.();}
+ async #stage(next:PersonalState,onQueued?:()=>void){
+  const prior=this.#state();
+  // Compare the durable JSON shape, including the treatment of optional fields.
+  const serialized=JSON.parse(JSON.stringify(next)) as PersonalState;
+  if(!samePrivateJson(prior.value,serialized)){
+   serialized.contentRevision=prior.value.contentRevision+1;
+   if(!Number.isSafeInteger(serialized.contentRevision))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');
+   const serial=await this.#document.save(serialized,prior);
+   this.#view={...prior,value:serialized,serial,pending:true};
+  }
+  onQueued?.();
+ }
  async #flush(){const prior=this.#state();if(this.#account.mode==='offline')return prior.remoteRevision;if(prior.pending){
   await this.#document.flush();this.#view=await this.#document.load('offline');
   if(this.#view.pending||JSON.stringify(this.#view.value)!==JSON.stringify(prior.value))throw new Error('E2EE_PRODUCT_CONFLICT_REVIEW_REQUIRED');
  }return this.#state().remoteRevision;}
  /** Used by real UI persistence, including timers and offline task edits.
   * Every acknowledged snapshot is encrypted before the returned promise ends. */
- stageSnapshot(input:unknown,expectedContentRevision?:number,flush=false){
+ stageSnapshot(input:unknown,expectedContentRevision?:number,flush=false,renderedCalendarMode?:CalendarMode){
   if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');const copy=structuredClone(input) as Row,tasks=copy.tasks;delete copy.tasks;const state=workspace(copy);
   if(!Array.isArray(tasks))throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');const values=tasks.map(validateMigrationTask);
   if(new Set(values.map(value=>value.id)).size!==values.length)throw new Error('E2EE_PRIVATE_DOCUMENT_CORRUPT');
   return this.#operation(async()=>{const previous=this.#state().value,ids=new Set(values.map(value=>value.id));
    if(expectedContentRevision!==undefined&&previous.contentRevision!==expectedContentRevision)throw new Error('E2EE_RESTORE_REVIEW_STALE');
    if(previous.tasks.tasks.some(row=>row.deleted&&ids.has(row.id)))throw new Error('TASK_DELETED');
-   const next:PersonalState={...previous,workspace:state,tasks:{...previous.tasks,tasks:[...values.map(value=>({id:String(value.id),value,deleted:false})),
+   const next:PersonalState={...previous,workspace:renderedCalendarMode===undefined?state:retainUneditedHabitFields(previous.workspace,state,renderedCalendarMode),tasks:{...previous.tasks,tasks:[...values.map(value=>({id:String(value.id),value,deleted:false})),
     ...previous.tasks.tasks.filter(row=>!ids.has(row.id)).map(row=>({id:row.id,value:null,deleted:true}))]}};
-   // The calendar persists its rendered snapshot after a refresh. Compare
-   // with the stored JSON representation so optional UI fields do not queue it again.
-   const snapshot=JSON.parse(JSON.stringify(next)) as PersonalState;
-   if(!samePrivateJson(previous,snapshot))await this.#stage(snapshot);
+   await this.#stage(next);
    if(flush)await this.#flush();
   });
  }

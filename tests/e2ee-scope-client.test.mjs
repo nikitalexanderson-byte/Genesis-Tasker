@@ -17,6 +17,7 @@ import {inspectRetainedProductCustody} from '../app/e2ee/retained-product-custod
 import {WebPrivateAccount} from '../app/e2ee/product-session.ts';
 import {E2eeSharedProduct} from '../app/e2ee/shared-product.ts';
 import {E2eePersonalProduct} from '../app/e2ee/personal-product.ts';
+import {normalizeHabitWorkspace} from '../app/habits.ts';
 import {encodeProtectedTemplatePayload,protectedTemplateRosterFingerprint,sealProtectedTemplateAudit,sealProtectedTemplateRecord} from '../app/e2ee/protected-template-record.ts';
 import {sharedPublicTemplateStarters} from '../app/e2ee/shared-template-catalog.ts';
 import {membershipAtomicDigest,membershipTemplateRotationHash,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
@@ -374,6 +375,54 @@ test('persisting the same rendered personal workspace does not queue another rev
     await reopened.load();
     await reopened.stageSnapshot({...workspace,tasks:[{...task,title:'A real edit'}]},undefined,true);
     assert.equal(f.server.writes,acknowledged);
+  }finally{f.device.lock();}
+});
+
+test('a passive calendar render retains Android habit and achievement fields without signing a new revision',async()=>{
+  const at='2026-12-15T00:00:00.000Z';
+  const normalized=normalizeHabitWorkspace({
+    habits:[{id:'habit',title:'Original',createdDate:'2026-12-15',createdAt:at,updatedAt:at}],
+    achievementUnlocks:[{achievementId:'first-step',unlockedAt:at}],
+  });
+  const workspace={...emptyPersonalWorkspace,...normalized,
+    habits:normalized.habits.map(habit=>({...habit,timerEnabled:true,timerPreferences:null})),
+    achievementUnlocks:normalized.achievementUnlocks.map(unlock=>({...unlock,id:unlock.achievementId})),
+  };
+  const {f,model,cold}=await personalConflictFixture(workspace);
+  try{
+    const revision=model.restoreView().contentRevision,writes=f.server.writes;
+    const rendered={...workspace,...normalizeHabitWorkspace(workspace),tasks:[]};
+    assert.notDeepEqual(rendered.habits,workspace.habits);
+    assert.notDeepEqual(rendered.achievementUnlocks,workspace.achievementUnlocks);
+    await model.stageSnapshot(rendered,undefined,true,'sacred');
+    assert.equal(f.server.writes,writes);
+    assert.equal(model.restoreView().contentRevision,revision);
+    const changed={...rendered,habits:rendered.habits.map(habit=>({...habit,title:'A real edit'}))};
+    await model.stageSnapshot(changed,undefined,true,'sacred');
+    const reopened=await (await cold()).load();
+    assert.equal(f.server.objects.get('workspace\0personal-product-live-v1').context.revision,2);
+    assert.equal(reopened.workspace.habits[0].title,'A real edit');
+    assert.deepEqual(reopened.workspace.achievementUnlocks,workspace.achievementUnlocks);
+  }finally{f.device.lock();}
+});
+
+test('saving the same personal structure acknowledges the callback and flushes an existing draft',async()=>{
+  const workspace={...emptyPersonalWorkspace,projects:[{id:'project',title:'Kept'}]};
+  const {f,model}=await personalConflictFixture(workspace);
+  try{
+    const before=f.server.writes;
+    let queued=0;
+    const unchanged={...workspace,projects:[{title:'Kept',id:'project',optional:undefined}]};
+    assert.equal(await model.saveWorkspace(unchanged,()=>queued++),1);
+    assert.equal(queued,1);
+    assert.equal(f.server.writes,before);
+    await model.stageSnapshot({...workspace,tasks:[{id:'task',title:'Pending edit'}]});
+    assert.equal(model.restoreView().pending,true);
+    assert.equal(await model.saveWorkspace(unchanged,()=>queued++),2);
+    assert.equal(queued,2);
+    assert.equal(f.server.objects.get('workspace\0personal-product-live-v1').context.revision,2);
+    assert.equal(model.restoreView().pending,false);
+    await assert.rejects(model.restoreSnapshot(model.snapshot(),1),/E2EE_RESTORE_REVIEW_STALE/);
   }finally{f.device.lock();}
 });
 

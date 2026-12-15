@@ -1,7 +1,9 @@
+import type {CalendarMode} from './calendar-data.ts';
+
 /** Synchronous reads expose only an already unlocked in-memory product view.
  * Writes return the durable encrypted acknowledgement; callers must await it
  * before closing a destructive editor. No plaintext localStorage fallback. */
-type Bridge={read:()=>unknown;write:(value:unknown)=>Promise<void>;assertCurrent:()=>void};
+type Bridge={read:()=>unknown;write:(value:unknown,renderedCalendarMode?:CalendarMode)=>Promise<void>;assertCurrent:()=>void};
 const bridges=new Map<string,Bridge>(),protectedOwners=new Set<string>();
 // The legacy workspace key is supplied by the product rather than duplicated
 // here. A public owner marker never grants decryption or server authority.

@@ -2324,7 +2324,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     taskListLinksRef.current = taskListLinks;
     habitWorkspaceRef.current = habitWorkspace;
     const key = cloudUser ? `${GENESIS_USER_WORKSPACE_STORAGE_PREFIX}${cloudUser.uid}` : GENESIS_LEGACY_WORKSPACE_STORAGE_KEY;
-    try { void Promise.resolve(writeProtectedWorkspace(localStorage, key, { tasks, projects, categories, taskLists, taskListLinks, ...habitWorkspace }))
+    try { void Promise.resolve(writeProtectedWorkspace(localStorage, key, { tasks, projects, categories, taskLists, taskListLinks, ...habitWorkspace }, activeTaskCalendarMode))
       .catch(()=>{setSyncError("Не удалось сохранить запись. Проверьте значение и повторите.");setSyncStatus("error");}); }
     catch {
       const timer = window.setTimeout(() => {
@@ -2332,7 +2332,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       }, 0);
       return () => window.clearTimeout(timer);
     }
-  }, [hydrated, cloudUser, tasks, projects, categories, taskLists, taskListLinks, habitWorkspace, workspaceRecoveryKey, workspaceReadyOwner]);
+  }, [hydrated, cloudUser, tasks, projects, categories, taskLists, taskListLinks, habitWorkspace, workspaceRecoveryKey, workspaceReadyOwner, activeTaskCalendarMode]);
 
   useEffect(() => {
     if (!hydrated || workspaceRecoveryKey || privateDeviceAccessBlocked()) return;

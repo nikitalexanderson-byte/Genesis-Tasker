@@ -1,6 +1,7 @@
 import { preserveHabitTimerRecords } from "./habit-timer-storage.ts";
 import {privateWorkspaceBridge} from './private-workspace-storage.ts';
 import {assertLegacyLocalWriteAllowed} from './e2ee/web-local-migration-fence.ts';
+import type {CalendarMode} from './calendar-data.ts';
 
 type WorkspaceStorage = Pick<Storage, "getItem" | "setItem">;
 const blocked = new WeakMap<WorkspaceStorage, Set<string>>();
@@ -30,9 +31,9 @@ export function assertWorkspaceWritable(storage: WorkspaceStorage, key: string) 
   if (blocked.get(storage)?.has(key)) throw new Error("LOCAL_WORKSPACE_RECOVERY_REQUIRED");
 }
 
-export function writeProtectedWorkspace(storage: WorkspaceStorage, key: string, value: unknown) {
+export function writeProtectedWorkspace(storage: WorkspaceStorage, key: string, value: unknown, renderedCalendarMode?: CalendarMode) {
   const privateBridge=privateWorkspaceBridge(key);
-  if(privateBridge){const previous=privateBridge.read();return privateBridge.write(preserveHabitTimerRecords(value,previous));}
+  if(privateBridge){const previous=privateBridge.read();return privateBridge.write(preserveHabitTimerRecords(value,previous),renderedCalendarMode);}
   assertWorkspaceWritable(storage, key);
   const previous = storage.getItem(key);
   const next = previous === null ? value : preserveHabitTimerRecords(value, JSON.parse(previous));

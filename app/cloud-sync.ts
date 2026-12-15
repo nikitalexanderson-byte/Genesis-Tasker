@@ -4920,7 +4920,8 @@ export async function unlockCurrentPrivateAccount(secret:string,kit?:import('./e
     const {E2eePersonalProduct}=await import('./e2ee/personal-product');check();account.requireOpen();
     const product=new E2eePersonalProduct(account);await product.load(account.mode,review);check();account.requireOpen();
     privatePersonalProducts.set(account,product);installPrivateWorkspaceStorage(owner,`${GENESIS_USER_WORKSPACE_STORAGE_PREFIX}${owner}`,{
-      assertCurrent:()=>{check();account.requireOpen();},read:()=>product.snapshot(),write:value=>product.stageSnapshot(value)});
+      assertCurrent:()=>{check();account.requireOpen();},read:()=>product.snapshot(),
+      write:(value,renderedCalendarMode)=>product.stageSnapshot(value,undefined,false,renderedCalendarMode)});
   },mode);
   if(mode==='online')void flushOrdinaryTaskEdits(requirePrivateAccount(owner)).catch(()=>undefined);
   if(typeof window!=='undefined')window.dispatchEvent(new Event(PERSONAL_DOCUMENT_READY_EVENT));
