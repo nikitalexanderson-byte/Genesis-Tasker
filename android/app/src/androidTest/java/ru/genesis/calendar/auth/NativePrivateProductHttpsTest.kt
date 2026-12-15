@@ -775,44 +775,8 @@ class NativePrivateProductHttpsTest {
                 }
             }
             if (seedRecovery) {
-                // The fixture runner has just verified the owned emulator's
-                // screen credential. The existing UI entry is exercised by the
-                // regular end-to-end test below.
-                auth.unlockPrivateVaultMaterial(material.secret, material.kit, false, false, auth.privateUiOwnerGuard(owner))
-                val task = verifyPrivateTaskEdits(accountScope)
-                verifyPrivateTaskSync(auth, accountScope, task)
-                if (args.getString("genesisVerifyPersonalRevocation") == "true") {
-                    verifyPersonalRevocation(auth, accountScope, task, material.kit)
-                    return@runBlocking
-                }
-                val reference = JSONObject().put("kit", material.kit)
-                    .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
-                    .put("taskId", task.id).put("title", task.title)
-                    .put("description", requireNotNull(app.repository.get(task.id)).description)
-                if (args.getString("genesisRecoverSharedTask") == "true") {
+                seedRecoveryFixture(args, auth, accountScope, owner, material, projectId, sharedTask) {
                     transferSharedScopes()
-                    val sharedTaskId = sharedTask.getString("id")
-                    val sharedTasks = auth.sharedProject(projectId).getJSONArray("tasks")
-                    val verifiedTask = (0 until sharedTasks.length()).map(sharedTasks::getJSONObject)
-                        .single { it.getString("id") == sharedTaskId }
-                    assertEquals(sharedTask.getString("title"), verifiedTask.getString("title"))
-                    reference.put("projectId", projectId).put("sharedTaskId", sharedTaskId)
-                        .put("sharedTaskTitle", verifiedTask.getString("title"))
-                }
-                val attachmentId = UUID.randomUUID().toString()
-                val client = NativePrivateProducts.currentAccount(accountScope).client
-                withContext(Dispatchers.IO) {
-                    client.prepare("attachment", attachmentId, recoveryAttachmentBytes(), 0, "sample.bin", "application/octet-stream")
-                    assertEquals(1L, client.flush("attachment", attachmentId))
-                }
-                if (args.getString("genesisObservePrivateReminder") == "true") {
-                    verifyGenericPrivateReminder(accountScope, task.id)
-                }
-                reference.put("attachmentId", attachmentId)
-                File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
-                File(app.filesDir, "qa-recovery-kit.json").writeText(reference.toString())
-                if (args.getString("genesisArchiveRestore") == "true") {
-                    withContext(Dispatchers.IO) { exportPendingPersonalTask(accountScope, owner, task.id) }
                 }
                 return@runBlocking
             }
@@ -970,6 +934,57 @@ class NativePrivateProductHttpsTest {
             controller?.onTrialBackground()
             secret?.fill(0)
             HttpsURLConnection.setDefaultSSLSocketFactory(previous)
+        }
+    }
+
+    private suspend fun seedRecoveryFixture(
+        args: Bundle,
+        auth: AuthController,
+        accountScope: String,
+        owner: String,
+        material: E2eeKeys.RecoveryState,
+        projectId: String,
+        sharedTask: JSONObject,
+        transferSharedScopes: suspend () -> Unit,
+    ) {
+        // The fixture runner has just verified the owned emulator's
+        // screen credential. The existing UI entry is exercised by the
+        // regular end-to-end test below.
+        auth.unlockPrivateVaultMaterial(material.secret, material.kit, false, false, auth.privateUiOwnerGuard(owner))
+        val task = verifyPrivateTaskEdits(accountScope)
+        verifyPrivateTaskSync(auth, accountScope, task)
+        if (args.getString("genesisVerifyPersonalRevocation") == "true") {
+            verifyPersonalRevocation(auth, accountScope, task, material.kit)
+            return
+        }
+        val reference = JSONObject().put("kit", material.kit)
+            .put("originalDevice", NativePrivateProducts.currentAccount(accountScope).device.deviceId)
+            .put("taskId", task.id).put("title", task.title)
+            .put("description", requireNotNull(app.repository.get(task.id)).description)
+        if (args.getString("genesisRecoverSharedTask") == "true") {
+            transferSharedScopes()
+            val sharedTaskId = sharedTask.getString("id")
+            val sharedTasks = auth.sharedProject(projectId).getJSONArray("tasks")
+            val verifiedTask = (0 until sharedTasks.length()).map(sharedTasks::getJSONObject)
+                .single { it.getString("id") == sharedTaskId }
+            assertEquals(sharedTask.getString("title"), verifiedTask.getString("title"))
+            reference.put("projectId", projectId).put("sharedTaskId", sharedTaskId)
+                .put("sharedTaskTitle", verifiedTask.getString("title"))
+        }
+        val attachmentId = UUID.randomUUID().toString()
+        val client = NativePrivateProducts.currentAccount(accountScope).client
+        withContext(Dispatchers.IO) {
+            client.prepare("attachment", attachmentId, recoveryAttachmentBytes(), 0, "sample.bin", "application/octet-stream")
+            assertEquals(1L, client.flush("attachment", attachmentId))
+        }
+        if (args.getString("genesisObservePrivateReminder") == "true") {
+            verifyGenericPrivateReminder(accountScope, task.id)
+        }
+        reference.put("attachmentId", attachmentId)
+        File(app.filesDir, "qa-recovery-secret").writeText(E2eeEnvelope.encode(material.secret))
+        File(app.filesDir, "qa-recovery-kit.json").writeText(reference.toString())
+        if (args.getString("genesisArchiveRestore") == "true") {
+            withContext(Dispatchers.IO) { exportPendingPersonalTask(accountScope, owner, task.id) }
         }
     }
 
