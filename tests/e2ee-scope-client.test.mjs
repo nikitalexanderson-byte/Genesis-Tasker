@@ -353,6 +353,30 @@ async function personalConflictFixture(workspace,tasks=[]){
 
 const emptyPersonalWorkspace={projects:[],categories:[],taskListLinks:[],taskLists:[]};
 
+test('persisting the same rendered personal workspace does not queue another revision',async()=>{
+  const task={id:'same-task',title:'Original'},workspace={...emptyPersonalWorkspace,projects:[{id:'project',title:'Kept'}]};
+  const {f,model,cold}=await personalConflictFixture(workspace,[task]);
+  try{
+    const before=f.server.writes;
+    const initial=model.restoreView();
+    await model.stageSnapshot({...workspace,projects:[{title:'Kept',id:'project',optional:undefined}],tasks:[task]},undefined,true);
+    assert.deepEqual(model.restoreView(),initial);
+    assert.equal(f.server.writes,before);
+    await model.stageSnapshot({...workspace,tasks:[{...task,title:'A real edit'}]});
+    assert.equal(model.restoreView().pending,true);
+    const reopened=await cold();
+    await reopened.load();
+    await reopened.stageSnapshot({...workspace,tasks:[{...task,title:'A real edit',description:undefined}]},undefined,true);
+    assert.equal(reopened.restoreView().contentRevision,initial.contentRevision+1);
+    assert.equal(reopened.restoreView().pending,false);
+    assert.equal(reopened.snapshot().tasks[0].title,'A real edit');
+    const acknowledged=f.server.writes;
+    await reopened.load();
+    await reopened.stageSnapshot({...workspace,tasks:[{...task,title:'A real edit'}]},undefined,true);
+    assert.equal(f.server.writes,acknowledged);
+  }finally{f.device.lock();}
+});
+
 test('a cold personal workspace merges a legacy queued habit edit with a newer signed task and achievement',async()=>{
   const baseline={...emptyPersonalWorkspace,habits:[{id:'habit',title:'Original'}],achievementUnlocks:[]};
   const {f,client,objectId,write,model,cold}=await personalConflictFixture(baseline);

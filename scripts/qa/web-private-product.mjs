@@ -912,7 +912,23 @@ try{
    await ready(page,local);
    const restored=page.waitForResponse(response=>response.ok()&&taskPut(response.request()),{timeout:45000});void restored.catch(()=>{});
    await edit(page,local,canary);await restored;await completed(page,canary).waitFor();
-   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,identicalPreferencesConfirmed:true,layouts:8};
+   let idleWrites=0;
+   const countWrite=request=>{if(taskPut(request))idleWrites++;};
+   page.on('request',countWrite);
+   try{
+    const refreshed=page.waitForResponse(response=>{
+     const request=response.request();
+     if(!response.ok()||new URL(request.url()).pathname!=='/api/e2ee/v1/read'||request.method()!=='POST')return false;
+     const command=request.postDataJSON()?.command;
+     return command?.action==='get'&&command.payload?.objectId==='personal-product-live-v1';
+    },{timeout:45000});void refreshed.catch(()=>{});
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await refreshed;
+    // Let the same observer used by the background poll finish publishing the view.
+    await page.waitForLoadState('networkidle',{timeout:15000});
+    assert.equal(idleWrites,0,'An unchanged rendered snapshot must never upload a new revision');
+   }finally{page.off('request',countWrite);}
+   report.personalConflict={explicitChoice:true,acceptedSignedWrite:true,otherDeviceReadback:true,identicalPreferencesConfirmed:true,idleWrites,layouts:8};
   }finally{await otherContext.close();}
  });
  await check('offline unlock restores encrypted preferences and the edited task',async()=>{

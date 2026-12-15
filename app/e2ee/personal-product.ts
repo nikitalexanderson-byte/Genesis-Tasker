@@ -155,7 +155,11 @@ export class E2eePersonalProduct{
    if(previous.tasks.tasks.some(row=>row.deleted&&ids.has(row.id)))throw new Error('TASK_DELETED');
    const next:PersonalState={...previous,workspace:state,tasks:{...previous.tasks,tasks:[...values.map(value=>({id:String(value.id),value,deleted:false})),
     ...previous.tasks.tasks.filter(row=>!ids.has(row.id)).map(row=>({id:row.id,value:null,deleted:true}))]}};
-   await this.#stage(next);if(flush)await this.#flush();
+   // The calendar persists its rendered snapshot after a refresh. Compare
+   // with the stored JSON representation so optional UI fields do not queue it again.
+   const snapshot=JSON.parse(JSON.stringify(next)) as PersonalState;
+   if(!samePrivateJson(previous,snapshot))await this.#stage(snapshot);
+   if(flush)await this.#flush();
   });
  }
  restoreSnapshot(input:unknown,expectedContentRevision:number){return this.stageSnapshot(input,expectedContentRevision,true);}
