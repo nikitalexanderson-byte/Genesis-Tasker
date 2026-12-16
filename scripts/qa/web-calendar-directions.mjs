@@ -1,0 +1,147 @@
+
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { chromium } from 'playwright';
+import { REGION_LANGUAGES } from '../../app/region-language.ts';
+import { sunnaHijriMonth } from '../../app/sunna-calendar.ts';
+
+const baseURL = process.argv[2] ?? 'http://127.0.0.1:4394';
+assert.match(baseURL, /^http:\/\/127\.0\.0\.1:\d+$/, 'Use the isolated QA server');
+const output = resolve('output/qa/sunna-preview');
+await mkdir(output, { recursive: true });
+
+const ramadan = sunnaHijriMonth(new Date(2025, 2, 11, 12));
+assert.equal(ramadan.length, 29);
+assert.equal(ramadan[0].getDate(), 1);
+assert.equal(ramadan.at(-1).getDate(), 29);
+
+const browser = await chromium.launch({ channel: 'chromium' });
+async function json(response) {
+  assert.ok(response.ok(), response.status() + ' ' + new URL(response.url()).pathname + ' ' + await response.text());
+  return response.json();
+}
+async function signIn(context, direction, tier = 'business') {
+  const query = new URLSearchParams({ tier, calendar_direction: direction });
+  await json(await context.request.get('/api/qa/login?' + query));
+  const result = await json(await context.request.get('/api/session'));
+  assert.equal(result.calendarDirection, direction);
+  return result;
+}
+const headers = session => ({ Origin: baseURL, 'X-CSRF-Token': session.csrf });
+
+try {
+  const publicContext = await browser.newContext({ baseURL, locale: 'en-US' });
+  const home = await publicContext.newPage();
+  const production = await publicContext.newPage();
+  await production.setViewportSize({ width: 1440, height: 900 });
+  await production.goto('https://genesiscalendar.com/?lang=en', { waitUntil: 'domcontentloaded' });
+  await production.locator('.google-login-primary').waitFor();
+  await production.screenshot({ path: resolve(output, 'before-production-en-1440.png') });
+  await production.close();
+
+  for (const language of REGION_LANGUAGES) {
+    await home.goto('/?lang=' + language);
+    await home.getByRole('heading', { name: 'Genesis.Sunna', exact: true }).waitFor();
+    assert.equal(await home.locator('.calendar-direction-entry').count(), 2);
+    assert.equal(await home.locator('html').getAttribute('lang'), language);
+    if (language === 'ar') assert.equal(await home.locator('html').getAttribute('dir'), 'rtl');
+  }
+  for (const width of [360, 390, 768, 1440]) {
+    await home.setViewportSize({ width, height: 900 });
+    await home.goto('/?lang=' + (width === 390 ? 'ar' : 'en'));
+    await home.locator('.calendar-direction-entries').waitFor();
+    assert.ok(await home.locator('.calendar-direction-entries').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await home.screenshot({ path: resolve(output, 'after-home-' + width + '.png') });
+  }
+  await home.goto('/?lang=en');
+  const loginRequest = home.waitForRequest(request => new URL(request.url()).pathname === '/api/auth/google/start');
+  await home.route('**/api/auth/google/start?**', route => route.fulfill({ status: 204 }));
+  await home.locator('.calendar-direction-entry').filter({ hasText: 'Genesis.Sunna' }).getByRole('button').click();
+  assert.equal(new URL((await loginRequest).url()).searchParams.get('calendar_direction'), 'sunna');
+  console.log('Landing: 18 locales, Arabic RTL, four widths, selection sent to the Google login route.');
+  await publicContext.close();
+
+  const auroraContext = await browser.newContext({ baseURL, locale: 'en-US' });
+  const sunnaContext = await browser.newContext({ baseURL, locale: 'en-US' });
+  const outsiderContext = await browser.newContext({ baseURL, locale: 'en-US' });
+  const aurora = await signIn(auroraContext, 'aurora');
+  let sunna = await signIn(sunnaContext, 'sunna');
+  const outsider = await signIn(outsiderContext, 'aurora', 'outsider');
+  assert.equal(aurora.user.uid, sunna.user.uid);
+  assert.notEqual(aurora.user.uid, outsider.user.uid);
+  assert.notEqual(aurora.loginId, sunna.loginId);
+  const locked = await sunnaContext.request.get('/api/auth/google/start?calendar_direction=aurora&return_to=%2Faurora', { maxRedirects: 0 });
+  assert.equal(locked.status(), 302);
+  assert.equal(new URL(locked.headers().location).pathname, '/sunna');
+
+  await json(await sunnaContext.request.post('/api/auth/logout', { headers: headers(sunna), data: {} }));
+  assert.equal((await json(await sunnaContext.request.get('/api/session'))).calendarDirection, null);
+  const reopened = await signIn(sunnaContext, 'aurora');
+  assert.equal(reopened.user.uid, aurora.user.uid);
+  await json(await sunnaContext.request.post('/api/auth/logout', { headers: headers(reopened), data: {} }));
+  sunna = await signIn(sunnaContext, 'sunna');
+
+  const { space } = await json(await sunnaContext.request.post('/api/shared/spaces', {
+    headers: headers(sunna), data: { title: 'Calendar directions collaboration QA' },
+  }));
+  const { project } = await json(await sunnaContext.request.post('/api/shared/spaces/' + space.id + '/projects', {
+    headers: headers(sunna), data: { title: 'Calendar directions project QA', layout: 'board' },
+  }));
+  const projectPath = '/api/shared/projects/' + project.id;
+  const board = await json(await sunnaContext.request.get(projectPath));
+  const { task } = await json(await sunnaContext.request.post(projectPath + '/tasks', {
+    headers: headers(sunna), data: { title: 'Shared record from Sunna', statusId: board.statuses[0].id, requestId: randomUUID() },
+  }));
+  const taskPath = projectPath + '/tasks/' + task.id;
+  const shared = (await json(await auroraContext.request.get(taskPath))).task;
+  assert.equal(shared.id, task.id);
+  await json(await auroraContext.request.patch(taskPath, {
+    headers: headers(aurora), data: { title: 'Updated from Aurora', expectedRevision: shared.revision, requestId: randomUUID() },
+  }));
+  const updated = (await json(await sunnaContext.request.get(taskPath))).task;
+  assert.equal(updated.id, task.id);
+  assert.equal(updated.title, 'Updated from Aurora');
+  assert.ok([403, 404].includes((await outsiderContext.request.get(taskPath)).status()));
+  console.log('PHP API: one account, separate sessions, immutable direction, same shared task ID, outsider denied.');
+
+  const page = await sunnaContext.newPage();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/aurora?lang=en#calendar');
+  await page.locator('[data-calendar-direction="sunna"]').waitFor();
+  assert.equal(new URL(page.url()).pathname, '/sunna');
+  await page.locator('.calendar-mode-calendar').waitFor();
+  await page.locator('.workspace-startup-gate').waitFor({ state: 'hidden' });
+  await page.locator('.calendar-mode-header').evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await page.locator('.view-calendar-toolbar select').selectOption('hijri');
+  await page.screenshot({ path: resolve(output, 'after-sunna-hijri-1440.png') });
+  assert.equal(await page.getByRole('button', { name: 'Oracle', exact: true }).count(), 0);
+  await page.locator('.view-calendar-toolbar select').selectOption('gregorian');
+  await page.screenshot({ path: resolve(output, 'after-sunna-gregorian-1440.png') });
+  const calendar = page.locator('.calendar-mode-calendar');
+  const themeToggle = page.locator('.theme-mode-toggle');
+  const initialDark = await themeToggle.getAttribute('aria-pressed') === 'true';
+  for (const dark of [initialDark, !initialDark]) {
+    const pressed = String(dark);
+    if (await themeToggle.getAttribute('aria-pressed') !== pressed) await themeToggle.click();
+    await page.locator('.theme-mode-toggle[aria-pressed="' + pressed + '"][aria-busy="false"]').waitFor();
+    for (const width of [360, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.locator('.workspace-startup-gate').waitFor({ state: 'hidden' });
+      await page.locator('.calendar-mode-header').evaluate(node => node.scrollIntoView({ block: 'center' }));
+      assert.ok(await calendar.evaluate(node => node.getBoundingClientRect().width > 0));
+      await page.screenshot({ path: resolve(output, 'after-sunna-' + (dark ? 'dark' : 'light') + '-' + width + '.png') });
+    }
+  }
+  await page.getByRole('button', { name: 'Open account settings', exact: true }).click();
+  await page.locator('.appearance-settings-stack').waitFor({ state: 'attached' });
+  assert.equal(await page.locator('.sacred-features-setting').count(), 0);
+
+  const auroraPage = await auroraContext.newPage();
+  await auroraPage.goto('/aurora?lang=en#today');
+  await auroraPage.locator('[data-calendar-direction="aurora"][data-sacred-features="true"]').waitFor();
+  console.log('Browser: Aurora retains sacred features. Sunna keeps both calendars in two schemes, with no Oracle or sacred toggle.');
+} finally {
+  await browser.close();
+}

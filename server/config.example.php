@@ -51,6 +51,7 @@ return [
     // NPD (self-employed) receipts are issued manually in My Tax, not through 54-FZ receipt fields.
     'app_url' => 'https://genesis-test.example.invalid',
     'google_only' => true,
+    'sunna_web_enabled' => false,
     // Browser pilot only: current native Google sessions remain excluded.
     // Set false to disable without deleting data. Exact tester allowlist: src/physis.php.
     'physis_enabled' => true,

@@ -32,6 +32,7 @@ define('GENESIS_STATELESS_REQUEST', $method === 'OPTIONS'
     || ($method === 'POST' && str_starts_with($path, 'billing/webhooks/'))
     || ($method === 'GET' && in_array($path, ['health', 'auth/providers', 'billing/location', 'donations/methods'], true)));
 require $serverRoot . '/src/bootstrap.php';
+require $serverRoot . '/src/calendar-direction.php';
 require $serverRoot . '/src/repository.php';
 require $serverRoot . '/src/consumer-referral-api.php';
 require $serverRoot . '/src/mindmaps.php';
@@ -354,6 +355,8 @@ try {
             'user' => $user ? genesisUserForClient($user) : null,
             'csrf' => (string)$_SESSION['csrf'],
             'loginId' => $user ? (string)($_SESSION['auth_login_id'] ?? '') : '',
+            'calendarDirection' => genesisSessionCalendarDirection($_SESSION, $user ? $userId : null),
+            'sunnaAvailable' => (genesisConfig()['sunna_web_enabled'] ?? false) === true,
         ]);
     }
 
@@ -713,6 +716,20 @@ try {
         $purpose = in_array($requestedPurpose, ['services', 'link', 'reauth', 'e2ee-confirm', 'recovery'], true) ? $requestedPurpose : 'login';
         if(in_array($purpose,['reauth','recovery'],true)&&!genesisGoogleIdentityManagementEnabled())throw new GenesisResourceLimitException(503,'GOOGLE_IDENTITY_MANAGEMENT_DISABLED');
         $returnTo = genesisSafeReturnTo((string)($_GET['return_to'] ?? '/'));
+        $calendarDirection = null;
+        if ($purpose === 'login') {
+            $direction = $_GET['calendar_direction'] ?? null;
+            if ($direction !== null && (!is_string($direction) ||
+                !genesisCalendarDirectionEnabled($direction, (genesisConfig()['sunna_web_enabled'] ?? false) === true))) {
+                genesisOAuthRedirect('/', 'calendar_direction_unavailable');
+            }
+            $currentUserId = genesisCurrentUserId();
+            if ($currentUserId !== null && $direction !== null) {
+                genesisOAuthRedirect(genesisCalendarDirectionReturn($returnTo, genesisSessionCalendarDirection($_SESSION, $currentUserId)));
+            }
+            $calendarDirection = $direction;
+            if ($calendarDirection !== null) $returnTo = genesisCalendarDirectionReturn($returnTo, $calendarDirection);
+        }
         $loginHint = null;
         $requestUserId = null;
         if (in_array($purpose, ['services', 'link', 'reauth', 'e2ee-confirm'], true)) {
@@ -741,6 +758,7 @@ try {
             'verifier' => $verifier,
             'return_to' => $returnTo,
             'purpose' => $purpose,
+            'calendar_direction' => $calendarDirection,
             'user_id' => $requestUserId,
             'issued_at' => time(),
             'nonce' => $nonce,
@@ -772,6 +790,17 @@ try {
         unset($_SESSION['oauth_request']);
 
         $returnTo = genesisSafeReturnTo((string)($request['return_to'] ?? '/'));
+        $calendarDirection = ($request['purpose'] ?? 'login') === 'login' ? ($request['calendar_direction'] ?? null) : null;
+        if (($request['purpose'] ?? 'login') === 'login') {
+            $currentUserId = genesisCurrentUserId();
+            if ($currentUserId !== null && $calendarDirection !== null) {
+                genesisOAuthRedirect(genesisCalendarDirectionReturn($returnTo, genesisSessionCalendarDirection($_SESSION, $currentUserId)));
+            }
+            if ($calendarDirection !== null &&
+                !genesisCalendarDirectionEnabled($calendarDirection, (genesisConfig()['sunna_web_enabled'] ?? false) === true)) {
+                genesisOAuthRedirect('/', 'calendar_direction_unavailable');
+            }
+        }
         $googleError = trim((string)($_GET['error'] ?? ''));
         if ($googleError !== '') {
             genesisPartnerFinishOAuth($request['partner_invitation'] ?? null);
@@ -863,6 +892,7 @@ try {
             } else {
                 $user = genesisUpsertGoogleUser($profile, $tokens, false, true, $request['partner_invitation'] ?? null, $request['consumer_invitation']??null);
                 genesisEstablishGoogleSession($user, (string)$profile['sub'], $profile, 'web');
+                genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $calendarDirection);
                 session_regenerate_id(true);
             }
         } catch (Throwable $oauthError) {

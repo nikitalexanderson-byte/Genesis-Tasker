@@ -1,4 +1,12 @@
-export type SessionEnvelope<T> = { user: T | null; csrf: string; loginId?: string };
+import { isCalendarDirection, type CalendarDirection } from "./calendar-direction.ts";
+
+export type SessionEnvelope<T> = {
+  user: T | null;
+  csrf: string;
+  loginId?: string;
+  calendarDirection?: CalendarDirection | null;
+  sunnaAvailable?: boolean;
+};
 export class SessionResponseError extends Error {
   constructor(message = "INVALID_SESSION_RESPONSE") { super(message); this.name="SessionResponseError"; }
 }
@@ -9,6 +17,8 @@ export function sessionEnvelope<T extends { uid: string }>(value: unknown): Sess
   const row = value as Record<string, unknown>;
   if (!Object.hasOwn(row,"user") || typeof row.csrf !== "string" || !row.csrf ||
       (row.loginId !== undefined && typeof row.loginId !== "string") ||
+      (row.calendarDirection != null && !isCalendarDirection(row.calendarDirection)) ||
+      (row.sunnaAvailable !== undefined && typeof row.sunnaAvailable !== "boolean") ||
       (row.user !== null && (!row.user || typeof row.user !== "object" || Array.isArray(row.user) ||
         typeof (row.user as Record<string, unknown>).uid !== "string" || !(row.user as Record<string, unknown>).uid))) {
     throw new SessionResponseError();

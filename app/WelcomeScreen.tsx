@@ -14,6 +14,8 @@ import {PublicEditionRouting,PublicRegionControl} from './PublicRegionControl';
 import {useWebsiteRegion} from './website-region';
 import {suggestedWebsiteLanguage} from './website-region-policy';
 import pageCopy from './public-page-copy.json';
+import directionCopy from './calendar-direction-copy.json';
+import type { CalendarDirection } from './calendar-direction';
 
 type WelcomeScreenProps = {
   edition?:PublicEdition;
@@ -23,7 +25,8 @@ type WelcomeScreenProps = {
   language: Language;
   onLanguageChange: (language: Language) => void;
   onLanguageSuggestion: (language: Language) => void;
-  onGoogle: () => void;
+  showCalendarDirections?: boolean;
+  onGoogle: (direction?: CalendarDirection) => void;
 };
 
 const APP_BASE = (process.env.NEXT_PUBLIC_GENESIS_BASE_PATH?.trim() || "").replace(/\/$/, "");
@@ -35,7 +38,7 @@ function maySuggestLanguage(){
     &&!isLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
 }
 
-export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLanguageChange, onLanguageSuggestion, onGoogle,edition=currentPublicEdition() }: WelcomeScreenProps) {
+export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLanguageChange, onLanguageSuggestion, onGoogle, showCalendarDirections = false,edition=currentPublicEdition() }: WelcomeScreenProps) {
   const region=useWebsiteRegion(maySuggestLanguage()),suggested=useRef(false);
   useEffect(()=>{
     if(region.loading||suggested.current||!maySuggestLanguage())return;
@@ -109,6 +112,19 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     deleteAccount: "Удаление аккаунта",
   };
 
+  const [platformTitle, platformDescription, auroraDescription, sunnaDescription] = directionCopy[language];
+  const googleButton = (direction?: CalendarDirection) => {
+    const label = translateText(copy.googleLabel, language);
+    return <button className="google-login-primary" type="button" onClick={() => onGoogle(direction)}
+      disabled={busy || invitationBusy} aria-label={direction ? label + ' · Genesis.' + (direction === 'aurora' ? 'Aurora' : 'Sunna') : label}
+      data-localized={language !== 'en'}>
+      {language === "en" ? <img src={APP_BASE + "/google-signin-light-pill.svg"} alt="" aria-hidden="true" data-genesis-preserve="google-signin-pill" /> : <>
+        <img src={APP_BASE + "/google-signin-light-square.svg"} alt="" aria-hidden="true" />
+        <span data-no-translate>{label}</span>
+      </>}
+    </button>;
+  };
+
   return (
     <main className="welcome-shell"><PublicEditionRouting language={language}/>
       <div className="welcome-orbit orbit-one" aria-hidden="true" />
@@ -128,8 +144,9 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
       <section className="welcome-grid">
         <div className="welcome-copy">
           <span className="welcome-kicker" data-no-translate>{pageCopy[language].kicker}</span>
-          <h1><span data-no-translate>Genesis Tasker</span><em data-no-translate>{language==='ru'||language==='en'?copy.title:pageCopy[language].title}</em></h1>
-          <p className="welcome-purpose">{copy.purpose}</p>
+          <h1><span data-no-translate>{showCalendarDirections ? 'GENESIS' : 'Genesis Tasker'}</span><em data-no-translate>
+            {showCalendarDirections ? platformTitle : language==='ru'||language==='en'?copy.title:pageCopy[language].title}</em></h1>
+          <p className="welcome-purpose" data-no-translate={showCalendarDirections || undefined}>{showCalendarDirections ? platformDescription : copy.purpose}</p>
           <div className="public-hero-actions" data-no-translate><a className="public-action" href="#pricing">{product.pricing}</a><a href={login}>{product.getStarted}</a></div>
           <section className="google-data-purpose" aria-labelledby="google-purpose-title">
             <h2 id="google-purpose-title">{copy.googlePurposeTitle}</h2>
@@ -164,6 +181,24 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
           <h2 id="welcome-auth-title">{copy.signInTitle}</h2>
           <p>{translateText(copy.signInDescription, language)}</p>
 
+          {showCalendarDirections ? <div className="calendar-direction-entries" data-no-translate>
+            <article className="calendar-direction-entry" aria-labelledby="entry-aurora">
+              <h3 id="entry-aurora"><span className="solar-mark" aria-hidden="true"><i /></span><bdi>Genesis.Aurora</bdi></h3>
+              <p>{auroraDescription}</p>
+              {googleButton("aurora")}
+            </article>
+            <article className="calendar-direction-entry" aria-labelledby="entry-sunna">
+              <h3 id="entry-sunna">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                  <path d="M20 15.5A8 8 0 0 1 8.5 4 8.1 8.1 0 1 0 20 15.5Z" />
+                  <path d="m17 4 .8 2.2L20 7l-2.2.8L17 10l-.8-2.2L14 7l2.2-.8Z" />
+                </svg><bdi>Genesis.Sunna</bdi>
+              </h3>
+              <p>{sunnaDescription}</p>
+              {googleButton("sunna")}
+            </article>
+          </div> : null}
+
           <PublicRegionControl language={language}/>
           <div className="welcome-language-picker">
             <span>{copy.chooseLanguage}</span>
@@ -181,12 +216,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
           </div>
 
           <PartnerInvitation language={language} onBusyChange={setInvitationBusy} />
-          <button className="google-login-primary" type="button" onClick={onGoogle} disabled={busy || invitationBusy} aria-label={translateText(copy.googleLabel, language)} data-localized={language !== "en"}>
-            {language === "en" ? <img src={`${APP_BASE}/google-signin-light-pill.svg`} alt="" aria-hidden="true" data-genesis-preserve="google-signin-pill" /> : <>
-              <img src={`${APP_BASE}/google-signin-light-square.svg`} alt="" aria-hidden="true" />
-              <span data-no-translate>{translateText(copy.googleLabel, language)}</span>
-            </>}
-          </button>
+          {!showCalendarDirections ? googleButton() : null}
           {nativeAndroidApkUrl ? <AndroidDownload href={nativeAndroidApkUrl} language={language} /> : null}
 
           <div className="auth-trust-note" role="note">

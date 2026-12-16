@@ -63,6 +63,16 @@ if (getenv('GENESIS_QA_PHONE_PREVIEWS') === '1' && in_array($_GET['path'], ['pri
 if ($_GET['path'] === 'qa/login') {
     require dirname(__DIR__, 2) . '/server/src/bootstrap.php';
     require dirname(__DIR__, 2) . '/server/src/repository.php';
+    require dirname(__DIR__, 2) . '/server/src/calendar-direction.php';
+    $direction = $_GET['calendar_direction'] ?? null;
+    if ($direction !== null && (!is_string($direction) ||
+        !genesisCalendarDirectionEnabled($direction, ($config['sunna_web_enabled'] ?? false) === true))) {
+        genesisJson(['error' => 'CALENDAR_DIRECTION_UNAVAILABLE'], 400);
+    }
+    $existingUserId = genesisCurrentUserId();
+    if ($direction !== null && $existingUserId !== null) {
+        genesisJson(['error' => 'SIGN_OUT_REQUIRED'], 409);
+    }
     $users = json_decode((string)file_get_contents($directory . '/users.json'), true, 16, JSON_THROW_ON_ERROR)['users'];
     $tier = (string)($_GET['tier'] ?? '');
     if (!isset($users[$tier])) genesisJson(['error' => 'UNKNOWN_SYNTHETIC_USER'], 400);
@@ -76,6 +86,12 @@ if ($_GET['path'] === 'qa/login') {
             ->execute(['qa-link-'.$user['id'],$user['id'],$sub,$email,'Synthetic linked identity',genesisNow(),genesisNow()]);
     }
     genesisEstablishGoogleSession($user, $sub, ['sub' => $sub, 'email' => $email, 'email_verified' => true], 'web');
+    genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $direction);
+    if ($direction !== null && ($_GET['navigate'] ?? null) === '1') {
+        header('Cache-Control: no-store');
+        header('Location: /' . $direction, true, 303);
+        exit;
+    }
     genesisJson(['ok' => true, 'synthetic' => true, 'userId' => $user['id']]);
 }
 if (in_array($_GET['path'], ['qa/identity-confirmation','qa/enrollment-provider'], true)) {

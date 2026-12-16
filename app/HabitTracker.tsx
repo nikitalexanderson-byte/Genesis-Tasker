@@ -182,6 +182,7 @@ type DailyPanelProps = {
   onCreateHabit?: () => void;
   compact?: boolean;
   showGoalSettings?: boolean;
+  showGamification?: boolean;
   experimentalThemeActive?: boolean;
 };
 
@@ -883,7 +884,7 @@ function HabitQualityControl({habit,value,confirmed,canRecord,isEnglish,language
   </label><button type="button" className="primary-button" disabled={busy} onClick={apply}>{isEnglish ? "Apply" : "Применить"}</button>{error ? <p role="alert">{translateText("Не удалось сохранить запись. Проверьте значение и повторите.",language)}</p> : null}</div>;
 }
 
-export function HabitDailyPanel({ workspace, date, language, timeFormat, calendarMode, onChange, onSave, onTimerCommand, onOpenHabits, onOpenHistory, onCreateHabit, compact = false, showGoalSettings = false, experimentalThemeActive = false }: DailyPanelProps) {
+export function HabitDailyPanel({ workspace, date, language, timeFormat, calendarMode, onChange, onSave, onTimerCommand, onOpenHabits, onOpenHistory, onCreateHabit, compact = false, showGoalSettings = false, showGamification = true, experimentalThemeActive = false }: DailyPanelProps) {
   const isEnglish = language === "en";
   const [qualityDrafts,setQualityDrafts]=useState<Record<string,boolean>>({});
   const [timerHabit, setTimerHabit] = useState<string | null>(null);
@@ -934,7 +935,7 @@ export function HabitDailyPanel({ workspace, date, language, timeFormat, calenda
           <div><span>{isEnglish ? "Daily goal" : "Дневная цель"}</span><strong>{dailyGoalModeLabel(goalRecord.mode, isEnglish)} · {goalRecord.targetCount}/{goalRecord.scheduledCount}</strong></div>
           <p>{!goalRecord.scheduledCount && dueHabits.some(habit => habit.practiceGoal) ? practiceCopy(language).openWindow : dailyGoalGuidance(goalRecord, isEnglish)}</p>
           <div className="daily-goal-actions">
-            {workspace.habitSettings.feedback.gamificationWidgets ? <div><small>+{Math.max(0, dayPoints)} {isEnglish ? "pts today" : "баллов сегодня"}</small>{awardedLaurels > 0 ? <strong>♕ +{awardedLaurels} {isEnglish ? "Laurels awarded" : "Лавров начислено"}</strong> : <strong className="pending">♕ {isEnglish ? "5 + 3 for Perfect Day" : "5 + 3 за идеальный день"}</strong>}</div> : null}
+            {showGamification && workspace.habitSettings.feedback.gamificationWidgets ? <div><small>+{Math.max(0, dayPoints)} {isEnglish ? "pts today" : "баллов сегодня"}</small>{awardedLaurels > 0 ? <strong>♕ +{awardedLaurels} {isEnglish ? "Laurels awarded" : "Лавров начислено"}</strong> : <strong className="pending">♕ {isEnglish ? "5 + 3 for Perfect Day" : "5 + 3 за идеальный день"}</strong>}</div> : null}
             {(date > today || plannedRest) && goalRecord.scheduledCount ? <button type="button" onClick={() => onChange(setPlannedRestDay(workspace, date, !plannedRest, calendarMode, today))}>{plannedRest ? (isEnglish ? "Cancel rest" : "Отменить отдых") : (isEnglish ? "Plan rest" : "Запланировать отдых")}</button> : null}
           </div>
         </div>
@@ -1491,7 +1492,7 @@ function SacredHabitLibrary({
   );
 }
 
-export function HabitTrackerPage({ user = null, workspace, date, language, timeFormat, calendarMode, reportContext, googleTasksReady, googleCalendarReady, experimentalThemeActive = false, sacredFeaturesEnabled = true, voiceRequest, reminderFocus, historyRequest, onVoiceRequestConsumed, onChange, onSave, onTimerCommand, onHistoryCommand, onLifecycleCommand, onRestoreHabits, onPreviewHabitRestore, onDayDecision, restoreScope, onOpenHistory, onReminderRequested, onReminderRemoved, webHeaderEnabled = false, webHeaderTarget }: HabitTrackerPageProps) {
+export function HabitTrackerPage({ user = null, workspace, date, language, timeFormat, calendarMode, reportContext, googleTasksReady, googleCalendarReady, experimentalThemeActive = false, sacredFeaturesEnabled = true, showGamification = true, voiceRequest, reminderFocus, historyRequest, onVoiceRequestConsumed, onChange, onSave, onTimerCommand, onHistoryCommand, onLifecycleCommand, onRestoreHabits, onPreviewHabitRestore, onDayDecision, restoreScope, onOpenHistory, onReminderRequested, onReminderRemoved, webHeaderEnabled = false, webHeaderTarget }: HabitTrackerPageProps) {
   const isEnglish = language === "en";
   const workspaceRef = useRef(workspace);
   const historyDirty = useRef(false);
@@ -1622,6 +1623,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         return;
       }
       if (voiceRequest.kind === "sacred-practice") {
+        if (!sacredFeaturesEnabled) { onVoiceRequestConsumed?.(); return; }
         const practice = SACRED_PRACTICES.find(item => item.id === voiceRequest.id);
         if (practice && workspaceRef.current.habitSettings.enabled) {
           const existing = findStandardSacredHabit(workspaceRef.current.habits, practice.id);
@@ -1662,21 +1664,22 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
   };
 
   // Keep the established reading order even when an older workspace has a saved custom order.
+  const gamificationVisible = showGamification && workspace.habitSettings.feedback.gamificationWidgets;
   const sectionProps = (sectionId: HabitSectionId): HabitSectionProps => ({
     sectionId,
     position: Math.max(0, HABIT_SECTION_IDS.indexOf(sectionId)),
   });
   return (
-    <div className={`habits-view${workspace.habitSettings.feedback.gamificationWidgets ? "" : " gamification-hidden"}${` experimental-habit-tab-${activeHabitTab}`}`} data-exp-layout="view">
+    <div className={`habits-view${gamificationVisible ? "" : " gamification-hidden"}${` experimental-habit-tab-${activeHabitTab}`}`} data-exp-layout="view">
       <header className="habits-hero">
         <div><span className="eyebrow">{isEnglish ? "Encrypted personal tracker" : "Зашифрованный личный трекер"}</span><h1 data-no-translate={webHeaderEnabled || undefined}>{webHeaderEnabled ? <>{webCopy.title} <span className="workspace-title-secondary">- {webCopy.tabs[activeTabIndex]}</span></> : isEnglish ? "Trackers" : "Привычки"}</h1><p data-no-translate={webHeaderEnabled || undefined}>{webHeaderEnabled ? webCopy.descriptions[activeTabIndex] : isEnglish ? "Habits, sleep, mood and abstinence are independent modules over one secure tracker core." : "Привычки, сон, настроение и воздержание — независимые модули поверх единого защищённого ядра."}</p></div>
-        {workspace.habitSettings.feedback.gamificationWidgets ? <div className="habits-hero-status">
+        {gamificationVisible ? <div className="habits-hero-status">
           <article className="habits-hero-laurels"><HabitMetricSigil variant="laurels" value={workspace.userProgress.laurelsBalance} /><div><small>{isEnglish ? "Laurels" : "Лавры"}</small><strong>{workspace.userProgress.laurelsBalance}</strong><em>{isEnglish ? "spendable" : "можно тратить"}</em></div></article>
           <article className="habits-hero-streak"><HabitMetricSigil variant="streak" value={workspace.userProgress.currentStreak} record={workspace.userProgress.longestStreak} /><div><small>{isEnglish ? "Current streak" : "Текущая серия"}</small><strong>{workspace.userProgress.currentStreak}</strong><em>{isEnglish ? `best ${workspace.userProgress.longestStreak} days` : `рекорд ${workspace.userProgress.longestStreak} дней`}</em></div></article>
           <div className="habits-hero-score" style={{ "--rank-color": rank.color } as CSSProperties}><HeroicRankSigil rankId={rank.id} color={rank.color} /><div><small>{isEnglish ? "Current rank" : "Текущий ранг"}</small><strong>{isEnglish ? rank.titleEn : rank.title}</strong><em>{total} XP</em></div></div>
         </div> : null}
         <div className="habits-hero-actions">
-          {workspace.habitSettings.feedback.gamificationWidgets ? <button type="button" className="hero-path-open" onClick={() => setHeroPathOpen(true)}><span className="hero-path-open-sigil" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 5.5 13.8 10l4.7 2-4.7 2-1.8 4.5-1.8-4.5-4.7-2 4.7-2Z" /></svg></span><span>{isEnglish ? "Path of the Hero" : "Путь Героя"}</span></button> : null}
+          {gamificationVisible ? <button type="button" className="hero-path-open" onClick={() => setHeroPathOpen(true)}><span className="hero-path-open-sigil" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 5.5 13.8 10l4.7 2-4.7 2-1.8 4.5-1.8-4.5-4.7-2 4.7-2Z" /></svg></span><span>{isEnglish ? "Path of the Hero" : "Путь Героя"}</span></button> : null}
           <button type="button" className="primary-button" onClick={openNewHabit}><ExperimentalIcon name="plus" />{isEnglish ? "New habit" : "Новая привычка"}</button>
         </div>
       </header>
@@ -1699,7 +1702,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         {habitTabs.map((tab, index) => <button key={tab} data-experimental-habit-tab={tab} type="button" role="tab" tabIndex={activeHabitTab === tab ? 0 : -1} aria-selected={activeHabitTab === tab} aria-controls={webHeaderEnabled ? "habit-workspace-panel" : undefined} aria-label={webHeaderEnabled ? webCopy.tabs[index] : undefined} title={webHeaderEnabled ? webCopy.tabs[index] : undefined} onClick={() => setExperimentalHabitTab(tab)}><HabitTabIcon variant={tab} active={activeHabitTab === tab}/><strong>{webHeaderEnabled ? webCopy.tabs[index] : (isEnglish ? ["Today", "Habits", "Modules", "Progress"] : ["Сегодня", "Привычки", "Модули", "Прогресс"])[index]}</strong>{!webHeaderEnabled ? <small>{(isEnglish ? ["Rhythm and trials", "Library and templates", "Sleep and abstinence", "Stats and awards"] : ["Ритм и испытания", "Библиотека и шаблоны", "Сон и воздержание", "Статистика и награды"])[index]}</small> : null}</button>)}
       </div>; return webHeaderEnabled ? webHeaderTarget ? createPortal(tabs, webHeaderTarget) : null : tabs; })()}
       <div id={webHeaderEnabled ? "habit-workspace-panel" : undefined} className="habit-workspace-panel" role="tabpanel" aria-label={webHeaderEnabled ? webCopy.tabs[activeTabIndex] : isEnglish ? "Selected habit section" : "Выбранный раздел привычек"}>
-      {hasHabits && workspace.habitSettings.feedback.gamificationWidgets ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Streak protection and comeback" : "Защита серии и возвращение"} language={language} {...sectionProps("streak-resilience")}><section className="streak-resilience" aria-label={isEnglish ? "Streak protection and comeback" : "Защита серии и возвращение"}>
+      {hasHabits && gamificationVisible ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Streak protection and comeback" : "Защита серии и возвращение"} language={language} {...sectionProps("streak-resilience")}><section className="streak-resilience" aria-label={isEnglish ? "Streak protection and comeback" : "Защита серии и возвращение"}>
         <article className="hestia-spark-card">
           <span className="hestia-spark-icon" aria-hidden="true">
             {/* eslint-disable-next-line @next/next/no-img-element -- Generated PNG is optimized and shared by both deployment targets. */}
@@ -1722,8 +1725,8 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         </article>
       </section></HabitSectionBlock> : null}
       {hasHabits ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Daily trackers" : "Трекеры дня"} language={language} {...sectionProps("daily-trackers")}>{dailyPanel}</HabitSectionBlock> : null}
-      {hasHabits && workspace.habitSettings.feedback.questsEnabled ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Trials" : "Испытания"} language={language} {...sectionProps("quests")}><HabitQuestPanel workspace={workspace} date={date} language={language} /></HabitSectionBlock> : null}
-      {hasHabits && workspace.habitSettings.feedback.gamificationWidgets ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Streak rewards" : "Награды за серию"} language={language} {...sectionProps("streak-rewards")}><StreakRewardLadder workspace={workspace} language={language} /></HabitSectionBlock> : null}
+      {hasHabits && showGamification && workspace.habitSettings.feedback.questsEnabled ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Trials" : "Испытания"} language={language} {...sectionProps("quests")}><HabitQuestPanel workspace={workspace} date={date} language={language} /></HabitSectionBlock> : null}
+      {hasHabits && gamificationVisible ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Streak rewards" : "Награды за серию"} language={language} {...sectionProps("streak-rewards")}><StreakRewardLadder workspace={workspace} language={language} /></HabitSectionBlock> : null}
       {hasHabits ? <AdaptiveDifficultyPanel workspace={workspace} date={creationDate} language={language} calendarMode={calendarMode} {...sectionProps("adaptive-suggestions")} onEdit={setEditingHabit} onPause={(habit) => { onChange(changeHabitAvailability(workspace, habit, false)); setMessage(isEnglish ? "Habit paused. Its history and settings were preserved." : "Привычка поставлена на паузу. История и настройки сохранены."); }} /> : null}
       {message ? <p className="habit-status-message" role="status">{message}</p> : null}
 
@@ -1749,7 +1752,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         <DreamJournal user={user} date={date} language={language}/>
       </div></HabitSectionBlock>
 
-      {workspace.habitSettings.feedback.gamificationWidgets ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-progress" label={isEnglish ? "Achievements" : "Достижения"} language={language} {...sectionProps("achievements")}><AchievementPanel workspace={workspace} language={language} calendarMode={calendarMode} /></HabitSectionBlock> : null}
+      {gamificationVisible ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-progress" label={isEnglish ? "Achievements" : "Достижения"} language={language} {...sectionProps("achievements")}><AchievementPanel workspace={workspace} language={language} calendarMode={calendarMode} /></HabitSectionBlock> : null}
       <HabitSectionBlock className="experimental-habit-section experimental-habit-section-progress" label={isEnglish ? "My habit statistics" : "Статистика моих привычек"} language={language} {...sectionProps("statistics")}>
       <HabitStatistics reportContext={reportContext} workspace={workspace} date={date} language={language} calendarMode={calendarMode} timeFormat={timeFormat} scope={restoreScope} onOpenHistory={openSourceHistory} onDayDecision={onDayDecision} rangeToolbar={<section className="habit-range-toolbar">
         <span>{isEnglish ? "Analytics period" : "Период аналитики"}</span>
@@ -1775,7 +1778,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         /></HabitSectionBlock> : null}
       </div>
       </div>
-      {heroPathOpen ? <HeroPathPanel workspace={workspace} language={language} onClaimCheckpoint={(rankId) => { const next = claimHeroPathAmphora(workspace, rankId); onChange(next); if (next !== workspace) setMessage(isEnglish ? "The amphora is open. Laurels were added to your ledger." : "Амфора открыта. Лавры добавлены в журнал наград."); }} onRevealHiddenPath={() => { const next = revealHiddenHeroicPath(workspace); onChange(next); if (next !== workspace) setMessage(isEnglish ? "The second path has been revealed." : "Второй путь открыт."); }} onClose={() => setHeroPathOpen(false)} /> : null}
+      {gamificationVisible && heroPathOpen ? <HeroPathPanel workspace={workspace} language={language} onClaimCheckpoint={(rankId) => { const next = claimHeroPathAmphora(workspace, rankId); onChange(next); if (next !== workspace) setMessage(isEnglish ? "The amphora is open. Laurels were added to your ledger." : "Амфора открыта. Лавры добавлены в журнал наград."); }} onRevealHiddenPath={() => { const next = revealHiddenHeroicPath(workspace); onChange(next); if (next !== workspace) setMessage(isEnglish ? "The second path has been revealed." : "Второй путь открыт."); }} onClose={() => setHeroPathOpen(false)} /> : null}
       {activatingTemplate ? <HabitTemplateSetup template={activatingTemplate} date={creationDate} language={language} calendarMode={calendarMode} googleTasksReady={googleTasksReady} googleCalendarReady={googleCalendarReady} allowCalendarModeChange saving={habitSaving} saveError={habitSaveError} onSave={saveHabit} onClose={() => { if(!habitSavePending.current){setHabitSaveError("");setActivatingTemplate(null);} }} /> : null}
       {editingHabit ? <HabitEditor habit={editingHabit} isExisting={workspace.habits.some((habit) => habit.id === editingHabit.id)} language={language} calendarMode={calendarMode} timeFormat={timeFormat} googleTasksReady={googleTasksReady} googleCalendarReady={googleCalendarReady} allowCalendarModeChange saving={habitSaving} saveError={habitSaveError} onSave={saveHabit} onChooseRule={(chosen,heads,operation)=>chooseRule(editingHabit.id,chosen,heads,operation)} onClose={() => { if(!habitSavePending.current){setHabitSaveError("");setEditingHabit(null);} }} /> : null}
       {editingSleep ? <SleepEditor plan={editingSleep} language={language} calendarMode={calendarMode} allowCalendarModeChange onSave={(plan) => { onChange({ ...workspace, sleepPlans: workspace.sleepPlans.some((item) => item.id === plan.id) ? workspace.sleepPlans.map((item) => item.id === plan.id ? plan : item) : [...workspace.sleepPlans, plan] }); setEditingSleep(null); }} onClose={() => setEditingSleep(null)} /> : null}

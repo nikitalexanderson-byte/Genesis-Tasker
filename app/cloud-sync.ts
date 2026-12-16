@@ -21,6 +21,7 @@ import {PRIVATE_VAULT_COPY} from './private-vault-copy';
 import {privateUserCacheRequired,privateUserProfile} from './last-user-cache';
 import {protectPrivateWorkspaceOwner,installPrivateWorkspaceStorage,retirePrivateWorkspaceStorage} from './private-workspace-storage';
 import type { Language } from "./i18n";
+import directionCopy from "./calendar-direction-copy.json";
 import { apiUnavailableMessage, billingApiErrorMessage, isTemporaryApiStatus } from "./api-availability";
 import type { SharedChecklist, SharedTaskDetailsDraft } from "./shared-task-details";
 import { legacyReminderMinutes, normalizeTaskReminders, type TaskReminder } from "./task-reminders";
@@ -46,6 +47,7 @@ import {clearHabitRestoreJournal} from "./habit-restore-journal";
 import {clearSharedEditorDraftStorage} from "./shared-editor-indexed-storage";
 import { acceptAuthenticatedLogin, clearPrivateDeviceStorage, hasLocalSignOut, LOCAL_SIGN_OUT_KEY, markLocalSignOut, prepareLocalSignIn, privateDeviceAccessBlocked } from "./local-sign-out";
 import { sessionEnvelope, sessionReader, SessionResponseError } from "./browser-session";
+import type { CalendarDirection, CalendarDirectionSession } from "./calendar-direction";
 import {
   mergeWorkspaceDocuments,
   mergeIndependentWorkspaceDocuments,
@@ -2147,20 +2149,20 @@ export function nextCalendarPreferenceOrder() {
 }
 
 export function observeGenesisUser(
-  listener: (user: GenesisUser | null, readOrder: number) => void,
+  listener: (user: GenesisUser | null, readOrder: number, direction: CalendarDirectionSession) => void,
   onError?: (error: Error) => void,
 ) {
   if (!API_BASE) {
-    listener(null, nextCalendarPreferenceOrder());
+    listener(null, nextCalendarPreferenceOrder(), { calendarDirection: null, sunnaAvailable: false });
     return () => undefined;
   }
   let active = true;
   const controller = new AbortController();
   const poll = async () => {
     try {
-      const {user, readOrder} = await loadGenesisSessionSnapshot(controller.signal);
+      const {user, readOrder, direction} = await loadGenesisSessionSnapshot(controller.signal);
       if(user&&serverProtectedTransportOwners.has(user.uid))await waitForPrivateAccount(user.uid,user.language,controller.signal);
-      if (active) listener(user, readOrder);
+      if (active) listener(user, readOrder, direction);
     } catch (error) {
       if (controller.signal.aborted || error instanceof DOMException && error.name === "AbortError") return;
       if (active) onError?.(error instanceof Error ? error : new Error("Сервер недоступен"));
@@ -2209,7 +2211,10 @@ const readGenesisSession = sessionReader(async () => {
     activeAuthProvider=user?.authProvider==='yandex'?'yandex':'google';
     // Coalesced observers share the post-transition receipt. They must not
     // mistake this reader's own deliberate retirement for a stale response.
-    return {user,generation:sessionGeneration,readOrder};
+    return {user,generation:sessionGeneration,readOrder,direction: {
+      calendarDirection: user ? result.calendarDirection ?? "aurora" : null,
+      sunnaAvailable: result.sunnaAvailable === true,
+    }};
   }
   catch(error) {
     if(error instanceof GenesisApiError || error instanceof DOMException && error.name==="AbortError" ||
@@ -2233,14 +2238,15 @@ export async function loadGenesisSession(signal?: AbortSignal) {
   return (await loadGenesisSessionSnapshot(signal)).user;
 }
 
-export async function signInWithGoogle() {
+export async function signInWithGoogle(direction?: CalendarDirection) {
   if (!API_BASE) throw new Error("Сервер GENESIS ещё не подключён");
   if (privateDeviceAccessBlocked()) {
     const oldSession = await api<{ loginId?: string }>("/session");
     prepareLocalSignIn(localStorage, oldSession.loginId || "");
   }
-  const returnTo = cleanGenesisAppUrl(window.location.href);
-  window.location.assign(`${API_BASE}/auth/google/start?purpose=login&return_to=${encodeURIComponent(returnTo)}`);
+  const query = new URLSearchParams({ purpose: "login", return_to: cleanGenesisAppUrl(window.location.href) });
+  if (direction) query.set("calendar_direction", direction);
+  window.location.assign(API_BASE + "/auth/google/start?" + query);
   return Promise.resolve();
 }
 
@@ -2339,13 +2345,14 @@ export function connectAdditionalGoogleAccount() {
   return Promise.resolve();
 }
 
-export function consumeGoogleAuthError() {
+export function consumeGoogleAuthError(language: Language = "en") {
   if (typeof window === "undefined") return "";
   const url = new URL(window.location.href);
   const code = url.searchParams.get("auth_error");
   if (!code) return "";
   url.searchParams.delete("auth_error");
   window.history.replaceState(window.history.state, "", cleanGenesisAppUrl(url));
+  if (code === "calendar_direction_unavailable") return directionCopy[language][4];
   const messages: Record<string, string> = {
     access_denied: "Вы отменили вход или подключение сервисов Google. Доступ к данным не был предоставлен.",
     invalid_state: "Защитная проверка входа истекла. Пожалуйста, начните вход заново.",

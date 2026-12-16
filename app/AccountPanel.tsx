@@ -93,6 +93,7 @@ const TODAY_SETTINGS = [
 ] as const;
 
 type AccountPanelProps = {
+  sunna?: boolean;
   onOpenPartners?: () => void;
   onOpenPhysis?: () => void;
   user: GenesisUser;
@@ -160,7 +161,7 @@ function createHabitResetChallenge(): HabitResetChallenge {
   };
 }
 
-export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis, guideSharedProjects = false, guideSolarPlace = false, onClose, onSignOut, onReconnectGoogle, onConnectAdditionalGoogle, onLanguageChange, onUserChange, themeState, onThemeChange, habitTrackingEnabled, onHabitTrackingChange, habitNotificationSettings, notificationPermission, onHabitNotificationSettingsChange, habitFeedbackSettings, onHabitFeedbackSettingsChange, onRequestHabitNotifications, hiddenHabitTemplateCount, onRestoreHabitTemplates, onResetHabitTracking, onExportCalendar, calendarExportAvailable, categories }: AccountPanelProps) {
+export function AccountPanel({ user, sunna = false, savedLanguage, onOpenPartners, onOpenPhysis, guideSharedProjects = false, guideSolarPlace = false, onClose, onSignOut, onReconnectGoogle, onConnectAdditionalGoogle, onLanguageChange, onUserChange, themeState, onThemeChange, habitTrackingEnabled, onHabitTrackingChange, habitNotificationSettings, notificationPermission, onHabitNotificationSettingsChange, habitFeedbackSettings, onHabitFeedbackSettingsChange, onRequestHabitNotifications, hiddenHabitTemplateCount, onRestoreHabitTemplates, onResetHabitTracking, onExportCalendar, calendarExportAvailable, categories }: AccountPanelProps) {
   const [sharedNotificationSettingsOpen,setSharedNotificationSettingsOpen]=useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -261,6 +262,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
     finally { setTeamReadBusy(false); }
   };
   const visibility = uiVisibility(pendingVisibility ?? user.uiVisibility);
+  const showAuroraSettings = !sunna && visibility.sacredFeaturesEnabled;
   const updateVisibility = async (next: UiVisibility) => {
     setPendingVisibility(next); setPreferenceBusy(true); setMessage("");
     try {
@@ -617,13 +619,13 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
         ) : null}
 
         <div className="appearance-settings-stack" data-settings-group="appearance">
-          <section className="appearance-settings-subsection sacred-features-setting" aria-labelledby="sacred-features-title">
+          {!sunna ? <section className="appearance-settings-subsection sacred-features-setting" aria-labelledby="sacred-features-title">
             <label className="account-switch-row" data-exp-ui="row"><span id="sacred-features-title">{translateText("Сакральные функции",user.language)}</span>
               <input type="checkbox" role="switch" aria-label={translateText("Сакральные функции",user.language)} checked={visibility.sacredFeaturesEnabled} disabled={preferenceBusy}
                 onChange={event=>void updateVisibility({...visibility,sacredFeaturesEnabled:event.target.checked})}/><i aria-hidden="true"/>
             </label>
             <p>{translateText("Оракул, сакральный календарь и практики. Отключение скрывает эти функции, сохраняя ваши задачи, привычки и настройки.",user.language)}</p>
-          </section>
+          </section> : null}
           <div className="appearance-settings-subsection" role="group"
             aria-label={COLOR_MODE_NAMES[user.language].group}>
             <h4>{COLOR_MODE_NAMES[user.language].group}</h4>
@@ -675,7 +677,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
             <p>{user.language === "en" ? "Menu items, submenus, Today and calendars" : "Пункты меню, подменю, экран «Сегодня» и календари"}</p>
           <div className="navigation-preference-grid">
             <fieldset><legend>{user.language === "en" ? "Main menu" : "Главное меню"}</legend>
-              {MENU_SETTINGS.filter(([id])=>visibility.sacredFeaturesEnabled||id!=="sacred").map(([id, ru, en]) => <label key={id} className="account-switch-row" data-exp-ui="row">
+              {MENU_SETTINGS.filter(([id])=>showAuroraSettings||id!=="sacred").map(([id, ru, en]) => <label key={id} className="account-switch-row" data-exp-ui="row">
                 <span>{user.language === "en" ? en : ru}</span>
                 <input type="checkbox" role="switch" checked={!visibility.hiddenMenuItems.includes(id)} disabled={preferenceBusy}
                   onChange={(event) => toggleVisibilityItem("hiddenMenuItems", id, event.target.checked)} />
@@ -683,7 +685,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
               </label>)}
             </fieldset>
             <fieldset><legend>{user.language === "en" ? "Submenus" : "Подменю"}</legend>
-              {SUBMENU_SETTINGS.filter(([id])=>visibility.sacredFeaturesEnabled||!id.startsWith("sacred.")).map(([id, ru, en]) => {
+              {SUBMENU_SETTINGS.filter(([id])=>showAuroraSettings||!id.startsWith("sacred.")).map(([id, ru, en]) => {
                 const group = id.split(".")[0];
                 const visibleSiblings = SUBMENU_SETTINGS.filter(([candidate]) => candidate.startsWith(`${group}.`) && !visibility.hiddenSubmenus.includes(candidate));
                 const lastVisible = !visibility.hiddenSubmenus.includes(id) && visibleSiblings.length === 1;
@@ -704,14 +706,14 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
                   onChange={(event) => toggleVisibilityItem("hiddenTodayBlocks", id, event.target.checked)} />
                 <i aria-hidden="true" />
               </label>)}
-              {typeof document !== 'undefined' && document.documentElement.dataset.genesisWeb === 'true' ? (['advice', 'dream', 'ads', 'events'] as const).map(id => <label key={id} className="account-switch-row" data-exp-ui="row" data-no-translate>
+              {typeof document !== 'undefined' && document.documentElement.dataset.genesisWeb === 'true' ? (['advice', 'dream', 'ads', 'events'] as const).filter(id => !sunna || (id !== 'advice' && id !== 'events')).map(id => <label key={id} className="account-switch-row" data-exp-ui="row" data-no-translate>
                 <span>{(todayOrderCopy[user.language] ?? todayOrderCopy.en)[id]}</span>
                 <input type="checkbox" role="switch" checked={!visibility.webHiddenTodayBlocks.includes(id)} disabled={preferenceBusy}
                   onChange={event => void updateVisibility({ ...visibility, webHiddenTodayBlocks: event.target.checked ? visibility.webHiddenTodayBlocks.filter(item => item !== id) : [...visibility.webHiddenTodayBlocks, id] })} />
                 <i aria-hidden="true" />
               </label>) : null}
             </fieldset>
-            {visibility.sacredFeaturesEnabled ? <fieldset><legend>{user.language === "en" ? "Available calendars" : "Доступные календари"}</legend>
+            {showAuroraSettings ? <fieldset><legend>{user.language === "en" ? "Available calendars" : "Доступные календари"}</legend>
               {(["profane", "sacred", "lunar"] as CalendarMode[]).filter(mode=>visibility.sacredFeaturesEnabled||mode!=="sacred").map((mode) => <label key={mode} className="account-switch-row" data-exp-ui="row">
                 <span>{mode === "profane" ? (user.language === "en" ? "Gregorian" : "Григорианский")
                   : mode === "sacred" ? (user.language === "en" ? "Sacred" : "Сакральный")
@@ -781,11 +783,11 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
           </div>
         </section>
 
-        {visibility.sacredFeaturesEnabled ? <section className="account-preferences appearance-nested-preference calendar-mode-preference" aria-labelledby="calendar-mode-title" data-exp-ui="panel">
+        {showAuroraSettings ? <section className="account-preferences appearance-nested-preference calendar-mode-preference" aria-labelledby="calendar-mode-title" data-exp-ui="panel">
           <div>
             <span className="eyebrow">Основной календарь</span>
             <h3 id="calendar-mode-title">Полное отображение и система дат</h3>
-            {visibility.sacredFeaturesEnabled ? <p>Выбор полностью переключает разделы «Месяц» и «Круг года». Сакральный календарь используется по умолчанию; систему постановки задач можно выбрать отдельно для любого режима.</p> : null}
+            {showAuroraSettings ? <p>Выбор полностью переключает разделы «Месяц» и «Круг года». Сакральный календарь используется по умолчанию; систему постановки задач можно выбрать отдельно для любого режима.</p> : null}
           </div>
           <div className="calendar-mode-segment" role="radiogroup" aria-label="Система дат">
             {CALENDAR_MODES.filter((mode) => visibleCalendarModes(visibility).includes(mode.id)).map((mode) => (
@@ -853,7 +855,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
           </section>
         ) : null}
 
-        {visibility.sacredFeaturesEnabled ? <section className="account-preferences appearance-nested-preference task-calendar-mode-preference" aria-labelledby="task-calendar-mode-title" data-exp-ui="panel">
+        {showAuroraSettings ? <section className="account-preferences appearance-nested-preference task-calendar-mode-preference" aria-labelledby="task-calendar-mode-title" data-exp-ui="panel">
           <div>
             <span className="eyebrow">Календарь задач</span>
             <h3 id="task-calendar-mode-title">По какой системе выставлять даты</h3>
@@ -880,7 +882,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
           </div>
         </div>
 
-        {visibility.sacredFeaturesEnabled ? <section className="account-preferences" aria-labelledby="account-preferences-title" data-settings-group="appearance">
+        {showAuroraSettings ? <section className="account-preferences" aria-labelledby="account-preferences-title" data-settings-group="appearance">
           <div>
             <span className="eyebrow">Самоограничение</span>
             <h3 id="account-preferences-title">Гадания в Стойхейоне</h3>
@@ -905,7 +907,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
           </p>
         </section> : null}
 
-        <DailyAdviceSettings user={user} onUserChange={onUserChange} />
+        {!sunna ? <DailyAdviceSettings user={user} onUserChange={onUserChange} /> : null}
 
         <WeatherDisplaySettings ownerId={user.uid} language={user.language} />
 
@@ -1000,7 +1002,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
                 ["calm", user.language === "en" ? "Calm" : "Спокойный"],
                 ["heroic", user.language === "en" ? "Heroic" : "Героический"],
                 ["ironic", user.language === "en" ? "With irony" : "С иронией"],
-              ] as const).map(([tone, label]) => <button type="button" role="radio" aria-checked={habitNotificationSettings.tone === tone} tabIndex={habitNotificationSettings.tone === tone ? 0 : -1} className={habitNotificationSettings.tone === tone ? "active" : ""} onClick={() => onHabitNotificationSettingsChange({ ...habitNotificationSettings, tone })} key={tone}>{label}</button>)}
+              ] as const).filter(([tone]) => !sunna || tone !== "heroic").map(([tone, label]) => <button type="button" role="radio" aria-checked={habitNotificationSettings.tone === tone} tabIndex={habitNotificationSettings.tone === tone ? 0 : -1} className={habitNotificationSettings.tone === tone ? "active" : ""} onClick={() => onHabitNotificationSettingsChange({ ...habitNotificationSettings, tone })} key={tone}>{label}</button>)}
             </div>
             <div className="habit-notification-times">
               <label><span>{user.language === "en" ? "Daily goal reminder" : "Напоминание о дневной цели"}</span><TimeClockPicker value={habitNotificationSettings.dailyGoalTime} ariaLabel={user.language === "en" ? "Daily goal reminder" : "Напоминание о дневной цели"} onChange={(value) => onHabitNotificationSettingsChange({ ...habitNotificationSettings, dailyGoalTime: value })} /></label>
@@ -1044,6 +1046,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
               <input type="checkbox" role="switch" checked={habitFeedbackSettings.haptics} onChange={(event) => onHabitFeedbackSettingsChange({ ...habitFeedbackSettings, haptics: event.target.checked })} aria-label={user.language === "en" ? "Haptic feedback" : "Тактильный отклик"} />
               <i aria-hidden="true" />
             </label>
+            {!sunna ? <>
             <label className="account-switch-row compact">
               <span><strong>{user.language === "en" ? "Achievement notices" : "Уведомления о достижениях"}</strong><small>{user.language === "en" ? "Include a newly unlocked achievement in the completion notice." : "Показывать новое достижение в уведомлении о выполнении."}</small></span>
               <input type="checkbox" role="switch" checked={habitFeedbackSettings.achievementPopups} onChange={(event) => onHabitFeedbackSettingsChange({ ...habitFeedbackSettings, achievementPopups: event.target.checked })} aria-label={user.language === "en" ? "Achievement notices" : "Уведомления о достижениях"} />
@@ -1059,6 +1062,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
               <input type="checkbox" role="switch" checked={habitFeedbackSettings.gamificationWidgets} onChange={(event) => onHabitFeedbackSettingsChange({ ...habitFeedbackSettings, gamificationWidgets: event.target.checked })} aria-label={user.language === "en" ? "Gamification widgets" : "Игровые блоки"} />
               <i aria-hidden="true" />
             </label>
+            </> : null}
             <HabitFeedbackSoundSettings language={user.language} settings={habitFeedbackSettings} onChange={onHabitFeedbackSettingsChange} />
           </fieldset>
           {!habitTrackingEnabled ? <p className="account-preference-status" role="status">{user.language === "en" ? "Enable habit tracking to change these settings" : "Включите трекинг привычек, чтобы изменить эти настройки"}</p> : null}
@@ -1114,7 +1118,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
 
         </section>
 
-        {visibility.sacredFeaturesEnabled ? <MoonReminderSettings key={user.uid} accountId={user.uid} english={user.language === "en"} permission={notificationPermission} requestPermission={onRequestHabitNotifications} /> : null}
+        {showAuroraSettings ? <MoonReminderSettings key={user.uid} accountId={user.uid} english={user.language === "en"} permission={notificationPermission} requestPermission={onRequestHabitNotifications} /> : null}
         <section className="account-preferences settings-reminders-panel" data-settings-group="reminders">
           <div className="account-email-preferences"><h3>{user.language==="en"?"Email notifications":"Уведомления по email"}</h3><p>{user.language==="en"?"Choose emails about messages, comments and tasks, and set their frequency and quiet hours.":"Выберите письма о сообщениях, комментариях и задачах, настройте частоту и тихие часы."}</p><button type="button" className="secondary-button" onClick={()=>setSharedNotificationSettingsOpen(true)}>{user.language==="en"?"Configure email notifications":"Настроить email-уведомления"}</button></div>
           <div className="account-system-reminders"><span className="eyebrow">GENESIS</span><h3>{translateText("Системные напоминания",user.language)}</h3>
@@ -1131,7 +1135,7 @@ export function AccountPanel({ user, savedLanguage, onOpenPartners, onOpenPhysis
           <a href={publicPagePath(user.language,'support')}>{user.language === "en" ? "Support" : "Поддержка"}</a>
           <a href={publicPagePath(user.language,'privacy')}>{user.language === "en" ? "Privacy policy" : "Политика конфиденциальности"}</a>
           <a href={publicPagePath(user.language,'terms')}>{user.language === "en" ? "Terms of service" : "Пользовательское соглашение"}</a>
-          <AdvicePrivacyNotice language={user.language} />
+          {!sunna ? <AdvicePrivacyNotice language={user.language} /> : null}
         </section>
 
         {user.authProvider === "google" ? <section className="account-preferences multi-account-preference" aria-labelledby="multi-account-title" data-settings-group="account">

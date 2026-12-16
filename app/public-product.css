@@ -69,3 +69,30 @@
 @media(prefers-reduced-motion:reduce) { .welcome-shell * { scroll-behavior:auto; animation:none !important; transition:none !important; } }
 
 .genesis-donation-disabled{cursor:default;opacity:.55}.genesis-donation-disabled:hover{transform:none}.public-region-controls{margin-block:.75rem}
+
+.welcome-auth .calendar-direction-entries {
+  display: grid;
+  gap: 12px;
+}
+.calendar-direction-entry {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  border: 1px solid currentColor;
+  border-radius: 12px;
+  padding: clamp(12px, 2vw, 18px);
+}
+.calendar-direction-entry h3 {
+  display: flex;
+  align-items: center;
+  column-gap: 10px;
+  font-size: clamp(1rem, 3vw, 1.15rem);
+  margin: 0;
+}
+.calendar-direction-entry h3 :is(svg, .solar-mark) {
+  flex: none;
+  inline-size: 24px;
+  block-size: 24px;
+}
+.calendar-direction-entry p { margin: 0; }
+.calendar-direction-entry .google-login-primary { justify-self: start; max-inline-size: 100%; }
