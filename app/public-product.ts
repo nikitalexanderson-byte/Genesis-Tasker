@@ -7,6 +7,7 @@ import paymentCopy from './public-payment-copy.json';
 import paddleLegal from './paddle-legal-copy.json';
 import type {PublicCurrency} from './public-currency';
 import {publicGalleryItems} from './public-gallery';
+import type {CalendarOption} from './calendar-direction';
 import {publicPagePath,currentPublicEdition,type PublicPage,type PublicEdition} from './public-route';
 import type {RegionLanguage} from './region-language';
 import {REFUND_CONTACTS,refundContactLabel,SERVICE_CONTACT} from './public-service';
@@ -23,7 +24,7 @@ function publicRefundContactsHtml(language:string):string {
 }
 
 /** The public page and its no-JavaScript response share the approved price and quota sources. */
-export function publicPricingCardsHtml(language:string,currency:PublicCurrency,base=APP_BASE,edition:PublicEdition=currentPublicEdition()):string {
+export function publicPricingCardsHtml(language:string,currency:PublicCurrency,base=APP_BASE,edition:PublicEdition=currentPublicEdition(),direction:CalendarOption="aurora"):string {
   const c = publicProductCopy(language,edition), escape = escapePublicText;
   const money = (minor: number) => new Intl.NumberFormat(language).format(minor / 100);
   const plans = ['standart','premium','business','premium4life'] as const;
@@ -36,7 +37,7 @@ export function publicPricingCardsHtml(language:string,currency:PublicCurrency,b
     return `<article class="public-plan"><h3>${['Standard','Premium','Business','Elite'][index]}</h3>
       <p class="public-price">${money(lifetime ? lifetimePrice : prices['1'])}<span> ${currency} / ${escape(lifetime ? c.once : c.month)}</span></p>
       ${lifetime ? `<p>${escape(c.lifetime)}</p>` : `<p class="public-yearly">${money(prices['12'])} ${currency} / ${escape(c.year)}</p>`}
-      <ul>${[c.projects.replace('{n}', String(limits['personal-projects'])), c.habits.replace('{n}', String(limits.habits)), c.mindmaps.replace('{n}', String(limits.mindmaps)), c.diary.replace('{n}', String(limits.diary)), ...(index > 0 ? [c.gno] : []), ...(index > 1 ? [c.team] : [])].map(text => `<li>${escape(text)}</li>`).join('')}</ul>
+      <ul>${[c.projects.replace('{n}', String(limits['personal-projects'])), c.habits.replace('{n}', String(limits.habits)), c.mindmaps.replace('{n}', String(limits.mindmaps)), c.diary.replace('{n}', String(limits.diary)), ...(index > 0 && direction !== "sunna" ? [c.gno] : []), ...(index > 1 ? [c.team] : [])].map(text => `<li>${escape(text)}</li>`).join('')}</ul>
       <a class="public-action" href="${publicLink(language,'login',base,edition)}#sign-in">${escape(c.getStarted)}</a></article>`;
   }).join('');
 }

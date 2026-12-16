@@ -1,0 +1,45 @@
+{
+  "prayerNames": {
+    "ru": {
+      "fajr": "Фаджр",
+      "dhuhr": "Зухр",
+      "asr": "Аср",
+      "maghrib": "Магриб",
+      "isha": "Иша"
+    },
+    "ar": {
+      "fajr": "الفجر",
+      "dhuhr": "الظهر",
+      "asr": "العصر",
+      "maghrib": "المغرب",
+      "isha": "العشاء"
+    },
+    "en": {
+      "fajr": "Fajr",
+      "dhuhr": "Dhuhr",
+      "asr": "Asr",
+      "maghrib": "Maghrib",
+      "isha": "Isha"
+    }
+  },
+  "schoolNames": {
+    "ru": {
+      "shafi": "Шафиитский",
+      "hanafi": "Ханафитский",
+      "maliki": "Маликитский",
+      "hanbali": "Ханбалитский"
+    },
+    "ar": {
+      "shafi": "الشافعي",
+      "hanafi": "الحنفي",
+      "maliki": "المالكي",
+      "hanbali": "الحنبلي"
+    },
+    "en": {
+      "shafi": "Shafi‘i",
+      "hanafi": "Hanafi",
+      "maliki": "Maliki",
+      "hanbali": "Hanbali"
+    }
+  }
+}

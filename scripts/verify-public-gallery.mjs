@@ -36,3 +36,25 @@ for(const language of Object.keys(copy)){
   }
 }
 console.log('Public gallery: '+manifest.images.length+' distinct JPEG screenshots, 20 per language, 1440×1000 capture viewport, pixel sizes, hashes and provenance verified.');
+
+const sunnaRoot=path.join(root,'public/product-preview/sunna');
+const sunna=JSON.parse(readFileSync(path.join(sunnaRoot,'manifest.json'),'utf8'));
+assert.equal(sunna.direction,'sunna');
+assert.equal(sunna.plan,'free');
+assert.equal(sunna.syntheticData,true);
+assert.equal(sunna.images.length,6);
+for(const language of ['ru','en']){
+  const shots=sunna.images.filter(item=>item.language===language);
+  assert.deepEqual(shots.map(item=>item.id).sort(),['calendar','ibadat','today']);
+  for(const item of shots){
+    const relative=`${language}/${item.id}.jpg`;
+    const data=readFileSync(path.join(sunnaRoot,relative));
+    const hash=createHash('sha256').update(data).digest('hex');
+    assert.equal(hash,item.sha256,relative);
+    assert.ok(!hashes.has(hash),`Duplicate screenshot: ${relative}`);hashes.add(hash);
+    assert.deepEqual(jpegDimensions(data),item.pixels,relative);
+    assert.deepEqual(item.pixels,[1440,1000],relative);
+    assert.deepEqual(item.viewport,[1440,1000],relative);
+  }
+}
+console.log('Sunna gallery: six distinct screenshots of the free account, with Russian and English captures.');

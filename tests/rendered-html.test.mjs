@@ -3119,8 +3119,9 @@ test("keeps the requested calendar and privacy features wired", async () => {
   assert.match(calendar, /sacredFeaturesEnabled\?<DeviceClock timeFormat=\{activeTimeFormat\}\/>:/);
   assert.match(calendar, /<SolarWeatherSummary ownerId=\{cloudUser\?\.uid\?\?null\} now=\{today\}/);
   assert.match(calendar, /<DayRhythmPanel timeFormat=\{activeTimeFormat\} \/>/);
-  assert.match(calendar, /useSyncExternalStore\(subscribeDeviceClock, getDeviceClockSnapshot, getServerDeviceClockSnapshot\)/);
-  assert.match(calendar, /1000 - \(Date\.now\(\) % 1000\)/);
+  const deviceClock = await readFile(new URL("../app/device-clock.ts", import.meta.url), "utf8");
+  assert.match(deviceClock, /useSyncExternalStore\(subscribeDeviceClock, getDeviceClockSnapshot, getServerDeviceClockSnapshot\)/);
+  assert.match(deviceClock, /1000 - \(Date\.now\(\) % 1000\)/);
   assert.match(calendar, /if \(!clock\) return \(/);
   assert.match(calendar, /const liveNow = clock\.now/);
   assert.doesNotMatch(calendar, /const currentTime = formatClockTime\(liveNow, timeFormat\)/);

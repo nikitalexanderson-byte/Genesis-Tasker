@@ -10,6 +10,7 @@ export function ExperimentalIcon({ name, className = "" }: { name: string; class
     {name === "moon" ? <path d="M19.79 15.5A8 8 0 0 1 8.5 4.21 8 8 0 1 0 19.79 15.5Z"/> : null}
     {name === "future-modeling" ? <><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M5 17V9a4 4 0 0 1 4-4h8M9 5a4 4 0 0 1 4 4v6a4 4 0 0 0 4 4"/></> : null}
     {name === "info" ? <><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></> : null}
+    {name === "bookmark" ? <path d="M6 4h12v17l-6-4-6 4Z"/> : null}
     {name === "book-open" ? <><path d="M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Zm0 0v16"/></> : null}
     {name === "theme-contrast" ? <><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 4h5a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3h-5Z" fill="currentColor" stroke="none"/><path d="M12 4v16"/></> : null}
     {name === "sunrise" || name === "sunset" ? <><path d="M3 19h18M5 15H3m18 0h-2M7 9 5.5 7.5M17 9l1.5-1.5M7 15a5 5 0 0 1 10 0"/><path d={name === "sunrise" ? "M12 10V2m-3 3 3-3 3 3" : "M12 2v8m-3-3 3 3 3-3"}/></> : null}

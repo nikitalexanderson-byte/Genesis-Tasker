@@ -1,0 +1,105 @@
+{
+  "source": "https://tanzil.net",
+  "copyright": "# PLEASE DO NOT REMOVE OR CHANGE THIS COPYRIGHT BLOCK\n#====================================================================\n#\n#  Tanzil Quran Text (Uthmani, Version 1.1)\n#  Copyright (C) 2007-2026 Tanzil Project\n#  License: Creative Commons Attribution 3.0\n#\n#  This copy of the Quran text is carefully produced, highly \n#  verified and continuously monitored by a group of specialists \n#  at Tanzil Project.\n#\n#  TERMS OF USE:\n#\n#  - Permission is granted to copy and distribute verbatim copies \n#    of this text, but CHANGING IT IS NOT ALLOWED.\n#\n#  - This Quran text can be used in any website or application, \n#    provided that its source (Tanzil Project) is clearly indicated, \n#    and a link is made to tanzil.net to enable users to keep\n#    track of changes.\n#\n#  - This copyright notice shall be included in all verbatim copies \n#    of the text, and shall be reproduced appropriately in all files \n#    derived from or containing substantial portion of this text.\n#\n#  Please check updates at: http://tanzil.net/updates/\n#\n#====================================================================",
+  "passages": [
+    {
+      "chapter": 94,
+      "verses": [
+        {
+          "number": 5,
+          "arabic": "فَإِنَّ مَعَ ٱلْعُسْرِ يُسْرًا"
+        },
+        {
+          "number": 6,
+          "arabic": "إِنَّ مَعَ ٱلْعُسْرِ يُسْرًا"
+        }
+      ],
+      "summary": {
+        "ru": "Вместе с тягостью приходит облегчение.",
+        "en": "Ease comes with hardship."
+      }
+    },
+    {
+      "chapter": 2,
+      "verses": [
+        {
+          "number": 152,
+          "arabic": "فَٱذْكُرُونِىٓ أَذْكُرْكُمْ وَٱشْكُرُوا۟ لِى وَلَا تَكْفُرُونِ"
+        }
+      ],
+      "summary": {
+        "ru": "Поминайте Аллаха и будьте благодарны Ему.",
+        "en": "Remember Allah and be grateful to Him."
+      }
+    },
+    {
+      "chapter": 13,
+      "verses": [
+        {
+          "number": 28,
+          "arabic": "ٱلَّذِينَ ءَامَنُوا۟ وَتَطْمَئِنُّ قُلُوبُهُم بِذِكْرِ ٱللَّهِ أَلَا بِذِكْرِ ٱللَّهِ تَطْمَئِنُّ ٱلْقُلُوبُ"
+        }
+      ],
+      "summary": {
+        "ru": "Сердца верующих находят покой в поминании Аллаха.",
+        "en": "The hearts of believers find peace in the remembrance of Allah."
+      }
+    },
+    {
+      "chapter": 20,
+      "verses": [
+        {
+          "number": 114,
+          "arabic": "فَتَعَٰلَى ٱللَّهُ ٱلْمَلِكُ ٱلْحَقُّ وَلَا تَعْجَلْ بِٱلْقُرْءَانِ مِن قَبْلِ أَن يُقْضَىٰٓ إِلَيْكَ وَحْيُهُۥ وَقُل رَّبِّ زِدْنِى عِلْمًا"
+        }
+      ],
+      "summary": {
+        "ru": "Мольба к Господу о приумножении знания.",
+        "en": "A prayer asking the Lord for an increase in knowledge."
+      }
+    },
+    {
+      "chapter": 33,
+      "verses": [
+        {
+          "number": 41,
+          "arabic": "يَٰٓأَيُّهَا ٱلَّذِينَ ءَامَنُوا۟ ٱذْكُرُوا۟ ٱللَّهَ ذِكْرًا كَثِيرًا"
+        },
+        {
+          "number": 42,
+          "arabic": "وَسَبِّحُوهُ بُكْرَةً وَأَصِيلًا"
+        }
+      ],
+      "summary": {
+        "ru": "Поминайте Аллаха часто и прославляйте Его утром и вечером.",
+        "en": "Remember Allah often and glorify Him morning and evening."
+      }
+    },
+    {
+      "chapter": 3,
+      "verses": [
+        {
+          "number": 8,
+          "arabic": "رَبَّنَا لَا تُزِغْ قُلُوبَنَا بَعْدَ إِذْ هَدَيْتَنَا وَهَبْ لَنَا مِن لَّدُنكَ رَحْمَةً إِنَّكَ أَنتَ ٱلْوَهَّابُ"
+        }
+      ],
+      "summary": {
+        "ru": "Мольба о стойкости сердца и милости после обретения верного пути.",
+        "en": "A prayer for steadfast hearts and mercy after receiving guidance."
+      }
+    },
+    {
+      "chapter": 2,
+      "verses": [
+        {
+          "number": 201,
+          "arabic": "وَمِنْهُم مَّن يَقُولُ رَبَّنَآ ءَاتِنَا فِى ٱلدُّنْيَا حَسَنَةً وَفِى ٱلْـَٔاخِرَةِ حَسَنَةً وَقِنَا عَذَابَ ٱلنَّارِ"
+        }
+      ],
+      "summary": {
+        "ru": "Мольба о благе в этом мире и в будущей жизни и о защите от Огня.",
+        "en": "A prayer for good in this world and the Hereafter and protection from the Fire."
+      }
+    }
+  ]
+}

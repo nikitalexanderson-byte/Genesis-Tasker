@@ -15,6 +15,7 @@ const PRIVATE_PREFIXES = [
   "genesis-moon-reminders-v1:", "genesis-moon-reminders-sent-v1:",
   "genesis-stoicheion-draws-v2:", "genesis-shared-place-v1:", "genesis-affairs-area-v1:",
   "genesis-stoicheion-workspace-v1:",
+  "genesis-sunna-bookmarks-v1:", "genesis-sunna-madhhab-v1:",
   "genesis-aurora-workspace-v1:",
   "genesis-hidden-invitations:", "genesis-comment-notices:", "genesis-project-import:", "genesis-today-ad:",
 ];

@@ -8,8 +8,9 @@ export function installWebBrandIcon(appBase: string) {
     const mode = root.dataset.genesisTheme?.endsWith('-dark') ? 'dark' : 'light';
     const url = `${appBase}/icons/jade-facets-${palette}-${mode}.svg`;
     root.style.setProperty('--genesis-web-brand-icon', `url("${url}")`);
-    if (favicon && favicon.getAttribute('href') !== url) favicon.setAttribute('href', url);
+    const faviconUrl = root.dataset.genesisCalendarDirection === 'sunna' ? `${appBase}/icons/sunna.svg` : url;
+    if (favicon && favicon.getAttribute('href') !== faviconUrl) favicon.setAttribute('href', faviconUrl);
   };
   update();
-  new MutationObserver(update).observe(root, { attributes: true, attributeFilter: ['data-genesis-theme', 'data-genesis-palette'] });
+  new MutationObserver(update).observe(root, { attributes: true, attributeFilter: ['data-genesis-theme', 'data-genesis-palette', 'data-genesis-calendar-direction'] });
 }

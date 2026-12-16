@@ -87,69 +87,6 @@
   padding: 0;
   font-weight: 650;
 }
-.calendar-direction-control {
-  display: grid;
-  grid-template-columns: auto auto auto;
-  justify-content: center;
-  align-items: center;
-  gap: 14px;
-  margin-block-end: 10px;
-}
-.calendar-direction-arrow {
-  display: grid;
-  place-items: center;
-  inline-size: 44px;
-  block-size: 44px;
-  padding: 0;
-  border: 1px solid #897b5b;
-  border-radius: 50%;
-  color: #f5eedc;
-  background: #e6ca8f13;
-  cursor: pointer;
-}
-.calendar-direction-arrow:focus-visible { outline: 2px solid #f5eedc; outline-offset: 3px; }
-.calendar-direction-arrow svg { inline-size: 20px; block-size: 20px; stroke-width: 1.7; }
-[dir="rtl"] .calendar-direction-arrow svg { transform: scaleX(-1); }
-.calendar-direction-wheel {
-  position: relative;
-  display: grid;
-  place-items: center;
-  inline-size: 102px;
-  aspect-ratio: 1;
-  border: 1px solid #c8a45e;
-  border-radius: 50%;
-  background: #10272a;
-  box-shadow: inset 0 0 0 4px #10272a, inset 0 0 0 5px #c8a45e77;
-}
-.calendar-direction-rotor {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  transform: rotate(var(--direction-rotation, 0deg));
-  transition: transform 280ms ease-in-out;
-}
-.calendar-direction-slot {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  inline-size: 17px;
-  block-size: 17px;
-  color: #e8c680b0;
-  transform: rotate(var(--direction-slot)) translateY(-35px);
-}
-.calendar-direction-slot[data-active="true"] { color: #fff0c1; }
-.calendar-direction-slot svg { inline-size: 16px; block-size: 16px; }
-.calendar-direction-emblem {
-  display: grid;
-  place-items: center;
-  inline-size: 42px;
-  aspect-ratio: 1;
-  border: 1px solid #c8a45e77;
-  border-radius: 50%;
-  color: #f5d490;
-}
-.calendar-direction-emblem svg { inline-size: 25px; block-size: 25px; }
 .calendar-direction-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -193,10 +130,6 @@
 .calendar-direction-options label[data-available="false"] input:not(:checked) + span { border-style: dashed; }
 .calendar-direction-options bdi { word-break: normal; hyphens: none; }
 .calendar-direction-picker p { margin: 10px 0 0; font-size: .85rem; line-height: 1.4; }
-.calendar-direction-current { display: block; margin-block-end: 4px; }
-@media (prefers-reduced-motion: reduce) {
-  .calendar-direction-rotor { transition: none; }
-}
 
 .welcome-auth[data-calendar-directions] > .google-login-primary {
   min-block-size: 44px;

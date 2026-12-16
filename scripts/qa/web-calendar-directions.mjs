@@ -34,13 +34,6 @@ const headers = session => ({ Origin: baseURL, 'X-CSRF-Token': session.csrf });
 try {
   const publicContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const home = await publicContext.newPage();
-  const production = await publicContext.newPage();
-  await production.setViewportSize({ width: 1440, height: 900 });
-  await production.goto('https://genesiscalendar.com/?lang=en', { waitUntil: 'domcontentloaded' });
-  await production.locator('.google-login-primary').waitFor();
-  await production.screenshot({ path: resolve(output, 'before-production-en-1440.png') });
-  await production.close();
-
   for (const language of REGION_LANGUAGES) {
     await home.goto('/?lang=' + language);
     const picker = home.locator('.welcome-nav + .calendar-direction-picker');
@@ -67,14 +60,13 @@ try {
   await picker.waitFor();
   const google = home.locator('button.google-login-primary');
   await picker.locator('label').filter({ hasText: 'Genesis.Aurora' }).click();
-  await picker.getByRole('button', { name: 'Previous direction' }).click();
-  assert.equal(await picker.getAttribute('data-direction'), 'orthodox');
+  assert.equal(await picker.locator('.calendar-direction-wheel, .calendar-direction-arrow').count(), 0);
   for (const future of ['Taoist', 'Buddhist', 'Catholic', 'Orthodox']) {
     await picker.locator('label').filter({ hasText: future }).click();
     assert.equal(await google.isDisabled(), true);
     assert.match(await picker.locator('#calendar-direction-description').innerText(), /Coming soon/);
   }
-  await picker.getByRole('button', { name: 'Next direction' }).click();
+  await picker.locator('label').filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await picker.getAttribute('data-direction'), 'aurora');
   assert.equal(await google.isEnabled(), true);
   await picker.getByRole('radio', { name: 'Genesis.Aurora' }).press('ArrowRight');
@@ -85,14 +77,11 @@ try {
   await home.goto('/login?lang=en#sign-in');
   await picker.waitFor();
   assert.equal(await picker.getAttribute('data-direction'), 'sunna');
-  await home.emulateMedia({ reducedMotion: 'reduce' });
-  assert.equal(await picker.locator('.calendar-direction-rotor').evaluate(node => getComputedStyle(node).transitionDuration), '0s');
-  await home.emulateMedia({ reducedMotion: 'no-preference' });
   const loginRequest = home.waitForRequest(request => new URL(request.url()).pathname === '/api/auth/google/start');
   await home.route('**/api/auth/google/start?**', route => route.fulfill({ status: 204 }));
   await home.locator('button.google-login-primary').click();
   assert.equal(new URL((await loginRequest).url()).searchParams.get('calendar_direction'), 'sunna');
-  console.log('Landing: six wheel positions, exactly two sign-in options, 18 locales, RTL, four widths, keyboard and reduced motion.');
+  console.log('Landing: six buttons, exactly two sign-in options, 18 locales, RTL, four widths and keyboard.');
   await publicContext.close();
 
   const auroraContext = await browser.newContext({ baseURL, locale: 'en-US' });
@@ -146,10 +135,10 @@ try {
   await page.locator('.calendar-mode-calendar').waitFor();
   await page.locator('.workspace-startup-gate').waitFor({ state: 'hidden' });
   await page.locator('.calendar-mode-header').evaluate(node => node.scrollIntoView({ block: 'center' }));
-  await page.locator('.view-calendar-toolbar select').selectOption('hijri');
+  await page.locator('.app-sidebar .sunna-calendar-choice select').selectOption('hijri');
   await page.screenshot({ path: resolve(output, 'after-sunna-hijri-1440.png') });
   assert.equal(await page.getByRole('button', { name: 'Oracle', exact: true }).count(), 0);
-  await page.locator('.view-calendar-toolbar select').selectOption('gregorian');
+  await page.locator('.app-sidebar .sunna-calendar-choice select').selectOption('gregorian');
   await page.screenshot({ path: resolve(output, 'after-sunna-gregorian-1440.png') });
   const calendar = page.locator('.calendar-mode-calendar');
   const themeToggle = page.locator('.theme-mode-toggle');

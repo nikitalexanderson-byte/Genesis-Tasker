@@ -1,0 +1,85 @@
+{
+  "direction": "sunna",
+  "plan": "free",
+  "syntheticData": true,
+  "images": [
+    {
+      "id": "today",
+      "language": "ru",
+      "viewport": [
+        1440,
+        1000
+      ],
+      "pixels": [
+        1440,
+        1000
+      ],
+      "sha256": "667e73b02c00155f5b26abb472c8ce2f5669187ceb05366ddb328801988c576d"
+    },
+    {
+      "id": "calendar",
+      "language": "ru",
+      "viewport": [
+        1440,
+        1000
+      ],
+      "pixels": [
+        1440,
+        1000
+      ],
+      "sha256": "e89a893e05e92c0efa89d1a7499d8a4f26ec4dcc51862268ae9359f4951dd4ae"
+    },
+    {
+      "id": "ibadat",
+      "language": "ru",
+      "viewport": [
+        1440,
+        1000
+      ],
+      "pixels": [
+        1440,
+        1000
+      ],
+      "sha256": "08781c5b340e69054e87c56ab3fe7958fcb50d9fd8dff99d78ff7e6f1c3a4a14"
+    },
+    {
+      "id": "today",
+      "language": "en",
+      "viewport": [
+        1440,
+        1000
+      ],
+      "pixels": [
+        1440,
+        1000
+      ],
+      "sha256": "0d10fceb9ceb868f7ee7d88ca30e0aeda3937df79cef2881b8e89e1e9c439a27"
+    },
+    {
+      "id": "calendar",
+      "language": "en",
+      "viewport": [
+        1440,
+        1000
+      ],
+      "pixels": [
+        1440,
+        1000
+      ],
+      "sha256": "84c176d829b2673e038ab31c77099a4f96d349c72b4be6342e7afeac138efc0f"
+    },
+    {
+      "id": "ibadat",
+      "language": "en",
+      "viewport": [
+        1440,
+        1000
+      ],
+      "pixels": [
+        1440,
+        1000
+      ],
+      "sha256": "7e2446a6b2f85f5072afc286c17cca1f584819bad807b07da457f70aaaf08283"
+    }
+  ]
+}

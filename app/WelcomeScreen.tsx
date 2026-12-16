@@ -15,7 +15,7 @@ import {useWebsiteRegion} from './website-region';
 import {suggestedWebsiteLanguage} from './website-region-policy';
 import pageCopy from './public-page-copy.json';
 import directionCopy from './calendar-direction-copy.json';
-import { CALENDAR_DIRECTION_OPTIONS, calendarDirectionFromPath, calendarOptionAt, isCalendarDirection, type CalendarDirection } from './calendar-direction';
+import { CALENDAR_DIRECTION_OPTIONS, calendarDirectionFromPath, isCalendarDirection, type CalendarDirection, type CalendarOption } from './calendar-direction';
 import { CalendarDirectionPicker } from './CalendarDirectionPicker';
 import { LOCAL_SIGN_OUT_KEY, retainedCalendarOwner } from './local-sign-out';
 import directionExitCopy from './calendar-direction-exit-copy.json';
@@ -37,14 +37,14 @@ const APP_BASE = (process.env.NEXT_PUBLIC_GENESIS_BASE_PATH?.trim() || "").repla
 
 const PUBLIC_CALENDAR_CHOICE = "genesis-public-calendar-choice-v1";
 
-function initialDirectionStep() {
-  if (typeof window === "undefined") return 0;
+function initialDirection(): CalendarOption {
+  if (typeof window === "undefined") return "aurora";
   const fromPath = calendarDirectionFromPath(window.location.pathname, APP_BASE);
-  if (fromPath) return CALENDAR_DIRECTION_OPTIONS.indexOf(fromPath);
+  if (fromPath) return fromPath;
   try {
     const saved = window.sessionStorage.getItem(PUBLIC_CALENDAR_CHOICE);
-    return Math.max(0, CALENDAR_DIRECTION_OPTIONS.findIndex(option => option === saved));
-  } catch { return 0; }
+    return CALENDAR_DIRECTION_OPTIONS.find(option => option === saved) ?? "aurora";
+  } catch { return "aurora"; }
 }
 
 function maySuggestLanguage(){
@@ -69,8 +69,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     return () => window.cancelAnimationFrame(frame);
   }, []);
   const [invitationBusy, setInvitationBusy] = useState(()=>typeof window!=='undefined'&&['invite','ref'].some(key=>new URL(window.location.href).searchParams.has(key)));
-  const [directionStep, setDirectionStep] = useState(initialDirectionStep);
-  const direction = calendarOptionAt(directionStep);
+  const [direction, setDirection] = useState(initialDirection);
   useEffect(() => {
     if (!showCalendarDirections) return;
     try { window.sessionStorage.setItem(PUBLIC_CALENDAR_CHOICE, direction); }
@@ -182,10 +181,8 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
         names={{ aurora: "Genesis.Aurora", sunna: "Genesis.Sunna", tao: upcoming.tao, buddhist: upcoming.buddhist,
           catholic: upcoming.catholic, orthodox: upcoming.orthodox }}
         unavailable={upcoming.unavailable}
-        previous={upcoming.previous}
-        next={upcoming.next}
-        step={directionStep}
-        onStepChange={setDirectionStep}
+        direction={direction}
+        onChange={setDirection}
       /> : null}
 
       <section className="welcome-grid">
@@ -262,7 +259,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
         </aside>
       </section>
 
-      <PublicProduct language={language} edition={edition} />
+      <PublicProduct language={language} edition={edition} direction={showCalendarDirections ? direction : "aurora"} />
     </main>
   );
 }

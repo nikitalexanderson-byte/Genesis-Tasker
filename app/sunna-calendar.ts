@@ -27,6 +27,22 @@ export function sunnaHijriMonth(date: Date): Date[] {
   return [];
 }
 
+/** Returns the twelve display months while preserving the original civil dates. */
+export function sunnaHijriYear(date: Date): Date[][] {
+  const monthNumber = Number(isoParts.formatToParts(date).find(part => part.type === "month")?.value);
+  if (!sunnaHijriAvailable() || !Number.isInteger(monthNumber) || monthNumber < 1 || monthNumber > 12) return [];
+  let month = sunnaHijriMonth(date);
+  for (let index = monthNumber; index > 1 && month.length; index--) {
+    month = sunnaHijriMonth(shiftCalendarDay(month[0], -1));
+  }
+  const months: Date[][] = [];
+  for (let index = 0; index < 12 && month.length; index++) {
+    months.push(month);
+    month = sunnaHijriMonth(shiftCalendarDay(month[month.length - 1], 1));
+  }
+  return months.length === 12 ? months : [];
+}
+
 export function formatSunnaHijri(date: Date, locale: string, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(locale, { ...options, calendar: "islamic-umalqura" }).format(date);
 }

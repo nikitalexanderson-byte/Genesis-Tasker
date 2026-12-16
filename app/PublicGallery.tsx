@@ -2,9 +2,10 @@
 /* eslint-disable @next/next/no-img-element -- Static screenshots stay lazy and preserve their full frame. */
 import {useEffect,useRef,useState} from 'react';
 import {publicGalleryCopy,publicGalleryItems} from './public-gallery';
+import type {CalendarDirection} from './calendar-direction';
 
-export function PublicGallery({language,title}:{language:string;title:string}) {
-  const copy=publicGalleryCopy(language),items=publicGalleryItems(language);
+export function PublicGallery({language,title,direction="aurora"}:{language:string;title:string;direction?:CalendarDirection}) {
+  const copy=publicGalleryCopy(language),items=publicGalleryItems(language,direction);
   const track=useRef<HTMLDivElement>(null);
   const [playing,setPlaying]=useState(()=>typeof matchMedia!=='undefined'&&!matchMedia('(prefers-reduced-motion: reduce)').matches);
   const hovered=useRef(false);
@@ -50,7 +51,7 @@ export function PublicGallery({language,title}:{language:string;title:string}) {
       onPointerEnter={()=>{hovered.current=true;}} onPointerLeave={()=>{hovered.current=false;}}
       onPointerDown={()=>setPlaying(false)} onWheel={()=>setPlaying(false)} onFocus={()=>setPlaying(false)}
       onKeyDown={event=>{if(event.key==='ArrowLeft'||event.key==='ArrowRight'){event.preventDefault();move(event.key==='ArrowLeft'?-1:1);}}}>
-      {items.map((item,index)=><figure key={`${language}:${item.id}`}><a href={item.src} target="_blank" rel="noreferrer"><img src={item.src} alt={item.caption} width={1440} height={1000} loading="lazy" decoding="async" /></a><figcaption><span aria-hidden="true">{String(index+1).padStart(2,'0')} / 20</span>{item.caption}</figcaption></figure>)}
+      {items.map((item,index)=><figure key={`${language}:${item.id}`}><a href={item.src} target="_blank" rel="noreferrer"><img src={item.src} alt={item.caption} width={1440} height={1000} loading="lazy" decoding="async" /></a><figcaption><span aria-hidden="true">{String(index+1).padStart(2,'0')} / {items.length}</span>{item.caption}</figcaption></figure>)}
     </div>
   </div>;
 }

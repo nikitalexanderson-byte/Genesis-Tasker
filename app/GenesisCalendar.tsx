@@ -15,6 +15,7 @@ import { PhysisAccessNotice } from "./physis/AccessNotice";
 const PhysisPage = lazy(() => import("./physis/PhysisPage").then(module => ({ default: module.PhysisPage })));
 const TodayAdvice = lazy(() => import("./TodayAdvice").then(module => ({ default: module.TodayAdvice })));
 const DreamJournalToday = lazy(() => import('./DreamJournal').then(module => ({default:module.DreamJournalToday})));
+const SunnaWorship = lazy(() => import("./SunnaWorship"));
 const SolarLandscapeHero = lazy(() => import('./SolarLandscapeHero'));
 const SolarWeatherSummary = lazy(() => import('./SolarLandscapeHero').then(module=>({default:module.SolarWeatherSummary})));
 import './solar-landscape-hero.css';
@@ -84,7 +85,6 @@ import {useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from "react";
 import { CalendarYearTaskCounts } from "./CalendarTaskCounts";
 import { EntryTypeChoice, entryTypeLabel, entryTypeTitlePlaceholder, type EntryType } from "./EntryTypeChoice";
@@ -175,7 +175,12 @@ import { currentLegalPage } from "./legal-route";
 import {publicLanguagePath,publicRouteForPath,publicPagePath} from "./public-route";
 import { CALENDAR_DIRECTION_PATHS, calendarDirectionFromPath, type CalendarDirection } from "./calendar-direction";
 import directionExitCopy from "./calendar-direction-exit-copy.json";
-import { formatSunnaHijri, shiftCalendarDay, sunnaCalendarLabel, sunnaHijriAvailable, sunnaHijriMonth } from "./sunna-calendar";
+import { formatSunnaHijri, shiftCalendarDay, sunnaCalendarLabel, sunnaHijriAvailable, sunnaHijriMonth, sunnaHijriYear } from "./sunna-calendar";
+import { useDeviceClock } from "./device-clock";
+import { SunnaMark } from "./SunnaMark";
+import { readSunnaMadhhab, storeSunnaMadhhab, SUNNA_MADHHABS, sunnaMadhhab, sunnaMadhhabName, type SunnaMadhhab } from "./sunna-settings";
+import sunnaCopy from "./sunna-copy.json";
+import "./sunna.css";
 const LegalPage = lazy(() => import('./LegalPage').then(module => ({default: module.LegalPage})));
 import { TimeClockPicker, TimeClockFormatContext } from "./TimeClockPicker";
 import { CalendarDatePicker } from "./CalendarDatePicker";
@@ -340,7 +345,7 @@ const TheokyklosView = lazy(() => import("./TheokyklosView").then((module) => ({
 const WEB_THEME_AVAILABLE = true;
 
 
-type ViewName = "today" | "calendar" | "projects" | "year" | "all-tasks" | "habits" | "stoicheion" | "theokyklos" | "admin" | "physis" | "partners";
+type ViewName = "today" | "calendar" | "projects" | "year" | "all-tasks" | "habits" | "stoicheion" | "theokyklos" | "admin" | "physis" | "partners" | "ibadat";
 
 const WebVoiceControl = lazy(() => import("./WebVoiceControl").then((module) => ({ default: module.WebVoiceControl })));
 
@@ -628,7 +633,7 @@ const SOLAR_EVENT_COPY: Record<NonNullable<ReturnType<typeof getSolarEvent>>["id
   },
 };
 
-const VIEW_NAMES = new Set<ViewName>(["today", "calendar", "projects", "year", "all-tasks", "habits", "stoicheion", "theokyklos", "admin", "physis", "partners"]);
+const VIEW_NAMES = new Set<ViewName>(["today", "calendar", "projects", "year", "all-tasks", "habits", "stoicheion", "theokyklos", "admin", "physis", "partners", "ibadat"]);
 const HABIT_REMINDER_LOOKAHEAD_DAYS = 20_000;
 
 function nextHabitReminderDate(habit: Habit, fromDate: string, calendarMode: CalendarMode) {
@@ -1036,60 +1041,6 @@ function TaskPriorityControl({
   );
 }
 
-type DeviceClockSnapshot = { now: Date; timezone: string };
-
-let deviceClockSnapshot: DeviceClockSnapshot | null = null;
-let deviceClockTimeout: number | null = null;
-const deviceClockSubscribers = new Set<() => void>();
-
-function updateDeviceClockSnapshot() {
-  deviceClockSnapshot = {
-    now: new Date(),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-  };
-  deviceClockSubscribers.forEach((subscriber) => subscriber());
-}
-
-function scheduleDeviceClockTick() {
-  const delay = Math.max(16, 1000 - (Date.now() % 1000));
-  deviceClockTimeout = window.setTimeout(() => {
-    updateDeviceClockSnapshot();
-    scheduleDeviceClockTick();
-  }, delay);
-}
-
-function subscribeDeviceClock(subscriber: () => void) {
-  deviceClockSubscribers.add(subscriber);
-  if (deviceClockSubscribers.size === 1) {
-    updateDeviceClockSnapshot();
-    scheduleDeviceClockTick();
-    window.addEventListener("focus", updateDeviceClockSnapshot);
-    document.addEventListener("visibilitychange", updateDeviceClockSnapshot);
-  }
-
-  return () => {
-    deviceClockSubscribers.delete(subscriber);
-    if (deviceClockSubscribers.size === 0) {
-      if (deviceClockTimeout !== null) window.clearTimeout(deviceClockTimeout);
-      deviceClockTimeout = null;
-      window.removeEventListener("focus", updateDeviceClockSnapshot);
-      document.removeEventListener("visibilitychange", updateDeviceClockSnapshot);
-    }
-  };
-}
-
-function getDeviceClockSnapshot() {
-  return deviceClockSnapshot;
-}
-
-function getServerDeviceClockSnapshot() {
-  return null;
-}
-
-function useDeviceClock() {
-  return useSyncExternalStore(subscribeDeviceClock, getDeviceClockSnapshot, getServerDeviceClockSnapshot);
-}
-
 function DeviceClock({ timeFormat }: { timeFormat: TimeFormat }) {
   const clock = useDeviceClock();
 
@@ -1293,6 +1244,13 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const [calendarDirection, setCalendarDirection] = useState<CalendarDirection | null>(null);
   const [hijriDisplay, setHijriDisplay] = useState(false);
   const isSunna = calendarDirection === "sunna";
+  useEffect(() => {
+    if (!isSunna) return;
+    document.documentElement.dataset.genesisCalendarDirection = "sunna";
+    return () => { delete document.documentElement.dataset.genesisCalendarDirection; };
+  }, [isSunna]);
+  const sunnaMenu = useRef<HTMLDialogElement>(null);
+  const [sunnaSchool, setSunnaSchool] = useState<{ owner: string; school: SunnaMadhhab } | null>(null);
   const [accountUser, setCloudUser] = useState<GenesisUser | null>(null);
   const cloudUser = useMemo(() => accountUser && linkLanguage && accountUser.language !== linkLanguage
     ? { ...accountUser, language: linkLanguage } : accountUser, [accountUser, linkLanguage]);
@@ -1776,6 +1734,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     [],
   );
   const solarTimeZone = deviceLocation?.timeZone ?? deviceTimeZone;
+  const sunnaOwner = cloudUser?.uid ?? "";
+  const savedSunnaSchool = useMemo(() => isSunna ? readSunnaMadhhab(sunnaOwner) : "shafi", [isSunna, sunnaOwner]);
+  const activeSunnaSchool = sunnaSchool?.owner === sunnaOwner ? sunnaSchool.school : savedSunnaSchool;
   const seasonLocation = deviceLocation ?? getTimezoneFallbackLocation(deviceTimeZone);
   const displaySolarTime = (date: Date) =>
     `${solarLocationSource === "selected-city" ? "" : "≈"}${formatDeviceSolarTime(date, solarTimeZone)}`;
@@ -2133,7 +2094,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
   const navigateTo = (nextView: ViewName, replace = false, sharedDestination?: SharedTaskDestination, revealInvitedWorkspace = false) => {
     if (nextView === "all-tasks") nextView = "projects";
-    if (!viewIsVisible(nextView, visibility) && !revealInvitedWorkspace) nextView = "today";
+    if ((nextView === "ibadat" && !isSunna) || (!viewIsVisible(nextView, visibility) && !revealInvitedWorkspace)) nextView = "today";
     setOpenDayTaskPopover("");
     setAccountMenuOpen(false);
     if (nextView !== "theokyklos") setRequestedTheokyklosSector(null);
@@ -2243,7 +2204,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     };
   }, [authResolved, publicPageVisible]);
   useEffect(() => {
-    if (!cloudUser || viewIsVisible(view, storedVisibility) || invitedWorkspaceOpen) return;
+    if (!cloudUser || ((view !== "ibadat" || isSunna) && viewIsVisible(view, storedVisibility)) || invitedWorkspaceOpen) return;
     const frame = window.requestAnimationFrame(() => {
       setView("today");
       const url = new URL(window.location.href);
@@ -2251,7 +2212,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       window.history.replaceState({ ...(window.history.state ?? {}), genesisView: "today" }, "", cleanGenesisAppUrl(url));
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [cloudUser, view, invitedWorkspaceOpen, storedVisibility]);
+  }, [cloudUser, view, invitedWorkspaceOpen, storedVisibility, isSunna]);
 
   useEffect(() => {
     if (!accountMenuOpen && !accountIdentityExpanded) return;
@@ -4709,7 +4670,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const executeWebVoiceCommand = async (command: string): Promise<string> => {
     const { runWebVoiceCommand } = await import("./web-voice-executor");
     return runWebVoiceCommand(command, {
-      language, calendarMode: activeTaskCalendarMode, currentView: view === "physis" || view === 'partners' ? "today" : view,
+      language, calendarMode: activeTaskCalendarMode, currentView: view === "physis" || view === "ibadat" || view === 'partners' ? "today" : view,
       today: todayDateValue, timeZone: deviceTimeZone,
       persistentWorkspace: Boolean(cloudUser) || !isGoogleSyncConfigured,
       divinationDisabled: Boolean(cloudUser?.stoicheionDivinationDisabled),
@@ -5481,6 +5442,16 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       mode={activeCalendarMode} language={language} onChange={changeDisplayCalendar} />
   );
 
+  const renderSunnaWorship = (full: boolean) => (
+    <Suspense fallback={<DeferredViewFallback label={translateText("Загрузка…", language)} />}>
+      <SunnaWorship key={sunnaOwner} owner={sunnaOwner} language={language} timeFormat={activeTimeFormat} school={activeSunnaSchool}
+        place={solarLocationSource === "timezone-fallback" ? null : deviceLocation} timeZone={solarTimeZone}
+        cityName={deviceLocation && "name" in deviceLocation && typeof deviceLocation.name === "string" ? deviceLocation.name : undefined}
+        exactCity={solarLocationSource === "selected-city"} full={full} onOpen={() => navigateTo("ibadat")}
+        onChooseCity={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(cloudUser?.uid ?? null); setAccountMenuOpen(false); setAccountOpen(true); }} />
+    </Suspense>
+  );
+
   const renderToday = () => {
     const showToday = (block: string) => !(webHabitHeader ? todayHidden : visibility.hiddenTodayBlocks).includes(block);
     const isEnglish = language === "en";
@@ -5516,12 +5487,13 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     const dayTitleMatch = day.name.match(/^(.*?)\s*(\([^()]+\))$/u);
     const sacredTitlePrimary = dayTitleMatch?.[1] ?? day.name;
     const sacredTitleTranslation = dayTitleMatch?.[2] ?? "";
-    const heroTitlePrimary = activeCalendarMode === "lunar"
+    const todayHijri = isSunna && sunnaHijriAvailable() ? formatSunnaHijri(today, runtimeLocale(), { dateStyle: "long" }) : "";
+    const heroTitlePrimary = todayHijri && hijriDisplay ? todayHijri : activeCalendarMode === "lunar"
       ? `${lunar.day} ${isEnglish ? "lunar day" : "лунный день"}`
       : activeCalendarMode === "profane"
         ? gregorianWeekday
         : sacredTitlePrimary;
-    const heroTitleTranslation = activeCalendarMode === "lunar"
+    const heroTitleTranslation = todayHijri ? (hijriDisplay ? gregorianDateTitle : todayHijri) : activeCalendarMode === "lunar"
       ? (lunar.isThreshold ? (isEnglish ? "Lunar month threshold" : "Рубеж лунного месяца") : lunar.decade.name)
       : activeCalendarMode === "profane"
         ? gregorianDateTitle
@@ -5592,7 +5564,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
         {!experimentalThemeActive ? renderDisplayCalendarChoice(isEnglish ? "Today's calendar" : "Календарь сегодня", "today-calendar-choice") : null}
         </TodayBlock>
-        <TodayBlock id="advice">{!isSunna && cloudUser && (!webHabitHeader || showToday("advice")) ? <Suspense fallback={null}><TodayAdvice key={cloudUser.uid} user={cloudUser} habits={habitWorkspace.habits} tasks={tasks} day={todayDateValue} ready={hydrated && syncStatus !== "syncing"} onOpenDiary={() => { setProjectsArea("personal"); setMindmapsOpen(false); setDiaryOpen(true); navigateTo("projects"); const url = new URL(location.href); url.searchParams.set("diary", "1"); history.replaceState(history.state, "", url); }} /></Suspense> : null}</TodayBlock>
+        <TodayBlock id="advice">{isSunna ? renderSunnaWorship(false) : cloudUser && (!webHabitHeader || showToday("advice")) ? <Suspense fallback={null}><TodayAdvice key={cloudUser.uid} user={cloudUser} habits={habitWorkspace.habits} tasks={tasks} day={todayDateValue} ready={hydrated && syncStatus !== "syncing"} onOpenDiary={() => { setProjectsArea("personal"); setMindmapsOpen(false); setDiaryOpen(true); navigateTo("projects"); const url = new URL(location.href); url.searchParams.set("diary", "1"); history.replaceState(history.state, "", url); }} /></Suspense> : null}</TodayBlock>
 
         <TodayBlock id="dream">{cloudUser && (!webHabitHeader || showToday("dream")) ? <Suspense fallback={null}><DreamJournalToday user={cloudUser} date={todayDateValue} language={language} plans={habitWorkspace.sleepPlans} entries={habitWorkspace.sleepEntries}/></Suspense> : null}</TodayBlock>
         <TodayBlock id="ads">{cloudUser && (!webHabitHeader || showToday("ads")) ? <TodayAdBlock key={`${cloudUser.uid}:${language}`} language={language} userId={cloudUser.uid} /> : null}</TodayBlock>
@@ -6885,15 +6857,18 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     const profaneYearEnd = new Date(profaneYear + 1, profaneStartMonth, 1, 12);
     const profaneYearLabel = gregorianYearStartsInMarch ? `${profaneYear}–${profaneYear + 1}` : String(profaneYear);
     const lunarYear = selectedLunarYear;
+    const hijriMonths = mode === "profane" && isSunna && hijriDisplay ? sunnaHijriYear(selectedDate) : [];
+    const hijri = hijriMonths.length > 0;
+    const hijriYearLabel = hijri ? formatSunnaHijri(selectedDate, runtimeLocale(), { year: "numeric" }) : "";
     const yearMonths: AlternativeYearMonth[] = mode === "profane"
       ? Array.from({ length: 12 }, (_, month) => {
-          const dates = profaneMonthDates(new Date(profaneYear, profaneStartMonth + month, 1, 12));
+          const dates = hijriMonths[month] ?? profaneMonthDates(new Date(profaneYear, profaneStartMonth + month, 1, 12));
           const representative = dates[Math.floor(dates.length / 2)];
           const accentMonth = MONTHS[getSacredDate(representative).monthIndex];
           return {
             id: `profane-${representative.getFullYear()}-${representative.getMonth()}`,
-            title: profaneMonthName(representative),
-            subtitle: language === "en" ? `${dates.length} days · ${representative.getFullYear()}` : `${dates.length} дней · ${representative.getFullYear()} год`,
+            title: hijri ? formatSunnaHijri(representative, runtimeLocale(), { month: "long" }) : profaneMonthName(representative),
+            subtitle: hijri ? formatDateRange(dates[0], dates[dates.length - 1]) : language === "en" ? `${dates.length} days · ${representative.getFullYear()}` : `${dates.length} дней · ${representative.getFullYear()} год`,
             ordinal: String(month + 1).padStart(2, "0"),
             symbol: "",
             dates,
@@ -6924,10 +6899,10 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           .filter((event) => event.date >= profaneYearStart && event.date < profaneYearEnd)
       : [...getSolarEvents(lunarYear.sacredYear), ...getSolarEvents(lunarYear.sacredYear + 1)]
           .filter((event) => event.date >= lunarYear.startDate && event.date < lunarYear.endDate);
-    const yearDayCount = mode === "profane"
+    const yearDayCount = hijri ? hijriMonths.reduce((sum, dates) => sum + dates.length, 0) : mode === "profane"
       ? Math.round((Date.UTC(profaneYear + 1, profaneStartMonth, 1) - Date.UTC(profaneYear, profaneStartMonth, 1)) / 86_400_000)
       : Math.round((Date.UTC(lunarYear.endDate.getFullYear(), lunarYear.endDate.getMonth(), lunarYear.endDate.getDate()) - Date.UTC(lunarYear.startDate.getFullYear(), lunarYear.startDate.getMonth(), lunarYear.startDate.getDate())) / 86_400_000);
-    const yearTitle = mode === "profane"
+    const yearTitle = hijri ? `${sunnaCalendarLabel(runtimeLocale(), true)} · ${hijriYearLabel}` : mode === "profane"
       ? (sacredFeaturesEnabled
           ? (language === "en" ? `Gregorian year ${profaneYearLabel}` : `Григорианский год ${profaneYearLabel}`)
           : (language === "en" ? `Year ${profaneYearLabel}` : `Год ${profaneYearLabel}`))
@@ -6940,6 +6915,11 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       return new Intl.DateTimeFormat(runtimeLocale(), { weekday: "short" }).format(day).replace(/\.$/u, "");
     });
     const changeYear = (delta: number) => {
+      if (hijri) {
+        const edge = delta < 0 ? hijriMonths[0][0] : hijriMonths.at(-1)?.at(-1);
+        if (edge) selectCalendarDate(shiftCalendarDay(edge, delta));
+        return;
+      }
       if (mode === "profane") {
         const targetYear = selectedDate.getFullYear() + delta;
         const targetDay = Math.min(selectedDate.getDate(), new Date(targetYear, selectedDate.getMonth() + 1, 0).getDate());
@@ -6961,7 +6941,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           </div>
           <div className="year-switcher">
             <button type="button" disabled={selectedDate.getFullYear() <= 1900} onClick={() => changeYear(-1)} aria-label="Предыдущий год">←</button>
-            <strong>{mode === "profane" ? profaneYearLabel : `${lunarYear.sacredYear}–${lunarYear.sacredYear + 1}`}</strong>
+            <strong>{hijri ? hijriYearLabel : mode === "profane" ? profaneYearLabel : `${lunarYear.sacredYear}–${lunarYear.sacredYear + 1}`}</strong>
             <button type="button" disabled={selectedDate.getFullYear() >= 2100} onClick={() => changeYear(1)} aria-label="Следующий год">→</button>
           </div>
         </header>
@@ -6977,7 +6957,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             );
           })}
         </section> : null}
-        {mode === "profane" && !gregorianYearStartsInMarch && !springYearSuggestionDismissed ? (
+        {mode === "profane" && !gregorianYearStartsInMarch && !springYearSuggestionDismissed && !hijri ? (
           <aside className="spring-year-suggestion" aria-label={translateText("Начните год весной", language)}>
             <div>
               <strong>{translateText("Начните год весной", language)}</strong>
@@ -7071,10 +7051,10 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                         data-weekend={mode === "profane" ? date.getDay() === 6 ? "saturday" : date.getDay() === 0 ? "sunday" : undefined : undefined}
                         key={dateValue}
                         onClick={() => openCalendarDate(date, "year")}
-                        aria-label={`${formatCalendarDate(date, mode, true)}${sacredFeaturesEnabled ? `${mode === "profane" ? `; ${weekdayPatron.weekday}, ${weekdayPatron.patronage}` : ""}; ${sacredDay.name}; ${moon.day} ${translateText("лунный день", language)}` : ""}${dayTasks ? `; ${formatTaskCount(dayTasks, language)}` : ""}`}
+                        aria-label={`${hijri ? formatSunnaHijri(date, runtimeLocale(), { dateStyle: "long" }) : formatCalendarDate(date, mode, true)}${sacredFeaturesEnabled ? `${mode === "profane" ? `; ${weekdayPatron.weekday}, ${weekdayPatron.patronage}` : ""}; ${sacredDay.name}; ${moon.day} ${translateText("лунный день", language)}` : ""}${dayTasks ? `; ${formatTaskCount(dayTasks, language)}` : ""}`}
                         title={`${formatGregorian(date, true)}${sacredFeaturesEnabled ? `${mode === "profane" ? ` · ${weekdayPatron.patronage}` : ""} · ${formatCalendarDate(date, "sacred")} · ${moon.day} ${translateText("лунный день", language)}` : ""}`}
                       >
-                        <span className="mini-day-number">{date.getDate()}</span>
+                        <span className="mini-day-number">{hijri ? formatSunnaHijri(date, runtimeLocale(), { day: "numeric" }) : date.getDate()}</span>
                         <CalendarYearTaskCounts tasks={cellTasks} />
                         {sharedCount ? <span className="mini-day-shared-count" aria-label={`${sharedCount} ${language === "en" ? "shared tasks" : "общих задач"}`}>{sharedCount}</span> : null}
                       </button>
@@ -7082,7 +7062,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                   })}
                 </div>
                 <footer className="year-month-footer">
-                  <span className="year-month-meta"><em>{mode === "profane" ? "Григорианский месяц" : `${month.dates.length} лунных суток`}</em>{monthTaskCount ? <i data-no-translate>{formatTaskCount(monthTaskCount, language)}</i> : null}</span>
+                  <span className="year-month-meta"><em>{hijri ? sunnaCalendarLabel(runtimeLocale(), true) : mode === "profane" ? "Григорианский месяц" : `${month.dates.length} лунных суток`}</em>{monthTaskCount ? <i data-no-translate>{formatTaskCount(monthTaskCount, language)}</i> : null}</span>
                   <button type="button" className="year-open-button" onClick={openMonth}><span>Открыть месяц</span><i aria-hidden="true" /></button>
                 </footer>
               </article>
@@ -7148,9 +7128,32 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     (habitWorkspace.habitSettings.enabled || item.id !== "habits") && (item.id === "stoicheion" ? viewIsVisible("stoicheion", visibility) || viewIsVisible("theokyklos", visibility) : item.id === "calendar" ? viewIsVisible("calendar", visibility) || viewIsVisible("year", visibility) : viewIsVisible(item.id, visibility)));
   const physisPosition = visibleNavigation.filter(item => ["today", "projects", "habits"].includes(item.id)).length;
   const physisNavigation = physisAccess.showEntry ? [...visibleNavigation.slice(0, physisPosition), { id: "physis" as const, label: "Фюзис", symbol: "" }, ...visibleNavigation.slice(physisPosition)] : visibleNavigation;
+  const sunnaNavigation = isSunna ? [...physisNavigation, { id: "ibadat" as const, label: sunnaCopy[language].ibadat, symbol: "☾" }] : physisNavigation;
   const navigation = cloudUser?.isAdmin
-    ? [...physisNavigation, { id: "admin" as const, label: "Админ", symbol: "Σ" }]
-    : physisNavigation;
+    ? [...sunnaNavigation, { id: "admin" as const, label: "Админ", symbol: "Σ" }]
+    : sunnaNavigation;
+  const brandName = isSunna ? "Genesis.Sunna" : "Genesis Tasker";
+  const calendarChoiceLabel = translateText("Календарь отображения", language);
+  const renderSunnaCalendarChoice = () => sunnaHijriAvailable() ? (
+    <label className="sunna-calendar-choice" data-no-translate>
+      <span>{calendarChoiceLabel}</span>
+      <select aria-label={calendarChoiceLabel} value={hijriDisplay ? "hijri" : "gregorian"}
+        onChange={event => setHijriDisplay(event.currentTarget.value === "hijri")}>
+        <option value="gregorian">{sunnaCopy[language].gregorian}</option>
+        <option value="hijri">{sunnaCopy[language].hijri}</option>
+      </select>
+    </label>
+  ) : null;
+  const renderSunnaSchool = () => (
+    <label className="sunna-school-choice" data-no-translate>
+      <span>{sunnaCopy[language].school}</span>
+      <select aria-label={sunnaCopy[language].school} value={activeSunnaSchool} onChange={event => {
+        const school = sunnaMadhhab(event.currentTarget.value);
+        setSunnaSchool({ owner: sunnaOwner, school });
+        storeSunnaMadhhab(sunnaOwner, school);
+      }}>{SUNNA_MADHHABS.map(school => <option key={school} value={school}>{sunnaMadhhabName(school, language)}</option>)}</select>
+    </label>
+  );
   const pendingDeletionTask = tasks.find((task) => task.id === pendingTaskDeletion?.taskId);
   const pendingDeletionHasSeries = pendingDeletionTask ? taskHasSeries(pendingDeletionTask) : false;
 
@@ -7176,6 +7179,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
   const renderTopbarActions = () => (
     <div className="topbar-actions">
+            {isSunna && !compactHeader ? renderSunnaSchool() : null}
             {sacredFeaturesEnabled ? <CalendarModeCycleButton mode={activeCalendarMode} enabledCalendars={visibility.enabledCalendars}
               order={accountLayout.displayCalendarOrder} language={language} onChange={changeDisplayCalendar}/> : null}
             {cloudUser ? <ThemeModeToggle state={themeState} language={language} onChange={changeGenesisTheme} /> : null}
@@ -7314,7 +7318,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
         order={todayOrder} halfBlocks={todayHalves} hiddenBlocks={todayHidden} webVisibility={webHabitHeader} language={language} onSave={saveTodayOrder} onClose={() => setTodayOrderEditor({owner: todayOrderOwner, view, open: false})}/></Suspense> : null}
       {experimentalProjectFormOpen ? <div className="modal-backdrop experimental-project-composer-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExperimentalProjectFormOpen(false); }}>{renderProjectCreateForm()}</div> : null}
       <ActionNotice message={layoutError || (view === "projects" && activeProjectsArea === "shared" ? "" : notice)}/>
-      <UpgradeAccessUI user={cloudUser} onUserChange={user=>{if(cloudUserRef.current?.uid!==user.uid)return;setCloudUser(user);cacheLastUser(user);}}/>
+      <UpgradeAccessUI user={cloudUser} sunna={isSunna} onUserChange={user=>{if(cloudUserRef.current?.uid!==user.uid)return;setCloudUser(user);cacheLastUser(user);}}/>
       {cloudUser?<Suspense fallback={null}><SupportNotice key={cloudUser.uid} user={cloudUser}/></Suspense>:null}
       {cloudUser?<Suspense fallback={null}><PlanGuidanceHost key={cloudUser.uid} user={cloudUser} section={view}/></Suspense>:null}
       {iosInstallOpen ? <Suspense fallback={null}><IosInstallPrompt language={language} onClose={() => setIosInstallOpen(false)} /></Suspense> : null}
@@ -7341,17 +7345,18 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
         }} /> : null}
       <a className="skip-link" href="#main-content">К основному содержанию</a>
       <aside id="app-sidebar" ref={sidebarRef} className="app-sidebar" aria-label={translateText("Основная навигация",language)} data-exp-ui="navigation" inert={sidebarHidden} aria-hidden={sidebarHidden || undefined}>
-        <button className="brand-mark" type="button" onClick={selectToday} aria-label={`Genesis Tasker · ${translateText("На главную", language)}`}>
-          <span
+        <button className="brand-mark" type="button" onClick={selectToday} aria-label={`${brandName} · ${translateText("На главную", language)}`}>
+          {isSunna ? <SunnaMark className="sunna-mark" /> : <span
             className="brand-icon"
             data-genesis-preserve="brand-icon"
             style={{ backgroundImage: `url("${APP_BASE}/icons/icon-round-v2.png")` }}
             aria-hidden="true"
-          />
-          <strong data-no-translate>{isSunna ? "Genesis.Sunna" : "Genesis Tasker"}</strong>
-          {sacredFeaturesEnabled ? <small data-no-translate>{language === "el" ? "ἡμερολόγιον" : language === "uk" ? "Гемерологіон" : language === "ru" || language === "sr" ? "Гемерологион" : "Hemerologion"}</small>
+          />}
+          <strong data-no-translate>{brandName}</strong>
+          {isSunna ? null : sacredFeaturesEnabled ? <small data-no-translate>{language === "el" ? "ἡμερολόγιον" : language === "uk" ? "Гемерологіон" : language === "ru" || language === "sr" ? "Гемерологион" : "Hemerologion"}</small>
             : <small className="brand-motto" data-no-translate><span>{translateText("Порядок в делах",language)}</span><span>{translateText("Порядок в разуме",language)}</span></small>}
         </button>
+        {isSunna ? renderSunnaCalendarChoice() : null}
         <nav className="main-nav">
           {navigation.map((item) => (
             <button
@@ -7364,7 +7369,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               aria-current={(view === item.id || item.id === "calendar" && view === "year" || item.id === "stoicheion" && view === "theokyklos") ? "page" : undefined}
               data-exp-ui="nav-button"
             >
-              {experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}
+              {item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}
               <small>{item.label}</small>
             </button>
           ))}
@@ -7389,12 +7394,21 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
       <section className="app-stage" data-exp-layout="stage">
         <header ref={compactHeaderRef} className="app-brand-header" data-compact-header={compactHeader || undefined}>
-          <button type="button" onClick={selectToday} aria-label={`Genesis Tasker · ${translateText("На главную", language)}`}>
-            <img src={`${APP_BASE}/icons/icon-round-v2.png`} alt="" aria-hidden="true" data-genesis-preserve="web-header-logo" />
-            <strong data-no-translate>Genesis Tasker</strong>
+          <button type="button" onClick={isSunna ? () => sunnaMenu.current?.showModal() : selectToday}
+            aria-haspopup={isSunna ? "dialog" : undefined} aria-label={`${brandName} · ${translateText(isSunna ? "Основная навигация" : "На главную", language)}`}>
+            {isSunna ? <SunnaMark className="sunna-mark" /> : <img src={`${APP_BASE}/icons/icon-round-v2.png`} alt="" aria-hidden="true" data-genesis-preserve="web-header-logo" />}
+            <strong data-no-translate>{brandName}</strong>
           </button>
-          {compactHeader ? <>{renderHeaderSectionSwitch()}{renderTopbarActions()}</> : null}
+          {compactHeader ? <>{renderHeaderSectionSwitch()}{renderTopbarActions()}{isSunna ? renderSunnaSchool() : null}</> : null}
         </header>
+        {isSunna ? <dialog className="sunna-mobile-menu" ref={sunnaMenu} aria-label={translateText("Основная навигация", language)}>
+          <header><SunnaMark className="sunna-mark" /><strong data-no-translate>{brandName}</strong>
+            <button type="button" className="icon-button" onClick={() => sunnaMenu.current?.close()} aria-label={translateText("Закрыть", language)}><ExperimentalIcon name="close" /></button>
+          </header>
+          {renderSunnaCalendarChoice()}
+          <nav>{navigation.map(item => <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined}
+            onClick={() => { sunnaMenu.current?.close(); activateNavigation(item.id); }}><ExperimentalIcon name={item.id === "ibadat" ? "moon" : item.id} /><span>{item.label}</span></button>)}</nav>
+        </dialog> : null}
         <header className="topbar" data-exp-ui="topbar">
           {!compactHeader ? <>{renderHeaderSectionSwitch()}{renderTopbarActions()}</> : null}
         </header>
@@ -7418,6 +7432,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             ) : null}
             <ViewErrorBoundary resetKey={view}>
               {view === "today" ? renderToday() : null}
+              {isSunna && view === "ibadat" ? renderSunnaWorship(true) : null}
               {physisAvailable && cloudUser ? <div hidden={view !== "physis"}><Suspense fallback={<DeferredViewFallback label="Открываем Фюзис…" />}><PhysisPage key={cloudUser.uid} owner={cloudUser.uid} language={language} calendarMode={activeCalendarMode} inputCalendarMode={activeTaskCalendarMode} timeZone={deviceTimeZone} weekStart={activeWeekStart} settingsRequest={physisSettingsRequest} webHeaderEnabled={webHabitHeader} webHeaderTarget={view === "physis" ? habitHeaderTarget : null} /></Suspense></div> : view === "physis" ? <PhysisAccessNotice status={physisAccess.status} retry={physisAccess.retry} language={language} /> : null}
               {view === "calendar" || view === "year" ? <>
                 {cloudUser && sacredFeaturesEnabled ? <Suspense fallback={null}><CalendarExploreNotice key={cloudUser.uid}
@@ -7425,16 +7440,6 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                   calendars={visibility.enabledCalendars} onSelect={mode => void changeDisplayCalendar(mode)} onAcknowledged={acknowledgeCalendarExploration} /></Suspense> : null}
                 {!experimentalThemeActive ? <div className="view-calendar-toolbar">{renderDisplayCalendarChoice(language === "en" ? "Display calendar" : "Календарь отображения")}</div> : null}
                 <section id="calendar-period-panel" role="tabpanel" aria-labelledby={view === "year" ? "calendar-year-tab" : "calendar-month-tab"}>
-                  {isSunna && view === "calendar" && sunnaHijriAvailable() ? (
-                    <div className="view-calendar-toolbar">
-                      <select aria-label={translateText("Календарь отображения", language)}
-                        value={hijriDisplay ? "hijri" : "gregorian"}
-                        onChange={event => setHijriDisplay(event.currentTarget.value === "hijri")}>
-                        <option value="gregorian">{sunnaCalendarLabel(runtimeLocale(), false)}</option>
-                        <option value="hijri">{sunnaCalendarLabel(runtimeLocale(), true)}</option>
-                      </select>
-                    </div>
-                  ) : null}
                   {view === "calendar" ? renderCalendar() : renderYear()}
                 </section>
               </> : null}
@@ -7572,7 +7577,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       <nav className="mobile-nav" aria-label="Мобильная навигация" data-exp-ui="mobile-nav">
         {navigation.map((item) => (
           <button type="button" key={item.id} data-nav-id={item.id} data-exp-ui="nav-button" className={(view === item.id || item.id === "calendar" && view === "year" || item.id === "stoicheion" && view === "theokyklos") ? "active" : ""} onClick={() => activateNavigation(item.id)} aria-label={item.label}>
-            {experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}<small>{item.label}</small>
+            {item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}<small>{item.label}</small>
           </button>
         ))}
       </nav>
