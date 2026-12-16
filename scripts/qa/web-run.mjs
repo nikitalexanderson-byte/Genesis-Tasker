@@ -73,6 +73,7 @@ if (args.enrollment !== undefined) {
   if (suite !== 'private-product' || args.enrollment !== 'all-accounts') throw new Error('Expected private-product --enrollment=all-accounts');
   privateFixture.push('--e2ee-all-accounts');
 }
+if (suite === 'private-product' && args.focus === 'calendar-direction-exit') privateFixture.push('--calendar-directions');
 if (suite === 'private-product' && args.focus === 'protected-membership') privateFixture.push('--e2ee-peer');
 if (suite === 'private-product' && args.focus === 'large-initial') privateFixture.push('--e2ee-large-initial');
 if (suite === 'private-product' && args.focus === 'map-history') privateFixture.push('--e2ee-map-history');

@@ -174,6 +174,7 @@ import {
 import { currentLegalPage } from "./legal-route";
 import {publicLanguagePath,publicRouteForPath,publicPagePath} from "./public-route";
 import { CALENDAR_DIRECTION_PATHS, calendarDirectionFromPath, type CalendarDirection } from "./calendar-direction";
+import directionExitCopy from "./calendar-direction-exit-copy.json";
 import { formatSunnaHijri, shiftCalendarDay, sunnaCalendarLabel, sunnaHijriAvailable, sunnaHijriMonth } from "./sunna-calendar";
 const LegalPage = lazy(() => import('./LegalPage').then(module => ({default: module.LegalPage})));
 import { TimeClockPicker, TimeClockFormatContext } from "./TimeClockPicker";
@@ -219,7 +220,7 @@ import { resetHabitWorkspace } from "./habit-reset";
 import { isTaskOverdue } from "./task-overdue";
 import { changedTrackerDates, ensureTrackerAnalytics, refreshTrackerAnalytics } from "./tracker-analytics";
 import { clearTrackerAnalyticsCache, loadTrackerAnalyticsCache, saveTrackerAnalyticsCache } from "./tracker-cache";
-import { privateDeviceAccessBlocked } from "./local-sign-out";
+import { offlineCalendarSession, privateDeviceAccessBlocked } from "./local-sign-out";
 import { registerBackupSource } from './backup-sources';
 import type { SacredPracticeSectorId } from "./sacred-practices";
 import {
@@ -758,6 +759,18 @@ const DEFAULT_CATEGORIES: GenesisCategory[] = [
 
 const APP_BASE = (process.env.NEXT_PUBLIC_GENESIS_BASE_PATH?.trim() || "").replace(/\/$/, "");
 
+function alignCalendarDirectionPath(direction: CalendarDirection) {
+  const { pathname, search } = window.location;
+  const requested = calendarDirectionFromPath(pathname, APP_BASE);
+  const publicEntry = publicRouteForPath(pathname, APP_BASE, search)?.page;
+  if ((requested && requested !== direction) ||
+    (direction === "sunna" && (publicEntry === "home" || publicEntry === "login"))) {
+    const url = new URL(window.location.href);
+    url.pathname = APP_BASE + CALENDAR_DIRECTION_PATHS[direction];
+    window.history.replaceState(window.history.state, "", url);
+  }
+}
+
 function DependencyPicker({ tasks, excludeId, value, onChange, disabled = false }: {
   tasks: Task[];
   excludeId?: string;
@@ -1275,6 +1288,8 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const [hydrated, setHydrated] = useState(false);
   const [authResolved, setAuthResolved] = useState(!isGoogleSyncConfigured);
   const [sunnaAvailable, setSunnaAvailable] = useState(false);
+  const recentWorkspaceSave = useRef<Promise<void> | null>(null);
+  const directionExitPending = useRef(false);
   const [calendarDirection, setCalendarDirection] = useState<CalendarDirection | null>(null);
   const [hijriDisplay, setHijriDisplay] = useState(false);
   const isSunna = calendarDirection === "sunna";
@@ -2335,9 +2350,16 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     taskListLinksRef.current = taskListLinks;
     habitWorkspaceRef.current = habitWorkspace;
     const key = cloudUser ? `${GENESIS_USER_WORKSPACE_STORAGE_PREFIX}${cloudUser.uid}` : GENESIS_LEGACY_WORKSPACE_STORAGE_KEY;
-    try { void Promise.resolve(writeProtectedWorkspace(localStorage, key, { tasks, projects, categories, taskLists, taskListLinks, ...habitWorkspace }, activeTaskCalendarMode))
-      .catch(()=>{setSyncError("Не удалось сохранить запись. Проверьте значение и повторите.");setSyncStatus("error");}); }
-    catch {
+    try {
+      const save = Promise.resolve(writeProtectedWorkspace(localStorage, key,
+        { tasks, projects, categories, taskLists, taskListLinks, ...habitWorkspace }, activeTaskCalendarMode));
+      recentWorkspaceSave.current = save;
+      void save.catch(() => { setSyncError("Не удалось сохранить запись. Проверьте значение и повторите."); setSyncStatus("error"); });
+    }
+    catch (error) {
+      const failedSave = Promise.reject<void>(error);
+      recentWorkspaceSave.current = failedSave;
+      void failedSave.catch(() => {});
       const timer = window.setTimeout(() => {
         setSyncError("Не удалось сохранить запись. Проверьте значение и повторите."); setSyncStatus("error");
       }, 0);
@@ -2430,16 +2452,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       if (privateDeviceAccessBlocked()) user = null;
       setSunnaAvailable(direction.sunnaAvailable);
       setCalendarDirection(user ? direction.calendarDirection : null);
-      if (user && direction.calendarDirection) {
-        const requested = calendarDirectionFromPath(window.location.pathname, APP_BASE);
-        const publicEntry = publicRouteForPath(window.location.pathname, APP_BASE, window.location.search)?.page;
-        if ((requested && requested !== direction.calendarDirection) ||
-          (direction.calendarDirection === "sunna" && (publicEntry === "home" || publicEntry === "login"))) {
-          const url = new URL(window.location.href);
-          url.pathname = APP_BASE + CALENDAR_DIRECTION_PATHS[direction.calendarDirection];
-          window.history.replaceState(window.history.state, "", url);
-        }
-      }
+      if (user && direction.calendarDirection) alignCalendarDirectionPath(direction.calendarDirection);
       setAuthResolved(true);
 
       if (!user) {
@@ -2637,14 +2650,14 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
         }
         // A failed background check must not replace the live workspace with an older cache.
         if(cloudUserRef.current?.uid){setAuthResolved(true);setSyncStatus(navigator.onLine ? "error" : "offline");return;}
-        // This cache has no verified session direction. Never render Aurora at a Sunna address.
-        if (calendarDirectionFromPath(window.location.pathname, APP_BASE) === "sunna") {
-          setAuthResolved(true);
-          setSyncStatus("error");
-          return;
-        }
         let cached = JSON.parse(localStorage.getItem(LAST_USER_KEY) || "null") as GenesisUser | null;
         if (cached?.uid) {
+          const offlineDirection = offlineCalendarSession(localStorage, cached.uid);
+          if (!offlineDirection && calendarDirectionFromPath(window.location.pathname, APP_BASE) === "sunna") {
+            setAuthResolved(true);
+            setSyncStatus("error");
+            return;
+          }
           if(privateUserCacheRequired(cached)){cached=await restoreOfflinePrivateWorkspace(cached);if(!active)return;}
           else restoreOfflineWorkspaceSession(cached.uid,cached.authProvider === "yandex" ? "yandex" : "google");
           const cachedLanguage = normalizeLanguage(cached.language);
@@ -2662,6 +2675,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           setNewProjectCategory(local.categories[0]?.id ?? "");
           setLanguage(cachedLanguage);
           storeLanguage(cachedLanguage);
+          const restoredDirection = offlineDirection ?? "aurora";
+          alignCalendarDirectionPath(restoredDirection);
+          setCalendarDirection(restoredDirection);
           setCloudUser({ ...cached, language: cachedLanguage });
           workspaceReady = true;
           loadedUserId = cached.uid;
@@ -2791,6 +2807,29 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       setSyncError(error instanceof Error ? error.message : "Не удалось подключить Google Calendar и Tasks");
       setSyncStatus("error");
     }
+  };
+
+  const handleCalendarDirectionExit = async () => {
+    const owner = cloudUser?.uid;
+    if (!owner || !sunnaAvailable || directionExitPending.current ||
+      !window.confirm(directionExitCopy[language].confirm)) return;
+
+    directionExitPending.current = true;
+    try {
+      const stillCurrent = captureAccountSessionGuard();
+      const lastSave = recentWorkspaceSave.current;
+      await lastSave;
+      stillCurrent();
+      if (workspaceReadyOwner !== owner || workspaceRecoveryKey || recentWorkspaceSave.current !== lastSave) {
+        throw new Error("CALENDAR_WORKSPACE_NOT_READY");
+      }
+      await signOutFromGoogle(owner);
+    } catch {
+      setSyncError(directionExitCopy[language].failure);
+      setSyncStatus("error");
+      setAccountOpen(false);
+      announce(directionExitCopy[language].failure);
+    } finally { directionExitPending.current = false; }
   };
 
   const handleGoogleSignOut = async () => {
@@ -7049,7 +7088,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               </article>
             );
           })}
-          <article
+          {!isSunna ? <article
             className={`year-description-card calendar-mode-description${mode === "profane" ? " profane-year-full-width" : ` lunar-year-overview ${yearMonths.length === 13 ? "lunar-year-has-intercalary" : "lunar-year-full-width"}`}`}
             aria-labelledby="calendar-mode-year-description"
           >
@@ -7078,7 +7117,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 </button></div>
               </>
             ) : <p>Клик по дню открывает задачи, сакральное значение, фазу Луны, точное время рассвета и заката для региона устройства.</p>}
-          </article>
+          </article> : null}
         </section>
       </div>
     );
@@ -8097,6 +8136,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             calendarExportAvailable={tasks.length > 0}
             onClose={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(null); setAccountOpen(false); }}
             onSignOut={handleGoogleSignOut}
+            onDirectionExit={sunnaAvailable ? handleCalendarDirectionExit : undefined}
             onReconnectGoogle={() => {
               setAccountOpen(false);
               void handleGoogleConnect();

@@ -15,8 +15,11 @@ import {useWebsiteRegion} from './website-region';
 import {suggestedWebsiteLanguage} from './website-region-policy';
 import pageCopy from './public-page-copy.json';
 import directionCopy from './calendar-direction-copy.json';
-import { calendarDirectionFromPath, type CalendarDirection } from './calendar-direction';
+import { calendarDirectionFromPath, calendarOptionAt, isCalendarDirection, type CalendarDirection } from './calendar-direction';
 import { CalendarDirectionPicker } from './CalendarDirectionPicker';
+import { LOCAL_SIGN_OUT_KEY, retainedCalendarOwner } from './local-sign-out';
+import directionExitCopy from './calendar-direction-exit-copy.json';
+import upcomingDirections from './calendar-direction-upcoming-copy.json';
 
 type WelcomeScreenProps = {
   edition?:PublicEdition;
@@ -54,8 +57,17 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     return () => window.cancelAnimationFrame(frame);
   }, []);
   const [invitationBusy, setInvitationBusy] = useState(()=>typeof window!=='undefined'&&['invite','ref'].some(key=>new URL(window.location.href).searchParams.has(key)));
-  const [direction, setDirection] = useState<CalendarDirection>(() =>
-    typeof window !== "undefined" ? calendarDirectionFromPath(window.location.pathname, APP_BASE) ?? "aurora" : "aurora");
+  const [directionStep, setDirectionStep] = useState(() =>
+    typeof window !== "undefined" && calendarDirectionFromPath(window.location.pathname, APP_BASE) === "sunna" ? 1 : 0);
+  const direction = calendarOptionAt(directionStep);
+  const directionAvailable = isCalendarDirection(direction);
+  const previewOnly = showCalendarDirections && !directionAvailable;
+  const upcoming = upcomingDirections[language];
+  let retainingCalendarWorkspace = false;
+  try {
+    retainingCalendarWorkspace = typeof window !== "undefined" &&
+      retainedCalendarOwner(window.localStorage.getItem(LOCAL_SIGN_OUT_KEY)) !== null;
+  } catch { /* The sign-in form can still report unavailable storage. */ }
   const product=publicProductCopy(language,edition);
   const home=publicPagePath(language,'home',APP_BASE,edition),login=`${publicPagePath(language,'login',APP_BASE,edition)}#sign-in`;
   const terms=publicPagePath(language,'terms',APP_BASE,edition),privacy=publicPagePath(language,'privacy',APP_BASE,edition);
@@ -118,8 +130,11 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
   const [platformTitle, platformDescription, auroraDescription, sunnaDescription, , directionLabel] = directionCopy[language];
   const googleButton = () => {
     const label = translateText(copy.googleLabel, language);
-    return <button className="google-login-primary" type="button" onClick={() => onGoogle(showCalendarDirections ? direction : undefined)}
-      disabled={busy || invitationBusy} aria-label={label} aria-describedby={showCalendarDirections ? "calendar-direction-description" : undefined}
+    return <button className="google-login-primary" type="button" onClick={() => {
+        if (!showCalendarDirections) onGoogle();
+        else if (directionAvailable) onGoogle(direction);
+      }}
+      disabled={busy || invitationBusy || previewOnly} aria-label={label} aria-describedby={showCalendarDirections ? "calendar-direction-description" : undefined}
       data-localized={language !== 'en'}>
       {language === "en" ? <img src={APP_BASE + "/google-signin-light-pill.svg"} alt="" aria-hidden="true" data-genesis-preserve="google-signin-pill" /> : <>
         <img src={APP_BASE + "/google-signin-light-square.svg"} alt="" aria-hidden="true" />
@@ -147,8 +162,13 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
       {showCalendarDirections ? <CalendarDirectionPicker
         label={directionLabel}
         descriptions={{ aurora: auroraDescription, sunna: sunnaDescription }}
-        direction={direction}
-        onChange={setDirection}
+        names={{ aurora: "Genesis.Aurora", sunna: "Genesis.Sunna", tao: upcoming.tao, buddhist: upcoming.buddhist,
+          catholic: upcoming.catholic, orthodox: upcoming.orthodox }}
+        unavailable={upcoming.unavailable}
+        previous={upcoming.previous}
+        next={upcoming.next}
+        step={directionStep}
+        onStepChange={setDirectionStep}
       /> : null}
 
       <section className="welcome-grid">
@@ -191,6 +211,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
           <h2 id="welcome-auth-title">{copy.signInTitle}</h2>
           <p>{translateText(copy.signInDescription, language)}</p>
 
+          {retainingCalendarWorkspace ? <p data-no-translate>{directionExitCopy[language].resume}</p> : null}
           {showCalendarDirections ? googleButton() : null}
 
           <PublicRegionControl language={language}/>

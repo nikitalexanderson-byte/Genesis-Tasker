@@ -45,7 +45,8 @@ try {
     await home.goto('/?lang=' + language);
     const picker = home.locator('.welcome-nav + .calendar-direction-picker');
     await picker.waitFor();
-    assert.equal(await picker.getByRole('radio').count(), 2);
+    assert.equal(await picker.getByRole('radio').count(), 6);
+    assert.equal(await picker.locator('label[data-available="true"]').count(), 2);
     assert.equal(await home.locator('button.google-login-primary').count(), 1);
     assert.equal(await picker.getByRole('radio', { name: 'Genesis.Aurora' }).isChecked(), true);
     assert.equal(await home.locator('html').getAttribute('lang'), language);
@@ -64,6 +65,17 @@ try {
   await home.goto('/?lang=en');
   const picker = home.locator('.calendar-direction-picker');
   await picker.waitFor();
+  const google = home.locator('button.google-login-primary');
+  await picker.getByRole('button', { name: 'Previous direction' }).click();
+  assert.equal(await picker.getAttribute('data-direction'), 'orthodox');
+  for (const future of ['Taoist', 'Buddhist', 'Catholic', 'Orthodox']) {
+    await picker.locator('label').filter({ hasText: future }).click();
+    assert.equal(await google.isDisabled(), true);
+    assert.match(await picker.locator('#calendar-direction-description').innerText(), /Coming soon/);
+  }
+  await picker.getByRole('button', { name: 'Next direction' }).click();
+  assert.equal(await picker.getAttribute('data-direction'), 'aurora');
+  assert.equal(await google.isEnabled(), true);
   await picker.getByRole('radio', { name: 'Genesis.Aurora' }).press('ArrowRight');
   assert.equal(await picker.getByRole('radio', { name: 'Genesis.Sunna' }).isChecked(), true);
   await home.emulateMedia({ reducedMotion: 'reduce' });
@@ -73,7 +85,7 @@ try {
   await home.route('**/api/auth/google/start?**', route => route.fulfill({ status: 204 }));
   await home.locator('button.google-login-primary').click();
   assert.equal(new URL((await loginRequest).url()).searchParams.get('calendar_direction'), 'sunna');
-  console.log('Landing: 18 locales, Arabic RTL, four widths, chooser after the header, one Google button, keyboard and reduced motion.');
+  console.log('Landing: six wheel positions, exactly two sign-in options, 18 locales, RTL, four widths, keyboard and reduced motion.');
   await publicContext.close();
 
   const auroraContext = await browser.newContext({ baseURL, locale: 'en-US' });

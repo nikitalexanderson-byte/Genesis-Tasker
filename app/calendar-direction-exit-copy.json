@@ -1,0 +1,110 @@
+{
+  "ru": {
+    "action": "Выйти для смены направления",
+    "confirm": "Завершить сеанс? Данные и несинхронизированные изменения останутся в этом браузере. Чтобы продолжить, войдите в тот же аккаунт Google.",
+    "resume": "Чтобы открыть сохранённые в этом браузере дела, войдите через тот же аккаунт Google.",
+    "failure": "Не удалось безопасно завершить сеанс. Дождитесь сохранения изменений и повторите."
+  },
+  "en": {
+    "action": "Sign out to change direction",
+    "confirm": "End this session? Your data and unsynced changes will stay in this browser. Sign back in with the same Google account to continue.",
+    "resume": "Sign in with the same Google account to reopen the work saved in this browser.",
+    "failure": "Couldn't safely end the session. Wait for your changes to be saved and try again."
+  },
+  "el": {
+    "action": "Αποσύνδεση για αλλαγή επιλογής",
+    "confirm": "Να λήξει η συνεδρία; Τα δεδομένα και οι μη συγχρονισμένες αλλαγές θα παραμείνουν σε αυτό το πρόγραμμα περιήγησης. Συνδεθείτε με τον ίδιο λογαριασμό Google.",
+    "resume": "Συνδεθείτε με τον ίδιο λογαριασμό Google για να ανοίξετε ξανά τις εργασίες που αποθηκεύτηκαν εδώ.",
+    "failure": "Η συνεδρία δεν τερματίστηκε με ασφάλεια. Περιμένετε να αποθηκευτούν οι αλλαγές και δοκιμάστε ξανά."
+  },
+  "de": {
+    "action": "Abmelden, um die Kalenderwelt zu wechseln",
+    "confirm": "Sitzung beenden? Ihre Daten und nicht synchronisierten Änderungen bleiben in diesem Browser. Melden Sie sich mit demselben Google-Konto an.",
+    "resume": "Melden Sie sich mit demselben Google-Konto an, um Ihre hier gespeicherte Arbeit wieder zu öffnen.",
+    "failure": "Die Sitzung konnte nicht sicher beendet werden. Warten Sie auf die Speicherung und versuchen Sie es erneut."
+  },
+  "fr": {
+    "action": "Se déconnecter pour changer d’univers",
+    "confirm": "Terminer la session ? Vos données et les modifications non synchronisées resteront dans ce navigateur. Reconnectez-vous avec le même compte Google.",
+    "resume": "Connectez-vous avec le même compte Google pour retrouver le travail enregistré dans ce navigateur.",
+    "failure": "La session n’a pas pu être fermée en toute sécurité. Attendez l’enregistrement de vos modifications, puis réessayez."
+  },
+  "es": {
+    "action": "Cerrar sesión para cambiar de opción",
+    "confirm": "¿Terminar la sesión? Los datos y cambios sin sincronizar quedarán en este navegador. Vuelve a entrar con la misma cuenta de Google.",
+    "resume": "Entra con la misma cuenta de Google para abrir las tareas guardadas en este navegador.",
+    "failure": "No se pudo cerrar la sesión de forma segura. Espera a que se guarden los cambios e inténtalo de nuevo."
+  },
+  "it": {
+    "action": "Esci per cambiare modalità",
+    "confirm": "Terminare la sessione? I dati e le modifiche non sincronizzate resteranno in questo browser. Accedi con lo stesso account Google.",
+    "resume": "Accedi con lo stesso account Google per riaprire le attività salvate in questo browser.",
+    "failure": "Impossibile terminare la sessione in sicurezza. Attendi il salvataggio e riprova."
+  },
+  "pt": {
+    "action": "Terminar sessão para mudar de opção",
+    "confirm": "Terminar a sessão? Os dados e as alterações por sincronizar ficam neste navegador. Entre novamente com a mesma conta Google.",
+    "resume": "Entre com a mesma conta Google para reabrir o trabalho guardado neste navegador.",
+    "failure": "Não foi possível terminar a sessão em segurança. Aguarde que as alterações sejam guardadas e tente novamente."
+  },
+  "pl": {
+    "action": "Wyloguj się, aby zmienić tryb",
+    "confirm": "Zakończyć sesję? Dane i niezsynchronizowane zmiany pozostaną w tej przeglądarce. Zaloguj się ponownie tym samym kontem Google.",
+    "resume": "Zaloguj się tym samym kontem Google, aby ponownie otworzyć zadania zapisane w tej przeglądarce.",
+    "failure": "Nie udało się bezpiecznie zakończyć sesji. Poczekaj na zapisanie zmian i spróbuj ponownie."
+  },
+  "sr": {
+    "action": "Одјавите се да промените режим",
+    "confirm": "Завршити сесију? Подаци и несинхронизоване измене остаће у овом прегледачу. Пријавите се истим Google налогом.",
+    "resume": "Пријавите се истим Google налогом да поново отворите рад сачуван у овом прегледачу.",
+    "failure": "Сесија није безбедно завршена. Сачекајте да се измене сачувају и покушајте поново."
+  },
+  "uk": {
+    "action": "Вийти для зміни напряму",
+    "confirm": "Завершити сеанс? Дані й несинхронізовані зміни залишаться в браузері. Увійдіть знову в той самий обліковий запис Google.",
+    "resume": "Увійдіть у той самий обліковий запис Google, щоб відкрити справи, збережені в браузері.",
+    "failure": "Не вдалося безпечно завершити сеанс. Дочекайтеся збереження змін і спробуйте ще раз."
+  },
+  "zh": {
+    "action": "退出以切换日历模式",
+    "confirm": "结束会话？数据和未同步的更改将保留在此浏览器中。请使用同一个 Google 账号重新登录。",
+    "resume": "请使用同一个 Google 账号登录，重新打开保存在此浏览器中的任务。",
+    "failure": "无法安全结束会话。请等待更改保存后重试。"
+  },
+  "tr": {
+    "action": "Seçeneği değiştirmek için çıkış yap",
+    "confirm": "Oturum kapatılsın mı? Verileriniz ve eşitlenmemiş değişiklikleriniz bu tarayıcıda kalır. Aynı Google hesabıyla tekrar giriş yapın.",
+    "resume": "Bu tarayıcıya kaydedilen işlerinizi yeniden açmak için aynı Google hesabıyla giriş yapın.",
+    "failure": "Oturum güvenli bir şekilde kapatılamadı. Değişiklikler kaydedildikten sonra tekrar deneyin."
+  },
+  "ja": {
+    "action": "暦モードを変更するためにログアウト",
+    "confirm": "セッションを終了しますか？データと同期前の変更はこのブラウザーに残ります。同じGoogleアカウントでログインし直してください。",
+    "resume": "このブラウザーに保存したタスクを開くには、同じGoogleアカウントでログインしてください。",
+    "failure": "セッションを安全に終了できませんでした。変更が保存されてから再度お試しください。"
+  },
+  "he": {
+    "action": "יציאה כדי להחליף סוג לוח שנה",
+    "confirm": "לסיים את ההפעלה? הנתונים והשינויים שלא סונכרנו יישארו בדפדפן הזה. יש להתחבר מחדש עם אותו חשבון Google.",
+    "resume": "כדי לפתוח את המשימות שנשמרו בדפדפן, יש להתחבר עם אותו חשבון Google.",
+    "failure": "לא ניתן היה לסיים את ההפעלה בבטחה. יש להמתין לשמירת השינויים ולנסות שוב."
+  },
+  "ar": {
+    "action": "سجّل الخروج لتغيير التقويم",
+    "confirm": "هل تريد إنهاء الجلسة؟ ستبقى البيانات والتغييرات التي لم تُزامَن في هذا المتصفح. سجّل الدخول مجددًا بالحساب نفسه على Google.",
+    "resume": "لفتح المهام المحفوظة في هذا المتصفح، سجّل الدخول بالحساب نفسه على Google.",
+    "failure": "تعذّر إنهاء الجلسة بأمان. انتظر حفظ التغييرات ثم حاول مجددًا."
+  },
+  "ko": {
+    "action": "달력 모드를 바꾸려면 로그아웃",
+    "confirm": "세션을 종료할까요? 데이터와 동기화되지 않은 변경 사항은 이 브라우저에 남습니다. 같은 Google 계정으로 다시 로그인하세요.",
+    "resume": "이 브라우저에 저장된 할 일을 열려면 같은 Google 계정으로 로그인하세요.",
+    "failure": "세션을 안전하게 종료하지 못했습니다. 변경 사항이 저장된 뒤 다시 시도하세요."
+  },
+  "nl": {
+    "action": "Afmelden om van kalendermodus te wisselen",
+    "confirm": "Sessie beëindigen? Gegevens en niet-gesynchroniseerde wijzigingen blijven in deze browser. Meld u opnieuw aan met hetzelfde Google-account.",
+    "resume": "Meld u aan met hetzelfde Google-account om het werk in deze browser opnieuw te openen.",
+    "failure": "De sessie kon niet veilig worden beëindigd. Wacht tot wijzigingen zijn opgeslagen en probeer het opnieuw."
+  }
+}

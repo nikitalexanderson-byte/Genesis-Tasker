@@ -815,6 +815,32 @@ try{
   await page.reload();const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
   await page.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
  });
+ if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='calendar-direction-exit')await check('a direction exit retains the completed protected task and requires the same vault unlock',async()=>{
+  const initial=(await(await context.request.get('/api/session')).json()).user;
+  await page.locator('button.account-open').click();
+  await page.locator('button[data-settings-tab=account]').click();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Выйти для смены направления',exact:true}).click();
+  await page.locator('button.google-login-primary').waitFor();
+  assert.equal((await(await context.request.get('/api/session')).json()).user,null);
+  assert.equal(await page.getByText(canary,{exact:true}).count(),0);
+  const reopened=await context.request.get('/api/qa/login?tier=business&calendar_direction=sunna');
+  assert(reopened.ok());
+  const session=await(await context.request.get('/api/session')).json();
+  assert.equal(session.user.uid,initial.uid);
+  assert.equal(session.calendarDirection,'sunna');
+  await page.goto('/sunna?lang=ru#today');
+  const gate=page.locator('.private-vault-dialog');
+  await gate.waitFor();
+  assert.equal(await page.getByText(canary,{exact:true}).count(),0);
+  await recoveryInput(gate);
+  await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+  await gate.waitFor({state:'hidden',timeout:60000});
+  await page.locator('main[data-calendar-direction=sunna][aria-busy=false]').waitFor();
+  const task=page.getByRole('button',{name:'Вернуть задачу «'+canary+'»',exact:true});
+  await task.waitFor();
+  assert.equal(await task.count(),1);
+ });
  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='personal-conflict')await check('two independent devices resolve a conflicting task through the locked workspace',async()=>{
   const otherContext=await browser.newContext(options);
   const endpoint='**/api/e2ee/v1/command';

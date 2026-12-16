@@ -1,6 +1,13 @@
 <?php
 declare(strict_types=1);
 
+function genesisSunnaAvailable(array $config): bool
+{
+    if (array_key_exists('sunna_web_enabled', $config)) return $config['sunna_web_enabled'] === true;
+    $host = parse_url((string)($config['app_url'] ?? ''), PHP_URL_HOST);
+    return is_string($host) && strtolower($host) === 'genesiscalendar.com';
+}
+
 function genesisCalendarDirectionEnabled(string $direction, bool $sunnaEnabled): bool
 {
     return $direction === 'aurora' || ($direction === 'sunna' && $sunnaEnabled);

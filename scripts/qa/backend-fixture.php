@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // CLI-only synthetic users. Nothing in this harness is loaded by the production API.
 if (PHP_SAPI !== 'cli') exit(1);
-$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'e2ee-all-accounts', 'e2ee-large-initial', 'e2ee-map-history', 'drive', 'calendar-directions']);
+$options = getopt('', ['dir:', 'origin:', 'run-id:', 'backup', 'e2ee', 'e2ee-peer', 'e2ee-all-accounts', 'e2ee-large-initial', 'e2ee-map-history', 'drive', 'calendar-directions', 'calendar-oauth']);
 $directory = str_replace('\\', '/', (string)($options['dir'] ?? ''));
 $origin = (string)($options['origin'] ?? 'http://127.0.0.1:4380');
 $runId = (string)($options['run-id'] ?? ('run-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4))));
@@ -23,8 +23,8 @@ $config = [
     'private_drive_enabled' => array_key_exists('drive',$options),
     'app_url' => $origin, 'google_only' => true,
     'sunna_web_enabled' => array_key_exists('calendar-directions', $options),
-    'google_client_id' => array_key_exists('drive',$options) ? 'isolated-drive-client' : (array_key_exists('e2ee',$options) ? 'isolated-enrollment.apps.googleusercontent.com' : ''),
-    'google_client_secret' => array_key_exists('drive',$options) ? 'isolated-drive-client-secret' : '',
+    'google_client_id' => array_key_exists('calendar-oauth',$options) ? 'isolated-calendar-client' : (array_key_exists('drive',$options) ? 'isolated-drive-client' : (array_key_exists('e2ee',$options) ? 'isolated-enrollment.apps.googleusercontent.com' : '')),
+    'google_client_secret' => array_key_exists('calendar-oauth',$options) ? 'isolated-calendar-secret' : (array_key_exists('drive',$options) ? 'isolated-drive-client-secret' : ''),
     'gigachat_enabled' => false, 'gemini_enabled' => false, 'physis_enabled' => true,
     'crypto_key' => base64_encode(random_bytes(32)), 'db_path' => $directory . '/genesis.sqlite',
     'session_path' => $directory . '/sessions', 'cookie_secure' => parse_url($origin, PHP_URL_SCHEME) === 'https', 'timezone' => 'Europe/Moscow',

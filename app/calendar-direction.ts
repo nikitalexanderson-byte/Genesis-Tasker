@@ -4,9 +4,18 @@ export const CALENDAR_DIRECTION_PATHS = {
   sunna: "/sunna",
   orthodox: "/orthodox",
   tao: "/tao",
+  buddhist: "/buddhist",
+  catholic: "/catholic",
 } as const;
 
 export type CalendarDirection = "aurora" | "sunna";
+export const CALENDAR_DIRECTION_OPTIONS = ["aurora", "sunna", "tao", "buddhist", "catholic", "orthodox"] as const;
+export type CalendarOption = typeof CALENDAR_DIRECTION_OPTIONS[number];
+
+export function calendarOptionAt(step: number): CalendarOption {
+  const count = CALENDAR_DIRECTION_OPTIONS.length;
+  return CALENDAR_DIRECTION_OPTIONS[((step % count) + count) % count];
+}
 
 export function isCalendarDirection(value: unknown): value is CalendarDirection {
   return value === "aurora" || value === "sunna";

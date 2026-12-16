@@ -356,7 +356,7 @@ try {
             'csrf' => (string)$_SESSION['csrf'],
             'loginId' => $user ? (string)($_SESSION['auth_login_id'] ?? '') : '',
             'calendarDirection' => genesisSessionCalendarDirection($_SESSION, $user ? $userId : null),
-            'sunnaAvailable' => (genesisConfig()['sunna_web_enabled'] ?? false) === true,
+            'sunnaAvailable' => genesisSunnaAvailable(genesisConfig()),
         ]);
     }
 
@@ -720,7 +720,7 @@ try {
         if ($purpose === 'login') {
             $direction = $_GET['calendar_direction'] ?? null;
             if ($direction !== null && (!is_string($direction) ||
-                !genesisCalendarDirectionEnabled($direction, (genesisConfig()['sunna_web_enabled'] ?? false) === true))) {
+                !genesisCalendarDirectionEnabled($direction, genesisSunnaAvailable(genesisConfig())))) {
                 genesisOAuthRedirect('/', 'calendar_direction_unavailable');
             }
             $currentUserId = genesisCurrentUserId();
@@ -797,7 +797,7 @@ try {
                 genesisOAuthRedirect(genesisCalendarDirectionReturn($returnTo, genesisSessionCalendarDirection($_SESSION, $currentUserId)));
             }
             if ($calendarDirection !== null &&
-                !genesisCalendarDirectionEnabled($calendarDirection, (genesisConfig()['sunna_web_enabled'] ?? false) === true)) {
+                !genesisCalendarDirectionEnabled($calendarDirection, genesisSunnaAvailable(genesisConfig()))) {
                 genesisOAuthRedirect('/', 'calendar_direction_unavailable');
             }
         }

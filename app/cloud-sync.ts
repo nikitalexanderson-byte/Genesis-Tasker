@@ -45,7 +45,7 @@ import {clearMessagingVault} from "./private-message-vault";
 import {isIndependentMessagingPath} from './e2ee/independent-messaging';
 import {clearHabitRestoreJournal} from "./habit-restore-journal";
 import {clearSharedEditorDraftStorage} from "./shared-editor-indexed-storage";
-import { acceptAuthenticatedLogin, clearPrivateDeviceStorage, hasLocalSignOut, LOCAL_SIGN_OUT_KEY, markLocalSignOut, prepareLocalSignIn, privateDeviceAccessBlocked } from "./local-sign-out";
+import { acceptAuthenticatedLogin, clearPrivateDeviceStorage, hasLocalSignOut, LOCAL_SIGN_OUT_KEY, markLocalSignOut, prepareLocalSignIn, privateDeviceAccessBlocked, retainedCalendarOwner, rememberCalendarSession } from "./local-sign-out";
 import { sessionEnvelope, sessionReader, SessionResponseError } from "./browser-session";
 import type { CalendarDirection, CalendarDirectionSession } from "./calendar-direction";
 import {
@@ -830,7 +830,9 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key !== LOCAL_SIGN_OUT_KEY || !event.newValue) return;
     endLocalSession();
-    try { clearPrivateDeviceStorage(sessionStorage); } catch { /* Private access stays blocked. */ }
+    if (!retainedCalendarOwner(event.newValue)) {
+      try { clearPrivateDeviceStorage(sessionStorage); } catch { /* Private access stays blocked. */ }
+    }
     // Discard closures, decrypted data and pending effects in the old tab.
     window.location.reload();
   });
@@ -2192,12 +2194,16 @@ const readGenesisSession = sessionReader(async () => {
     // the new local login receipt fails (for example, exhausted storage).
     const previousOwner=confirmedTransportOwnerId||workspaceUserId||null;
     if(previousOwner!==null&&previousOwner!==result.user?.uid)endLocalSession();
-    const accepted=result.user!==null&&acceptAuthenticatedLogin(localStorage,result.loginId||'')&&!hasLocalSignOut(localStorage);
+    const accepted=result.user!==null&&acceptAuthenticatedLogin(localStorage,result.loginId||'',result.user.uid)&&!hasLocalSignOut(localStorage);
     const user=accepted?privateUserProfile(result.user!,serverProtectedTransportOwners.has(result.user!.uid)||Object.hasOwn(result.user!,'privatePreferencesMode')):null;
     if(user===null&&previousOwner!==null&&previousOwner===result.user?.uid)endLocalSession();
     localSessionEnded=user===null;
     confirmedTransportOwnerId=user?.uid??null;
     if(user) {
+      if (result.calendarDirection && result.loginId) {
+        try { rememberCalendarSession(localStorage, user.uid, result.loginId, result.calendarDirection); }
+        catch { /* Online users can continue if the offline receipt could not be cached. */ }
+      }
       try{if(localMigrationMarker(user.uid)?.phase==='preparing')showPrivateMigration(user.uid,user.language??'en','resume');}
       catch{showPrivateMigration(user.uid,user.language??'en','resume');}
       if(!acceptTrialTransport(user.uid,user.featureAccess,beginTrialTransport()))throw new DOMException('Superseded account profile','AbortError');
@@ -2241,7 +2247,20 @@ export async function loadGenesisSession(signal?: AbortSignal) {
 export async function signInWithGoogle(direction?: CalendarDirection) {
   if (!API_BASE) throw new Error("Сервер GENESIS ещё не подключён");
   if (privateDeviceAccessBlocked()) {
-    const oldSession = await api<{ loginId?: string }>("/session");
+    const oldSession = sessionEnvelope<GenesisUser>(await api<unknown>("/session", { cache: "no-store" }));
+    const retainedOwner = retainedCalendarOwner(localStorage.getItem(LOCAL_SIGN_OUT_KEY));
+    if (retainedOwner && oldSession.user) {
+      // The old session, or a different Google account chosen by mistake,
+      // must be revoked before a fresh login can open the retained workspace.
+      const response = await fetch(API_BASE + "/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": oldSession.csrf },
+        body: "{}",
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error("CALENDAR_SIGN_OUT_NOT_CONFIRMED");
+    }
     prepareLocalSignIn(localStorage, oldSession.loginId || "");
   }
   const query = new URLSearchParams({ purpose: "login", return_to: cleanGenesisAppUrl(window.location.href) });
@@ -2370,8 +2389,15 @@ export function consumeGoogleAuthError(language: Language = "en") {
   return messages[code] ?? messages.oauth_failed;
 }
 
-export async function signOutFromGoogle() {
-  // Block the device immediately, including other tabs and restoration from an old cookie.
+export async function signOutFromGoogle(calendarOwner?: string) {
+  // Mark the current server receipt before touching the local workspace.
+  // Normal sign-out below keeps its existing device cleanup behavior.
+  if (calendarOwner) {
+    if (confirmedTransportOwnerId !== calendarOwner || privateDeviceAccessBlocked() || !csrfToken) {
+      throw new Error("CALENDAR_SESSION_NOT_CONFIRMED");
+    }
+    markLocalSignOut(localStorage, calendarOwner);
+  }
   const logoutCsrf = csrfToken;
   let habitReminderDevice = "";
   try { habitReminderDevice = localStorage.getItem(habitReminderDeviceStorageKey(workspaceUserId)) || ""; } catch { /* Continue local logout. */ }
@@ -2380,7 +2406,9 @@ export async function signOutFromGoogle() {
   let advicePushId="";try{if(workspaceUserId)advicePushId=localStorage.getItem(advicePushDeviceKey(workspaceUserId))??"";}catch{/* Continue local sign-out. */}
   if(sharedPushId)void fetch(`${API_BASE}/shared/push-subscriptions/${encodeURIComponent(sharedPushId)}`,{method:"DELETE",body:"{}",credentials:"include",keepalive:true,headers:{"Content-Type":"application/json","X-CSRF-Token":logoutCsrf}}).catch(()=>undefined);
   let localCleared = true;
-  try { markLocalSignOut(localStorage); } catch { localCleared = false; }
+  if (!calendarOwner) {
+    try { markLocalSignOut(localStorage); } catch { localCleared = false; }
+  }
   endLocalSession();
   const logoutController = new AbortController();
   const logoutTimeout = globalThis.setTimeout(() => logoutController.abort(), 3000);
@@ -2389,13 +2417,15 @@ export async function signOutFromGoogle() {
     headers: { "Content-Type": "application/json", "X-CSRF-Token": logoutCsrf },
     signal: logoutController.signal,
   }).then((response) => response.ok).catch(() => false).finally(() => globalThis.clearTimeout(logoutTimeout));
-  try { clearPrivateDeviceStorage(localStorage); } catch { localCleared = false; }
-  try { clearPrivateDeviceStorage(sessionStorage); } catch { localCleared = false; }
   activeAuthProvider = "google";
-  try { await clearAllTrackerAnalyticsCaches(); } catch { localCleared = false; }
-  try { await clearMessagingVault(); } catch { localCleared = false; }
-  try { await clearHabitRestoreJournal(); } catch { localCleared = false; }
-  try { await clearSharedEditorDraftStorage(); } catch { localCleared = false; }
+  if (!calendarOwner) {
+    try { clearPrivateDeviceStorage(localStorage); } catch { localCleared = false; }
+    try { clearPrivateDeviceStorage(sessionStorage); } catch { localCleared = false; }
+    try { await clearAllTrackerAnalyticsCaches(); } catch { localCleared = false; }
+    try { await clearMessagingVault(); } catch { localCleared = false; }
+    try { await clearHabitRestoreJournal(); } catch { localCleared = false; }
+    try { await clearSharedEditorDraftStorage(); } catch { localCleared = false; }
+  }
   if ("serviceWorker" in navigator) {
     const registration = await navigator.serviceWorker.getRegistration().catch(() => undefined);
     const notifications = await registration?.getNotifications().catch(() => []);
@@ -2408,6 +2438,11 @@ export async function signOutFromGoogle() {
   const remoteRevoked = await remoteLogout;
   if (!localCleared) throw new Error("Очистка браузера не подтверждена. Закройте вкладки GENESIS и удалите данные сайта в настройках браузера перед передачей устройства.");
   const destination = new URL(cleanGenesisAppUrl(window.location.href));
+  if (calendarOwner) {
+    destination.pathname = (process.env.NEXT_PUBLIC_GENESIS_BASE_PATH?.trim() || "").replace(/\/$/, "") + "/";
+    destination.search = "";
+    destination.hash = "";
+  }
   if (!remoteRevoked) destination.searchParams.set("auth_error", "logout_remote_unconfirmed");
   window.location.assign(destination.href);
 }

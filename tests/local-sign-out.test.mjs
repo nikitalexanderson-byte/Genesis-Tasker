@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { acceptAuthenticatedLogin, clearPrivateDeviceStorage, hasLocalSignOut, markLocalSignOut, prepareLocalSignIn } from "../app/local-sign-out.ts";
+import { acceptAuthenticatedLogin, clearPrivateDeviceStorage, hasLocalSignOut, markLocalSignOut, prepareLocalSignIn, rememberCalendarSession, offlineCalendarSession } from "../app/local-sign-out.ts";
 
 function storage() {
   const entries = new Map();
@@ -42,4 +42,42 @@ test("offline logout with an unknown cookie refuses restoration until explicit l
   assert.equal(acceptAuthenticatedLogin(device, "verified-new-login"), true);
   device.setItem("genesis-local-sign-out-v1", "malformed");
   assert.equal(acceptAuthenticatedLogin(device, "verified-new-login"), false);
+});
+
+test("direction exit preserves the device and requires a fresh login for the same owner", () => {
+  const device = storage();
+  device.setItem("genesis-calendar-v2:alice", "local task");
+  device.setItem("genesis-pending-mutations-v2:alice", "pending change");
+  assert.equal(acceptAuthenticatedLogin(device, "old-alice", "alice"), true);
+  markLocalSignOut(device, "alice");
+  assert.equal(acceptAuthenticatedLogin(device, "old-alice", "alice"), false);
+  assert.equal(acceptAuthenticatedLogin(device, "different-owner", "bob"), false);
+  prepareLocalSignIn(device, "");
+  assert.equal(acceptAuthenticatedLogin(device, "old-alice", "alice"), false);
+  assert.equal(acceptAuthenticatedLogin(device, "new-alice", "alice"), true);
+  assert.equal(hasLocalSignOut(device), false);
+  assert.equal(device.getItem("genesis-calendar-v2:alice"), "local task");
+  assert.equal(device.getItem("genesis-pending-mutations-v2:alice"), "pending change");
+});
+
+test("direction exit requires a recorded server login", () => {
+  const device = storage();
+  assert.throws(() => markLocalSignOut(device, "alice"), /CALENDAR_SESSION_NOT_CONFIRMED/);
+  assert.equal(hasLocalSignOut(device), false);
+});
+
+test("offline calendar presentation requires the same confirmed browser login and owner", () => {
+  const device = storage();
+  assert.equal(acceptAuthenticatedLogin(device, "old-alice", "alice"), true);
+  rememberCalendarSession(device, "alice", "old-alice", "sunna");
+  assert.equal(offlineCalendarSession(device, "alice"), "sunna");
+  assert.equal(offlineCalendarSession(device, "bob"), null);
+  markLocalSignOut(device, "alice");
+  assert.equal(offlineCalendarSession(device, "alice"), null);
+  assert.equal(acceptAuthenticatedLogin(device, "new-alice", "alice"), true);
+  assert.equal(offlineCalendarSession(device, "alice"), null);
+  rememberCalendarSession(device, "alice", "new-alice", "aurora");
+  assert.equal(offlineCalendarSession(device, "alice"), "aurora");
+  clearPrivateDeviceStorage(device);
+  assert.equal(offlineCalendarSession(device, "alice"), null);
 });
