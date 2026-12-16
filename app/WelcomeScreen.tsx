@@ -15,7 +15,7 @@ import {useWebsiteRegion} from './website-region';
 import {suggestedWebsiteLanguage} from './website-region-policy';
 import pageCopy from './public-page-copy.json';
 import directionCopy from './calendar-direction-copy.json';
-import { calendarDirectionFromPath, calendarOptionAt, isCalendarDirection, type CalendarDirection } from './calendar-direction';
+import { CALENDAR_DIRECTION_OPTIONS, calendarDirectionFromPath, calendarOptionAt, isCalendarDirection, type CalendarDirection } from './calendar-direction';
 import { CalendarDirectionPicker } from './CalendarDirectionPicker';
 import { LOCAL_SIGN_OUT_KEY, retainedCalendarOwner } from './local-sign-out';
 import directionExitCopy from './calendar-direction-exit-copy.json';
@@ -34,6 +34,18 @@ type WelcomeScreenProps = {
 };
 
 const APP_BASE = (process.env.NEXT_PUBLIC_GENESIS_BASE_PATH?.trim() || "").replace(/\/$/, "");
+
+const PUBLIC_CALENDAR_CHOICE = "genesis-public-calendar-choice-v1";
+
+function initialDirectionStep() {
+  if (typeof window === "undefined") return 0;
+  const fromPath = calendarDirectionFromPath(window.location.pathname, APP_BASE);
+  if (fromPath) return CALENDAR_DIRECTION_OPTIONS.indexOf(fromPath);
+  try {
+    const saved = window.sessionStorage.getItem(PUBLIC_CALENDAR_CHOICE);
+    return Math.max(0, CALENDAR_DIRECTION_OPTIONS.findIndex(option => option === saved));
+  } catch { return 0; }
+}
 
 function maySuggestLanguage(){
   if(typeof window==='undefined')return false;
@@ -57,9 +69,13 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     return () => window.cancelAnimationFrame(frame);
   }, []);
   const [invitationBusy, setInvitationBusy] = useState(()=>typeof window!=='undefined'&&['invite','ref'].some(key=>new URL(window.location.href).searchParams.has(key)));
-  const [directionStep, setDirectionStep] = useState(() =>
-    typeof window !== "undefined" && calendarDirectionFromPath(window.location.pathname, APP_BASE) === "sunna" ? 1 : 0);
+  const [directionStep, setDirectionStep] = useState(initialDirectionStep);
   const direction = calendarOptionAt(directionStep);
+  useEffect(() => {
+    if (!showCalendarDirections) return;
+    try { window.sessionStorage.setItem(PUBLIC_CALENDAR_CHOICE, direction); }
+    catch { /* The active page still retains the selection. */ }
+  }, [showCalendarDirections, direction]);
   const directionAvailable = isCalendarDirection(direction);
   const previewOnly = showCalendarDirections && !directionAvailable;
   const upcoming = upcomingDirections[language];
@@ -69,7 +85,8 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
       retainedCalendarOwner(window.localStorage.getItem(LOCAL_SIGN_OUT_KEY)) !== null;
   } catch { /* The sign-in form can still report unavailable storage. */ }
   const product=publicProductCopy(language,edition);
-  const home=publicPagePath(language,'home',APP_BASE,edition),login=`${publicPagePath(language,'login',APP_BASE,edition)}#sign-in`;
+  const home = publicPagePath(language, 'home', APP_BASE, edition);
+  const login = showCalendarDirections ? '#sign-in' : publicPagePath(language, 'login', APP_BASE, edition) + '#sign-in';
   const terms=publicPagePath(language,'terms',APP_BASE,edition),privacy=publicPagePath(language,'privacy',APP_BASE,edition);
   const copy = language === "en" ? {
     home: "GENESIS — home",

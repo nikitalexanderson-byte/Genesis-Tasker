@@ -66,6 +66,7 @@ try {
   const picker = home.locator('.calendar-direction-picker');
   await picker.waitFor();
   const google = home.locator('button.google-login-primary');
+  await picker.locator('label').filter({ hasText: 'Genesis.Aurora' }).click();
   await picker.getByRole('button', { name: 'Previous direction' }).click();
   assert.equal(await picker.getAttribute('data-direction'), 'orthodox');
   for (const future of ['Taoist', 'Buddhist', 'Catholic', 'Orthodox']) {
@@ -78,6 +79,12 @@ try {
   assert.equal(await google.isEnabled(), true);
   await picker.getByRole('radio', { name: 'Genesis.Aurora' }).press('ArrowRight');
   assert.equal(await picker.getByRole('radio', { name: 'Genesis.Sunna' }).isChecked(), true);
+  await home.locator('.welcome-nav').getByRole('link', { name: 'Sign In', exact: true }).click();
+  assert.equal(new URL(home.url()).hash, '#sign-in');
+  assert.equal(await picker.getAttribute('data-direction'), 'sunna');
+  await home.goto('/login?lang=en#sign-in');
+  await picker.waitFor();
+  assert.equal(await picker.getAttribute('data-direction'), 'sunna');
   await home.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await picker.locator('.calendar-direction-rotor').evaluate(node => getComputedStyle(node).transitionDuration), '0s');
   await home.emulateMedia({ reducedMotion: 'no-preference' });
