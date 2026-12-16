@@ -15,7 +15,8 @@ import {useWebsiteRegion} from './website-region';
 import {suggestedWebsiteLanguage} from './website-region-policy';
 import pageCopy from './public-page-copy.json';
 import directionCopy from './calendar-direction-copy.json';
-import type { CalendarDirection } from './calendar-direction';
+import { calendarDirectionFromPath, type CalendarDirection } from './calendar-direction';
+import { CalendarDirectionPicker } from './CalendarDirectionPicker';
 
 type WelcomeScreenProps = {
   edition?:PublicEdition;
@@ -53,6 +54,8 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     return () => window.cancelAnimationFrame(frame);
   }, []);
   const [invitationBusy, setInvitationBusy] = useState(()=>typeof window!=='undefined'&&['invite','ref'].some(key=>new URL(window.location.href).searchParams.has(key)));
+  const [direction, setDirection] = useState<CalendarDirection>(() =>
+    typeof window !== "undefined" ? calendarDirectionFromPath(window.location.pathname, APP_BASE) ?? "aurora" : "aurora");
   const product=publicProductCopy(language,edition);
   const home=publicPagePath(language,'home',APP_BASE,edition),login=`${publicPagePath(language,'login',APP_BASE,edition)}#sign-in`;
   const terms=publicPagePath(language,'terms',APP_BASE,edition),privacy=publicPagePath(language,'privacy',APP_BASE,edition);
@@ -112,11 +115,11 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     deleteAccount: "Удаление аккаунта",
   };
 
-  const [platformTitle, platformDescription, auroraDescription, sunnaDescription] = directionCopy[language];
-  const googleButton = (direction?: CalendarDirection) => {
+  const [platformTitle, platformDescription, auroraDescription, sunnaDescription, , directionLabel] = directionCopy[language];
+  const googleButton = () => {
     const label = translateText(copy.googleLabel, language);
-    return <button className="google-login-primary" type="button" onClick={() => onGoogle(direction)}
-      disabled={busy || invitationBusy} aria-label={direction ? label + ' · Genesis.' + (direction === 'aurora' ? 'Aurora' : 'Sunna') : label}
+    return <button className="google-login-primary" type="button" onClick={() => onGoogle(showCalendarDirections ? direction : undefined)}
+      disabled={busy || invitationBusy} aria-label={label} aria-describedby={showCalendarDirections ? "calendar-direction-description" : undefined}
       data-localized={language !== 'en'}>
       {language === "en" ? <img src={APP_BASE + "/google-signin-light-pill.svg"} alt="" aria-hidden="true" data-genesis-preserve="google-signin-pill" /> : <>
         <img src={APP_BASE + "/google-signin-light-square.svg"} alt="" aria-hidden="true" />
@@ -140,6 +143,13 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
           <a href={login}>{product.signIn}</a>
         </nav>
       </header>
+
+      {showCalendarDirections ? <CalendarDirectionPicker
+        label={directionLabel}
+        descriptions={{ aurora: auroraDescription, sunna: sunnaDescription }}
+        direction={direction}
+        onChange={setDirection}
+      /> : null}
 
       <section className="welcome-grid">
         <div className="welcome-copy">
@@ -175,29 +185,13 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
           </div>
         </div>
 
-        <aside className="welcome-auth" id="sign-in" aria-labelledby="welcome-auth-title">
-          <span className="auth-sun" aria-hidden="true"><i /></span>
+        <aside className="welcome-auth" id="sign-in" aria-labelledby="welcome-auth-title" data-calendar-directions={showCalendarDirections || undefined}>
+          {!showCalendarDirections ? <span className="auth-sun" aria-hidden="true"><i /></span> : null}
           <p className="welcome-kicker">{copy.privateSpace}</p>
           <h2 id="welcome-auth-title">{copy.signInTitle}</h2>
           <p>{translateText(copy.signInDescription, language)}</p>
 
-          {showCalendarDirections ? <div className="calendar-direction-entries" data-no-translate>
-            <article className="calendar-direction-entry" aria-labelledby="entry-aurora">
-              <h3 id="entry-aurora"><span className="solar-mark" aria-hidden="true"><i /></span><bdi>Genesis.Aurora</bdi></h3>
-              <p>{auroraDescription}</p>
-              {googleButton("aurora")}
-            </article>
-            <article className="calendar-direction-entry" aria-labelledby="entry-sunna">
-              <h3 id="entry-sunna">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                  <path d="M20 15.5A8 8 0 0 1 8.5 4 8.1 8.1 0 1 0 20 15.5Z" />
-                  <path d="m17 4 .8 2.2L20 7l-2.2.8L17 10l-.8-2.2L14 7l2.2-.8Z" />
-                </svg><bdi>Genesis.Sunna</bdi>
-              </h3>
-              <p>{sunnaDescription}</p>
-              {googleButton("sunna")}
-            </article>
-          </div> : null}
+          {showCalendarDirections ? googleButton() : null}
 
           <PublicRegionControl language={language}/>
           <div className="welcome-language-picker">

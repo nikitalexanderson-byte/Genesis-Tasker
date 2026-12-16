@@ -4,125 +4,143 @@
     "Планируйте день, ведите личные дела и работайте над общими проектами в одном аккаунте GENESIS.",
     "Календари Авроры и её инструменты для ежедневной практики.",
     "Григорианский календарь, хиджра и исламская практика.",
-    "Выбранное календарное направление пока недоступно."
+    "Выбранное календарное направление пока недоступно.",
+    "Календарное направление"
   ],
   "en": [
     "One workspace, two calendar directions",
     "Plan your day, manage personal tasks, and work on shared projects with one GENESIS account.",
     "Aurora calendars and tools for daily practice.",
     "Gregorian and Hijri calendars with space for Islamic practice.",
-    "This calendar direction is currently unavailable."
+    "This calendar direction is currently unavailable.",
+    "Calendar direction"
   ],
   "el": [
     "Ένας χώρος εργασίας, δύο ημερολογιακές επιλογές",
     "Οργανώστε την ημέρα σας, διαχειριστείτε προσωπικές εργασίες και συνεργαστείτε σε κοινά έργα με έναν λογαριασμό GENESIS.",
     "Τα ημερολόγια Aurora και εργαλεία για την καθημερινή πρακτική.",
     "Γρηγοριανό ημερολόγιο και ημερολόγιο Χίτζρα, με χώρο για την ισλαμική πρακτική.",
-    "Αυτή η ημερολογιακή επιλογή δεν είναι διαθέσιμη προς το παρόν."
+    "Αυτή η ημερολογιακή επιλογή δεν είναι διαθέσιμη προς το παρόν.",
+    "Επιλογή ημερολογίου"
   ],
   "de": [
     "Ein Arbeitsbereich, zwei Kalenderwelten",
     "Planen Sie Ihren Tag, verwalten Sie persönliche Aufgaben und arbeiten Sie mit einem GENESIS-Konto an gemeinsamen Projekten.",
     "Aurora-Kalender und Werkzeuge für die tägliche Praxis.",
     "Gregorianischer Kalender und Hidschra-Kalender mit Raum für die islamische Praxis.",
-    "Diese Kalenderwelt ist derzeit nicht verfügbar."
+    "Diese Kalenderwelt ist derzeit nicht verfügbar.",
+    "Kalenderwelt"
   ],
   "fr": [
     "Un espace de travail, deux univers calendaires",
     "Planifiez votre journée, gérez vos tâches personnelles et collaborez sur des projets avec un seul compte GENESIS.",
     "Les calendriers Aurora et des outils pour la pratique quotidienne.",
     "Calendriers grégorien et hégirien, avec un espace pour la pratique de l’islam.",
-    "Cet univers calendaire est actuellement indisponible."
+    "Cet univers calendaire est actuellement indisponible.",
+    "Univers calendaire"
   ],
   "es": [
     "Un espacio de trabajo, dos opciones de calendario",
     "Planifica tu día, gestiona tus tareas personales y colabora en proyectos con una sola cuenta de GENESIS.",
     "Calendarios de Aurora y herramientas para la práctica diaria.",
     "Calendarios gregoriano e islámico, con espacio para la práctica del islam.",
-    "Esta opción de calendario no está disponible por el momento."
+    "Esta opción de calendario no está disponible por el momento.",
+    "Opción de calendario"
   ],
   "it": [
     "Un'area di lavoro, due modalità di calendario",
     "Pianifica la giornata, gestisci le attività personali e collabora ai progetti con un solo account GENESIS.",
     "Calendari Aurora e strumenti per la pratica quotidiana.",
     "Calendari gregoriano e islamico, con spazio per la pratica dell’Islam.",
-    "Questa modalità di calendario non è al momento disponibile."
+    "Questa modalità di calendario non è al momento disponibile.",
+    "Modalità di calendario"
   ],
   "pt": [
     "Um espaço de trabalho, duas opções de calendário",
     "Planeie o seu dia, organize as tarefas pessoais e colabore em projetos com uma única conta GENESIS.",
     "Calendários Aurora e ferramentas para a prática diária.",
     "Calendários gregoriano e islâmico, com espaço para a prática do Islão.",
-    "Esta opção de calendário não está disponível de momento."
+    "Esta opção de calendário não está disponível de momento.",
+    "Opção de calendário"
   ],
   "pl": [
     "Jedna przestrzeń robocza, dwa tryby kalendarza",
     "Planuj dzień, zarządzaj zadaniami osobistymi i pracuj nad wspólnymi projektami na jednym koncie GENESIS.",
     "Kalendarze Aurora i narzędzia do codziennej praktyki.",
     "Kalendarz gregoriański i kalendarz hidżry oraz miejsce na praktykę islamu.",
-    "Ten tryb kalendarza jest obecnie niedostępny."
+    "Ten tryb kalendarza jest obecnie niedostępny.",
+    "Tryb kalendarza"
   ],
   "sr": [
     "Један радни простор, два календарска режима",
     "Планирајте дан, управљајте личним задацима и радите на заједничким пројектима са једним GENESIS налогом.",
     "Календари Aurora и алати за свакодневну праксу.",
     "Грегоријански и хиџретски календар са простором за исламску праксу.",
-    "Овај календарски режим тренутно није доступан."
+    "Овај календарски режим тренутно није доступан.",
+    "Календарски режим"
   ],
   "uk": [
     "Один робочий простір, два календарні напрями",
     "Плануйте день, ведіть особисті справи та працюйте над спільними проєктами в одному обліковому записі GENESIS.",
     "Календарі Aurora та інструменти для щоденної практики.",
     "Григоріанський календар і календар гіджри з простором для ісламської практики.",
-    "Цей календарний напрям наразі недоступний."
+    "Цей календарний напрям наразі недоступний.",
+    "Календарний напрям"
   ],
   "zh": [
     "一个工作空间，两种日历模式",
     "使用同一个 GENESIS 账号规划每天的事务、管理个人任务并协作完成项目。",
     "Aurora 日历与日常实践工具。",
     "公历、伊斯兰历及伊斯兰实践空间。",
-    "此日历模式暂不可用。"
+    "此日历模式暂不可用。",
+    "日历模式"
   ],
   "tr": [
     "Tek çalışma alanı, iki takvim seçeneği",
     "Tek bir GENESIS hesabıyla gününüzü planlayın, kişisel işlerinizi düzenleyin ve ortak projelerde çalışın.",
     "Aurora takvimleri ve günlük uygulama araçları.",
     "Miladi ve Hicri takvimler, İslami ibadetler için bir alanla birlikte.",
-    "Bu takvim seçeneği şu anda kullanılamıyor."
+    "Bu takvim seçeneği şu anda kullanılamıyor.",
+    "Takvim seçeneği"
   ],
   "ja": [
     "一つの作業スペース、二つの暦モード",
     "一つのGENESISアカウントで、毎日の予定や個人のタスクを管理し、共同プロジェクトに取り組めます。",
     "Auroraの暦と日々の実践を支えるツール。",
     "グレゴリオ暦とヒジュラ暦、イスラムの実践のためのスペース。",
-    "この暦モードは現在利用できません。"
+    "この暦モードは現在利用できません。",
+    "暦モード"
   ],
   "he": [
     "סביבת עבודה אחת, שני סוגי לוחות שנה",
     "תכננו את היום, נהלו משימות אישיות ועבדו על פרויקטים משותפים בחשבון GENESIS אחד.",
     "לוחות השנה של Aurora וכלים לתרגול יומיומי.",
     "לוח השנה הגרגוריאני והלוח ההיג׳רי, עם מקום לקיום מצוות האסלאם.",
-    "סוג לוח השנה הזה אינו זמין כרגע."
+    "סוג לוח השנה הזה אינו זמין כרגע.",
+    "סוג לוח שנה"
   ],
   "ar": [
     "مساحة عمل واحدة وخياران للتقويم",
     "خطّط ليومك وأدر مهامك الشخصية وشارك في المشاريع المشتركة بحساب GENESIS واحد.",
     "تقويمات Aurora وأدوات للممارسة اليومية.",
     "التقويمان الميلادي والهجري ومساحة للعبادات الإسلامية.",
-    "خيار التقويم هذا غير متاح حاليًا."
+    "خيار التقويم هذا غير متاح حاليًا.",
+    "خيار التقويم"
   ],
   "ko": [
     "하나의 작업 공간, 두 가지 달력 모드",
     "하나의 GENESIS 계정으로 하루를 계획하고 개인 할 일을 관리하며 공동 프로젝트를 진행하세요.",
     "Aurora 달력과 일상 실천 도구.",
     "그레고리력과 히즈라력, 이슬람 신앙 실천을 위한 공간.",
-    "현재 이 달력 모드를 사용할 수 없습니다."
+    "현재 이 달력 모드를 사용할 수 없습니다.",
+    "달력 모드"
   ],
   "nl": [
     "Eén werkruimte, twee kalendermodi",
     "Plan je dag, beheer persoonlijke taken en werk samen aan projecten met één GENESIS-account.",
     "Aurora-kalenders en hulpmiddelen voor dagelijkse beoefening.",
     "De gregoriaanse en islamitische kalender, met ruimte voor islamitische geloofspraktijk.",
-    "Deze kalendermodus is momenteel niet beschikbaar."
+    "Deze kalendermodus is momenteel niet beschikbaar.",
+    "Kalendermodus"
   ]
 }

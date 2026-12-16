@@ -43,24 +43,37 @@ try {
 
   for (const language of REGION_LANGUAGES) {
     await home.goto('/?lang=' + language);
-    await home.getByRole('heading', { name: 'Genesis.Sunna', exact: true }).waitFor();
-    assert.equal(await home.locator('.calendar-direction-entry').count(), 2);
+    const picker = home.locator('.welcome-nav + .calendar-direction-picker');
+    await picker.waitFor();
+    assert.equal(await picker.getByRole('radio').count(), 2);
+    assert.equal(await home.locator('button.google-login-primary').count(), 1);
+    assert.equal(await picker.getByRole('radio', { name: 'Genesis.Aurora' }).isChecked(), true);
     assert.equal(await home.locator('html').getAttribute('lang'), language);
     if (language === 'ar') assert.equal(await home.locator('html').getAttribute('dir'), 'rtl');
   }
   for (const width of [360, 390, 768, 1440]) {
     await home.setViewportSize({ width, height: 900 });
     await home.goto('/?lang=' + (width === 390 ? 'ar' : 'en'));
-    await home.locator('.calendar-direction-entries').waitFor();
-    assert.ok(await home.locator('.calendar-direction-entries').evaluate(node => node.scrollWidth <= node.clientWidth + 1));
-    await home.screenshot({ path: resolve(output, 'after-home-' + width + '.png') });
+    const picker = home.locator('.welcome-nav + .calendar-direction-picker');
+    await picker.waitFor();
+    assert.ok(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    await picker.locator('label').filter({ hasText: 'Genesis.Sunna' }).click();
+    assert.equal(await picker.getAttribute('data-direction'), 'sunna');
+    await home.screenshot({ animations: 'disabled', path: resolve(output, 'after-home-' + width + '.png') });
   }
   await home.goto('/?lang=en');
+  const picker = home.locator('.calendar-direction-picker');
+  await picker.waitFor();
+  await picker.getByRole('radio', { name: 'Genesis.Aurora' }).press('ArrowRight');
+  assert.equal(await picker.getByRole('radio', { name: 'Genesis.Sunna' }).isChecked(), true);
+  await home.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await picker.locator('.calendar-direction-rotor').evaluate(node => getComputedStyle(node).transitionDuration), '0s');
+  await home.emulateMedia({ reducedMotion: 'no-preference' });
   const loginRequest = home.waitForRequest(request => new URL(request.url()).pathname === '/api/auth/google/start');
   await home.route('**/api/auth/google/start?**', route => route.fulfill({ status: 204 }));
-  await home.locator('.calendar-direction-entry').filter({ hasText: 'Genesis.Sunna' }).getByRole('button').click();
+  await home.locator('button.google-login-primary').click();
   assert.equal(new URL((await loginRequest).url()).searchParams.get('calendar_direction'), 'sunna');
-  console.log('Landing: 18 locales, Arabic RTL, four widths, selection sent to the Google login route.');
+  console.log('Landing: 18 locales, Arabic RTL, four widths, chooser after the header, one Google button, keyboard and reduced motion.');
   await publicContext.close();
 
   const auroraContext = await browser.newContext({ baseURL, locale: 'en-US' });
