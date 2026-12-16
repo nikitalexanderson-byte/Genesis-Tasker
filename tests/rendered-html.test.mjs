@@ -3321,7 +3321,7 @@ test("keeps the requested calendar and privacy features wired", async () => {
   assert.match(styles, /--weekday-selected-bg: #24583d/);
   assert.match(styles, /\.calendar-mode-calendar\.mode-profane\s*\{[\s\S]*linear-gradient\(145deg, #061619, #0a2528 56%, #07171b\)/);
   assert.match(calendar, /adjacent-month-label/);
-  assert.match(calendar, /const adjacentMonthName = isAdjacentMonth/);
+  assert.match(calendar, /const adjacentMonthName = !isAdjacentMonth \? "" : hijri\s*\? formatSunnaHijri\(date, runtimeLocale\(\), \{ month: "long" \}\)\s*:\s*new Intl\.DateTimeFormat\(runtimeLocale\(\), \{ month: "long" \}\)\.format\(date\)/);
   assert.match(calendar, /return position === "previous" \? 0\.24 \+ \(progress \* 0\.3\) : 0\.54 - \(progress \* 0\.3\)/);
   assert.match(styles, /\.calendar-mode-calendar\.mode-profane \.calendar-mode-day\.adjacent-month\s*\{[\s\S]*opacity: var\(--adjacent-month-opacity, \.4\);[\s\S]*pointer-events: none/);
   assert.match(styles, /\.calendar-mode-day\.adjacent-month \.adjacent-month-label\s*\{[\s\S]*bottom: 43px;[\s\S]*text-transform: uppercase/);
@@ -3597,7 +3597,7 @@ test("keeps Google OAuth consent, account binding, and token handling hardened",
 
   assert.match(welcome, /google-signin-light-pill\.svg/);
   assert.match(calendar, /google-signin-light-square\.svg/);
-  assert.match(cloudSync, /purpose=login/);
+  assert.match(cloudSync, /const query = new URLSearchParams\(\{ purpose: "login", return_to: cleanGenesisAppUrl\(window\.location\.href\) \}\);[\s\S]*?window\.location\.assign\(API_BASE \+ "\/auth\/google\/start\?" \+ query\);/);
   assert.match(cloudSync, /purpose=services/);
   assert.match(cloudSync, /consumeGoogleAuthError/);
   assert.match(google, /GENESIS_GOOGLE_IDENTITY_SCOPES/);
