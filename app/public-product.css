@@ -73,7 +73,7 @@
 .calendar-direction-picker {
   position: relative;
   z-index: 1;
-  inline-size: min(515px, 100%);
+  inline-size: min(660px, 100%);
   min-inline-size: 0;
   margin: clamp(16px, 3vw, 30px) auto 0;
   padding: 0 0 12px;
@@ -88,15 +88,25 @@
   font-weight: 650;
 }
 .calendar-direction-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: center;
-  gap: 6px;
+  display: flex;
+  justify-content: safe center;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 5px 5px 9px;
+  overscroll-behavior-inline: contain;
+  scroll-padding-inline: 5px;
+  scroll-snap-type: inline proximity;
+  scrollbar-color: #bfa16a #152b2c;
+  scrollbar-width: thin;
 }
-@media (max-width: 550px) {
-  .calendar-direction-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.calendar-direction-options label {
+  position: relative;
+  flex: 0 0 auto;
+  min-inline-size: 122px;
+  cursor: pointer;
+  scroll-snap-align: start;
 }
-.calendar-direction-options label { position: relative; min-inline-size: 0; cursor: pointer; }
 .calendar-direction-options input {
   position: absolute;
   inline-size: 1px;
@@ -109,13 +119,14 @@
   align-items: center;
   justify-content: center;
   min-block-size: 44px;
-  gap: 4px;
-  padding: 6px 3px;
+  gap: 6px;
+  padding: 8px 12px;
   border: 1px solid #897b5b;
   background: #e6ca8f13;
   border-radius: 9px;
-  font-size: clamp(.72rem, 2.8vw, .875rem);
+  font-size: .875rem;
   line-height: 1.2;
+  white-space: nowrap;
 }
 .calendar-direction-options input:checked + span {
   border-color: #e6ca8f;

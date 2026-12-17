@@ -32,6 +32,7 @@ export function CalendarDirectionPicker({ label, descriptions, names, unavailabl
     <div className="calendar-direction-options">
       {CALENDAR_DIRECTION_OPTIONS.map(option => <label key={option} data-available={isCalendarDirection(option)}>
         <input type="radio" name="calendar_direction" value={option} checked={direction === option}
+          onFocus={event => event.currentTarget.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })}
           onChange={() => onChange(option)} />
         <span><DirectionSymbol direction={option} /><bdi>{names[option]}</bdi></span>
       </label>)}

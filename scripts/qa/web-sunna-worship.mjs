@@ -82,8 +82,17 @@ try {
     const first = await clock.getAttribute('datetime');
     await page.waitForFunction(value => document.querySelector('.hero-card .device-clock')?.getAttribute('datetime') !== value, first);
     const nav = page.locator('.app-sidebar .main-nav');
-    const school = page.locator('.topbar .sunna-school-choice select');
-    assert.equal(await school.locator('option').count(), 4);
+    const account = page.locator('.account-panel[role="dialog"]');
+    const school = account.locator('[data-settings-group="region"] .sunna-school-choice select');
+    const openSchool = async () => {
+      await page.locator('.account-open').click();
+      await account.locator('[data-settings-tab="region"]').click();
+      await school.waitFor();
+    };
+    const closeSchool = async () => {
+      await page.keyboard.press('Escape');
+      await account.waitFor({ state: 'hidden' });
+    };
     assert.equal(await page.locator('.app-sidebar .sunna-mark').evaluate(node => getComputedStyle(node).backgroundImage), 'none');
     await page.waitForFunction(() => document.querySelector('link[rel="icon"]')?.getAttribute('href')?.endsWith('/icons/sunna.svg'));
     await nav.getByRole('button', { name: language === 'ru' ? 'Ибадат' : 'Ibadat', exact: true }).click();
@@ -91,16 +100,23 @@ try {
     await worship.locator('.sunna-times dd time').last().waitFor();
     const asr = worship.locator('.sunna-times dd time').nth(2);
     const standard = await asr.getAttribute('datetime');
+    await openSchool();
+    assert.equal(await school.locator('option').count(), 4);
     await school.selectOption('hanafi');
+    await closeSchool();
     assert.ok(Date.parse(await asr.getAttribute('datetime')) > Date.parse(standard));
+    await openSchool();
     await school.selectOption('maliki');
+    await closeSchool();
     assert.equal(await asr.getAttribute('datetime'), standard);
     await page.reload();
     await worship.waitFor();
+    await openSchool();
     assert.equal(await school.inputValue(), 'maliki');
-    await worship.locator('.sunna-practice details').nth(2).locator('summary').click();
+    await closeSchool();
+    await worship.locator('.sunna-practice details').nth(1).locator('summary').click();
     assert.match(await worship.locator('.sunna-qibla strong').innerText(), /^17[5-7]°$/);
-    await worship.locator('.sunna-practice details').nth(2).locator('summary').click();
+    await worship.locator('.sunna-practice details').nth(1).locator('summary').click();
     const bookmark = worship.locator('.sunna-bookmark');
     await bookmark.click();
     assert.equal(await bookmark.getAttribute('aria-pressed'), 'true');
@@ -108,8 +124,47 @@ try {
     await bookmark.waitFor();
     assert.equal(await bookmark.getAttribute('aria-pressed'), 'true');
     await bookmark.click();
-    const calendarChoice = page.locator('.app-sidebar .sunna-calendar-choice select');
-    await calendarChoice.selectOption('hijri');
+    const reader = page.locator('.sunna-quran-dialog[open]');
+    const library = worship.locator('.sunna-quran-entry button');
+    await library.click();
+    await reader.waitFor();
+    assert.equal(await reader.locator('.sunna-quran-grid li').count(), 114);
+    await reader.locator('.sunna-quran-tabs button').nth(1).click();
+    assert.equal(await reader.locator('.sunna-quran-grid li').count(), 30);
+    await reader.locator('form input').fill('٢:٢٥٥');
+    await reader.locator('form button').click();
+    const verse = reader.locator('[data-quran-verse="2:255"]');
+    await verse.locator('.sunna-quran-translation p').first().waitFor();
+    assert.equal(await verse.locator('.sunna-arabic').getAttribute('lang'), 'ar');
+    await verse.locator('button').click();
+    assert.equal(await verse.locator('button').getAttribute('aria-pressed'), 'true');
+    await reader.locator('select').selectOption('fr');
+    await verse.locator('.sunna-quran-translation[lang="fr"]').waitFor();
+    await page.keyboard.press('Escape');
+    await reader.waitFor({ state: 'hidden' });
+    assert.equal(await library.evaluate(node => node === document.activeElement), true);
+    await context.setOffline(true);
+    try {
+      await library.click();
+      await reader.locator('.sunna-quran-tabs button').nth(2).click();
+      await reader.locator('.sunna-quran-links button').filter({ hasText: '2:255' }).click();
+      await verse.locator('.sunna-quran-translation[lang="fr"]').waitFor();
+      assert.equal(await verse.locator('button').getAttribute('aria-pressed'), 'true');
+      await verse.locator('button').click();
+      await page.keyboard.press('Escape');
+    } finally { await context.setOffline(false); }
+    const daily = worship.locator('.sunna-open-verse');
+    const dailyRef = (await daily.locator('xpath=..').locator('header p').innerText()).match(/\d+:\d+/u)?.[0];
+    assert.ok(dailyRef);
+    await daily.click();
+    await reader.locator(`[data-quran-verse="${dailyRef}"] .sunna-arabic`).waitFor();
+    await page.keyboard.press('Escape');
+    const calendarChoice = page.locator('.sunna-calendar-toggle');
+    const showHijri = async () => {
+      if (await calendarChoice.getAttribute('data-calendar-mode') !== 'hijri') await calendarChoice.click();
+      assert.equal(await calendarChoice.getAttribute('data-calendar-mode'), 'hijri');
+    };
+    await showHijri();
     await page.locator('.app-sidebar .main-nav button').filter({ has: page.locator('[data-icon="calendar"]') }).click();
     await page.locator('.calendar-mode-calendar').waitFor();
     assert.match(await page.locator('.calendar-mode-calendar').getAttribute('aria-label'), /hijri|islamic|ислам|хидж/i);
@@ -129,7 +184,7 @@ try {
         await composer.locator('button[type="submit"]').first().click();
         await composer.waitFor({ state: 'hidden' });
       }
-      await calendarChoice.selectOption('hijri');
+      await showHijri();
       for (const id of ['today', 'calendar', 'ibadat']) {
         if (id === 'today') await nav.getByRole('button', { name: language === 'ru' ? 'Сегодня' : 'Today', exact: true }).click();
         if (id === 'calendar') await nav.getByRole('button', { name: language === 'ru' ? 'Календарь' : 'Calendar', exact: true }).click();
@@ -162,8 +217,9 @@ try {
         if (width < 600) {
           await page.locator('.app-brand-header > button[aria-haspopup="dialog"]').click();
           const drawer = page.locator('.sunna-mobile-menu[open]');
-          assert.ok(await drawer.locator('.sunna-calendar-choice select').isVisible());
+          assert.equal(await drawer.locator('.sunna-calendar-toggle').count(), 0);
           await drawer.getByRole('button', { name: 'Закрыть', exact: true }).click();
+          assert.ok(await page.locator('.app-brand-header .sunna-calendar-toggle').isVisible());
         }
       }
     }

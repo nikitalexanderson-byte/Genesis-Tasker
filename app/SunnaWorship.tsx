@@ -1,21 +1,23 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useDeviceClock } from "./device-clock";
 import { ExperimentalIcon } from "./ExperimentalIcon";
 import { translateText, type Language } from "./i18n";
-import { privateDeviceAccessBlocked } from "./local-sign-out";
 import { formatDeviceSolarTime, type DeviceLocation } from "./solar-times";
 import { shiftCalendarDay } from "./sunna-calendar";
 import copy from "./sunna-copy.json";
 import { prayerNames } from "./sunna-terms.json";
 import quran from "./sunna-quran.json";
+import { readQuranBookmarks, saveQuranBookmarks } from "./sunna-quran-reader";
+import sunnaReaderCopy from "./sunna-reader-copy.json";
 import { sunnaCountdown, sunnaLocalDay, sunnaPrayerDay, sunnaQibla } from "./sunna-worship";
 import { sunnaMadhhabName, type SunnaMadhhab } from "./sunna-settings";
 import type { TimeFormat } from "./time-format";
 
 
 type Passage = typeof quran.passages[number];
+const SunnaQuranReader = lazy(() => import("./SunnaQuranReader"));
 const reference = (passage: Passage) => `${passage.chapter}:${passage.verses[0].number}`;
 const readingLink = (passage: Passage, language: Language) => `https://quran.com/${language === "ru" ? "ru/" : ""}${reference(passage).replace(":", "/")}`;
 const passageLabel = (passage: Passage) => reference(passage) + (passage.verses.length > 1 ? `–${passage.verses.at(-1)?.number}` : "");
@@ -32,14 +34,6 @@ function QuranReading({ passage, language }: { passage: Passage; language: Langu
       <a href={quran.source} target="_blank" rel="noreferrer">Tanzil Project · CC BY 3.0</a>
     </div>
   </>;
-}
-
-function readBookmarks(owner: string): string[] {
-  if (typeof window === "undefined" || privateDeviceAccessBlocked()) return [];
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(`genesis-sunna-bookmarks-v1:${owner}`) ?? "[]");
-    return Array.isArray(stored) ? quran.passages.map(reference).filter(value => stored.includes(value)) : [];
-  } catch { return []; }
 }
 
 function savePrayerReminders(times: ReturnType<typeof sunnaPrayerDay>, names: typeof prayerNames.en) {
@@ -68,9 +62,11 @@ export default function SunnaWorship({
   owner, language, timeFormat, timeZone, place, exactCity, cityName, school, full = false, onOpen, onChooseCity,
 }: Props) {
   const clock = useDeviceClock();
-  const [bookmarks, setBookmarks] = useState(() => readBookmarks(owner));
+  const [bookmarks, setBookmarks] = useState(() => readQuranBookmarks(owner));
   const [bookmarkError, setBookmarkError] = useState(false);
+  const [reader, setReader] = useState<{ target: string | null } | null>(null);
   const ui = copy[language];
+  const reading = sunnaReaderCopy[language];
   const t = (text: string) => translateText(text, language);
   const names = prayerNames[language === "ru" || language === "ar" ? language : "en"];
   const civilDay = clock ? sunnaLocalDay(clock.now, timeZone).getTime() : null;
@@ -93,14 +89,12 @@ export default function SunnaWorship({
   const iftar = practice.times.find(({ name }) => name === "maghrib")?.at;
   const prayerTime = (at: Date) => formatDeviceSolarTime(at, timeZone, timeFormat);
   const time = (at: Date) => <time dateTime={at.toISOString()}>{prayerTime(at)}</time>;
-  const toggleBookmark = () => {
-    if (privateDeviceAccessBlocked()) return;
-    const next = marked ? bookmarks.filter(item => item !== verseId) : [...bookmarks, verseId];
-    try {
-      localStorage.setItem(`genesis-sunna-bookmarks-v1:${owner}`, JSON.stringify(next));
-      setBookmarks(next);
-      setBookmarkError(false);
-    } catch { setBookmarkError(true); }
+  const toggleBookmark = (id: string) => {
+    const stored = readQuranBookmarks(owner);
+    const next = stored.includes(id) ? stored.filter(item => item !== id) : [...stored, id];
+    const saved = saveQuranBookmarks(owner, next);
+    if (saved) setBookmarks(next);
+    setBookmarkError(!saved);
   };
   const dateLabel = clock ? new Intl.DateTimeFormat(language, { dateStyle: "medium", timeZone }).format(clock.now) : "";
   const prayersLabel = `${ui.prayer} · ${dateLabel}`;
@@ -110,6 +104,12 @@ export default function SunnaWorship({
 
   return <div className="sunna-worship" data-sunna-view={full ? "ibadat" : "today"} data-no-translate>
     {full ? <header className="sunna-worship-heading"><h1>{ui.ibadat}</h1></header> : null}
+    {full ? <section className="sunna-card sunna-quran-entry" aria-labelledby="sunna-quran-entry">
+      <div><h2 id="sunna-quran-entry">{reading.library}</h2><p>{reading.suras} · 114 · {reading.juzs} · 30</p></div>
+      <button type="button" className="secondary-button" onClick={() => setReader({ target: null })}>
+        <ExperimentalIcon name="book-open" />{t("Открыть")}
+      </button>
+    </section> : null}
     <section className="sunna-card" aria-label={prayersLabel}>
       <header className="sunna-card-heading">
         <div><h2>{ui.prayer}</h2><p>{cityName ? `${cityName} · ` : ""}{dateLabel} · <bdi>{timeZone}</bdi></p></div>
@@ -128,17 +128,13 @@ export default function SunnaWorship({
     </section>
     <section className="sunna-card" aria-label={ui.dailyVerse}>
       <header className="sunna-card-heading"><div><h2>{ui.dailyVerse}</h2><p>{ui.quran} · {passageLabel(passage)}</p></div>
-        <button className="icon-button sunna-bookmark" type="button" aria-pressed={marked} aria-label={ui.bookmarks} title={ui.bookmarks} onClick={toggleBookmark}><ExperimentalIcon name="bookmark" /></button>
+        <button className="icon-button sunna-bookmark" type="button" aria-pressed={marked} aria-label={ui.bookmarks} title={ui.bookmarks} onClick={() => toggleBookmark(verseId)}><ExperimentalIcon name="bookmark" /></button>
       </header>
       <QuranReading passage={passage} language={language} />
+      <button type="button" className="secondary-button sunna-open-verse" onClick={() => setReader({ target: verseId })}>{reading.readInSura}</button>
       {bookmarkError ? <small role="status">{t("Не удалось сохранить изменения")}</small> : null}
     </section>
     {full ? <section className="sunna-card sunna-practice" aria-label={ui.ibadat}>
-      <details><summary>{ui.quran}</summary>
-        <a href={readingLink(passage, language)} target="_blank" rel="noreferrer">{ui.quran} · {passageLabel(passage)} ↗</a>
-        {bookmarks.length ? <ul aria-label={ui.bookmarks}>{quran.passages.filter(item => bookmarks.includes(reference(item))).map(item =>
-          <li key={reference(item)}><a href={readingLink(item, language)} target="_blank" rel="noreferrer">{passageLabel(item)} ↗</a></li>)}</ul> : null}
-      </details>
       <details><summary>{ui.dhikr}</summary>
         {quran.passages.filter(item => ["33:41", "3:8", "2:201"].includes(reference(item))).map(item =>
           <article key={reference(item)}><QuranReading passage={item} language={language} /></article>)}
@@ -156,5 +152,9 @@ export default function SunnaWorship({
         {availableReminders.length ? <button type="button" className="secondary-button" onClick={() => savePrayerReminders(availableReminders, names)}>{t("Скачать календарь")} · ICS</button> : <p>{ui.unavailable}</p>}
       </details>
     </section> : null}
+    {reader ? <Suspense fallback={<p role="status">{t("Загрузка…")}</p>}>
+      <SunnaQuranReader owner={owner} language={language} target={reader.target} bookmarks={bookmarks} onBookmark={toggleBookmark}
+        bookmarkError={bookmarkError} onClose={() => setReader(null)} />
+    </Suspense> : null}
   </div>;
 }

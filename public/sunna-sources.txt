@@ -1,6 +1,6 @@
 Sunna source notices
 
-Quran excerpts: https://tanzil.net
+Arabic Quran (reader and excerpts): https://tanzil.net
 # PLEASE DO NOT REMOVE OR CHANGE THIS COPYRIGHT BLOCK
 #====================================================================
 #
@@ -29,6 +29,17 @@ Quran excerpts: https://tanzil.net
 #  Please check updates at: http://tanzil.net/updates/
 #
 #====================================================================
+
+Quran reader translations:
+- Russian: G. S. Sablukov, 1878, digitized by AlQuran Cloud. https://api.alquran.cloud/v1/quran/ru.sablukov
+- English: Noor International Center, QuranEnc, v1.1.2. https://quranenc.com/en/browse/english_saheeh
+- French: Rachid Maach, QuranEnc, v1.0.3. https://quranenc.com/en/browse/french_rashid
+- German: Frank Bubenheim and Nadim Elias, QuranEnc, v1.1.5. https://quranenc.com/en/browse/german_bubenheim
+- Spanish: Isa Garcia, QuranEnc, v1.0.2. https://quranenc.com/en/browse/spanish_garcia
+- Turkish: Rowwad Translation Center and partners, QuranEnc, v1.0.4. https://quranenc.com/en/browse/turkish_rwwad
+
+The reader includes each edition's original notice and footnotes.
+Surah titles and juz boundaries: https://quran.com/
 
 Prayer times and Qibla: https://github.com/batoulapps/adhan-js
 

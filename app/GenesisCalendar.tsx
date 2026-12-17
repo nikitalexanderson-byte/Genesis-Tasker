@@ -178,8 +178,9 @@ import directionExitCopy from "./calendar-direction-exit-copy.json";
 import { formatSunnaHijri, shiftCalendarDay, sunnaCalendarLabel, sunnaHijriAvailable, sunnaHijriMonth, sunnaHijriYear } from "./sunna-calendar";
 import { useDeviceClock } from "./device-clock";
 import { SunnaMark } from "./SunnaMark";
-import { readSunnaMadhhab, storeSunnaMadhhab, SUNNA_MADHHABS, sunnaMadhhab, sunnaMadhhabName, type SunnaMadhhab } from "./sunna-settings";
+import { readSunnaMadhhab, storeSunnaMadhhab, type SunnaMadhhab } from "./sunna-settings";
 import sunnaCopy from "./sunna-copy.json";
+import calendarCycleCopy from "./calendar-mode-cycle-copy.json";
 import "./sunna.css";
 const LegalPage = lazy(() => import('./LegalPage').then(module => ({default: module.LegalPage})));
 import { TimeClockPicker, TimeClockFormatContext } from "./TimeClockPicker";
@@ -7133,27 +7134,14 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     ? [...sunnaNavigation, { id: "admin" as const, label: "Админ", symbol: "Σ" }]
     : sunnaNavigation;
   const brandName = isSunna ? "Genesis.Sunna" : "Genesis Tasker";
-  const calendarChoiceLabel = translateText("Календарь отображения", language);
-  const renderSunnaCalendarChoice = () => sunnaHijriAvailable() ? (
-    <label className="sunna-calendar-choice" data-no-translate>
-      <span>{calendarChoiceLabel}</span>
-      <select aria-label={calendarChoiceLabel} value={hijriDisplay ? "hijri" : "gregorian"}
-        onChange={event => setHijriDisplay(event.currentTarget.value === "hijri")}>
-        <option value="gregorian">{sunnaCopy[language].gregorian}</option>
-        <option value="hijri">{sunnaCopy[language].hijri}</option>
-      </select>
-    </label>
-  ) : null;
-  const renderSunnaSchool = () => (
-    <label className="sunna-school-choice" data-no-translate>
-      <span>{sunnaCopy[language].school}</span>
-      <select aria-label={sunnaCopy[language].school} value={activeSunnaSchool} onChange={event => {
-        const school = sunnaMadhhab(event.currentTarget.value);
-        setSunnaSchool({ owner: sunnaOwner, school });
-        storeSunnaMadhhab(sunnaOwner, school);
-      }}>{SUNNA_MADHHABS.map(school => <option key={school} value={school}>{sunnaMadhhabName(school, language)}</option>)}</select>
-    </label>
-  );
+  const sunnaCalendarMode = hijriDisplay ? "hijri" : "gregorian";
+  const sunnaCalendarAction = calendarCycleCopy[language]
+    .replace("{current}", sunnaCopy[language][sunnaCalendarMode])
+    .replace("{next}", sunnaCopy[language][hijriDisplay ? "gregorian" : "hijri"]);
+  const changeSunnaSchool = (school: SunnaMadhhab) => {
+    setSunnaSchool({ owner: sunnaOwner, school });
+    storeSunnaMadhhab(sunnaOwner, school);
+  };
   const pendingDeletionTask = tasks.find((task) => task.id === pendingTaskDeletion?.taskId);
   const pendingDeletionHasSeries = pendingDeletionTask ? taskHasSeries(pendingDeletionTask) : false;
 
@@ -7179,7 +7167,12 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
   const renderTopbarActions = () => (
     <div className="topbar-actions">
-            {isSunna && !compactHeader ? renderSunnaSchool() : null}
+            {isSunna && cloudUser && sunnaHijriAvailable() ? <button type="button"
+              className="icon-button ux-action-button sunna-calendar-toggle" data-no-translate
+              data-calendar-mode={sunnaCalendarMode} aria-label={sunnaCalendarAction} data-tooltip={sunnaCalendarAction}
+              onClick={() => setHijriDisplay(!hijriDisplay)}>
+              <ExperimentalIcon name={hijriDisplay ? "moon" : "calendar"} />
+            </button> : null}
             {sacredFeaturesEnabled ? <CalendarModeCycleButton mode={activeCalendarMode} enabledCalendars={visibility.enabledCalendars}
               order={accountLayout.displayCalendarOrder} language={language} onChange={changeDisplayCalendar}/> : null}
             {cloudUser ? <ThemeModeToggle state={themeState} language={language} onChange={changeGenesisTheme} /> : null}
@@ -7356,7 +7349,6 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           {isSunna ? null : sacredFeaturesEnabled ? <small data-no-translate>{language === "el" ? "ἡμερολόγιον" : language === "uk" ? "Гемерологіон" : language === "ru" || language === "sr" ? "Гемерологион" : "Hemerologion"}</small>
             : <small className="brand-motto" data-no-translate><span>{translateText("Порядок в делах",language)}</span><span>{translateText("Порядок в разуме",language)}</span></small>}
         </button>
-        {isSunna ? renderSunnaCalendarChoice() : null}
         <nav className="main-nav">
           {navigation.map((item) => (
             <button
@@ -7399,13 +7391,12 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             {isSunna ? <SunnaMark className="sunna-mark" /> : <img src={`${APP_BASE}/icons/icon-round-v2.png`} alt="" aria-hidden="true" data-genesis-preserve="web-header-logo" />}
             <strong data-no-translate>{brandName}</strong>
           </button>
-          {compactHeader ? <>{renderHeaderSectionSwitch()}{renderTopbarActions()}{isSunna ? renderSunnaSchool() : null}</> : null}
+          {compactHeader ? <>{renderHeaderSectionSwitch()}{renderTopbarActions()}</> : null}
         </header>
         {isSunna ? <dialog className="sunna-mobile-menu" ref={sunnaMenu} aria-label={translateText("Основная навигация", language)}>
           <header><SunnaMark className="sunna-mark" /><strong data-no-translate>{brandName}</strong>
             <button type="button" className="icon-button" onClick={() => sunnaMenu.current?.close()} aria-label={translateText("Закрыть", language)}><ExperimentalIcon name="close" /></button>
           </header>
-          {renderSunnaCalendarChoice()}
           <nav>{navigation.map(item => <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined}
             onClick={() => { sunnaMenu.current?.close(); activateNavigation(item.id); }}><ExperimentalIcon name={item.id === "ibadat" ? "moon" : item.id} /><span>{item.label}</span></button>)}</nav>
         </dialog> : null}
@@ -8132,6 +8123,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             key={cloudUser.uid}
             user={cloudUser}
             sunna={isSunna}
+            sunnaPrayerSettings={isSunna ? { school: activeSunnaSchool, onChange: changeSunnaSchool } : undefined}
             savedLanguage={accountUser?.language ?? cloudUser.language}
             onOpenPhysis={physisAccess.showEntry ? () => { setAccountOpen(false); setPhysisSettingsRequest(value => value + 1); navigateTo("physis"); } : undefined}
             onOpenPartners={cloudUser.partnerAccess?.panelEnabled ? () => { setAccountOpen(false); navigateTo('partners'); } : undefined}

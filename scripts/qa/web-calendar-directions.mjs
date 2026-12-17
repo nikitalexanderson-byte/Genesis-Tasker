@@ -51,6 +51,23 @@ try {
     const picker = home.locator('.welcome-nav + .calendar-direction-picker');
     await picker.waitFor();
     assert.ok(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+    const strip = picker.locator('.calendar-direction-options');
+    const geometry = await strip.evaluate(node => ({
+      rows: new Set([...node.children].map(child => Math.round(child.getBoundingClientRect().top))).size,
+      overflow: node.scrollWidth - node.clientWidth,
+    }));
+    assert.equal(geometry.rows, 1, `Single row at ${width}px`);
+    assert.ok(geometry.overflow > 0, `Horizontal scroll at ${width}px`);
+    if (width <= 390) {
+      const last = strip.locator('input').last();
+      await last.focus();
+      await home.waitForFunction(() => {
+        const node = document.querySelector('.calendar-direction-options');
+        const container = node?.getBoundingClientRect();
+        const end = node?.lastElementChild?.getBoundingClientRect();
+        return container && end && end.left >= container.left - 1 && end.right <= container.right + 1;
+      });
+    }
     await picker.locator('label').filter({ hasText: 'Genesis.Sunna' }).click();
     assert.equal(await picker.getAttribute('data-direction'), 'sunna');
     await home.screenshot({ animations: 'disabled', path: resolve(output, 'after-home-' + width + '.png') });
@@ -135,10 +152,13 @@ try {
   await page.locator('.calendar-mode-calendar').waitFor();
   await page.locator('.workspace-startup-gate').waitFor({ state: 'hidden' });
   await page.locator('.calendar-mode-header').evaluate(node => node.scrollIntoView({ block: 'center' }));
-  await page.locator('.app-sidebar .sunna-calendar-choice select').selectOption('hijri');
+  const calendarChoice = page.locator('.topbar .sunna-calendar-toggle');
+  if (await calendarChoice.getAttribute('data-calendar-mode') !== 'hijri') await calendarChoice.click();
+  assert.equal(await calendarChoice.getAttribute('data-calendar-mode'), 'hijri');
   await page.screenshot({ path: resolve(output, 'after-sunna-hijri-1440.png') });
   assert.equal(await page.getByRole('button', { name: 'Oracle', exact: true }).count(), 0);
-  await page.locator('.app-sidebar .sunna-calendar-choice select').selectOption('gregorian');
+  await calendarChoice.click();
+  assert.equal(await calendarChoice.getAttribute('data-calendar-mode'), 'gregorian');
   await page.screenshot({ path: resolve(output, 'after-sunna-gregorian-1440.png') });
   const calendar = page.locator('.calendar-mode-calendar');
   const themeToggle = page.locator('.theme-mode-toggle');

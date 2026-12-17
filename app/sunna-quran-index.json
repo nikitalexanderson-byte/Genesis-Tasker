@@ -1,0 +1,1024 @@
+{
+  "version": 1,
+  "sources": {
+    "ar": "https://tanzil.net/pub/download/index.php?quranType=uthmani&outType=txt-2&agree=true",
+    "ru": "https://api.alquran.cloud/v1/quran/ru.sablukov",
+    "juz": "https://api.quran.com/api/v4/juzs",
+    "titles": "https://api.quran.com/api/v4/chapters?language=ru",
+    "en": "https://quranenc.com/en/home/d/csv/english_saheeh",
+    "fr": "https://quranenc.com/en/home/d/csv/french_rashid",
+    "de": "https://quranenc.com/en/home/d/csv/german_bubenheim",
+    "es": "https://quranenc.com/en/home/d/csv/spanish_garcia",
+    "tr": "https://quranenc.com/en/home/d/csv/turkish_rwwad"
+  },
+  "chapters": [
+    {
+      "id": 1,
+      "arabic": "الفاتحة",
+      "name": "Al-Fatihah",
+      "ru": "Открывающая Коран",
+      "count": 7
+    },
+    {
+      "id": 2,
+      "arabic": "البقرة",
+      "name": "Al-Baqarah",
+      "ru": "Корова",
+      "count": 286
+    },
+    {
+      "id": 3,
+      "arabic": "آل عمران",
+      "name": "Ali 'Imran",
+      "ru": "Семейство Имрана",
+      "count": 200
+    },
+    {
+      "id": 4,
+      "arabic": "النساء",
+      "name": "An-Nisa",
+      "ru": "Женщины",
+      "count": 176
+    },
+    {
+      "id": 5,
+      "arabic": "المائدة",
+      "name": "Al-Ma'idah",
+      "ru": "Трапеза",
+      "count": 120
+    },
+    {
+      "id": 6,
+      "arabic": "الأنعام",
+      "name": "Al-An'am",
+      "ru": "Скот",
+      "count": 165
+    },
+    {
+      "id": 7,
+      "arabic": "الأعراف",
+      "name": "Al-A'raf",
+      "ru": "Ограды",
+      "count": 206
+    },
+    {
+      "id": 8,
+      "arabic": "الأنفال",
+      "name": "Al-Anfal",
+      "ru": "Трофеи",
+      "count": 75
+    },
+    {
+      "id": 9,
+      "arabic": "التوبة",
+      "name": "At-Tawbah",
+      "ru": "Покаяние",
+      "count": 129
+    },
+    {
+      "id": 10,
+      "arabic": "يونس",
+      "name": "Yunus",
+      "ru": "Йунус",
+      "count": 109
+    },
+    {
+      "id": 11,
+      "arabic": "هود",
+      "name": "Hud",
+      "ru": "Худ",
+      "count": 123
+    },
+    {
+      "id": 12,
+      "arabic": "يوسف",
+      "name": "Yusuf",
+      "ru": "Йусуф",
+      "count": 111
+    },
+    {
+      "id": 13,
+      "arabic": "الرعد",
+      "name": "Ar-Ra'd",
+      "ru": "Гром",
+      "count": 43
+    },
+    {
+      "id": 14,
+      "arabic": "ابراهيم",
+      "name": "Ibrahim",
+      "ru": "Ибрахим",
+      "count": 52
+    },
+    {
+      "id": 15,
+      "arabic": "الحجر",
+      "name": "Al-Hijr",
+      "ru": "Хиджр ",
+      "count": 99
+    },
+    {
+      "id": 16,
+      "arabic": "النحل",
+      "name": "An-Nahl",
+      "ru": "Пчелы",
+      "count": 128
+    },
+    {
+      "id": 17,
+      "arabic": "الإسراء",
+      "name": "Al-Isra",
+      "ru": "Ночной перенос",
+      "count": 111
+    },
+    {
+      "id": 18,
+      "arabic": "الكهف",
+      "name": "Al-Kahf",
+      "ru": "Пещера",
+      "count": 110
+    },
+    {
+      "id": 19,
+      "arabic": "مريم",
+      "name": "Maryam",
+      "ru": "Марьям",
+      "count": 98
+    },
+    {
+      "id": 20,
+      "arabic": "طه",
+      "name": "Taha",
+      "ru": "Та Ха ",
+      "count": 135
+    },
+    {
+      "id": 21,
+      "arabic": "الأنبياء",
+      "name": "Al-Anbya",
+      "ru": "Пророки",
+      "count": 112
+    },
+    {
+      "id": 22,
+      "arabic": "الحج",
+      "name": "Al-Hajj",
+      "ru": "Паломничество",
+      "count": 78
+    },
+    {
+      "id": 23,
+      "arabic": "المؤمنون",
+      "name": "Al-Mu'minun",
+      "ru": "Верующие",
+      "count": 118
+    },
+    {
+      "id": 24,
+      "arabic": "النور",
+      "name": "An-Nur",
+      "ru": "Свет",
+      "count": 64
+    },
+    {
+      "id": 25,
+      "arabic": "الفرقان",
+      "name": "Al-Furqan",
+      "ru": "аль-Фуркан",
+      "count": 77
+    },
+    {
+      "id": 26,
+      "arabic": "الشعراء",
+      "name": "Ash-Shu'ara",
+      "ru": "Поэты",
+      "count": 227
+    },
+    {
+      "id": 27,
+      "arabic": "النمل",
+      "name": "An-Naml",
+      "ru": "Муравьи",
+      "count": 93
+    },
+    {
+      "id": 28,
+      "arabic": "القصص",
+      "name": "Al-Qasas",
+      "ru": "Рассказ",
+      "count": 88
+    },
+    {
+      "id": 29,
+      "arabic": "العنكبوت",
+      "name": "Al-'Ankabut",
+      "ru": "Паук",
+      "count": 69
+    },
+    {
+      "id": 30,
+      "arabic": "الروم",
+      "name": "Ar-Rum",
+      "ru": "Римляне",
+      "count": 60
+    },
+    {
+      "id": 31,
+      "arabic": "لقمان",
+      "name": "Luqman",
+      "ru": "Лукман",
+      "count": 34
+    },
+    {
+      "id": 32,
+      "arabic": "السجدة",
+      "name": "As-Sajdah",
+      "ru": "Земной поклон",
+      "count": 30
+    },
+    {
+      "id": 33,
+      "arabic": "الأحزاب",
+      "name": "Al-Ahzab",
+      "ru": "Союзники",
+      "count": 73
+    },
+    {
+      "id": 34,
+      "arabic": "سبإ",
+      "name": "Saba",
+      "ru": "Сава",
+      "count": 54
+    },
+    {
+      "id": 35,
+      "arabic": "فاطر",
+      "name": "Fatir",
+      "ru": "Творец",
+      "count": 45
+    },
+    {
+      "id": 36,
+      "arabic": "يس",
+      "name": "Ya-Sin",
+      "ru": "Йа Син",
+      "count": 83
+    },
+    {
+      "id": 37,
+      "arabic": "الصافات",
+      "name": "As-Saffat",
+      "ru": "Выстроившиеся в ряды",
+      "count": 182
+    },
+    {
+      "id": 38,
+      "arabic": "ص",
+      "name": "Sad",
+      "ru": "Сод",
+      "count": 88
+    },
+    {
+      "id": 39,
+      "arabic": "الزمر",
+      "name": "Az-Zumar",
+      "ru": "Толпы",
+      "count": 75
+    },
+    {
+      "id": 40,
+      "arabic": "غافر",
+      "name": "Ghafir",
+      "ru": "Прощающий",
+      "count": 85
+    },
+    {
+      "id": 41,
+      "arabic": "فصلت",
+      "name": "Fussilat",
+      "ru": "Разъяснены",
+      "count": 54
+    },
+    {
+      "id": 42,
+      "arabic": "الشورى",
+      "name": "Ash-Shuraa",
+      "ru": "Совет",
+      "count": 53
+    },
+    {
+      "id": 43,
+      "arabic": "الزخرف",
+      "name": "Az-Zukhruf",
+      "ru": "Украшения",
+      "count": 89
+    },
+    {
+      "id": 44,
+      "arabic": "الدخان",
+      "name": "Ad-Dukhan",
+      "ru": "Дым",
+      "count": 59
+    },
+    {
+      "id": 45,
+      "arabic": "الجاثية",
+      "name": "Al-Jathiyah",
+      "ru": "Коленопреклоненные",
+      "count": 37
+    },
+    {
+      "id": 46,
+      "arabic": "الأحقاف",
+      "name": "Al-Ahqaf",
+      "ru": "Барханы",
+      "count": 35
+    },
+    {
+      "id": 47,
+      "arabic": "محمد",
+      "name": "Muhammad",
+      "ru": "Мухаммад",
+      "count": 38
+    },
+    {
+      "id": 48,
+      "arabic": "الفتح",
+      "name": "Al-Fath",
+      "ru": "Победа",
+      "count": 29
+    },
+    {
+      "id": 49,
+      "arabic": "الحجرات",
+      "name": "Al-Hujurat",
+      "ru": "Комнаты",
+      "count": 18
+    },
+    {
+      "id": 50,
+      "arabic": "ق",
+      "name": "Qaf",
+      "ru": "Каф",
+      "count": 45
+    },
+    {
+      "id": 51,
+      "arabic": "الذاريات",
+      "name": "Adh-Dhariyat",
+      "ru": "Рассеивающие прах",
+      "count": 60
+    },
+    {
+      "id": 52,
+      "arabic": "الطور",
+      "name": "At-Tur",
+      "ru": "Гора",
+      "count": 49
+    },
+    {
+      "id": 53,
+      "arabic": "النجم",
+      "name": "An-Najm",
+      "ru": "Звезда",
+      "count": 62
+    },
+    {
+      "id": 54,
+      "arabic": "القمر",
+      "name": "Al-Qamar",
+      "ru": "Месяц",
+      "count": 55
+    },
+    {
+      "id": 55,
+      "arabic": "الرحمن",
+      "name": "Ar-Rahman",
+      "ru": "Милостивый",
+      "count": 78
+    },
+    {
+      "id": 56,
+      "arabic": "الواقعة",
+      "name": "Al-Waqi'ah",
+      "ru": "Событие",
+      "count": 96
+    },
+    {
+      "id": 57,
+      "arabic": "الحديد",
+      "name": "Al-Hadid",
+      "ru": "Железо",
+      "count": 29
+    },
+    {
+      "id": 58,
+      "arabic": "المجادلة",
+      "name": "Al-Mujadila",
+      "ru": "Препирающаяся",
+      "count": 22
+    },
+    {
+      "id": 59,
+      "arabic": "الحشر",
+      "name": "Al-Hashr",
+      "ru": "Сбор",
+      "count": 24
+    },
+    {
+      "id": 60,
+      "arabic": "الممتحنة",
+      "name": "Al-Mumtahanah",
+      "ru": "Испытуемая",
+      "count": 13
+    },
+    {
+      "id": 61,
+      "arabic": "الصف",
+      "name": "As-Saf",
+      "ru": "Ряды",
+      "count": 14
+    },
+    {
+      "id": 62,
+      "arabic": "الجمعة",
+      "name": "Al-Jumu'ah",
+      "ru": "Собрание",
+      "count": 11
+    },
+    {
+      "id": 63,
+      "arabic": "المنافقون",
+      "name": "Al-Munafiqun",
+      "ru": "Лицемеры",
+      "count": 11
+    },
+    {
+      "id": 64,
+      "arabic": "التغابن",
+      "name": "At-Taghabun",
+      "ru": "Взаимное обделение",
+      "count": 18
+    },
+    {
+      "id": 65,
+      "arabic": "الطلاق",
+      "name": "At-Talaq",
+      "ru": "Развод",
+      "count": 12
+    },
+    {
+      "id": 66,
+      "arabic": "التحريم",
+      "name": "At-Tahrim",
+      "ru": "Запрещение",
+      "count": 12
+    },
+    {
+      "id": 67,
+      "arabic": "الملك",
+      "name": "Al-Mulk",
+      "ru": "Власть",
+      "count": 30
+    },
+    {
+      "id": 68,
+      "arabic": "القلم",
+      "name": "Al-Qalam",
+      "ru": "Письменная трость",
+      "count": 52
+    },
+    {
+      "id": 69,
+      "arabic": "الحاقة",
+      "name": "Al-Haqqah",
+      "ru": "Неминуемое",
+      "count": 52
+    },
+    {
+      "id": 70,
+      "arabic": "المعارج",
+      "name": "Al-Ma'arij",
+      "ru": "Ступени",
+      "count": 44
+    },
+    {
+      "id": 71,
+      "arabic": "نوح",
+      "name": "Nuh",
+      "ru": "Нух",
+      "count": 28
+    },
+    {
+      "id": 72,
+      "arabic": "الجن",
+      "name": "Al-Jinn",
+      "ru": "Джинны",
+      "count": 28
+    },
+    {
+      "id": 73,
+      "arabic": "المزمل",
+      "name": "Al-Muzzammil",
+      "ru": "Закутавшийся",
+      "count": 20
+    },
+    {
+      "id": 74,
+      "arabic": "المدثر",
+      "name": "Al-Muddaththir",
+      "ru": "Завернувшийся",
+      "count": 56
+    },
+    {
+      "id": 75,
+      "arabic": "القيامة",
+      "name": "Al-Qiyamah",
+      "ru": "Воскресение",
+      "count": 40
+    },
+    {
+      "id": 76,
+      "arabic": "الانسان",
+      "name": "Al-Insan",
+      "ru": "Человек",
+      "count": 31
+    },
+    {
+      "id": 77,
+      "arabic": "المرسلات",
+      "name": "Al-Mursalat",
+      "ru": "Посылаемые",
+      "count": 50
+    },
+    {
+      "id": 78,
+      "arabic": "النبإ",
+      "name": "An-Naba",
+      "ru": "Весть",
+      "count": 40
+    },
+    {
+      "id": 79,
+      "arabic": "النازعات",
+      "name": "An-Nazi'at",
+      "ru": "Исторгающие",
+      "count": 46
+    },
+    {
+      "id": 80,
+      "arabic": "عبس",
+      "name": "'Abasa",
+      "ru": "Нахмурился",
+      "count": 42
+    },
+    {
+      "id": 81,
+      "arabic": "التكوير",
+      "name": "At-Takwir",
+      "ru": "Скручивание",
+      "count": 29
+    },
+    {
+      "id": 82,
+      "arabic": "الإنفطار",
+      "name": "Al-Infitar",
+      "ru": "Раскалывание",
+      "count": 19
+    },
+    {
+      "id": 83,
+      "arabic": "المطففين",
+      "name": "Al-Mutaffifin",
+      "ru": "Обвешивающие",
+      "count": 36
+    },
+    {
+      "id": 84,
+      "arabic": "الإنشقاق",
+      "name": "Al-Inshiqaq",
+      "ru": "Разверзнется",
+      "count": 25
+    },
+    {
+      "id": 85,
+      "arabic": "البروج",
+      "name": "Al-Buruj",
+      "ru": "Созвездия Зодиака",
+      "count": 22
+    },
+    {
+      "id": 86,
+      "arabic": "الطارق",
+      "name": "At-Tariq",
+      "ru": "Ночной путник",
+      "count": 17
+    },
+    {
+      "id": 87,
+      "arabic": "الأعلى",
+      "name": "Al-A'la",
+      "ru": "Всевышний",
+      "count": 19
+    },
+    {
+      "id": 88,
+      "arabic": "الغاشية",
+      "name": "Al-Ghashiyah",
+      "ru": "Покрывающее",
+      "count": 26
+    },
+    {
+      "id": 89,
+      "arabic": "الفجر",
+      "name": "Al-Fajr",
+      "ru": "Заря",
+      "count": 30
+    },
+    {
+      "id": 90,
+      "arabic": "البلد",
+      "name": "Al-Balad",
+      "ru": "Город",
+      "count": 20
+    },
+    {
+      "id": 91,
+      "arabic": "الشمس",
+      "name": "Ash-Shams",
+      "ru": "Солнце",
+      "count": 15
+    },
+    {
+      "id": 92,
+      "arabic": "الليل",
+      "name": "Al-Layl",
+      "ru": "Ночь",
+      "count": 21
+    },
+    {
+      "id": 93,
+      "arabic": "الضحى",
+      "name": "Ad-Duhaa",
+      "ru": "Утро",
+      "count": 11
+    },
+    {
+      "id": 94,
+      "arabic": "الشرح",
+      "name": "Ash-Sharh",
+      "ru": "Раскрытие",
+      "count": 8
+    },
+    {
+      "id": 95,
+      "arabic": "التين",
+      "name": "At-Tin",
+      "ru": "Смоковница",
+      "count": 8
+    },
+    {
+      "id": 96,
+      "arabic": "العلق",
+      "name": "Al-'Alaq",
+      "ru": "Сгусток крови",
+      "count": 19
+    },
+    {
+      "id": 97,
+      "arabic": "القدر",
+      "name": "Al-Qadr",
+      "ru": "Предопределение",
+      "count": 5
+    },
+    {
+      "id": 98,
+      "arabic": "البينة",
+      "name": "Al-Bayyinah",
+      "ru": "Ясное знамение",
+      "count": 8
+    },
+    {
+      "id": 99,
+      "arabic": "الزلزلة",
+      "name": "Az-Zalzalah",
+      "ru": "Сотрясение",
+      "count": 8
+    },
+    {
+      "id": 100,
+      "arabic": "العاديات",
+      "name": "Al-'Adiyat",
+      "ru": "Скачущие",
+      "count": 11
+    },
+    {
+      "id": 101,
+      "arabic": "القارعة",
+      "name": "Al-Qari'ah",
+      "ru": "Великое бедствие",
+      "count": 11
+    },
+    {
+      "id": 102,
+      "arabic": "التكاثر",
+      "name": "At-Takathur",
+      "ru": "Страсть к приумножению",
+      "count": 8
+    },
+    {
+      "id": 103,
+      "arabic": "العصر",
+      "name": "Al-'Asr",
+      "ru": "Предвечернее время",
+      "count": 3
+    },
+    {
+      "id": 104,
+      "arabic": "الهمزة",
+      "name": "Al-Humazah",
+      "ru": "Хулитель",
+      "count": 9
+    },
+    {
+      "id": 105,
+      "arabic": "الفيل",
+      "name": "Al-Fil",
+      "ru": "Слон",
+      "count": 5
+    },
+    {
+      "id": 106,
+      "arabic": "قريش",
+      "name": "Quraysh",
+      "ru": "Курейшиты",
+      "count": 4
+    },
+    {
+      "id": 107,
+      "arabic": "الماعون",
+      "name": "Al-Ma'un",
+      "ru": "Мелочь",
+      "count": 7
+    },
+    {
+      "id": 108,
+      "arabic": "الكوثر",
+      "name": "Al-Kawthar",
+      "ru": "Изобилие",
+      "count": 3
+    },
+    {
+      "id": 109,
+      "arabic": "الكافرون",
+      "name": "Al-Kafirun",
+      "ru": "Неверующие",
+      "count": 6
+    },
+    {
+      "id": 110,
+      "arabic": "النصر",
+      "name": "An-Nasr",
+      "ru": "Помощь",
+      "count": 3
+    },
+    {
+      "id": 111,
+      "arabic": "المسد",
+      "name": "Al-Masad",
+      "ru": "Пальмовые волокна",
+      "count": 5
+    },
+    {
+      "id": 112,
+      "arabic": "الإخلاص",
+      "name": "Al-Ikhlas",
+      "ru": "Очищение веры",
+      "count": 4
+    },
+    {
+      "id": 113,
+      "arabic": "الفلق",
+      "name": "Al-Falaq",
+      "ru": "Рассвет",
+      "count": 5
+    },
+    {
+      "id": 114,
+      "arabic": "الناس",
+      "name": "An-Nas",
+      "ru": "Люди",
+      "count": 6
+    }
+  ],
+  "juzs": [
+    {
+      "id": 1,
+      "start": "1:1",
+      "end": "2:141"
+    },
+    {
+      "id": 2,
+      "start": "2:142",
+      "end": "2:252"
+    },
+    {
+      "id": 3,
+      "start": "2:253",
+      "end": "3:92"
+    },
+    {
+      "id": 4,
+      "start": "3:93",
+      "end": "4:23"
+    },
+    {
+      "id": 5,
+      "start": "4:24",
+      "end": "4:147"
+    },
+    {
+      "id": 6,
+      "start": "4:148",
+      "end": "5:81"
+    },
+    {
+      "id": 7,
+      "start": "5:82",
+      "end": "6:110"
+    },
+    {
+      "id": 8,
+      "start": "6:111",
+      "end": "7:87"
+    },
+    {
+      "id": 9,
+      "start": "7:88",
+      "end": "8:40"
+    },
+    {
+      "id": 10,
+      "start": "8:41",
+      "end": "9:92"
+    },
+    {
+      "id": 11,
+      "start": "9:93",
+      "end": "11:5"
+    },
+    {
+      "id": 12,
+      "start": "11:6",
+      "end": "12:52"
+    },
+    {
+      "id": 13,
+      "start": "12:53",
+      "end": "14:52"
+    },
+    {
+      "id": 14,
+      "start": "15:1",
+      "end": "16:128"
+    },
+    {
+      "id": 15,
+      "start": "17:1",
+      "end": "18:74"
+    },
+    {
+      "id": 16,
+      "start": "18:75",
+      "end": "20:135"
+    },
+    {
+      "id": 17,
+      "start": "21:1",
+      "end": "22:78"
+    },
+    {
+      "id": 18,
+      "start": "23:1",
+      "end": "25:20"
+    },
+    {
+      "id": 19,
+      "start": "25:21",
+      "end": "27:55"
+    },
+    {
+      "id": 20,
+      "start": "27:56",
+      "end": "29:45"
+    },
+    {
+      "id": 21,
+      "start": "29:46",
+      "end": "33:30"
+    },
+    {
+      "id": 22,
+      "start": "33:31",
+      "end": "36:27"
+    },
+    {
+      "id": 23,
+      "start": "36:28",
+      "end": "39:31"
+    },
+    {
+      "id": 24,
+      "start": "39:32",
+      "end": "41:46"
+    },
+    {
+      "id": 25,
+      "start": "41:47",
+      "end": "45:37"
+    },
+    {
+      "id": 26,
+      "start": "46:1",
+      "end": "51:30"
+    },
+    {
+      "id": 27,
+      "start": "51:31",
+      "end": "57:29"
+    },
+    {
+      "id": 28,
+      "start": "58:1",
+      "end": "66:12"
+    },
+    {
+      "id": 29,
+      "start": "67:1",
+      "end": "77:50"
+    },
+    {
+      "id": 30,
+      "start": "78:1",
+      "end": "114:6"
+    }
+  ],
+  "editions": {
+    "ar": {
+      "label": "Tanzil Project · Uthmani",
+      "version": "1.1",
+      "url": "https://tanzil.net/",
+      "file": "ar-aeae48eb974c3d41ca777da7950072f0739fc848d4fd4804667a67d245b69b02.json",
+      "sha256": "aeae48eb974c3d41ca777da7950072f0739fc848d4fd4804667a67d245b69b02",
+      "sourceSha256": "bf4f57b968d03f4131c070b1e285da9be0e0a108a21c910e872801ca273312c8"
+    },
+    "ru": {
+      "label": "Г. С. Саблуков",
+      "version": "1878",
+      "url": "https://api.alquran.cloud/v1/quran/ru.sablukov",
+      "file": "ru-5ca861ddea3662156046eea7a3699d55f5652dac4c00d33e89ad6f8858d38612.json",
+      "sha256": "5ca861ddea3662156046eea7a3699d55f5652dac4c00d33e89ad6f8858d38612",
+      "sourceSha256": "698c554cbb7ce70afac49f5a30cd2c092d5cf8a328cdd105c2d7abfd6e1a2a96"
+    },
+    "en": {
+      "label": "English Translation - Noor International Center. Issued by Noor International Center. · QuranEnc.com",
+      "version": "V1.1.2",
+      "url": "https://quranenc.com/en/browse/english_saheeh",
+      "file": "en-0306810eb908b23a00f2370c82a047e510fc4e4f1b7c3533bbbe78b5c1db9b55.json",
+      "sha256": "0306810eb908b23a00f2370c82a047e510fc4e4f1b7c3533bbbe78b5c1db9b55",
+      "sourceSha256": "6029cb17db0365e93856f2fec15561db64f3609dba90e28c72358ce71cacbc5e"
+    },
+    "fr": {
+      "label": "French Translation - Rachid Maach. Translated by Rashid Ma’ash · QuranEnc.com",
+      "version": "V1.0.3",
+      "url": "https://quranenc.com/en/browse/french_rashid",
+      "file": "fr-89a4cafffde303f0ca7915130c9b440648db0c207528368e6fc1464fd80141d1.json",
+      "sha256": "89a4cafffde303f0ca7915130c9b440648db0c207528368e6fc1464fd80141d1",
+      "sourceSha256": "1ac7ffc1711fa1fa4fc77bb690bd4d682bfd119b0f5d30724125e62196e0aff7"
+    },
+    "de": {
+      "label": "German Translation - Frank Bubenheim. Translated by ‘Abdullah as-Sāmit (Frank Bubenheim) and Dr. Nadim Elias. · QuranEnc.com",
+      "version": "V1.1.5",
+      "url": "https://quranenc.com/en/browse/german_bubenheim",
+      "file": "de-7096fdfd866b0a09a9b82881adfc1d22da3fef1690724270231c04b06c0b1921.json",
+      "sha256": "7096fdfd866b0a09a9b82881adfc1d22da3fef1690724270231c04b06c0b1921",
+      "sourceSha256": "d113a5cdf72849102500d7b807941bc5c16070e474570e41a6009c5799db566e"
+    },
+    "es": {
+      "label": "Spanish Translation - Isa Garcia. Translated by Muhammad Isa Garcia · QuranEnc.com",
+      "version": "V1.0.2",
+      "url": "https://quranenc.com/en/browse/spanish_garcia",
+      "file": "es-ce83f521a06b36bd96cb0c86bed17602879021359c33336d32e90b1eb36b9bcb.json",
+      "sha256": "ce83f521a06b36bd96cb0c86bed17602879021359c33336d32e90b1eb36b9bcb",
+      "sourceSha256": "c44b0eb1da043301b77891bc3b53a6da4a8e2ba5bf365a384423ec4b0a933da5"
+    },
+    "tr": {
+      "label": "Turkish Translation - Rowwad Translation Center. Translated by the team of the Rowwad Translation Center, in cooperation with the Rabwah Dawah Association, the Islamic Content Service Association in Languages, and the IslamHouse.com website. · QuranEnc.com",
+      "version": "V1.0.4",
+      "url": "https://quranenc.com/en/browse/turkish_rwwad",
+      "file": "tr-91a4e9d42e80042c5b6bad9fa2a864b2bd823cd6ac519d040ae0905eefe6ebed.json",
+      "sha256": "91a4e9d42e80042c5b6bad9fa2a864b2bd823cd6ac519d040ae0905eefe6ebed",
+      "sourceSha256": "bacef45dea37e88b0f99ef192f6419bc19f04cd243eead143cf7e0f7bcb624cf"
+    }
+  }
+}

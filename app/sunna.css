@@ -8,15 +8,17 @@ html[data-genesis-theme$="-light"] .genesis-app .sunna-mobile-menu .sunna-mark {
 .genesis-app[data-calendar-direction="sunna"] .brand-mark > strong { align-self: center; letter-spacing: 0; }
 .genesis-app[data-calendar-direction="sunna"] .app-brand-header .sunna-mark { width: 30px; height: 30px; }
 .genesis-app[data-calendar-direction="sunna"] .app-brand-header > button > strong { letter-spacing: 0; }
-.sunna-calendar-choice, .sunna-school-choice {
+.sunna-school-choice {
   display: grid;
-  gap: 4px;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
   min-width: 0;
-  font-size: .8rem;
+  max-inline-size: 30rem;
   text-align: start;
 }
-.sunna-calendar-choice { margin-block: 4px 12px; }
-.sunna-calendar-choice select, .sunna-school-choice select {
+.sunna-prayer-settings { margin-block-start: 12px; }
+.sunna-school-choice select {
   min-height: 44px;
   width: 100%;
   min-width: 0;
@@ -27,19 +29,22 @@ html[data-genesis-theme$="-light"] .genesis-app .sunna-mobile-menu .sunna-mark {
   color: var(--ink);
   font: inherit;
 }
-.sunna-calendar-choice select:focus-visible, .sunna-school-choice select:focus-visible {
+.sunna-school-choice select:focus-visible {
   outline: 2px solid var(--ui-accent);
   outline-offset: 2px;
 }
-.sunna-school-choice { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px; }
-html[data-genesis-theme] .genesis-app .app-brand-header[data-compact-header]:has(> .sunna-school-choice) { flex-wrap: wrap; }
-.genesis-app .app-brand-header > .sunna-school-choice { margin-inline-start: auto; }
-.genesis-app .app-sidebar .sunna-calendar-choice > span { color: inherit; }
-.genesis-app[data-sidebar-collapsed="true"] .app-sidebar .sunna-calendar-choice > span { display: none; }
-@media (min-width: 600px) and (max-width: 1399px), (min-width: 480px) and (max-height: 500px) {
-  .app-sidebar .sunna-calendar-choice { font-size: 10px; }
-  .app-sidebar .sunna-calendar-choice select { padding-inline: 1px; }
+html[data-genesis-theme] .genesis-app[data-calendar-direction="sunna"] .habits-view .habits-hero {
+  --sunna-habits-shade: color-mix(in srgb, var(--palette-recessed, #16314a) 74%, #091419);
+  background:
+    linear-gradient(90deg, var(--sunna-habits-shade), color-mix(in srgb, var(--sunna-habits-shade) 80%, transparent) 55%, color-mix(in srgb, var(--sunna-habits-shade) 26%, transparent)),
+    url('/sunna-art/habits-mihrab.webp') right 54% / cover no-repeat;
 }
+html[data-genesis-theme] .genesis-app[data-calendar-direction="sunna"] .habits-view .habits-hero::before {
+  content: none;
+  background: none;
+  filter: none;
+}
+.genesis-app[data-calendar-direction="sunna"] .habits-hero .workspace-title-secondary { color: inherit; }
 .sunna-mobile-menu {
   position: fixed;
   inset-block: 0;
@@ -103,6 +108,91 @@ html[data-genesis-theme] .genesis-app .app-brand-header[data-compact-header]:has
 .sunna-card .secondary-button, .sunna-card .icon-button { min-height: 44px; }
 .sunna-card .icon-button { min-width: 44px; flex: none; }
 .sunna-bookmark[aria-pressed="true"] svg { fill: currentColor; }
+.sunna-quran-entry { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.sunna-quran-entry .secondary-button { display: inline-flex; align-items: center; gap: 7px; }
+.sunna-quran-entry svg { width: 20px; height: 20px; }
+.sunna-open-verse { justify-self: start; }
+.sunna-quran-dialog {
+  position: fixed;
+  inline-size: min(940px, calc(100vw - 24px));
+  block-size: min(880px, calc(100dvh - 24px));
+  max-inline-size: none;
+  max-block-size: none;
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.sunna-quran-dialog::backdrop { background: #05131cb5; }
+.sunna-quran-layout { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+.sunna-quran-toolbar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+  padding: clamp(10px, 2vw, 22px);
+  border-block-end: 1px solid var(--line);
+}
+.sunna-quran-toolbar > .icon-button { justify-self: end; align-self: start; min-width: 44px; min-height: 44px; }
+.sunna-quran-toolbar label, .sunna-quran-toolbar form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.sunna-quran-toolbar input, .sunna-quran-toolbar select { flex: 1 1 64px; }
+.sunna-quran-toolbar input, .sunna-quran-toolbar select, .sunna-quran-scroll input[type="search"] {
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+.sunna-quran-scroll { overflow: auto; overscroll-behavior: contain; padding: clamp(10px, 2vw, 22px); }
+.sunna-quran-scroll input[type="search"] { inline-size: min(100%, 30rem); margin-block: 12px; }
+.sunna-quran-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.sunna-quran-tabs [aria-pressed="true"] { border-color: var(--ui-accent); background: color-mix(in srgb, var(--ui-accent) 15%, var(--surface)); }
+.sunna-quran-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); gap: 8px; }
+.sunna-quran-grid, .sunna-quran-links { margin: 0; padding: 0; list-style: none; }
+.sunna-quran-grid button {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+  min-height: 100%;
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: start;
+  white-space: normal;
+}
+.sunna-quran-grid button:hover { border-color: var(--ui-accent); }
+.sunna-quran-grid button > span, .sunna-quran-grid small, .sunna-quran-verse header, .sunna-quran-toolbar p { color: var(--ink-soft); }
+.sunna-sura-arabic { font: 500 1.4rem/1.5 "Traditional Arabic", "Noto Naskh Arabic", serif; }
+.sunna-quran-links { display: grid; gap: 6px; margin-block: 12px; }
+.sunna-quran-links button { width: 100%; justify-content: start; text-align: start; white-space: normal; }
+.sunna-quran-chapter-heading { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-block-end: 12px; }
+.sunna-quran-chapter-heading h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px; margin: 0; }
+.sunna-quran-verse { border-block-start: 1px solid var(--line); padding: 4px 5px 14px; scroll-margin-block-start: 8px; }
+.sunna-quran-verse:focus { outline: 1px solid var(--ui-accent); outline-offset: -1px; border-radius: 6px; }
+.sunna-quran-verse header { display: flex; justify-content: space-between; align-items: center; }
+.sunna-quran-verse :is(.sunna-arabic, .sunna-quran-translation) { margin-block: 5px; }
+.sunna-quran-translation { line-height: 1.65; }
+.sunna-quran-translation details, .sunna-quran-attribution { margin: 10px 0; }
+.sunna-quran-translation details p, .sunna-quran-attribution section > p { white-space: pre-wrap; overflow-x: auto; overflow-wrap: normal; }
+.sunna-quran-dialog :is(.icon-button, .secondary-button, summary) { min-height: 44px; }
+.sunna-quran-dialog summary { display: list-item; align-content: center; cursor: pointer; }
+.sunna-quran-dialog :is(button,input,select,summary):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
+.sunna-quran-error { grid-column: 1 / -1; margin: 6px 0; }
+@media (max-width: 480px) {
+  .sunna-quran-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .sunna-quran-toolbar :is(label, form) { grid-column: 1 / -1; }
+  .sunna-quran-entry { grid-template-columns: 1fr; }
+  .sunna-quran-entry button { justify-self: start; }
+}
 .sunna-arabic { margin: 0; font: 400 clamp(24px, 3vw, 33px)/1.9 "Traditional Arabic", "Noto Naskh Arabic", serif; text-align: right; }
 .sunna-arabic p > span { font-size: .7em; white-space: nowrap; }
 .sunna-practice details { border-block-end: 1px solid var(--line); padding-block-end: 6px; }

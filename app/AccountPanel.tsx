@@ -55,6 +55,8 @@ import { DARK_PALETTES, effectiveDarkPalette, type DarkPalette } from "./dark-pa
 import { featureAllowed } from "./feature-access";
 import paletteCopy from "./dark-palette-copy.json";
 import todayOrderCopy from "./today-block-order-copy.json";
+import sunnaCopy from "./sunna-copy.json";
+import { SUNNA_MADHHABS, sunnaMadhhab, sunnaMadhhabName, type SunnaMadhhab } from "./sunna-settings";
 
 const COLOR_MODE_NAMES: Record<Language, { light: string; dark: string; group: string }> = {
   ru: { light: "Светлая", dark: "Тёмная", group: "Цветовая схема сайта" },
@@ -95,6 +97,7 @@ const TODAY_SETTINGS = [
 
 type AccountPanelProps = {
   sunna?: boolean;
+  sunnaPrayerSettings?: { school: SunnaMadhhab; onChange: (school: SunnaMadhhab) => void };
   onOpenPartners?: () => void;
   onOpenPhysis?: () => void;
   user: GenesisUser;
@@ -163,7 +166,7 @@ function createHabitResetChallenge(): HabitResetChallenge {
   };
 }
 
-export function AccountPanel({ user, sunna = false, savedLanguage, onOpenPartners, onOpenPhysis, guideSharedProjects = false, guideSolarPlace = false, onClose, onSignOut, onDirectionExit, onReconnectGoogle, onConnectAdditionalGoogle, onLanguageChange, onUserChange, themeState, onThemeChange, habitTrackingEnabled, onHabitTrackingChange, habitNotificationSettings, notificationPermission, onHabitNotificationSettingsChange, habitFeedbackSettings, onHabitFeedbackSettingsChange, onRequestHabitNotifications, hiddenHabitTemplateCount, onRestoreHabitTemplates, onResetHabitTracking, onExportCalendar, calendarExportAvailable, categories }: AccountPanelProps) {
+export function AccountPanel({ user, sunna = false, sunnaPrayerSettings, savedLanguage, onOpenPartners, onOpenPhysis, guideSharedProjects = false, guideSolarPlace = false, onClose, onSignOut, onDirectionExit, onReconnectGoogle, onConnectAdditionalGoogle, onLanguageChange, onUserChange, themeState, onThemeChange, habitTrackingEnabled, onHabitTrackingChange, habitNotificationSettings, notificationPermission, onHabitNotificationSettingsChange, habitFeedbackSettings, onHabitFeedbackSettingsChange, onRequestHabitNotifications, hiddenHabitTemplateCount, onRestoreHabitTemplates, onResetHabitTracking, onExportCalendar, calendarExportAvailable, categories }: AccountPanelProps) {
   const [sharedNotificationSettingsOpen,setSharedNotificationSettingsOpen]=useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1129,7 +1132,19 @@ export function AccountPanel({ user, sunna = false, savedLanguage, onOpenPartner
           <p className="account-preference-status">{user.language === "en" ? "Browser permission" : "Разрешение браузера"}: {typeof Notification === "undefined" ? "—" : Notification.permission}</p>
         </section>
 
-        <div data-settings-group="region"><SolarPlaceSettings language={user.language} focusCity={guideSolarPlace} /></div>
+        <div data-settings-group="region">
+          <SolarPlaceSettings language={user.language} focusCity={guideSolarPlace} />
+          {sunnaPrayerSettings ? <section className="account-preferences sunna-prayer-settings" aria-labelledby="sunna-prayer-settings-title" data-no-translate>
+            <h3 id="sunna-prayer-settings-title">{sunnaCopy[user.language].prayer}</h3>
+            <label className="sunna-school-choice">
+              <span>{sunnaCopy[user.language].school}</span>
+              <select value={sunnaPrayerSettings.school}
+                onChange={event => sunnaPrayerSettings.onChange(sunnaMadhhab(event.currentTarget.value))}>
+                {SUNNA_MADHHABS.map(school => <option key={school} value={school}>{sunnaMadhhabName(school, user.language)}</option>)}
+              </select>
+            </label>
+          </section> : null}
+        </div>
 
         <section className="account-preferences settings-links-panel" data-settings-group="links">
           <DonationLink className="settings-donation-link" language={user.language}>{release319Copy[user.language].donation}</DonationLink>
