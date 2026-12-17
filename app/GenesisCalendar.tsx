@@ -5529,7 +5529,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       <TodayBlocks order={todayOrder} halfBlocks={todayHalves}>
         <TodayBlock id="hero">
         <section className={`hero-card mode-${activeCalendarMode}${activeCalendarMode === "profane" ? ` weekday-${gregorian.getDay()}` : ""}`} style={activeCalendarMode === "lunar" ? {"--lunar-day-art":`url("${APP_BASE}/${lunarPatronArt(moon.day)}")`, "--genesis-hero-image":`url("${APP_BASE}/${lunarPatronArt(moon.day)}")`, "--genesis-hero-fallback":"none"} as CSSProperties : undefined} data-lunar-patron={activeCalendarMode === "lunar" ? lunarPatronForDay(moon.day) : undefined} aria-labelledby="today-title" data-genesis-preserve="today-hero-art">
-          {!sacredFeaturesEnabled?<Suspense fallback={null}><SolarLandscapeHero now={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} source={solarLocationSource} basePath={APP_BASE} ownerId={cloudUser?.uid??null}/></Suspense>:null}
+          <Suspense fallback={null}><SolarLandscapeHero now={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} source={solarLocationSource} basePath={APP_BASE} ownerId={cloudUser?.uid??null} winterOnly={sacredFeaturesEnabled}/></Suspense>
           <span className="hero-palette-art" aria-hidden="true" />
           <div className="hero-copy">
             {sacredFeaturesEnabled ? <div className="eyebrow-row">

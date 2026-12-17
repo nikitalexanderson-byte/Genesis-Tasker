@@ -134,7 +134,8 @@ private object CivilLandscapeManifest {
             loaded
         }
         val key = path.removePrefix("solar-landscapes-v1/")
-        return (if (snowCover) plates.snowCover[key] else null) ?: plates.base[key] ?: CivilLandscapeSelection(path)
+        val compatibleCoverKey = if (key == "boreal/12.webp") "boreal/01.webp" else key
+        return (if (snowCover) plates.snowCover[compatibleCoverKey] else null) ?: plates.base[key] ?: CivilLandscapeSelection(path)
     }
 }
 
@@ -202,6 +203,17 @@ private fun CivilLandscapePalette.sky(altitude: Float): Pair<Color, Color> {
     return civilColorMix(from.top, to.top, fraction) to civilColorMix(from.bottom, to.bottom, fraction)
 }
 
+@Composable
+internal fun rememberTodaySnowArt(monthIndex: Int, regionZone: ZoneId, location: SolarLocation,
+    weatherController: ru.genesis.calendar.auth.AuthController?): String? {
+    val now by rememberCivilDeviceNow()
+    val weather = rememberCivilWeather(weatherController, location)
+    val policy = rememberCivilWeatherVisualPolicy()
+    val base = solarLandscapeArtPath(monthIndex, regionZone)
+    val plate = rememberCivilLandscapePlate(base, shouldShowSnowTerrain(base, location.latitude, weather.snapshot, now, policy))
+    return plate.path.takeIf { "/snow-cover/" in it }
+}
+
 /** Current device civil day; landscape region can be explicitly selected independently of solar place. */
 @Composable
 internal fun CivilTodayHero(location: SolarLocation, calendar: GenesisCalendar, regionZone: ZoneId,
@@ -218,7 +230,8 @@ internal fun CivilTodayHero(location: SolarLocation, calendar: GenesisCalendar, 
     val weatherEffects = civilWeatherEffects(weather.snapshot, clockNow, weatherPolicy)
     val position = remember(now, location) { solarPosition(now, location) }
     val basePath = solarLandscapeArtPath(today.monthValue - 1, regionZone)
-    val selection = rememberCivilLandscapePlate(basePath, weatherEffects.snowCover)
+    val snowTerrain = shouldShowSnowTerrain(basePath, location.latitude, weather.snapshot, clockNow, weatherPolicy)
+    val selection = rememberCivilLandscapePlate(basePath, snowTerrain)
     val path = selection.path
     val plate = selection.plate
     val palette = rememberCivilLandscapePalette()

@@ -19,6 +19,16 @@ export function isWeatherFresh(weather:WeatherSnapshotV1|null,now:number):boolea
   return Number.isFinite(now)&&Number.isFinite(end)&&now>=start&&now<end;
 }
 
+/** Seasonal illustration only. This never changes the reported depth or precipitation. */
+export function shouldShowSnowTerrain(artKey:string, latitude:number, weather:WeatherSnapshotV1|null, now:number) {
+  const current=isWeatherFresh(weather,now)?weather?.current:null;
+  const depth=metric(current?.snowDepthCm);
+  if(depth!==null)return depth>0;
+  const temperature=current?.temperatureC;
+  if(typeof temperature==='number'&&temperature>policy.winterTerrain.maxTemperatureC)return false;
+  return latitude>=policy.winterTerrain.minLatitude&&/^(?:temperate|boreal)\/(?:12|01|02)\.webp$/u.test(artKey);
+}
+
 export function weatherVisualState(weather:WeatherSnapshotV1|null,now:number) {
   const fresh=isWeatherFresh(weather,now),current=fresh?weather!.current:null;
   const rate=current?(metric(current.precipitationRateMmH)??metric(current.precipitation1hMm)):null;

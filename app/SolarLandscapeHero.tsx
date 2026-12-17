@@ -16,8 +16,8 @@ function useSolarWater(artKey:string,weather:WeatherSnapshotV1|null,instant:numb
 }
 
 /** The Today clock supplies the current instant and refreshes on focus/visibility. */
-export default function SolarLandscapeHero({now,location,deviceTimeZone,source,basePath='',ownerId=null,weather}:{
-  now:Date;location:DeviceLocation|null;deviceTimeZone:string;source:AutomaticSolarLocation['source']|null;basePath?:string;ownerId?:string|null;weather?:WeatherSnapshotV1|null;
+export default function SolarLandscapeHero({now,location,deviceTimeZone,source,basePath='',ownerId=null,weather,winterOnly=false}:{
+  now:Date;location:DeviceLocation|null;deviceTimeZone:string;source:AutomaticSolarLocation['source']|null;basePath?:string;ownerId?:string|null;weather?:WeatherSnapshotV1|null;winterOnly?:boolean;
 }) {
   const loaded=useCivilWeather(ownerId,location,source);
   const [visible,setVisible]=useState(true);
@@ -27,8 +27,8 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
   const activeWeather=weather===undefined?loaded.weather:weather;
   const scene=solarLandscapeState(sceneNow,location,deviceTimeZone,source,activeWeather,unavailableArt);
   const sceneInstant=sceneNow.valueOf();
-  const artKey=scene.artKey,plateHorizon=scene.plate?.horizonY;
-  const water=useSolarWater(artKey,activeWeather,sceneInstant,plateHorizon);
+  const showLandscape=!winterOnly||scene.snowCover;
+  const water=useSolarWater(scene.waterArtKey,activeWeather,sceneInstant,scene.plate?.horizonY);
   const url=scene.artPath?`${basePath.replace(/\/$/u,'')}/${scene.artPath}?v=${scene.assetRevision}`:null;
   const [failedArt,setFailedArt]=useState<string|null>(null);
   const layer=useRef<HTMLDivElement>(null);
@@ -40,7 +40,7 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
     measure();
     const observer=new ResizeObserver(measure);observer.observe(element);
     return ()=>observer.disconnect();
-  },[]);
+  },[showLandscape]);
   useEffect(()=>{
     const element=layer.current;if(!element)return;
     let inView=true;
@@ -48,7 +48,7 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
     const observer=new IntersectionObserver(entries=>{inView=entries[0]?.isIntersecting??false;sync();});
     observer.observe(element);document.addEventListener('visibilitychange',sync);sync();
     return()=>{observer.disconnect();document.removeEventListener('visibilitychange',sync);};
-  },[]);
+  },[showLandscape]);
   // Keep the authored horizon centered as the content and viewport change.
   const horizonY = 0.5;
   const sun=projectSolarPosition(scene.position,scene.observer.latitude,horizonY);
@@ -82,7 +82,8 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
     '--solar-warmth':scene.warmth,'--solar-night':scene.night,
     '--weather-cloud-brightness':0.24+scene.daylight*0.76,
   } as CSSProperties;
-  return <div ref={layer} className="solar-landscape-hero" aria-hidden="true" data-solar-phase={scene.position.phase}
+  if(!showLandscape)return null;
+  return <div ref={layer} className="solar-landscape-hero" data-solar-winter-only={winterOnly||undefined} aria-hidden="true" data-solar-phase={scene.position.phase}
     data-solar-polar={scene.position.polarState} data-solar-approximate={scene.approximate} data-solar-art={scene.artKey} data-solar-snow-cover={scene.snowCover} style={style}>
     <span className="solar-landscape-sky"/>
     <svg className="solar-landscape-stars" viewBox={`0 0 ${nightStars.width} ${nightStars.height}`} preserveAspectRatio="xMidYMin slice" aria-hidden="true">

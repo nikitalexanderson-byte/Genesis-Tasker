@@ -1289,12 +1289,14 @@ internal fun DayHeader(date: LocalDate, mode: CalendarMode, explicitSeasonZone: 
     val moon = if (sacredFeaturesEnabled && mode == CalendarMode.LUNAR) remember(date) { calendar.moonInfo(date) } else null
     Card(Modifier.fillMaxWidth().testTag("today-hero"), shape = AffairsLayout.shape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        val regionZone = explicitSeasonZone
+            ?: runCatching { solarLocation.timeZoneId?.let(ZoneId::of) }.getOrNull() ?: calendar.zoneId
         if (!sacredFeaturesEnabled) {
-            val regionZone = explicitSeasonZone
-                ?: runCatching { solarLocation.timeZoneId?.let(ZoneId::of) }.getOrNull() ?: calendar.zoneId
             CivilTodayHero(solarLocation, calendar, regionZone, weatherController, use24Hour, onChooseCity)
         } else Box(Modifier.fillMaxWidth()) {
-            OriginalImage(copy.imagePath,
+            val winterArt = rememberTodaySnowArt(date.monthValue - 1, regionZone, solarLocation, weatherController)
+            if (winterArt != null) Box(Modifier.matchParentSize().background(Color(0xff79899a)))
+            OriginalImage(winterArt ?: copy.imagePath,
                 null, Modifier.matchParentSize().testTag("today-calendar-image"), dimInDarkTheme = false,
                 lightThemeBrightness = 1f,
                 artworkTint = todayHeroArtworkTint(mode, LocalEveningTheme.current, LocalDarkPalette.current),

@@ -40,6 +40,7 @@ internal data class CivilWeatherVisualPolicy(
     val fogBelowM: Double = 1000.0, val fogMaxOpacity: Float = .48f,
     val cloudSeconds: Float = 60f, val windSeconds: Float = 7f,
     val stormSeconds: Float = 18f, val stormGlowOpacity: Float = .08f,
+    val winterMinLatitude: Double = 48.0, val winterMaxTemperatureC: Double = 0.0,
 )
 
 @Composable
@@ -56,6 +57,7 @@ private fun readCivilWeatherVisualPolicy(assets: AssetManager): CivilWeatherVisu
     val cloud = data.getJSONObject("cloud"); val wind = data.getJSONObject("wind")
     val precipitation = data.getJSONObject("precipitation"); val particles = precipitation.getJSONObject("particles")
     val fog = data.getJSONObject("fog"); val motion = data.getJSONObject("motion")
+    val winter = data.optJSONObject("winterTerrain")
     fun number(row: JSONObject, key: String, minimum: Double = 0.0, maximum: Double = 1_000.0): Double =
         row.getDouble(key).also { require(it.isFinite() && it in minimum..maximum) }
     CivilWeatherVisualPolicy(number(cloud, "groundDimming", maximum = 1.0).toFloat(), number(cloud, "opacity", maximum = 1.0).toFloat(),
@@ -69,8 +71,21 @@ private fun readCivilWeatherVisualPolicy(assets: AssetManager): CivilWeatherVisu
         number(precipitation, "hailSeconds", .1).toFloat(), number(fog, "visibleBelowM", .1, 100_000.0),
         number(fog, "maxOpacity", maximum = 1.0).toFloat(), number(motion, "cloudSeconds", 1.0).toFloat(),
         number(motion, "windSeconds", 1.0).toFloat(), number(motion, "stormSeconds", 10.0).toFloat(),
-        number(motion, "stormGlowOpacity", maximum = .08).toFloat())
+        number(motion, "stormGlowOpacity", maximum = .08).toFloat(),
+        winter?.let { number(it, "minLatitude", 0.0, 90.0) } ?: 48.0,
+        winter?.let { number(it, "maxTemperatureC", -20.0, 10.0) } ?: 0.0)
 }.getOrDefault(CivilWeatherVisualPolicy())
+
+/** Seasonal illustration only. Keep the provider's depth and snowfall independent. */
+internal fun shouldShowSnowTerrain(path: String, latitude: Double, weather: WeatherSnapshotV1?, now: Instant,
+    policy: CivilWeatherVisualPolicy): Boolean {
+    val current = weather?.takeIf { it.isFresh(now) }?.current
+    current?.snowDepthCm?.let { return it > 0.0 }
+    if (current?.temperatureC?.let { it > policy.winterMaxTemperatureC } == true) return false
+    val region = path.substringBeforeLast('/').substringAfterLast('/')
+    return latitude >= policy.winterMinLatitude && region in setOf("temperate", "boreal") &&
+        path.substringAfterLast('/') in setOf("12.webp", "01.webp", "02.webp")
+}
 
 internal data class CivilWeatherEffects(
     val fresh: Boolean = false, val precipitation: String = "none", val particles: Int = 0,

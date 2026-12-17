@@ -150,3 +150,19 @@ test('all eighteen locale copies contain the same weather states, conditions and
     assert.ok(entry.forecast&&entry.observation&&entry.stale&&entry.source&&entry.license);
   }
 });
+
+test('December artwork for cold Moscow and boreal locations shows snow without inventing measured depth',()=>{
+  const now=new Date('2026-12-17T07:10:00Z');
+  const winter=clone();
+  winter.validAt='2026-12-17T07:00:00Z';winter.validUntil='2026-12-17T08:00:00Z';winter.expiresAt=winter.validUntil;
+  Object.assign(winter.current,{temperatureC:-3,snowDepthCm:null,condition:'snow',precipitationKind:'snow',precipitationRateMmH:0.2});
+  const moscow={latitude:55.7558,longitude:37.6173,timeZone:'Europe/Moscow'};
+  const scene=(weather,place=moscow)=>landscape.solarLandscapeState(now,place,place.timeZone,'selected-city',weather);
+  assert.equal(scene(winter).artPath,'solar-landscapes-v1/snow-cover/temperate/12.webp');
+  assert.equal(scene(winter).weather.snowCover,false);
+  assert.equal(scene(winter,{latitude:64.5,longitude:40.5,timeZone:'Europe/Moscow'}).artPath,'solar-landscapes-v1/snow-cover/boreal/01.webp');
+  assert.equal(scene(null).snowCover,true);
+  assert.equal(scene(null,{latitude:25.2,longitude:55.3,timeZone:'Asia/Dubai'}).snowCover,false);
+  assert.equal(scene({...winter,current:{...winter.current,snowDepthCm:0}}).snowCover,false);
+  assert.equal(scene({...winter,current:{...winter.current,temperatureC:5}}).snowCover,false);
+});

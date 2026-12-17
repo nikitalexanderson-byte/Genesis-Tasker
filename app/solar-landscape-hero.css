@@ -113,3 +113,7 @@ html[data-genesis-theme] .genesis-app[data-sacred-features="false"] .today-view 
 html[data-genesis-theme] .genesis-app[data-sacred-features="false"] .today-view .hero-card > .solar-landscape-hero[data-solar-phase]:not([data-solar-phase="day"]) { filter:brightness(.93); }
 html[data-genesis-theme] .genesis-app[data-sacred-features="false"] .today-view .hero-card:has(> .solar-landscape-hero[data-solar-phase]:not([data-solar-phase="day"])) :is(.civil-summary-group,.civil-date-heading,.calendar-solar-control,.solar-weather-readings) { background:transparent; }
 html[data-genesis-theme] .genesis-app[data-sacred-features="false"] .today-view .hero-card:has(> .solar-landscape-hero[data-solar-phase]:not([data-solar-phase="day"])) .civil-date-heading h1 { text-shadow:inherit; }
+
+.hero-card:has(> .solar-landscape-hero[data-solar-winter-only]) { isolation: isolate; }
+.hero-card:has(> .solar-landscape-hero[data-solar-winter-only]) > .hero-palette-art { display: none; }
+.hero-card:has(> .solar-landscape-hero[data-solar-winter-only]) > :is(.hero-copy,.hero-day-clock) { position: relative; z-index: 1; }

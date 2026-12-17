@@ -5,6 +5,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import ru.genesis.calendar.ui.CivilWeatherVisualPolicy
 import ru.genesis.calendar.ui.civilWeatherEffects
+import ru.genesis.calendar.ui.shouldShowSnowTerrain
 import java.io.File
 import java.time.Instant
 
@@ -49,6 +50,19 @@ class WeatherSnapshotTest {
         assertTrue(civilWeatherEffects(original.copy(current = current.copy(snowDepthCm = 1.0)), now, policy).snowCover)
         assertEquals(policy.lightParticles, civilWeatherEffects(original.copy(current = current.copy(
             intensity = "light", precipitationRateMmH = 2.5, precipitation1hMm = 2.5)), now, policy).particles)
+    }
+
+    @Test fun decemberUsesSnowTerrainWithoutAProviderDepthMeasurement() {
+        val original = WeatherSnapshotV1.fromJson(fixture())
+        val current = requireNotNull(original.current).copy(temperatureC = -3.0, snowDepthCm = null)
+        val winter = original.copy(current = current)
+        val scene = "solar-landscapes-v1/temperate/12.webp"
+        assertTrue(shouldShowSnowTerrain(scene, 55.76, winter, now, policy))
+        assertTrue(shouldShowSnowTerrain(scene, 55.76, null, now, policy))
+        assertTrue(shouldShowSnowTerrain("solar-landscapes-v1/boreal/12.webp", 64.5, winter, now, policy))
+        assertFalse(shouldShowSnowTerrain(scene, 55.76, winter.copy(current = current.copy(snowDepthCm = 0.0)), now, policy))
+        assertFalse(shouldShowSnowTerrain(scene, 55.76, winter.copy(current = current.copy(temperatureC = 5.0)), now, policy))
+        assertFalse(shouldShowSnowTerrain("solar-landscapes-v1/arid/12.webp", 25.2, null, now, policy))
     }
 
     @Test(expected = IllegalArgumentException::class)
