@@ -3247,7 +3247,7 @@ test("keeps the requested calendar and privacy features wired", async () => {
   assert.match(solarTimes, /getAutomaticSolarLocation/);
   assert.match(solarTimes, /getTimezoneFallbackLocation/);
   assert.match(solarTimes, /TIMEZONE_REFERENCE_LOCATIONS/);
-  assert.match(solarTimes, /return await getIpLocation\(signal\)/);
+  assert.match(solarTimes, /await getIpLocation\(signal\)/);
   assert.match(solarTimes, /LOCATION_REQUEST_TIMEOUT_MS/);
   assert.match(solarTimes, /SUNRISE_ALTITUDE/);
   assert.match(solarTimes, /formatDeviceSolarTime/);

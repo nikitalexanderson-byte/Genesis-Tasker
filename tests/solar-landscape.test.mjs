@@ -131,6 +131,27 @@ test('missing or invalid coordinates use the existing approximate timezone fallb
   } finally {globalThis.fetch=originalFetch;}
 });
 
+test('a different IP time zone cannot replace the device winter region',async t=>{
+  const berlin={latitude:52.52,longitude:13.405,timezone:'Europe/Berlin'};
+  const moscow={latitude:55.7558,longitude:37.6173,timezone:'Europe/Moscow'};
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async url=>{
+    const host=new URL(url).hostname;
+    calls.push(host);
+    return Response.json(host==='get.geojs.io'?berlin:{results:[moscow]});
+  });
+  const network=await solar.getAutomaticSolarLocation(berlin.timezone);
+  assert.equal(network.source,'network');
+  assert.deepEqual(calls,['get.geojs.io']);
+  const approximate=await solar.getAutomaticSolarLocation(moscow.timezone);
+  assert.deepEqual(calls.slice(1),['get.geojs.io','geocoding-api.open-meteo.com']);
+  assert.equal(approximate.timeZone,moscow.timezone);
+  assert.equal(approximate.source,'timezone-network');
+  const scene=landscape.solarLandscapeState(new Date('2026-12-17T11:25:00Z'),approximate,moscow.timezone,approximate.source);
+  assert.equal(scene.artPath,'solar-landscapes-v1/deep-snow/temperate/12.webp');
+  assert.equal(scene.weather.snowCover,false);
+});
+
 test('terrain and sky change with astronomical light while nighttime never produces direct sunlight',()=>{
   const observer={latitude:55.7558,longitude:37.6173,timeZone:'Europe/Moscow'};
   const night=landscape.solarLandscapeState(new Date('2026-11-06T00:00:00Z'),observer,'Europe/Moscow','selected-city');
