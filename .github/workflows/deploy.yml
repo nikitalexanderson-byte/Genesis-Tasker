@@ -77,7 +77,7 @@ jobs:
       - name: Check incumbent production commit
         run: |
           set -euo pipefail
-          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' \
+          curl -fsS --connect-timeout 8 --max-time 25 --retry 4 --retry-all-errors --retry-max-time 120 -H 'Cache-Control: no-cache' \
             "$PRODUCTION_ORIGIN/deploy-meta.json?preflight=$GITHUB_RUN_ID" \
             | jq -e --arg expected "$EXPECTED_CURRENT_COMMIT" '.commit == $expected'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6

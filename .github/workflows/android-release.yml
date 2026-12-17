@@ -64,7 +64,7 @@ jobs:
       - name: Check incumbent website and release version
         run: |
           set -euo pipefail
-          curl -fsS --max-time 30 -H 'Cache-Control: no-cache' \
+          curl -fsS --connect-timeout 8 --max-time 25 --retry 4 --retry-all-errors --retry-max-time 120 -H 'Cache-Control: no-cache' \
             "https://genesiscalendar.com/deploy-meta.json?release=$GITHUB_RUN_ID" \
             | jq -e --arg expected "$EXPECTED_CURRENT_COMMIT" '.commit == $expected'
           grep -Eq '^[[:blank:]]*versionCode[[:blank:]]*=[[:blank:]]*160[[:space:]]*$' android/app/build.gradle.kts
