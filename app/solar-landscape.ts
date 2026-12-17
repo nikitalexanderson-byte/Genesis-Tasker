@@ -69,7 +69,8 @@ export function solarLandscapeState(now:Date,location:DeviceLocation|null,device
   const region=artKey.split('/')[0];
   const deepKey=region==='boreal'?'boreal/01.webp':`${region}/12.webp`;
   const available=(plate:SnowPlate|undefined,path:string)=>plate?.path===path&&validPlate(plate)&&!unavailableArt?.has(`solar-landscapes-v1/${path}`);
-  const deep=level==='deep'&&available(deepPlates[deepKey],`deep-snow/${deepKey}`)?deepPlates[deepKey]:null;
+  const seasonalPreview=level==='cover'&&!visuals.fresh&&(locationSource==='timezone-fallback'||locationSource==='timezone-network');
+  const deep=(level==='deep'||seasonalPreview)&&available(deepPlates[deepKey],`deep-snow/${deepKey}`)?deepPlates[deepKey]:null;
   const cover=level!=='bare'&&available(snowPlates[compatibleCoverKey],`snow-cover/${compatibleCoverKey}`)?snowPlates[compatibleCoverKey]:null;
   const snow=deep??cover;
   const plate=snow??(validPlate(candidate)?candidate:null);

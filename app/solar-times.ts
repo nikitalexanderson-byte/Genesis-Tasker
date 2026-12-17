@@ -194,14 +194,20 @@ export function getTimezoneFallbackLocation(timeZone: string): AutomaticSolarLoc
 }
 
 export async function getAutomaticSolarLocation(timeZone: string, signal?: AbortSignal): Promise<AutomaticSolarLocation> {
+  const now = new Date();
+  const deviceOffset = timezoneOffsetHours(timeZone, now);
+  const agreesWithDevice = (location: AutomaticSolarLocation) =>
+    !location.timeZone || timezoneOffsetHours(location.timeZone, now) === deviceOffset;
   try {
-    // An IP-derived city takes precedence over the canonical city named by a time zone.
-    // A single zone can cover hundreds of kilometres and cannot identify a user's city.
-    return await getIpLocation(signal);
-  } catch {
-    try { return await getTimezoneNetworkLocation(timeZone, signal); }
-    catch { return getTimezoneFallbackLocation(timeZone); }
-  }
+    // IP coordinates can come from a VPN exit instead of the device's region.
+    const network = await getIpLocation(signal);
+    if (agreesWithDevice(network)) return network;
+  } catch { /* Continue with the device's region when IP geolocation is unavailable. */ }
+  try {
+    const timezoneLocation = await getTimezoneNetworkLocation(timeZone, signal);
+    if (agreesWithDevice(timezoneLocation)) return timezoneLocation;
+  } catch { /* Use the offline reference if the time zone cannot be geocoded. */ }
+  return getTimezoneFallbackLocation(timeZone);
 }
 
 function toJulian(date: Date) {
