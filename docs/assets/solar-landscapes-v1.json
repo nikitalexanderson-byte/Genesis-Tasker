@@ -1,0 +1,40 @@
+{
+  "encoding": "WebP quality 84, alpha quality 100; no crop, resize, recolour or composition changes",
+  "entries": [
+    {
+      "key": "deep-snow/boreal/01.webp",
+      "variant": "deep-snow",
+      "region": "boreal",
+      "month": 1,
+      "file": "solar-landscapes-v1/deep-snow/boreal/01.webp",
+      "width": 2172,
+      "height": 724,
+      "horizonY": 0.5014,
+      "bytes": 461082,
+      "sha256": "492c8282c0e65a85f350d6f99f794258514938db1d3cc4cfca3d7809f3dbaaeb",
+      "sourceSha256": "4007ba7465a07484bcdd720f81c97018364dc57e9c4998334acd68165101209c",
+      "alphaExtrema": [
+        0,
+        255
+      ]
+    },
+    {
+      "key": "deep-snow/temperate/12.webp",
+      "variant": "deep-snow",
+      "region": "temperate",
+      "month": 12,
+      "file": "solar-landscapes-v1/deep-snow/temperate/12.webp",
+      "width": 2172,
+      "height": 724,
+      "horizonY": 0.471,
+      "bytes": 517070,
+      "sha256": "d56edaa1604d1d35ad7cbd55dd801a0d35c0a33760ebfb3a97b181526061da2a",
+      "sourceSha256": "2246a44664fe239c4b645a00af84f8083d6ebb85698006b2d654c91573e9f8d5",
+      "alphaExtrema": [
+        0,
+        255
+      ]
+    }
+  ],
+  "count": 2
+}

@@ -5,7 +5,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import ru.genesis.calendar.ui.CivilWeatherVisualPolicy
 import ru.genesis.calendar.ui.civilWeatherEffects
-import ru.genesis.calendar.ui.shouldShowSnowTerrain
+import ru.genesis.calendar.ui.SnowTerrainLevel
+import ru.genesis.calendar.ui.snowTerrainLevel
 import java.io.File
 import java.time.Instant
 
@@ -57,12 +58,17 @@ class WeatherSnapshotTest {
         val current = requireNotNull(original.current).copy(temperatureC = -3.0, snowDepthCm = null)
         val winter = original.copy(current = current)
         val scene = "solar-landscapes-v1/temperate/12.webp"
-        assertTrue(shouldShowSnowTerrain(scene, 55.76, winter, now, policy))
-        assertTrue(shouldShowSnowTerrain(scene, 55.76, null, now, policy))
-        assertTrue(shouldShowSnowTerrain("solar-landscapes-v1/boreal/12.webp", 64.5, winter, now, policy))
-        assertFalse(shouldShowSnowTerrain(scene, 55.76, winter.copy(current = current.copy(snowDepthCm = 0.0)), now, policy))
-        assertFalse(shouldShowSnowTerrain(scene, 55.76, winter.copy(current = current.copy(temperatureC = 5.0)), now, policy))
-        assertFalse(shouldShowSnowTerrain("solar-landscapes-v1/arid/12.webp", 25.2, null, now, policy))
+        fun level(weather: WeatherSnapshotV1?) = snowTerrainLevel(scene, 55.76, weather, now, policy)
+        fun atDepth(depth: Double) = winter.copy(current = current.copy(snowDepthCm = depth))
+        assertEquals(SnowTerrainLevel.Cover, level(winter))
+        assertEquals(SnowTerrainLevel.Cover, level(null))
+        assertEquals(SnowTerrainLevel.Cover, snowTerrainLevel("solar-landscapes-v1/boreal/12.webp", 64.5, winter, now, policy))
+        assertEquals(SnowTerrainLevel.Bare, level(atDepth(0.0)))
+        assertEquals(SnowTerrainLevel.Cover, level(atDepth(14.9)))
+        assertEquals(SnowTerrainLevel.Deep, level(atDepth(15.0)))
+        assertEquals(SnowTerrainLevel.Cover, level(atDepth(33.0).copy(status = "stale")))
+        assertEquals(SnowTerrainLevel.Bare, level(winter.copy(current = current.copy(temperatureC = 5.0))))
+        assertEquals(SnowTerrainLevel.Bare, snowTerrainLevel("solar-landscapes-v1/arid/12.webp", 25.2, null, now, policy))
     }
 
     @Test(expected = IllegalArgumentException::class)

@@ -2,12 +2,14 @@ import manifest from '../public/solar-landscapes-v1/manifest.json';
 import palette from './solar-landscape-palette.json';
 import {gregorianMonthArt} from './gregorian-season-art';
 import {getDeviceDaySolarTimes,getSolarPosition,getTimezoneFallbackLocation,type DeviceLocation,type AutomaticSolarLocation,type SolarPosition} from './solar-times';
-import {shouldShowSnowTerrain,weatherVisualState} from './weather-visuals';
+import {snowTerrainLevel,weatherVisualState} from './weather-visuals';
 import type {WeatherSnapshotV1} from './weather-types';
 
 export type SolarLandscapePlate={width:number;height:number;horizonY:number};
 const plates=manifest.entries as Record<string,SolarLandscapePlate>;
-const snowPlates=(manifest as typeof manifest&{snowCoverEntries?:Record<string,SolarLandscapePlate&{path:string}>}).snowCoverEntries??{};
+type SnowPlate=SolarLandscapePlate&{path:string};
+const snowPlates:Record<string,SnowPlate>=manifest.snowCoverEntries;
+const deepPlates:Record<string,SnowPlate>=manifest.deepSnowEntries;
 const validPlate=(plate:SolarLandscapePlate|undefined)=>Boolean(plate&&[plate.width,plate.height,plate.horizonY].every(Number.isFinite)&&plate.width>0&&plate.height>0&&plate.horizonY>palette.projection.skyTop&&plate.horizonY<1);
 const clamp=(value:number,min=0,max=1)=>Math.min(max,Math.max(min,value));
 const smooth=(start:number,end:number,value:number)=>{const x=clamp((value-start)/(end-start));return x*x*(3-2*x);};
@@ -56,16 +58,21 @@ export function solarLandscapeCrop(plate:SolarLandscapePlate,width:number,height
 }
 
 /** A pure scene model: no permission, location lookup, selected date or own clock. */
-export function solarLandscapeState(now:Date,location:DeviceLocation|null,deviceTimeZone:string,source:AutomaticSolarLocation['source']|null=null,weather:WeatherSnapshotV1|null=null,unavailableArt:string|null=null) {
+export function solarLandscapeState(now:Date,location:DeviceLocation|null,deviceTimeZone:string,source:AutomaticSolarLocation['source']|null=null,weather:WeatherSnapshotV1|null=null,unavailableArt?:ReadonlySet<string>) {
   const zone=validZone(deviceTimeZone),hasLocation=validLocation(location);
   const observer=hasLocation?location:getTimezoneFallbackLocation(zone);
   const locationSource=hasLocation&&source?source:'timezone-fallback';
   const monthIndex=Number(new Intl.DateTimeFormat('en',{timeZone:zone,month:'numeric'}).format(now))-1;
   const artKey=solarLandscapeArtKey(monthIndex,observer),candidate=plates[artKey],visuals=weatherVisualState(weather,now.valueOf());
   const compatibleCoverKey=artKey==='boreal/12.webp'?'boreal/01.webp':artKey;
-  const coverCandidate=snowPlates[compatibleCoverKey],coverPath=coverCandidate?`solar-landscapes-v1/${coverCandidate.path}`:null;
-  const useCover=Boolean(shouldShowSnowTerrain(artKey,observer.latitude,weather,now.valueOf())&&validPlate(candidate)&&validPlate(coverCandidate)&&/^snow-cover\/[a-z]+\/\d{2}\.webp$/u.test(coverCandidate.path)&&coverPath!==unavailableArt);
-  const plate=useCover?coverCandidate:validPlate(candidate)?candidate:null;
+  const level=snowTerrainLevel(artKey,observer.latitude,weather,now.valueOf());
+  const region=artKey.split('/')[0];
+  const deepKey=region==='boreal'?'boreal/01.webp':`${region}/12.webp`;
+  const available=(plate:SnowPlate|undefined,path:string)=>plate?.path===path&&validPlate(plate)&&!unavailableArt?.has(`solar-landscapes-v1/${path}`);
+  const deep=level==='deep'&&available(deepPlates[deepKey],`deep-snow/${deepKey}`)?deepPlates[deepKey]:null;
+  const cover=level!=='bare'&&available(snowPlates[compatibleCoverKey],`snow-cover/${compatibleCoverKey}`)?snowPlates[compatibleCoverKey]:null;
+  const snow=deep??cover;
+  const plate=snow??(validPlate(candidate)?candidate:null);
   const horizonY=plate?.horizonY??0.64,position=getSolarPosition(now,observer),sun=projectSolarPosition(position,observer.latitude,horizonY);
   const events=getDeviceDaySolarTimes(now,observer,zone),instant=now.valueOf();
   const sunVisible=events.sunrise&&events.sunset
@@ -76,7 +83,7 @@ export function solarLandscapeState(now:Date,location:DeviceLocation|null,device
   const daylight=smooth(-12,8,position.altitudeDeg),directLight=smooth(0,30,position.altitudeDeg);
   const warmth=smooth(-12,-2,position.altitudeDeg)*(1-smooth(8,28,position.altitudeDeg));
   const side=(sun.x-0.5)/palette.projection.horizontalAmplitude;
-  return {monthIndex,artKey,artPath:useCover?coverPath:plate?`solar-landscapes-v1/${artKey}`:null,assetRevision:manifest.assetRevision,waterArtKey:useCover?compatibleCoverKey:artKey,snowCover:useCover,weather:visuals,plate,horizonY,position,sun,observer,
+  return {monthIndex,artKey,artPath:plate?`solar-landscapes-v1/${snow?.path??artKey}`:null,assetRevision:manifest.assetRevision,waterArtKey:deep?null:cover?compatibleCoverKey:artKey,snowCover:Boolean(snow),weather:visuals,plate,horizonY,position,sun,observer,
     // Use the same apparent rise/set times as the visible Today panel.
     sunrise:events.sunrise,sunset:events.sunset,sunVisible,sunOpacity:sunVisible?0.4+0.6*visuals.sunTransmission:0,
     approximate:locationSource!=='selected-city',locationSource,

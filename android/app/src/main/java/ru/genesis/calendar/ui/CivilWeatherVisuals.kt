@@ -41,6 +41,7 @@ internal data class CivilWeatherVisualPolicy(
     val cloudSeconds: Float = 60f, val windSeconds: Float = 7f,
     val stormSeconds: Float = 18f, val stormGlowOpacity: Float = .08f,
     val winterMinLatitude: Double = 48.0, val winterMaxTemperatureC: Double = 0.0,
+    val deepSnowFromCm: Double = 15.0,
 )
 
 @Composable
@@ -73,18 +74,28 @@ private fun readCivilWeatherVisualPolicy(assets: AssetManager): CivilWeatherVisu
         number(motion, "windSeconds", 1.0).toFloat(), number(motion, "stormSeconds", 10.0).toFloat(),
         number(motion, "stormGlowOpacity", maximum = .08).toFloat(),
         winter?.let { number(it, "minLatitude", 0.0, 90.0) } ?: 48.0,
-        winter?.let { number(it, "maxTemperatureC", -20.0, 10.0) } ?: 0.0)
+        winter?.let { number(it, "maxTemperatureC", -20.0, 10.0) } ?: 0.0,
+        winter?.takeIf { it.has("deepSnowFromCm") }?.let { number(it, "deepSnowFromCm", .1) } ?: 15.0)
 }.getOrDefault(CivilWeatherVisualPolicy())
 
-/** Seasonal illustration only. Keep the provider's depth and snowfall independent. */
-internal fun shouldShowSnowTerrain(path: String, latitude: Double, weather: WeatherSnapshotV1?, now: Instant,
-    policy: CivilWeatherVisualPolicy): Boolean {
+internal enum class SnowTerrainLevel { Bare, Cover, Deep }
+
+/** Select terrain from fresh depth data, with a seasonal illustration when depth is unavailable. */
+internal fun snowTerrainLevel(path: String, latitude: Double, weather: WeatherSnapshotV1?, now: Instant,
+    policy: CivilWeatherVisualPolicy): SnowTerrainLevel {
     val current = weather?.takeIf { it.isFresh(now) }?.current
-    current?.snowDepthCm?.let { return it > 0.0 }
-    if (current?.temperatureC?.let { it > policy.winterMaxTemperatureC } == true) return false
+    current?.snowDepthCm?.let {
+        return when {
+            it >= policy.deepSnowFromCm -> SnowTerrainLevel.Deep
+            it > 0.0 -> SnowTerrainLevel.Cover
+            else -> SnowTerrainLevel.Bare
+        }
+    }
+    if (current?.temperatureC?.let { it > policy.winterMaxTemperatureC } == true) return SnowTerrainLevel.Bare
     val region = path.substringBeforeLast('/').substringAfterLast('/')
-    return latitude >= policy.winterMinLatitude && region in setOf("temperate", "boreal") &&
+    val winter = latitude >= policy.winterMinLatitude && region in setOf("temperate", "boreal") &&
         path.substringAfterLast('/') in setOf("12.webp", "01.webp", "02.webp")
+    return if (winter) SnowTerrainLevel.Cover else SnowTerrainLevel.Bare
 }
 
 internal data class CivilWeatherEffects(

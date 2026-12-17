@@ -8,7 +8,8 @@ const manifest=JSON.parse(readFileSync(new URL('manifest.json',root),'utf8'));
 
 test('terrain cache revision identifies every base and snow plate byte',()=>{
   const revision=createHash('sha256');
-  const paths=[...Object.keys(manifest.entries),...Object.values(manifest.snowCoverEntries??{}).map(plate=>plate.path)].sort();
+  const variants=[...Object.values(manifest.snowCoverEntries),...Object.values(manifest.deepSnowEntries)];
+  const paths=[...Object.keys(manifest.entries),...variants.map(plate=>plate.path)].sort();
   for(const path of paths)revision.update(path).update(readFileSync(new URL(path,root)));
   assert.equal(manifest.assetRevision,revision.digest('hex'));
 });
@@ -51,10 +52,12 @@ test('every climate has twelve complete alpha terrain plates and a finite author
   }
 });
 
-test('optional ground snow variants match an existing base and keep a transparent sky',()=>{
-  for(const [key,plate] of Object.entries(manifest.snowCoverEntries??{})) {
+for(const [variant,entries] of [['snow-cover',manifest.snowCoverEntries],['deep-snow',manifest.deepSnowEntries]]) {
+test(`${variant} variants match an existing base and keep a transparent sky`,()=>{
+  assert.ok(Object.keys(entries).length>0);
+  for(const [key,plate] of Object.entries(entries)) {
     assert.ok(manifest.entries[key],`${key} requires a snow-free base`);
-    assert.equal(plate.path,`snow-cover/${key}`,key);
+    assert.equal(plate.path,`${variant}/${key}`,key);
     assert.ok(Number.isFinite(plate.horizonY)&&plate.horizonY>0.08&&plate.horizonY<1,key);
     const buffer=readFileSync(new URL(plate.path,root));
     assertDesktopPanorama(plate,buffer,key);
@@ -63,3 +66,4 @@ test('optional ground snow variants match an existing base and keep a transparen
     assert.ok(hasAlpha(buffer),`${key} snow cover must leave the dynamic sky transparent`);
   }
 });
+}

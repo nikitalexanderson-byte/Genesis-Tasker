@@ -51,7 +51,7 @@ private data class CivilLandscapePlate(val width: Int = 1536, val height: Int = 
     val horizonY: Float = .64f)
 private data class CivilLandscapeSelection(val path: String, val plate: CivilLandscapePlate = CivilLandscapePlate())
 private data class CivilLandscapeEntries(val base: Map<String, CivilLandscapeSelection>,
-    val snowCover: Map<String, CivilLandscapeSelection>)
+    val snowCover: Map<String, CivilLandscapeSelection>, val deepSnow: Map<String, CivilLandscapeSelection>)
 
 private data class CivilSkyStop(val altitude: Float, val top: Color, val bottom: Color)
 private data class CivilLandscapePalette(val horizontalAmplitude: Float = .44f, val skyTop: Float = .08f,
@@ -108,13 +108,13 @@ private object CivilLandscapePaletteStore {
 private object CivilLandscapeManifest {
     @Volatile private var entries: CivilLandscapeEntries? = null
 
-    fun plate(assets: AssetManager, path: String, snowCover: Boolean): CivilLandscapeSelection {
+    fun plate(assets: AssetManager, path: String, snowLevel: SnowTerrainLevel): CivilLandscapeSelection {
         val plates = entries ?: run {
             val loaded = runCatching {
                 val manifest = assets.open("originals/solar-landscapes-v1/manifest.json")
                     .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
                 require(manifest.getInt("version") == 1)
-                fun read(rows: JSONObject?, snow: Boolean): Map<String, CivilLandscapeSelection> {
+                fun read(rows: JSONObject?, variant: String? = null): Map<String, CivilLandscapeSelection> {
                     if (rows == null) return emptyMap()
                     return rows.keys().asSequence().mapNotNull { key ->
                         runCatching {
@@ -123,28 +123,36 @@ private object CivilLandscapeManifest {
                             val width = row.getInt("width"); val height = row.getInt("height")
                             val horizon = row.getDouble("horizonY")
                             require(width in 1..8192 && height in 1..8192 && horizon.isFinite() && horizon > .08 && horizon < 1.0)
-                            val entryPath = if (snow) row.getString("path").also { require(it == "snow-cover/$key") } else key
+                            val entryPath = if (variant == null) key else row.getString("path").also { require(it == "$variant/$key") }
                             key to CivilLandscapeSelection("solar-landscapes-v1/$entryPath", CivilLandscapePlate(width, height, horizon.toFloat()))
                         }.getOrNull()
                     }.toMap()
                 }
-                CivilLandscapeEntries(read(manifest.getJSONObject("entries"), false), read(manifest.optJSONObject("snowCoverEntries"), true))
-            }.getOrDefault(CivilLandscapeEntries(emptyMap(), emptyMap()))
+                CivilLandscapeEntries(
+                    read(manifest.getJSONObject("entries")),
+                    read(manifest.optJSONObject("snowCoverEntries"), "snow-cover"),
+                    read(manifest.optJSONObject("deepSnowEntries"), "deep-snow"),
+                )
+            }.getOrDefault(CivilLandscapeEntries(emptyMap(), emptyMap(), emptyMap()))
             entries = loaded
             loaded
         }
         val key = path.removePrefix("solar-landscapes-v1/")
         val compatibleCoverKey = if (key == "boreal/12.webp") "boreal/01.webp" else key
-        return (if (snowCover) plates.snowCover[compatibleCoverKey] else null) ?: plates.base[key] ?: CivilLandscapeSelection(path)
+        val region = key.substringBefore('/')
+        val deepKey = if (region == "boreal") "boreal/01.webp" else "$region/12.webp"
+        val deep = if (snowLevel == SnowTerrainLevel.Deep) plates.deepSnow[deepKey] else null
+        val cover = if (snowLevel != SnowTerrainLevel.Bare) plates.snowCover[compatibleCoverKey] else null
+        return deep ?: cover ?: plates.base[key] ?: CivilLandscapeSelection(path)
     }
 }
 
 @Composable
-private fun rememberCivilLandscapePlate(path: String, snowCover: Boolean): CivilLandscapeSelection {
+private fun rememberCivilLandscapePlate(path: String, snowLevel: SnowTerrainLevel): CivilLandscapeSelection {
     val assets = LocalContext.current.assets
-    var plate by remember(path, snowCover) { mutableStateOf(CivilLandscapeSelection(path)) }
-    LaunchedEffect(path, snowCover, assets) {
-        plate = withContext(Dispatchers.IO) { CivilLandscapeManifest.plate(assets, path, snowCover) }
+    var plate by remember(path) { mutableStateOf(CivilLandscapeSelection(path)) }
+    LaunchedEffect(path, snowLevel, assets) {
+        plate = withContext(Dispatchers.IO) { CivilLandscapeManifest.plate(assets, path, snowLevel) }
     }
     return plate
 }
@@ -210,8 +218,8 @@ internal fun rememberTodaySnowArt(monthIndex: Int, regionZone: ZoneId, location:
     val weather = rememberCivilWeather(weatherController, location)
     val policy = rememberCivilWeatherVisualPolicy()
     val base = solarLandscapeArtPath(monthIndex, regionZone)
-    val plate = rememberCivilLandscapePlate(base, shouldShowSnowTerrain(base, location.latitude, weather.snapshot, now, policy))
-    return plate.path.takeIf { "/snow-cover/" in it }
+    val plate = rememberCivilLandscapePlate(base, snowTerrainLevel(base, location.latitude, weather.snapshot, now, policy))
+    return plate.path.takeIf { "/snow-cover/" in it || "/deep-snow/" in it }
 }
 
 /** Current device civil day; landscape region can be explicitly selected independently of solar place. */
@@ -230,7 +238,7 @@ internal fun CivilTodayHero(location: SolarLocation, calendar: GenesisCalendar, 
     val weatherEffects = civilWeatherEffects(weather.snapshot, clockNow, weatherPolicy)
     val position = remember(now, location) { solarPosition(now, location) }
     val basePath = solarLandscapeArtPath(today.monthValue - 1, regionZone)
-    val snowTerrain = shouldShowSnowTerrain(basePath, location.latitude, weather.snapshot, clockNow, weatherPolicy)
+    val snowTerrain = snowTerrainLevel(basePath, location.latitude, weather.snapshot, clockNow, weatherPolicy)
     val selection = rememberCivilLandscapePlate(basePath, snowTerrain)
     val path = selection.path
     val plate = selection.plate

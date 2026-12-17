@@ -418,5 +418,19 @@
       "horizonY": 0.4751
     }
   },
-  "assetRevision": "b05bbe41097beb854f2969691224406bc0a0d5f13bff45da42c71e633303e85f"
+  "assetRevision": "4888edd52df420c33ac9a7a958a816b2de6c3f1ee5dc80441c6491d8cf0c9cfc",
+  "deepSnowEntries": {
+    "temperate/12.webp": {
+      "width": 2172,
+      "height": 724,
+      "horizonY": 0.471,
+      "path": "deep-snow/temperate/12.webp"
+    },
+    "boreal/01.webp": {
+      "width": 2172,
+      "height": 724,
+      "horizonY": 0.5014,
+      "path": "deep-snow/boreal/01.webp"
+    }
+  }
 }

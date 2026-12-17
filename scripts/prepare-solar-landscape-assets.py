@@ -20,9 +20,9 @@ def digest(path):
 
 def prepare(source, key):
     parts = key.split('/')
-    assert len(parts) == 2 or (len(parts) == 3 and parts[0] == 'snow-cover')
+    assert len(parts) == 2 or (len(parts) == 3 and parts[0] in ('snow-cover', 'deep-snow'))
     region, name = parts[-2:]
-    variant = 'snow-cover' if len(parts) == 3 else 'base'
+    variant = parts[0] if len(parts) == 3 else 'base'
     assert region in REGIONS and name in [f'{month:02}.webp' for month in range(1, 13)]
     source = Path(source).resolve()
     assert source.is_relative_to(INCOMING), 'Place source plates in output/artwork/incoming'
@@ -71,9 +71,11 @@ def prepare(source, key):
     if variant == 'base':
         manifest['entries'][key] = plate
     else:
-        manifest.setdefault('snowCoverEntries', {})[key.removeprefix('snow-cover/')] = {**plate, 'path': key}
+        group = 'deepSnowEntries' if variant == 'deep-snow' else 'snowCoverEntries'
+        manifest.setdefault(group, {})[key.removeprefix(f'{variant}/')] = {**plate, 'path': key}
     revision = hashlib.sha256()
-    files = sorted([*manifest['entries'], *(row['path'] for row in manifest['snowCoverEntries'].values())])
+    variants = [row['path'] for group in ('snowCoverEntries', 'deepSnowEntries') for row in manifest.get(group, {}).values()]
+    files = sorted([*manifest['entries'], *variants])
     for file in files:
         revision.update(file.encode('utf8'))
         revision.update((ASSETS / file).read_bytes())

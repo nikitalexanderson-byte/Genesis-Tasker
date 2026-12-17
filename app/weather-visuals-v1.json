@@ -8,7 +8,7 @@
     "particles": { "light": 18, "moderate": 36, "heavy": 60 },
     "rainSeconds": 0.85, "snowSeconds": 6, "hailSeconds": 1.2
   },
-  "winterTerrain": { "minLatitude": 48, "maxTemperatureC": 0 },
+  "winterTerrain": { "minLatitude": 48, "maxTemperatureC": 0, "deepSnowFromCm": 15 },
   "fog": { "visibleBelowM": 1000, "maxOpacity": 0.48 },
   "motion": { "cloudSeconds": 60, "windSeconds": 7, "stormSeconds": 18, "stormGlowOpacity": 0.08 }
 }

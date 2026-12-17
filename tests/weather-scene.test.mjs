@@ -165,4 +165,16 @@ test('December artwork for cold Moscow and boreal locations shows snow without i
   assert.equal(scene(null,{latitude:25.2,longitude:55.3,timeZone:'Asia/Dubai'}).snowCover,false);
   assert.equal(scene({...winter,current:{...winter.current,snowDepthCm:0}}).snowCover,false);
   assert.equal(scene({...winter,current:{...winter.current,temperatureC:5}}).snowCover,false);
+  const atDepth=(snowDepthCm)=>({...winter,current:{...winter.current,snowDepthCm}});
+  const cover='solar-landscapes-v1/snow-cover/temperate/12.webp';
+  const deep='solar-landscapes-v1/deep-snow/temperate/12.webp';
+  assert.equal(scene(atDepth(14.9)).artPath,cover);
+  assert.equal(scene(atDepth(15)).artPath,deep);
+  assert.equal(scene(atDepth(33)).waterArtKey,null);
+  assert.equal(scene(atDepth(33),{latitude:64.5,longitude:40.5,timeZone:'Europe/Moscow'}).artPath,'solar-landscapes-v1/deep-snow/boreal/01.webp');
+  assert.equal(scene({...atDepth(33),status:'stale'}).artPath,cover);
+  assert.equal(scene({...winter,current:{...winter.current,intensity:'heavy',precipitationRateMmH:5}}).artPath,cover);
+  const withMissing=(...paths)=>landscape.solarLandscapeState(now,moscow,moscow.timeZone,'selected-city',atDepth(33),new Set(paths));
+  assert.equal(withMissing(deep).artPath,cover);
+  assert.equal(withMissing(deep,cover).artPath,'solar-landscapes-v1/temperate/12.webp');
 });

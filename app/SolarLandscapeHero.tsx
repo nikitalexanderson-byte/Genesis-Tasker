@@ -11,8 +11,8 @@ import {solarWaterState} from './solar-water';
 import {useSolarSceneClock} from './use-solar-scene-clock';
 export {SolarWeatherSummary} from './SolarWeatherSummary';
 
-function useSolarWater(artKey:string,weather:WeatherSnapshotV1|null,instant:number,horizon:number|undefined) {
-  return useMemo(()=>solarWaterState(artKey,weather,instant,horizon),[artKey,weather,instant,horizon]);
+function useSolarWater(artKey:string|null,weather:WeatherSnapshotV1|null,instant:number,horizon:number|undefined) {
+  return useMemo(()=>artKey?solarWaterState(artKey,weather,instant,horizon):null,[artKey,weather,instant,horizon]);
 }
 
 /** The Today clock supplies the current instant and refreshes on focus/visibility. */
@@ -22,7 +22,7 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
   const loaded=useCivilWeather(ownerId,location,source);
   const [visible,setVisible]=useState(true);
   const clock=useSolarSceneClock(now.valueOf(),location,deviceTimeZone,visible);
-  const [unavailableArt,setUnavailableArt]=useState<string|null>(null);
+  const [unavailableArt,setUnavailableArt]=useState<ReadonlySet<string>>(()=>new Set());
   const sceneNow=new Date(Math.max(now.valueOf(),clock,ownerId&&weather===undefined?loaded.evaluatedAt:0));
   const activeWeather=weather===undefined?loaded.weather:weather;
   const scene=solarLandscapeState(sceneNow,location,deviceTimeZone,source,activeWeather,unavailableArt);
@@ -98,7 +98,10 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
     {hasArt?<>
       {/* The authored alpha terrain occludes the sun; its sky is never baked in. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="solar-landscape-terrain" src={url!} alt="" draggable={false} decoding="async" onError={()=>{if(scene.snowCover)setUnavailableArt(scene.artPath);else setFailedArt(url);}}/>
+      <img className="solar-landscape-terrain" src={url!} alt="" draggable={false} decoding="async" onError={()=>{
+        const path=scene.artPath;
+        if(scene.snowCover&&path)setUnavailableArt(paths=>new Set([...paths,path]));else setFailedArt(url);
+      }}/>
       {water?<SolarWaterSurface url={url!} water={water} displayWidth={crop?.width??0} paused={!visible}/>:null}
       <span className="solar-landscape-ground-light"/>
       <span className="solar-landscape-ground-shade"/>
