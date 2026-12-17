@@ -1,6 +1,18 @@
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ExperimentalIcon } from "./ExperimentalIcon";
 import { SunnaMark } from "./SunnaMark";
 import { CALENDAR_DIRECTION_OPTIONS, isCalendarDirection, type CalendarDirection, type CalendarOption } from "./calendar-direction";
+import motionCopy from "./calendar-direction-motion-copy.json";
+import type { Language } from "./i18n";
+
+const reducedMotion = "(prefers-reduced-motion: reduce)";
+const motionAllowed = () => !window.matchMedia(reducedMotion).matches;
+const initialMotion = () => false;
+function observeMotion(listener: () => void) {
+  const media = window.matchMedia(reducedMotion);
+  media.addEventListener("change", listener);
+  return () => media.removeEventListener("change", listener);
+}
 
 const symbolPaths: Record<Exclude<CalendarOption, "sunna">, ReactNode> = {
   aurora: <><circle cx="16" cy="16" r="6" /><path d="M16 3v4m0 18v4M3 16h4m18 0h4M7 7l3 3m12 12 3 3M7 25l3-3m12-12 3-3" /></>,
@@ -18,6 +30,7 @@ function DirectionSymbol({ direction }: { direction: CalendarOption }) {
 }
 
 type CalendarDirectionPickerProps = {
+  language: Language;
   label: string;
   descriptions: Record<CalendarDirection, string>;
   names: Record<CalendarOption, string>;
@@ -26,16 +39,68 @@ type CalendarDirectionPickerProps = {
   onChange: (choice: CalendarOption) => void;
 };
 
-export function CalendarDirectionPicker({ label, descriptions, names, unavailable, direction, onChange }: CalendarDirectionPickerProps) {
-  return <fieldset className="calendar-direction-picker" data-direction={direction} data-no-translate>
-    <legend>{label}</legend>
-    <div className="calendar-direction-options">
-      {CALENDAR_DIRECTION_OPTIONS.map(option => <label key={option} data-available={isCalendarDirection(option)}>
-        <input type="radio" name="calendar_direction" value={option} checked={direction === option}
-          onFocus={event => event.currentTarget.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })}
-          onChange={() => onChange(option)} />
-        <span><DirectionSymbol direction={option} /><bdi>{names[option]}</bdi></span>
-      </label>)}
+export function CalendarDirectionPicker({ language, label, descriptions, names, unavailable, direction, onChange }: CalendarDirectionPickerProps) {
+  const id = useId();
+  const strip = useRef<HTMLDivElement>(null);
+  const original = useRef<HTMLDivElement>(null);
+  const motion = useSyncExternalStore(observeMotion, motionAllowed, initialMotion);
+  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const playing = motion && !paused && !hovered && !focused;
+  const motionLabel = motionCopy[language][paused ? 1 : 0];
+
+  useEffect(() => {
+    const viewport = strip.current;
+    const cycle = original.current;
+    if (!playing || !viewport || !cycle) return;
+    const directionSign = getComputedStyle(viewport).direction === "rtl" ? -1 : 1;
+    let width = cycle.getBoundingClientRect().width;
+    let position = Math.abs(viewport.scrollLeft);
+    let frame = 0;
+    let last = 0;
+    const observer = new ResizeObserver(() => { width = cycle.getBoundingClientRect().width; });
+    observer.observe(cycle);
+    const advance = (time: number) => {
+      if (last && width > 0) {
+        position = (position + Math.min(time - last, 48) * 0.028) % width;
+        viewport.scrollLeft = position * directionSign;
+      }
+      last = time;
+      frame = requestAnimationFrame(advance);
+    };
+    frame = requestAnimationFrame(advance);
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
+  }, [language, playing]);
+
+  const renderChoices = (copy: boolean) => CALENDAR_DIRECTION_OPTIONS.map(option => {
+    const radioId = `${id}-${option}`;
+    return <label key={option} htmlFor={radioId} data-available={isCalendarDirection(option)} data-selected={direction === option}>
+      {!copy ? <input id={radioId} type="radio" name="calendar_direction" value={option} aria-label={names[option]} checked={direction === option}
+        onFocus={event => event.currentTarget.parentElement?.scrollIntoView({ block: "nearest", inline: "nearest" })}
+        onChange={() => { setPaused(true); onChange(option); }} /> : null}
+      <span><DirectionSymbol direction={option} /><bdi>{names[option]}</bdi></span>
+    </label>;
+  });
+
+  return <fieldset className="calendar-direction-picker" data-direction={direction} data-motion-available={motion || undefined}
+    data-direction-playing={playing} data-no-translate>
+    <legend className="sr-only">{label}</legend>
+    <div className="calendar-direction-bar">
+      <div className="calendar-direction-options" ref={strip}
+        onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
+        onPointerDown={event => { if (event.pointerType === "touch") setPaused(true); }}
+        onWheel={() => setPaused(true)}>
+        <div className="calendar-direction-cycle" ref={original}>{renderChoices(false)}</div>
+        <div className="calendar-direction-cycle calendar-direction-copy" aria-hidden="true">{renderChoices(true)}</div>
+        <div className="calendar-direction-cycle calendar-direction-copy" aria-hidden="true">{renderChoices(true)}</div>
+      </div>
+      {motion ? <button className="calendar-direction-motion" type="button" aria-label={motionLabel}
+        title={motionLabel} onClick={() => setPaused(value => !value)}>
+        <ExperimentalIcon name={paused ? "play" : "pause"} />
+      </button> : null}
     </div>
     <p id="calendar-direction-description" aria-live="polite">
       {isCalendarDirection(direction) ? descriptions[direction] : unavailable}

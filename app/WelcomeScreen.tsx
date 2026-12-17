@@ -163,27 +163,26 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     <main className="welcome-shell"><PublicEditionRouting language={language}/>
       <div className="welcome-orbit orbit-one" aria-hidden="true" />
       <div className="welcome-orbit orbit-two" aria-hidden="true" />
-      <header className="welcome-nav">
+      <header className="welcome-nav" data-calendar-directions={showCalendarDirections || undefined}>
         <a className="welcome-brand" href={home} aria-label={copy.home}>
           <span className="solar-mark"><i /></span>
           <span><strong data-no-translate>GENESIS</strong><small>{copy.tagline}</small></span>
         </a>
+        {showCalendarDirections ? <CalendarDirectionPicker
+          language={language} label={directionLabel}
+          descriptions={{ aurora: auroraDescription, sunna: sunnaDescription }}
+          names={{ aurora: "Genesis.Aurora", sunna: "Genesis.Sunna", tao: upcoming.tao, buddhist: upcoming.buddhist,
+            catholic: upcoming.catholic, orthodox: upcoming.orthodox }}
+          unavailable={upcoming.unavailable}
+          direction={direction}
+          onChange={setDirection}
+        /> : null}
         <nav aria-label="GENESIS" data-no-translate>
           <a href="#features">{product.features}</a>
           <a href="#pricing">{product.pricing}</a>
           <a href={login}>{product.signIn}</a>
         </nav>
       </header>
-
-      {showCalendarDirections ? <CalendarDirectionPicker
-        label={directionLabel}
-        descriptions={{ aurora: auroraDescription, sunna: sunnaDescription }}
-        names={{ aurora: "Genesis.Aurora", sunna: "Genesis.Sunna", tao: upcoming.tao, buddhist: upcoming.buddhist,
-          catholic: upcoming.catholic, orthodox: upcoming.orthodox }}
-        unavailable={upcoming.unavailable}
-        direction={direction}
-        onChange={setDirection}
-      /> : null}
 
       <section className="welcome-grid">
         <div className="welcome-copy">

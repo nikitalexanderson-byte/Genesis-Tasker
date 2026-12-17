@@ -1,0 +1,20 @@
+{
+  "ru": ["Приостановить прокрутку календарей", "Возобновить прокрутку календарей"],
+  "en": ["Pause calendar scrolling", "Resume calendar scrolling"],
+  "el": ["Παύση κύλισης ημερολογίων", "Συνέχιση κύλισης ημερολογίων"],
+  "de": ["Kalenderleiste anhalten", "Kalenderleiste fortsetzen"],
+  "fr": ["Mettre en pause le défilement des calendriers", "Reprendre le défilement des calendriers"],
+  "es": ["Pausar el desplazamiento de calendarios", "Reanudar el desplazamiento de calendarios"],
+  "it": ["Metti in pausa lo scorrimento dei calendari", "Riprendi lo scorrimento dei calendari"],
+  "pt": ["Pausar a deslocação dos calendários", "Retomar a deslocação dos calendários"],
+  "pl": ["Wstrzymaj przewijanie kalendarzy", "Wznów przewijanie kalendarzy"],
+  "sr": ["Паузирај померање календара", "Настави померање календара"],
+  "uk": ["Призупинити прокручування календарів", "Відновити прокручування календарів"],
+  "zh": ["暂停日历滚动", "继续日历滚动"],
+  "tr": ["Takvim kaydırmayı duraklat", "Takvim kaydırmayı sürdür"],
+  "ja": ["カレンダーのスクロールを一時停止", "カレンダーのスクロールを再開"],
+  "he": ["השהיית גלילת הלוחות", "חידוש גלילת הלוחות"],
+  "ar": ["إيقاف تمرير التقاويم مؤقتًا", "استئناف تمرير التقاويم"],
+  "ko": ["달력 스크롤 일시정지", "달력 스크롤 다시 시작"],
+  "nl": ["Scrollen door agenda’s pauzeren", "Scrollen door agenda’s hervatten"]
+}

@@ -32,14 +32,14 @@ async function signIn(context, direction, tier = 'business') {
 const headers = session => ({ Origin: baseURL, 'X-CSRF-Token': session.csrf });
 
 try {
-  const publicContext = await browser.newContext({ baseURL, locale: 'en-US' });
+  const publicContext = await browser.newContext({ baseURL, locale: 'en-US', reducedMotion: 'reduce' });
   const home = await publicContext.newPage();
   for (const language of REGION_LANGUAGES) {
     await home.goto('/?lang=' + language);
-    const picker = home.locator('.welcome-nav + .calendar-direction-picker');
+    const picker = home.locator('.welcome-nav .calendar-direction-picker');
     await picker.waitFor();
     assert.equal(await picker.getByRole('radio').count(), 6);
-    assert.equal(await picker.locator('label[data-available="true"]').count(), 2);
+    assert.equal(await picker.locator('.calendar-direction-cycle').first().locator('label[data-available="true"]').count(), 2);
     assert.equal(await home.locator('button.google-login-primary').count(), 1);
     assert.equal(await picker.getByRole('radio', { name: 'Genesis.Aurora' }).isChecked(), true);
     assert.equal(await home.locator('html').getAttribute('lang'), language);
@@ -48,27 +48,28 @@ try {
   for (const width of [360, 390, 768, 1440]) {
     await home.setViewportSize({ width, height: 900 });
     await home.goto('/?lang=' + (width === 390 ? 'ar' : 'en'));
-    const picker = home.locator('.welcome-nav + .calendar-direction-picker');
+    const picker = home.locator('.welcome-nav .calendar-direction-picker');
     await picker.waitFor();
     assert.ok(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
     const strip = picker.locator('.calendar-direction-options');
     const geometry = await strip.evaluate(node => ({
-      rows: new Set([...node.children].map(child => Math.round(child.getBoundingClientRect().top))).size,
+      rows: new Set([...node.querySelector('.calendar-direction-cycle').children].map(child => Math.round(child.getBoundingClientRect().top))).size,
       overflow: node.scrollWidth - node.clientWidth,
     }));
     assert.equal(geometry.rows, 1, `Single row at ${width}px`);
-    assert.ok(geometry.overflow > 0, `Horizontal scroll at ${width}px`);
+    assert.equal(await picker.locator('.calendar-direction-motion').count(), 0, 'Reduced motion keeps the strip still');
     if (width <= 390) {
+      assert.ok(geometry.overflow > 0, `Horizontal scroll at ${width}px`);
       const last = strip.locator('input').last();
       await last.focus();
       await home.waitForFunction(() => {
         const node = document.querySelector('.calendar-direction-options');
         const container = node?.getBoundingClientRect();
-        const end = node?.lastElementChild?.getBoundingClientRect();
+        const end = node?.querySelector('.calendar-direction-cycle')?.lastElementChild?.getBoundingClientRect();
         return container && end && end.left >= container.left - 1 && end.right <= container.right + 1;
       });
     }
-    await picker.locator('label').filter({ hasText: 'Genesis.Sunna' }).click();
+    await picker.locator('.calendar-direction-cycle').first().locator('label').filter({ hasText: 'Genesis.Sunna' }).click();
     assert.equal(await picker.getAttribute('data-direction'), 'sunna');
     await home.screenshot({ animations: 'disabled', path: resolve(output, 'after-home-' + width + '.png') });
   }
@@ -76,14 +77,15 @@ try {
   const picker = home.locator('.calendar-direction-picker');
   await picker.waitFor();
   const google = home.locator('button.google-login-primary');
-  await picker.locator('label').filter({ hasText: 'Genesis.Aurora' }).click();
+  const choices = picker.locator('.calendar-direction-cycle').first().locator('label');
+  await choices.filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await picker.locator('.calendar-direction-wheel, .calendar-direction-arrow').count(), 0);
   for (const future of ['Taoist', 'Buddhist', 'Catholic', 'Orthodox']) {
-    await picker.locator('label').filter({ hasText: future }).click();
+    await choices.filter({ hasText: future }).click();
     assert.equal(await google.isDisabled(), true);
     assert.match(await picker.locator('#calendar-direction-description').innerText(), /Coming soon/);
   }
-  await picker.locator('label').filter({ hasText: 'Genesis.Aurora' }).click();
+  await choices.filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await picker.getAttribute('data-direction'), 'aurora');
   assert.equal(await google.isEnabled(), true);
   await picker.getByRole('radio', { name: 'Genesis.Aurora' }).press('ArrowRight');
@@ -100,6 +102,44 @@ try {
   assert.equal(new URL((await loginRequest).url()).searchParams.get('calendar_direction'), 'sunna');
   console.log('Landing: six buttons, exactly two sign-in options, 18 locales, RTL, four widths and keyboard.');
   await publicContext.close();
+
+  const motionContext = await browser.newContext({ baseURL, locale: 'en-US', reducedMotion: 'no-preference', viewport: { width: 1440, height: 900 } });
+  const motionPage = await motionContext.newPage();
+  await motionPage.goto('/?lang=en');
+  const animated = motionPage.locator('.welcome-nav .calendar-direction-picker');
+  const rail = animated.locator('.calendar-direction-options');
+  const pause = animated.getByRole('button', { name: 'Pause calendar scrolling' });
+  const resume = animated.getByRole('button', { name: 'Resume calendar scrolling' });
+  await pause.waitFor();
+  assert.equal(await animated.getByRole('radio').count(), 6);
+  assert.ok(await animated.getByRole('radio', { name: 'Genesis.Aurora', exact: true }).isChecked());
+  const placement = await rail.evaluate(node => {
+    const header = node.closest('.welcome-nav').getBoundingClientRect();
+    const mark = node.closest('.welcome-nav').querySelector('.welcome-brand').getBoundingClientRect();
+    const picker = node.closest('fieldset').getBoundingClientRect();
+    const bounds = node.getBoundingClientRect();
+    return { width: bounds.width, center: Math.abs((picker.left + picker.right - header.left - header.right) / 2),
+      sameRow: bounds.top < mark.bottom && mark.top < bounds.bottom, shadow: getComputedStyle(node).maskImage };
+  });
+  assert.ok(placement.width > 660 && placement.sameRow && placement.center < 2);
+  assert.match(placement.shadow, /linear-gradient/u);
+  await motionPage.waitForFunction(() => document.querySelector('.calendar-direction-options').scrollLeft > 18);
+  await rail.hover();
+  assert.equal(await animated.getAttribute('data-direction-playing'), 'false');
+  await pause.click();
+  await resume.waitFor();
+  const cycleWidth = await rail.evaluate(node => node.firstElementChild.getBoundingClientRect().width);
+  await rail.evaluate((node, width) => { node.scrollLeft = width - 18; }, cycleWidth);
+  await resume.click();
+  await motionPage.waitForFunction(() => document.querySelector('.calendar-direction-options').scrollLeft < 100);
+  await pause.click();
+  await rail.evaluate((node, width) => { node.scrollLeft = width; }, cycleWidth);
+  await animated.locator('.calendar-direction-copy').first().locator('label').filter({ hasText: 'Genesis.Sunna' }).click();
+  assert.equal(await animated.getAttribute('data-direction'), 'sunna');
+  assert.equal(await animated.getByRole('radio', { name: 'Genesis.Sunna', exact: true }).isChecked(), true);
+  await motionPage.screenshot({ animations: 'disabled', path: resolve(output, 'direction-carousel-wide.png') });
+  console.log('Calendar strip: in the desktop header, shadow edges, hover pause, seamless loop, and selectable repeated labels.');
+  await motionContext.close();
 
   const auroraContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const sunnaContext = await browser.newContext({ baseURL, locale: 'en-US' });

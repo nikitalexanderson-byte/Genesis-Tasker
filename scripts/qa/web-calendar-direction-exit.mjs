@@ -74,7 +74,7 @@ try {
 
   await page.route('**/api/auth/google/start?**', route => route.fulfill({ status: 204 }));
   const oauthStart = page.waitForRequest(request => new URL(request.url()).pathname === '/api/auth/google/start');
-  await page.locator('.calendar-direction-options label').filter({ hasText: 'Genesis.Sunna' }).click();
+  await page.locator('.calendar-direction-cycle').first().locator('label').filter({ hasText: 'Genesis.Sunna' }).click();
   await page.locator('button.google-login-primary').click();
   assert.equal(new URL((await oauthStart).url()).searchParams.get('calendar_direction'), 'sunna');
   assert.equal((await session()).user, null);

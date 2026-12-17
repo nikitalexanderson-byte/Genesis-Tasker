@@ -37,19 +37,20 @@ try {
   const guest = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const home = await guest.newPage();
   await home.goto('/?lang=ru');
-  const picker = home.locator('.welcome-nav + .calendar-direction-picker');
+  const picker = home.locator('.welcome-nav .calendar-direction-picker');
   await picker.waitFor();
   assert.equal(await picker.getByRole('radio').count(), 6);
   assert.equal(await picker.locator('.calendar-direction-wheel, .calendar-direction-arrow').count(), 0);
   assert.equal(await home.locator('.public-gallery img').count(), 20);
-  await picker.locator('label').filter({ hasText: 'Genesis.Sunna' }).click();
+  const choices = picker.locator('.calendar-direction-cycle').first().locator('label');
+  await choices.filter({ hasText: 'Genesis.Sunna' }).click();
   assert.equal(await home.locator('.public-gallery img[src*="/sunna/ru/"]').count(), 3);
   assert.equal(await home.locator('.public-gallery img[src*="/free/"]').count(), 0);
   assert.match(await home.locator('#pricing').innerText(), /религиозные функции Sunna доступны бесплатно/);
   assert.doesNotMatch(await home.locator('#pricing .public-plans').innerText(), /Басилея/);
-  await picker.locator('label').filter({ hasText: 'Даосский' }).click();
+  await choices.filter({ hasText: 'Даосский' }).click();
   assert.equal(await home.locator('button.google-login-primary').isDisabled(), true);
-  await picker.locator('label').filter({ hasText: 'Genesis.Aurora' }).click();
+  await choices.filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await home.locator('.public-gallery img[src*="/free/"]').count(), 20);
   await guest.close();
 
