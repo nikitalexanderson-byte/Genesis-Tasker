@@ -4,9 +4,7 @@ import { useDiary } from "./DiaryProvider";
 import { diaryCopy } from "./diary-copy";
 import { newDiaryNote, validDreamDay, type DiaryNote } from "./diary-model";
 import type { DiaryRecord } from "./diary-storage";
-import { GenesisApiError,usesPrivateProductStorage, type GenesisUser } from "./cloud-sync";
-import {requirePrivateAccount} from './e2ee/product-session';
-import {approveExternalCopy,EXTERNAL_COPY_NOTICE_VERSION} from './e2ee/external-copy';
+import { GenesisApiError, type GenesisUser } from "./cloud-sync";
 import { featureAllowed } from "./feature-access";
 import { requestUpgrade } from "./upgrade-events";
 import { useDialogAccessibility } from "./use-dialog-accessibility";
@@ -24,8 +22,6 @@ import { dreamMatches, dreamMorningWindow, uniqueDreams } from './dream-journal-
 import type { SleepEntry, SleepPlan } from './sleep-tracker';
 import { DreamDictation, type DreamRecognitionConstructor } from './dream-dictation';
 import { appendDictation, dictationLocale, formatDictation } from './dictation-text';
-import { correctDictationSpelling, supportedSpellingLanguage } from './dictation-spelling';
-import dictationCopy from './dictation-copy.json';
 import exportCopy from './dream-export-copy.json';
 import { buildDreamHistoryHtml, dreamExportAllowed, dreamExportRecords } from './dream-export';
 export function DreamJournalToday({user, date, language, plans, entries}: {user: GenesisUser; date: string; language: Language; plans: readonly SleepPlan[]; entries: readonly SleepEntry[]}) {
@@ -108,9 +104,6 @@ function DreamEditor({user,record,date,language,onSaved,onClose,dateEditable=tru
   const [today,setToday]=useState(""); const [error,setError]=useState(""); const [checking,setChecking]=useState(true);
   const [listening,setListening]=useState(false); const [voiceAvailable,setVoiceAvailable]=useState(false);
   const [voicePartial,setVoicePartial]=useState('');
-  const spellingCopy=dictationCopy[language];
-  const [spellingEnabled,setSpellingEnabled]=useState(false),[spellingUnavailable,setSpellingUnavailable]=useState(false);
-  const spelling=useRef(false), spellingRequests=useRef(new Set<AbortController>());
   const voiceDocument=useRef<{base:string;expected:string;parts:string[]}|null>(null);
   const noteRef=useRef(note);
   const migrationForm=useRef({note,revision:record?.revision??0,state:{voicePartial}}),registerMigrationEditor=diary.registerMigrationEditor;
@@ -125,7 +118,6 @@ function DreamEditor({user,record,date,language,onSaved,onClose,dateEditable=tru
   const stop=useCallback((preserve=true)=>{
     ++voiceGeneration.current;const old=voice.current;voice.current=null;
     const remainder=old?.cancel()??'';voiceDocument.current=null;
-    for(const request of spellingRequests.current)request.abort();spellingRequests.current.clear();
     setListening(false);setVoicePartial('');
     const body=preserve?appendDictation(noteRef.current.body,formatDictation(remainder,language),language).slice(0,30000):noteRef.current.body;
     if(body!==noteRef.current.body){noteRef.current={...noteRef.current,body};setNote(current=>({...current,body}));}
@@ -163,7 +155,7 @@ function DreamEditor({user,record,date,language,onSaved,onClose,dateEditable=tru
     if(listening){if(voice.current)voice.current.stop();else stop();return;}
     if(!voiceAllowed){requestUpgrade({feature:"dream-voice",reason:"feature"});return;}
     if(pending.current||deleting.current)return;
-    stop(false);const generation=++voiceGeneration.current;setListening(true);setError('');setSpellingUnavailable(false);
+    stop(false);const generation=++voiceGeneration.current;setListening(true);setError('');
     try {
       await diary.authorizeDreamVoice(); if(!active.current||deleting.current||generation!==voiceGeneration.current)return;
       const speech=window as typeof window&{SpeechRecognition?:DreamRecognitionConstructor;webkitSpeechRecognition?:DreamRecognitionConstructor};
@@ -178,19 +170,9 @@ function DreamEditor({user,record,date,language,onSaved,onClose,dateEditable=tru
       voice.current=new DreamDictation(C,dictationLocale(language),{
         partial:value=>{if(current())setVoicePartial(value);},listening:value=>{if(current())setListening(value);},
         failure:()=>{if(current())setError(text.unavailable);},
-        text:(heard,confirmed)=>{
+        text:heard=>{
           if(!current())return;const phrase=formatDictation(heard,language);if(!phrase)return;
-          const index=session.parts.push(phrase)-1;publish();
-          if(!confirmed||!spelling.current||!supportedSpellingLanguage(language))return;
-          const controller=new AbortController();spellingRequests.current.add(controller);
-          void (async()=>{const account=usesPrivateProductStorage(user.uid)?requirePrivateAccount(user.uid):null;
-            const consent=account?await approveExternalCopy(account,'yandex-speller','dictation',{text:heard,language},{confirmed:current()&&spelling.current,noticeVersion:EXTERNAL_COPY_NOTICE_VERSION}):undefined;
-            if(!current()||!spelling.current||controller.signal.aborted)return;
-            const result=await correctDictationSpelling(heard,language,controller.signal,consent?{ownerId:user.uid,consent}:undefined);
-            if(!current()||!spelling.current||controller.signal.aborted)return;
-            setSpellingUnavailable(!result.available);
-            if(result.available){session.parts[index]=formatDictation(result.text,language);publish();}
-          })().catch(()=>{if(current()&&spelling.current&&!controller.signal.aborted)setSpellingUnavailable(true);}).finally(()=>spellingRequests.current.delete(controller));
+          session.parts.push(phrase);publish();
         }
       });
       voice.current.start();
@@ -215,7 +197,6 @@ function DreamEditor({user,record,date,language,onSaved,onClose,dateEditable=tru
       <div className="dream-editor-flags"><label className="dream-check"><input type="checkbox" checked={note.reaction==='favorite'} disabled={diary.busy||deleteConfirm} onChange={event=>update({reaction:event.target.checked?'favorite':null})}/><span>{text.favorites}</span></label>
       <label className="dream-check"><input type="checkbox" checked={note.dream!.lucid===true} disabled={diary.busy||deleteConfirm} onChange={event=>update({dream:{...note.dream!,lucid:event.target.checked}})}/><span>{text.lucid}</span></label></div>
       {voiceAllowed?<><button type="button" className="secondary-button" aria-pressed={listening} disabled={diary.busy||!voiceAvailable} onClick={()=>void dictate()}>{listening?text.stop:text.voice}</button><small>{voiceAvailable?text.voicePrivacy:text.unavailable}</small></>:<small>{text.premium}</small>}
-      {voiceAllowed&&supportedSpellingLanguage(language)?<div className="dream-spelling-settings"><label className="dream-check"><input type="checkbox" checked={spellingEnabled} disabled={diary.busy} onChange={event=>{const enabled=event.target.checked;spelling.current=enabled;setSpellingEnabled(enabled);setSpellingUnavailable(false);if(!enabled){for(const request of spellingRequests.current)request.abort();spellingRequests.current.clear();}}}/><span>{spellingCopy.spellcheck}</span></label><small>{spellingCopy.privacy} <a href="https://yandex.ru/dev/speller/" target="_blank" rel="noopener noreferrer">{spellingCopy.credit}</a></small>{spellingUnavailable?<small role="status">{spellingCopy.unavailable}</small>:null}</div>:null}
       <p className="dream-editor-privacy">{common.private}</p>
       {!diary.syncEnabled?<p role="alert">{text.cloud}</p>:null}
       {error?<p role="alert">{error}</p>:null}

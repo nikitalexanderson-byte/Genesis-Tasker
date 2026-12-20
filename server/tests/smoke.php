@@ -5,8 +5,6 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 require dirname(__DIR__) . '/src/repository.php';
 require dirname(__DIR__) . '/src/ads.php';
 require dirname(__DIR__) . '/src/google.php';
-require dirname(__DIR__) . '/src/yandex.php';
-require dirname(__DIR__) . '/src/yandex-calendar.php';
 require dirname(__DIR__) . '/src/local-accounts.php';
 require dirname(__DIR__) . '/src/gemini.php';
 
@@ -48,6 +46,9 @@ try {
     expect(genesisUserProvider($yandexUser) === 'yandex', 'Yandex identity was not isolated.');
     expect((genesisUserForClient($yandexUser)['authProvider'] ?? '') === 'yandex', 'Yandex provider was not exposed.');
     expect(genesisGoogleAccountsForUser($yandexUser) === [], 'Yandex identity was offered Google accounts.');
+    $_SESSION['user_id'] = (string)$yandexUser['id'];
+    expect(genesisCurrentUserId() === null, 'A retired sign-in session remained valid.');
+    expect(genesisFindUser((string)$yandexUser['id']) !== null, 'Ending a retired session removed its account.');
     expect(!genesisIsAdminUser($yandexUser), 'Yandex identity received Google administrator privileges.');
     expect(genesisUpsertYandexUser($yandexProfile)['id'] === $yandexUser['id'], 'Yandex repeat login duplicated the account.');
     try {
@@ -637,18 +638,6 @@ try {
         'password' => genesisEncrypt('smoke-password'),
         'path' => genesisEncrypt('/calendars/smoke@yandex.ru/events-default/'), 'now' => $now,
     ]);
-    $legacyCalendar = genesisYandexCalendarConnection($userId);
-    expect($legacyCalendar !== null && genesisYandexCalendarCredential($legacyCalendar)
-        === ['credential' => 'smoke-password', 'oauth' => false],
-        'Existing Yandex Calendar app-password connections remain usable');
-    $db->prepare('UPDATE yandex_calendar_connections SET app_password_enc = :empty,
-        access_token_enc = :token WHERE user_id = :id')->execute([
-        'empty' => '', 'token' => genesisEncrypt('smoke-oauth-token'), 'id' => $userId,
-    ]);
-    $oauthCalendar = genesisYandexCalendarConnection($userId);
-    expect($oauthCalendar !== null && genesisYandexCalendarCredential($oauthCalendar)
-        === ['credential' => 'smoke-oauth-token', 'oauth' => true],
-        'Yandex Calendar OAuth connections use the encrypted access token');
     $db->prepare('INSERT INTO yandex_calendar_tasks
         (user_id, task_id, payload_enc, event_path_enc, updated_at)
         VALUES (:id, :task_id, :payload, :path, :now)')->execute([
@@ -658,26 +647,6 @@ try {
             . str_repeat('a', 40) . '.ics'),
         'now' => $now,
     ]);
-    $_SERVER['HTTP_X_GENESIS_TIME_ZONE'] = 'Europe/Moscow';
-    $calendarIcs = genesisYandexIcsDocument('smoke-yandex-task', [
-        'title' => 'Встреча, GENESIS', 'description' => "Строка\nописания",
-        'dueDate' => '2026-10-02', 'endDate' => '2026-10-02', 'time' => '09:30',
-        'yandexEntryType' => 'meeting', 'yandexEndTime' => '10:00',
-        'yandexAttendees' => ['guest@example.com'], 'yandexReminders' => [0, 60],
-    ], 'smoke@yandex.ru');
-    expect(str_contains($calendarIcs, 'DTSTART:20261002T063000Z')
-        && str_contains($calendarIcs, 'DTEND:20261002T070000Z'),
-        'Yandex meeting did not use the device time zone.');
-    expect(substr_count($calendarIcs, 'BEGIN:VALARM') === 2
-        && str_contains($calendarIcs, 'ATTENDEE;ROLE=REQ-PARTICIPANT'),
-        'Yandex meeting lost its attendees or reminders.');
-    expect(genesisYandexIcsValue($calendarIcs, 'SUMMARY') === 'Встреча, GENESIS',
-        'Yandex event text did not survive iCalendar escaping.');
-    expect(genesisYandexIcsDateTime("DTSTART;TZID=Europe/Moscow:20261002T093000\r\n", 'DTSTART')
-        === ['date' => '2026-10-02', 'time' => '09:30'],
-        'Yandex local-time calendar events were not decoded.');
-    unset($_SERVER['HTTP_X_GENESIS_TIME_ZONE']);
-
     genesisRecordAndroidDownload($userId, '2.3.11');
     genesisRecordAndroidDownload($userId, '2.3.11');
     $_SERVER['HTTP_X_GENESIS_APP_VERSION'] = '2.3.11';

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Yandex ID accounts can share a workspace. Google remains separate. */
+/** Legacy workspace members retained for account records and deletion handling. */
 function genesisLocalAccountMembers(array $owner): array
 {
     if (genesisUserProvider($owner) !== 'yandex') return [];
@@ -22,9 +22,8 @@ function genesisLocalAccountMembers(array $owner): array
         ];
     }
     foreach ($members as &$member) {
-        $member['calendarConnected'] = $member['provider'] === 'yandex'
-            && genesisYandexCalendarConnection($member['id']) !== null;
-        $member['tasksConnected'] = $member['calendarConnected'];
+        $member['calendarConnected'] = false;
+        $member['tasksConnected'] = false;
     }
     unset($member);
     return $members;
@@ -210,81 +209,4 @@ function genesisCommitLocalLink(string $ownerId, array $payload): array
     }
     unset($_SESSION['pending_local_link']);
     return genesisFindUser($ownerId) ?? throw new RuntimeException('Owner account disappeared.');
-}
-
-function genesisLocalTasksForClient(array $owner): array
-{
-    $tasks = [];
-    foreach (genesisLocalAccountMembers($owner) as $member) {
-        $items = genesisYandexCalendarTasksForClient($member['id']);
-        foreach ($items as $item) {
-            $id = (string)($item['id'] ?? '');
-            if ($id === '') continue;
-            if (isset($tasks[$id])) {
-                $tasks[$id]['syncAccountIds'][] = $member['id'];
-                $tasks[$id]['syncAccountIds'] = array_values(array_unique($tasks[$id]['syncAccountIds']));
-                if ((int)($item['updatedAt'] ?? 0) > (int)($tasks[$id]['updatedAt'] ?? 0)) {
-                    $item['syncAccountIds'] = $tasks[$id]['syncAccountIds'];
-                    $tasks[$id] = $item;
-                }
-            } else {
-                $item['syncAccountIds'] = [$member['id']];
-                $tasks[$id] = $item;
-            }
-        }
-    }
-    return array_values($tasks);
-}
-
-function genesisLocalTaskTargets(array $owner, array $task): array
-{
-    $members = genesisLocalAccountMembers($owner);
-    $byId = [];
-    foreach ($members as $member) $byId[$member['id']] = $member;
-    $requested = genesisDecodeStringListJson($task['syncAccountIds'] ?? []);
-    if ($requested === []) {
-        $categoryId = trim((string)($task['categoryId'] ?? ''));
-        if (($owner['sync_routing_mode'] ?? '') === 'category' && $categoryId !== '') {
-            $categoryMap = genesisCategorySyncMap($owner['category_sync_map'] ?? '{}');
-            $requested = $categoryMap[$categoryId] ?? [];
-        }
-    }
-    if ($requested === []) {
-        $requested = genesisDecodeStringListJson($owner['sync_target_account_ids'] ?? '[]');
-    }
-    if ($requested === []) $requested = [(string)$owner['id']];
-    $targets = [];
-    foreach ($requested as $id) {
-        if (isset($byId[$id])) $targets[] = $byId[$id];
-    }
-    if ($targets === []) throw new DomainException('Не выбран доступный аккаунт для задачи.');
-    return $targets;
-}
-
-function genesisSyncTaskToLocalGroup(array $owner, string $taskId, array $task): array
-{
-    $targets = genesisLocalTaskTargets($owner, $task);
-    $saved = null;
-    foreach ($targets as $member) {
-        if ($member['provider'] === 'yandex' && !$member['calendarConnected']) {
-            throw new DomainException('Подключите Яндекс.Календарь выбранного аккаунта.');
-        }
-    }
-    foreach ($targets as $member) {
-        $saved = genesisSyncTaskToYandex($member['id'], $taskId, $task);
-    }
-    $targetIds = array_column($targets, 'id');
-    foreach (genesisLocalAccountMembers($owner) as $member) {
-        if (in_array($member['id'], $targetIds, true)) continue;
-        genesisDeleteYandexCalendarTask($member['id'], $taskId);
-    }
-    $saved['syncAccountIds'] = $targetIds;
-    return $saved;
-}
-
-function genesisDeleteTaskFromLocalGroup(array $owner, string $taskId): void
-{
-    foreach (genesisLocalAccountMembers($owner) as $member) {
-        genesisDeleteYandexCalendarTask($member['id'], $taskId);
-    }
 }

@@ -1355,10 +1355,6 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     }
 
     }
-    suspend fun yandexAvailable(): Boolean = withContext(Dispatchers.IO) {
-        runCatching { client.providers(client.currentGeneration()).optBoolean("yandex") }.getOrDefault(false)
-    }
-
     private suspend fun <T> adminOnlineCall(action: (AuthSessionClient, Long) -> T): T {
         val initial = mutableState.value
         val account = initial.user?.uid ?: throw AuthFailure(AuthFailure.Kind.UNAUTHORIZED)
@@ -2772,15 +2768,6 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         check(receipt.optBoolean("confirmed")) { "E2EE_CONFIRMATION_STALE" }
     }
 
-    fun signInWithYandex(accessToken: String, preferredLanguage: String? = null) =
-        start("Проверяем вход через Яндекс…") { generation ->
-            withContext(Dispatchers.IO) { client.session(generation) }
-            val payload = withContext(Dispatchers.IO) { client.authenticateYandex(generation, accessToken) }
-            completeSignedIn(generation, payload,
-                "Вход через Яндекс подтверждён. Защищённое пространство открыто.", preferredLanguage,
-                payload.optBoolean("newAccount"))
-        }
-
     fun connectGoogleServices(activity: Activity, launchResolution: (PendingIntent) -> Unit,
         onCompletedWithoutResolution: () -> Unit = {}) =
         start("Готовим разрешения Google Calendar и Tasks…") { generation ->
@@ -3029,32 +3016,6 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         }
         publish(generation, previous.copy(busy = false, user = identity, accountSettings = settings,
             message = "Вид приложения сохранён в аккаунте."))
-    }
-
-    fun connectYandexCalendar(accessToken: String, expiresIn: Long, accountId: String? = null) = start("Подключаем Яндекс.Календарь…") { generation ->
-        val previous = mutableState.value
-        require(previous.user != null && previous.accountSettings?.authProvider != "google")
-        val selected = accountId ?: previous.user.uid
-        require(previous.accountSettings?.accounts?.any { it.id == selected && it.provider == "yandex" } == true)
-        val payload = withContext(Dispatchers.IO) { client.connectYandexCalendar(generation, accessToken, expiresIn, selected) }
-        val settings = liveAccountSettings(payload) ?: throw AuthFailure(AuthFailure.Kind.PROTOCOL)
-        val identity = AuthProtocol.identity(payload) ?: throw AuthFailure(AuthFailure.Kind.PROTOCOL)
-        publish(generation, previous.copy(busy = false, user = identity, accountSettings = settings,
-            message = "Яндекс.Календарь подключён. Задачи синхронизируются как события."))
-        refreshAccountData()
-        syncPending()
-    }
-
-    fun disconnectYandexCalendar(accountId: String? = null) = start("Отключаем Яндекс.Календарь…") { generation ->
-        val previous = mutableState.value
-        require(previous.user != null && previous.accountSettings?.authProvider != "google")
-        val selected = accountId ?: previous.user.uid
-        require(previous.accountSettings?.accounts?.any { it.id == selected && it.provider == "yandex" } == true)
-        val payload = withContext(Dispatchers.IO) { client.disconnectYandexCalendar(generation, selected) }
-        val settings = liveAccountSettings(payload) ?: throw AuthFailure(AuthFailure.Kind.PROTOCOL)
-        val identity = AuthProtocol.identity(payload) ?: throw AuthFailure(AuthFailure.Kind.PROTOCOL)
-        publish(generation, previous.copy(busy = false, user = identity, accountSettings = settings,
-            message = "Яндекс.Календарь отключён. Существующие события остались в вашем календаре."))
     }
 
     fun removeLinkedAccount(accountId: String) = start("Отключаем дополнительный аккаунт…") { generation ->

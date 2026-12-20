@@ -49,10 +49,6 @@ import ru.genesis.calendar.ui.NativeReferrals
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import com.yandex.authsdk.YandexAuthLoginOptions
-import com.yandex.authsdk.YandexAuthOptions
-import com.yandex.authsdk.YandexAuthResult
-import com.yandex.authsdk.YandexAuthSdk
 
 /** Native account and sync settings, grouped by user intent instead of one long card. */
 @Composable
@@ -61,36 +57,9 @@ fun AuthPanel(app: GenesisApplication, localLanguage: String) {
     val state by controller.state.collectAsStateWithLifecycle()
     val taskSync by controller.taskSync.collectAsStateWithLifecycle()
     val activity = LocalContext.current.activity()
-    val yandexSignInError = genesisTranslate("Вход через Яндекс не завершён")
     val privacyOpenError = genesisTranslate("Не удалось открыть политику конфиденциальности")
-    val yandexSdk = remember(app, state.accountSettings?.authProvider) {
-        if (state.accountSettings?.authProvider == "yandex" && BuildConfig.YANDEX_CLIENT_ID.isNotBlank())
-            YandexAuthSdk.create(YandexAuthOptions(app)) else null
-    }
-    val yandexLauncher = if (yandexSdk != null) rememberLauncherForActivityResult(yandexSdk.contract) { result ->
-        when (result) {
-            is YandexAuthResult.Success -> controller.signInWithYandex(result.token.value, localLanguage)
-            is YandexAuthResult.Failure -> Toast.makeText(app, yandexSignInError, Toast.LENGTH_SHORT).show()
-            YandexAuthResult.Cancelled -> Unit
-        }
-    } else null
     var conflictReview by remember(state.user?.uid) { mutableStateOf<Pair<String, WorkspaceConflictPreview>?>(null) }
     var confirmDiscardSharedDrafts by remember { mutableIntStateOf(0) }
-    val yandexAccounts = state.accountSettings?.accounts.orEmpty().filter { it.provider == "yandex" }
-    var selectedYandexId by remember(state.user?.uid) { mutableStateOf(yandexAccounts.firstOrNull()?.id.orEmpty()) }
-    val yandexCalendarLauncher = if (yandexSdk != null) rememberLauncherForActivityResult(yandexSdk.contract) { result ->
-        when (result) {
-            is YandexAuthResult.Success -> controller.connectYandexCalendar(result.token.value,
-                result.token.expiresIn, selectedYandexId)
-            is YandexAuthResult.Failure -> Toast.makeText(app, yandexSignInError, Toast.LENGTH_SHORT).show()
-            YandexAuthResult.Cancelled -> Unit
-        }
-    } else null
-    LaunchedEffect(yandexAccounts) {
-        if (yandexAccounts.none { it.id == selectedYandexId }) selectedYandexId = yandexAccounts.firstOrNull()?.id.orEmpty()
-    }
-    val selectedYandex = yandexAccounts.firstOrNull { it.id == selectedYandexId }
-
     Column(Modifier.fillMaxWidth().testTag("auth-panel"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         AccountSubsection("auth-sign-in-block", "◎", "Вход в GENESIS",
             "Защищённая учётная запись и состояние сессии") {
@@ -107,20 +76,11 @@ fun AuthPanel(app: GenesisApplication, localLanguage: String) {
                     .format(Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())),
                     style = MaterialTheme.typography.labelSmall)
             }
-            if (state.requiresSignIn && state.accountSettings?.authProvider == "google") {
+            if (state.requiresSignIn) {
                 Button(onClick = { activity?.let { controller.signIn(it, localLanguage) } },
                     enabled = !state.busy && activity != null,
                     modifier = Modifier.fillMaxWidth().testTag("auth-google-sign-in")) {
                     Text("Продолжить вход через Google")
-                }
-            }
-            if (state.requiresSignIn && state.accountSettings?.authProvider == "yandex") {
-                if (yandexLauncher != null) {
-                    OutlinedButton(onClick = { yandexLauncher.launch(YandexAuthLoginOptions()) },
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().testTag("auth-yandex-sign-in")) {
-                        Text("Войти через Яндекс")
-                    }
                 }
             }
             if (state.user != null) {
@@ -185,9 +145,7 @@ fun AuthPanel(app: GenesisApplication, localLanguage: String) {
                 Text("Google Tasks сообщил о неполной загрузке. Объединение пока недоступно.",
                     color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
-            Text(if (state.accountSettings?.authProvider == "yandex")
-                "Проекты, привычки и списки задач хранятся в зашифрованном пространстве GENESIS. Задачи синхронизируются с Яндекс.Календарем после подключения."
-                else "Изменения проектов и привычек синхронизируются с зашифрованным пространством, задачи — с Google. При конфликте локальная копия сохраняется.",
+            Text("Изменения проектов и привычек синхронизируются с зашифрованным пространством, задачи — с Google. При конфликте локальная копия сохраняется.",
                 style = MaterialTheme.typography.bodySmall)
             if (state.user != null) OutlinedButton(onClick = controller::refresh,
                 enabled = !state.busy && !taskSync.loading,
@@ -197,34 +155,6 @@ fun AuthPanel(app: GenesisApplication, localLanguage: String) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 WorkspaceConflictSummary(state.workspaceConflictPreview, state.busy) {
                     state.user?.uid?.let { uid -> state.workspaceConflictPreview?.let { conflictReview = uid to it } }
-                }
-            }
-        }
-
-        if (state.user != null && selectedYandex != null) {
-            AccountSubsection("auth-yandex-calendar-block", "▦", "Яндекс.Календарь",
-                "Подключение для выбранного Яндекс-аккаунта") {
-                if (yandexAccounts.size > 1) yandexAccounts.forEach { account ->
-                    FilterChip(selected = selectedYandexId == account.id, onClick = {
-                        selectedYandexId = account.id
-                    }, label = { Text(account.email) }, enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().testTag("yandex-calendar-account-${account.id}"))
-                }
-                if (selectedYandex.calendarConnected) {
-                    Text("Подключён. Задачи GENESIS отображаются в Яндекс.Календаре как события.",
-                        style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { controller.disconnectYandexCalendar(selectedYandexId) }, enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth().testTag("disconnect-yandex-calendar")) {
-                        Text("Отключить календарь")
-                    }
-                } else {
-                    Text("Подтвердите доступ к Календарю через Яндекс ID. Отдельный пароль не требуется.",
-                        style = MaterialTheme.typography.bodySmall)
-                    Button(onClick = { yandexCalendarLauncher?.launch(YandexAuthLoginOptions()) },
-                        enabled = !state.busy && yandexCalendarLauncher != null,
-                        modifier = Modifier.fillMaxWidth().testTag("connect-yandex-calendar")) {
-                        Text("Подключить календарь")
-                    }
                 }
             }
         }

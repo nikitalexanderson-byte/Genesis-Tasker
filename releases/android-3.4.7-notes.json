@@ -1,0 +1,56 @@
+{
+  "en": [
+    "Removed Yandex integrations. Google sign-in and device dictation remain available."
+  ],
+  "ru": [
+    "Удалены интеграции Яндекса. Вход через Google и диктовка средствами устройства доступны."
+  ],
+  "el": [
+    "Καταργήθηκαν οι ενσωματώσεις του Yandex. Η σύνδεση μέσω Google και η υπαγόρευση της συσκευής παραμένουν διαθέσιμες."
+  ],
+  "de": [
+    "Yandex-Integrationen wurden entfernt. Die Google-Anmeldung und die Diktierfunktion des Geräts bleiben verfügbar."
+  ],
+  "fr": [
+    "Les intégrations Yandex ont été supprimées. La connexion avec Google et la dictée de l’appareil restent disponibles."
+  ],
+  "es": [
+    "Se han eliminado las integraciones de Yandex. El inicio de sesión con Google y el dictado del dispositivo siguen disponibles."
+  ],
+  "it": [
+    "Le integrazioni Yandex sono state rimosse. L’accesso con Google e la dettatura del dispositivo rimangono disponibili."
+  ],
+  "pt": [
+    "As integrações do Yandex foram removidas. O login com o Google e o ditado do dispositivo continuam disponíveis."
+  ],
+  "pl": [
+    "Usunięto integracje z Yandex. Logowanie przez Google i dyktowanie na urządzeniu pozostają dostępne."
+  ],
+  "sr": [
+    "Интеграције са Јандексом су уклоњене. Пријава преко Google налога и диктирање на уређају остају доступни."
+  ],
+  "uk": [
+    "Видалено інтеграції Яндекса. Вхід через Google і диктування засобами пристрою залишаються доступними."
+  ],
+  "zh": [
+    "已移除 Yandex 集成。仍可使用 Google 登录和设备的语音听写功能。"
+  ],
+  "tr": [
+    "Yandex entegrasyonları kaldırıldı. Google ile oturum açma ve cihazın dikte özelliği kullanılmaya devam edilebilir."
+  ],
+  "ja": [
+    "Yandex との連携を削除しました。Google でのログインと端末の音声入力は引き続き利用できます。"
+  ],
+  "he": [
+    "שילובי Yandex הוסרו. עדיין אפשר להיכנס עם Google ולהשתמש בהכתבה של המכשיר."
+  ],
+  "ar": [
+    "أُزيلت تكاملات Yandex. يظل تسجيل الدخول باستخدام Google والإملاء الصوتي على الجهاز متاحين."
+  ],
+  "ko": [
+    "Yandex 연동을 제거했습니다. Google 로그인과 기기의 음성 입력 기능은 계속 사용할 수 있습니다."
+  ],
+  "nl": [
+    "Yandex-integraties zijn verwijderd. Inloggen met Google en dicteren via het apparaat blijven beschikbaar."
+  ]
+}

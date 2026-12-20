@@ -41,10 +41,6 @@ import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.R
 import ru.genesis.calendar.data.PublicPage
 import ru.genesis.calendar.data.publicPagePath
-import com.yandex.authsdk.YandexAuthLoginOptions
-import com.yandex.authsdk.YandexAuthOptions
-import com.yandex.authsdk.YandexAuthResult
-import com.yandex.authsdk.YandexAuthSdk
 
 private val welcomeNight = Color(0xFF07171B)
 private val welcomeGreen = Color(0xFF103134)

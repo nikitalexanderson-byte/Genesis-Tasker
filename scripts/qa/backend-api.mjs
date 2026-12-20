@@ -88,6 +88,22 @@ try {
   server.stdout.on('data',c=>httpLog.push(String(c)));server.stderr.on('data',c=>httpLog.push(String(c)));
   if (serverError) throw serverError;
   await waitForQaBackend(server, origin, runId);
+  const providers = await request('anonymous', 'auth/providers');
+  record('guest', 'auth.google-only', { google: true, yandex: false }, providers.data,
+    providers.status === 200 && providers.data.google === true && providers.data.yandex === false, { role: 'guest', state: 'anonymous' });
+  for (const [path, method] of [
+    ['auth/yandex/start', 'GET'],
+    ['auth/yandex/calendar/start', 'GET'],
+    ['auth/yandex/callback', 'GET'],
+    ['auth/yandex/native', 'POST'],
+    ['account/yandex-calendar/connect', 'POST'],
+    ['account/local-link/commit', 'POST'],
+  ]) {
+    const retired = await request('anonymous', path, method, method === 'POST' ? {} : undefined);
+    record('guest', `auth.retired-provider.${path.replaceAll('/', '.')}`, 404, codeOf(retired),
+      retired.status === 404 && retired.data.error === 'NOT_FOUND', { role: 'guest', state: 'anonymous' });
+  }
+
   const anonymous=await request('anonymous','workspace');record('guest','workspace.anonymous-reject',401,codeOf(anonymous),anonymous.status===401,{role:'guest',state:'anonymous'});
   await login('outsider');
   // A paid outsider tests authorization independently of the Free subscription gate.

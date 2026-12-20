@@ -14,7 +14,7 @@ internal class ExternalCopyConsent private constructor(private val account:E2eeP
         const val NOTICE_VERSION="external-copy-336-v1"
         private fun digest(value:JSONObject)=MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(value))
         fun approve(account:E2eeProductAccount,provider:String,target:String,payload:JSONObject,confirmed:Boolean):ExternalCopyConsent{
-            account.requireOpen();check(!account.offline&&confirmed){"E2EE_EXTERNAL_COPY_CONSENT_REQUIRED"};check(provider in setOf("gemini","gigachat","google-tasks","google-calendar","yandex-speller")&&target.length in 1..256){"E2EE_EXTERNAL_COPY_INVALID"}
+            account.requireOpen();check(!account.offline&&confirmed){"E2EE_EXTERNAL_COPY_CONSENT_REQUIRED"};check(provider in setOf("gemini","gigachat","google-tasks","google-calendar")&&target.length in 1..256){"E2EE_EXTERNAL_COPY_INVALID"}
             val held=JSONObject(payload.toString());check(held.toString().toByteArray(Charsets.UTF_8).size<=8*1024*1024){"E2EE_EXTERNAL_COPY_TOO_LARGE"};return ExternalCopyConsent(account,provider,target,digest(held))
         }
         fun copy(context:Context,language:String,key:String):String{

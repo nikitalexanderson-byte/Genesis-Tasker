@@ -5,7 +5,7 @@ import type {WebPrivateAccount} from './product-session.ts';
 
 export const EXTERNAL_COPY_NOTICE_VERSION='external-copy-336-v1';
 export const externalCopyText=(language:string)=>copy.locales[language as keyof typeof copy.locales]??copy.locales.en;
-export type ExternalCopyProvider='gemini'|'gigachat'|'google-tasks'|'google-calendar'|'yandex-speller';
+export type ExternalCopyProvider='gemini'|'gigachat'|'google-tasks'|'google-calendar';
 declare const consentBrand:unique symbol;
 export type ExternalCopyConsent={readonly[consentBrand]:true};
 type ConsentState={account:WebPrivateAccount;provider:ExternalCopyProvider;target:string;digest:string;expires:number;used:boolean};
@@ -23,7 +23,7 @@ async function capture(input:unknown){
  * network metadata or telemetry. */
 export async function approveExternalCopy(account:WebPrivateAccount,provider:ExternalCopyProvider,target:string,payload:unknown,review:{confirmed:boolean;noticeVersion:string}):Promise<ExternalCopyConsent>{
  const held=structuredClone(payload);account.requireOpen();if(account.mode!=='online'||!review.confirmed||review.noticeVersion!==EXTERNAL_COPY_NOTICE_VERSION||copy.version!==EXTERNAL_COPY_NOTICE_VERSION)throw new Error('E2EE_EXTERNAL_COPY_CONSENT_REQUIRED');
- if(!['gemini','gigachat','google-tasks','google-calendar','yandex-speller'].includes(provider)||target.length<1||target.length>256)throw new Error('E2EE_EXTERNAL_COPY_INVALID');
+ if(!['gemini','gigachat','google-tasks','google-calendar'].includes(provider)||target.length<1||target.length>256)throw new Error('E2EE_EXTERNAL_COPY_INVALID');
  const {digest}=await capture(held);account.requireOpen();const token=Object.freeze({}) as ExternalCopyConsent;consents.set(token,{account,provider,target,digest,expires:now()+120000,used:false});return token;
 }
 export async function consumeExternalCopy<T>(account:WebPrivateAccount,token:ExternalCopyConsent|undefined,provider:ExternalCopyProvider,target:string,payload:T):Promise<T>{

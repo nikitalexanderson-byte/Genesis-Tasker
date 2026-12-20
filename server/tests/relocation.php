@@ -14,10 +14,4 @@ foreach (['https://attacker.invalid/api/session', '//attacker.invalid/api/sessio
     try { genesisRelocationUrl($invalid); throw new RuntimeException('Unsafe path accepted.'); }
     catch (InvalidArgumentException) { /* Expected. */ }
 }
-$testConfig = ['google_only' => true, 'yandex_client_id' => 'test', 'yandex_client_secret' => 'test'];
-function genesisConfig(): array { global $testConfig; return $testConfig; }
-require dirname(__DIR__) . '/src/yandex.php';
-expect(!genesisYandexConfigured());
-$testConfig['google_only'] = false;
-expect(genesisYandexConfigured());
-echo "Relocation routing and Google-only policy: PASS\n";
+echo "Relocation routing: PASS\n";

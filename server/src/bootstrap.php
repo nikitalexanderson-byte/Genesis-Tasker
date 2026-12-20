@@ -255,9 +255,9 @@ function genesisCurrentUserId(): ?string
     $id = $_SESSION['user_id'] ?? null;
     if (!is_string($id) || $id === '') return null;
     $user = genesisFindUser($id);
-    $valid = $user !== null;
+    $valid = $user !== null && genesisUserProvider($user) === 'google';
     if ($valid && (int)($_SESSION['security_epoch'] ?? 0) !== (int)($user['security_epoch'] ?? 0)) $valid=false;
-    if ($valid && genesisUserProvider($user) === 'google') {
+    if ($valid) {
         $identity = $_SESSION['auth_identity'] ?? null;
         // Old cookies cannot prove whether primary or linked Google identity signed in.
         // Require a new verified login rather than assigning primary privileges to them.

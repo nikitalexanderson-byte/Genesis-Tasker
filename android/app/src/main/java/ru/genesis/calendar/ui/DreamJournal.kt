@@ -1,14 +1,10 @@
 package ru.genesis.calendar.ui
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -47,12 +42,6 @@ import java.time.ZoneId
     val context=LocalContext.current; val language=LocalGenesisLanguage.current
     return remember(context,language) { context.assets.open("originals/i18n/diary-copy.json").bufferedReader()
         .use { JSONObject(it.readText()).getJSONObject(language) } }
-}
-
-@Composable private fun dreamDictationCopy(): JSONObject {
-    val context=LocalContext.current;val language=LocalGenesisLanguage.current
-    return remember(context,language){context.assets.open("originals/i18n/dictation-copy.json").bufferedReader(Charsets.UTF_8)
-        .use{JSONObject(it.readText()).getJSONObject(language)}}
 }
 
 internal val LocalDreamJournalEnabled=staticCompositionLocalOf { true }
@@ -171,18 +160,9 @@ internal val LocalDreamRepository=staticCompositionLocalOf<DiaryRepository?> { n
 
 @Composable private fun DreamEditor(repository:DiaryRepository,record:DiaryRecord?,date:LocalDate,mode:CalendarMode,onSaved:(String)->Unit,onClose:()->Unit) {
     val text=dreamCopy();val common=dreamDiaryCopy();val scope=rememberCoroutineScope()
-    val dictationCopy=dreamDictationCopy();val language=LocalGenesisLanguage.current;val context=LocalContext.current
-    val app=context.applicationContext as GenesisApplication
     val state by repository.state.collectAsStateWithLifecycle()
     val access=LocalFeatureAccess.current
     val key=record?.draftKey?:record?.note?.id?:"new-dream"
-    val editorAccountScope=remember(repository,key){app.workspaceScope}
-    val spellingPatches=remember(repository,key){DictationPatches()}
-    var spellingEnabled by remember(repository,key,language){mutableStateOf(false)}
-    val currentSpellingEnabled by rememberUpdatedState(spellingEnabled)
-    val currentLanguage by rememberUpdatedState(language)
-    val currentEditorKey by rememberUpdatedState(key)
-    DisposableEffect(spellingPatches){onDispose{spellingPatches.clear()}}
     val saver=remember(repository){Saver<String,String>(save={try{repository.sealEditorState(it)}catch(error:IllegalStateException){if(error.message=="E2EE_UNLOCK_REQUIRED")null else throw error}},restore={repository.openEditorState(it)})}
     var formJson by rememberSaveable(key,stateSaver=saver){mutableStateOf((record?.note?.json()?:DiaryNote.newDraftJson()
         .put("dream",JSONObject().put("day",date.toString()).put("timeZone",ZoneId.systemDefault().id))).toString())}
@@ -194,47 +174,24 @@ internal val LocalDreamRepository=staticCompositionLocalOf<DiaryRepository?> { n
     var voicePending by remember { mutableStateOf(false) };var deleteConfirm by remember { mutableStateOf(false) }
     var voicePartial by remember(key) { mutableStateOf("") }
     val voiceGeneration=remember { intArrayOf(0) }
-    val voiceCommit=remember(key){arrayOfNulls<Pair<String,String>>(1)}
     var changed by rememberSaveable(key) { mutableStateOf(false) }
     val migrationEditorId=remember(repository,key){java.util.UUID.randomUUID().toString()}
     RememberMigrationInput(repository.migrationOwner,"diary",migrationEditorId){
         val editor=JSONObject().put("source",migrationEditorId).put("note",JSONObject(formJson)).put("revision",record?.revision?:0)
-        val pending=voiceCommit[0]
         val captured=JSONObject().put("form","dream-editor").put("note",JSONObject(formJson)).put("draftKey",draftKey?:JSONObject.NULL)
             .put("baseline",record?.note?.json()?:JSONObject.NULL).put("revision",record?.revision?:0).put("changed",changed)
             .put("checking",checking).put("today",today?:JSONObject.NULL).put("saving",saving).put("conflict",conflict)
             .put("recording",recording).put("voicePending",voicePending).put("voicePartial",voicePartial)
-            .put("voiceCommit",pending?.let{JSONObject().put("heard",it.first).put("body",it.second)}?:JSONObject.NULL)
-            .put("spellingEnabled",spellingEnabled).put("spellingPending",spellingPatches.hasPending()).put("deleteConfirm",deleteConfirm)
+            .put("deleteConfirm",deleteConfirm)
             .put("execution","history-only")
         ru.genesis.calendar.security.NativeMigrationMemory.Capture(JSONObject().put("records",org.json.JSONArray()).put("editors",org.json.JSONArray().put(editor)),
-            captured,!saving&&!recording&&!voicePending&&!spellingPatches.hasPending()&&!checking)
+            captured,!saving&&!recording&&!voicePending&&!checking)
     }
     LaunchedEffect(repository,formJson){if(repository.privateContent)try{repository.keepEditorState(formJson)}catch(cancel:CancellationException){throw cancel}catch(_:Exception){error=common.getString("draftError")}}
     fun update(field:String,value:String){formJson=JSONObject(formJson).put(field,value).toString();changed=true;error=null}
-    fun checkFinalPhrase(heard:String,generation:Int){
-        val candidate=voiceCommit[0];voiceCommit[0]=null
-        if(candidate==null||candidate.first!=heard.trim()||candidate.second!=JSONObject(formJson).getString("body"))return
-        if(!spellingEnabled||language !in dictationSpellerLanguages||generation!=voiceGeneration[0])return
-        if(heard.length>4_000){error=dictationCopy.getString("unavailable");return}
-        val ticket=spellingPatches.track(JSONObject(formJson).getString("body"),heard)?:return
-        fun ownsPatch()=currentSpellingEnabled&&currentLanguage==language&&currentEditorKey==key&&
-            generation==voiceGeneration[0]&&app.workspaceScope==editorAccountScope&&!saving&&!deleteConfirm&&spellingPatches.contains(ticket)
-        scope.launch{
-            try{
-                val privateAccount=if(repository.privateContent)ru.genesis.calendar.security.NativePrivateProducts.currentAccount(editorAccountScope)else null
-                val consent=privateAccount?.let{ru.genesis.calendar.security.ExternalCopyConsent.approve(it,"yandex-speller","dictation",JSONObject().put("text",heard.trim()).put("language",language),ownsPatch())}
-                val corrected=correctDictatedPhrase(heard.trim(),language,privateAccount,consent)
-                if(ownsPatch())spellingPatches.apply(JSONObject(formJson).getString("body"),ticket,corrected)?.let{update("body",it)}
-            }catch(timeout:TimeoutCancellationException){if(ownsPatch())error=dictationCopy.getString("unavailable")}
-            catch(cancel:CancellationException){throw cancel}
-            catch(_:Exception){if(ownsPatch())error=dictationCopy.getString("unavailable")}
-            finally{spellingPatches.discard(ticket)}
-        }
-    }
     fun stopVoice(){
         if(recording&&voicePartial.isNotBlank())update("body",appendDictationText(JSONObject(formJson).getString("body"),voicePartial).take(30_000))
-        voicePartial="";voiceCommit[0]=null;voiceGeneration[0]++;recording=false;spellingPatches.clear()
+        voicePartial="";voiceGeneration[0]++;recording=false
     }
     fun note()=DiaryNote.parse(JSONObject(formJson).put("updatedAt",Instant.now().toString()))
     suspend fun keep():Boolean = try {
@@ -264,7 +221,7 @@ internal val LocalDreamRepository=staticCompositionLocalOf<DiaryRepository?> { n
                     OutlinedTextField(form.getString("title"),{update("title",it.take(200))},Modifier.fillMaxWidth().testTag("dream-title"),
                         label={Text(common.getString("heading"))},enabled=!saving)
                     OutlinedTextField((if(recording)appendDictationText(form.getString("body"),voicePartial) else form.getString("body")).take(30_000),
-                        {spellingPatches.clear();update("body",it.take(30_000))},Modifier.fillMaxWidth().heightIn(min=180.dp).testTag("dream-body"),
+                        {update("body",it.take(30_000))},Modifier.fillMaxWidth().heightIn(min=180.dp).testTag("dream-body"),
                         label={Text(common.getString("body"))},minLines=5,maxLines=10,enabled=!saving,readOnly=recording)
                     Row(Modifier.fillMaxWidth().testTag("dream-flags"),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically){
@@ -284,13 +241,11 @@ internal val LocalDreamRepository=staticCompositionLocalOf<DiaryRepository?> { n
                                     voicePartial=""
                                     val before=JSONObject(formJson).getString("body")
                                     val appended=appendDictationText(before,heard)
-                                    voiceCommit[0]=if(appended.length<=30_000&&appended.length>before.length)heard.trim() to appended else null
                                     update("body",appended.take(30_000))
                                 }
                             }, onFinished = { if(generation==voiceGeneration[0]){voicePartial="";recording=false} },
                                 onFailure = { message -> if(generation==voiceGeneration[0]){voicePartial="";recording=false;error=message} },
-                                onPartialTranscript = { heard -> if(generation==voiceGeneration[0])voicePartial=heard },
-                                onFinalTranscript = { heard -> checkFinalPhrase(heard,generation) })
+                                onPartialTranscript = { heard -> if(generation==voiceGeneration[0])voicePartial=heard })
                         } else {
                             OutlinedButton({if(!saving&&!recording&&!voicePending&&!deleteConfirm){voicePending=true;val generation=++voiceGeneration[0];scope.launch{
                                 try{repository.authorizeDreamVoice();if(generation==voiceGeneration[0]){error=null;voicePartial="";recording=true}}
@@ -299,21 +254,6 @@ internal val LocalDreamRepository=staticCompositionLocalOf<DiaryRepository?> { n
                             }}},Modifier.fillMaxWidth().testTag("dream-voice"),enabled=!saving&&!recording&&!voicePending&&!deleteConfirm){Text(text.getString("voice"))}
                         }
                         Text(text.getString("voicePrivacy"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                        if(language in dictationSpellerLanguages){
-                            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).testTag("dream-dictation-spellcheck")
-                                .toggleable(spellingEnabled,enabled=!saving&&!deleteConfirm,role=Role.Checkbox){enabled->
-                                    spellingPatches.clear();spellingEnabled=enabled},
-                                verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                                Checkbox(spellingEnabled,onCheckedChange=null,enabled=!saving&&!deleteConfirm)
-                                UntranslatedText(dictationCopy.getString("spellcheck"),Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
-                            }
-                            UntranslatedText(dictationCopy.getString("privacy"),style=MaterialTheme.typography.bodySmall,
-                                color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            TextButton(onClick={runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(dictationSpellerCreditUrl)))}
-                                .onFailure{error=dictationCopy.getString("unavailable")}},modifier=Modifier.heightIn(min=48.dp)){
-                                UntranslatedText(dictationCopy.getString("credit"))
-                            }
-                        }
                     } else Text(text.getString("premium"),style=MaterialTheme.typography.bodySmall)
                     Text(common.getString("private"),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(!state.syncEnabled)Text(text.getString("cloud"),color=MaterialTheme.colorScheme.error)

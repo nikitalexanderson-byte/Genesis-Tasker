@@ -10,7 +10,6 @@ import dailyAdviceCopy from "./daily-advice-copy.json";
 import billingTrialCopy from "./billing-trial-copy.json";
 import { backupPrivacySections, backupTermsSections } from './backup-legal';
 import { accountRetentionDeleteSection, accountRetentionPrivacySection, accountRetentionTermsSections } from './account-retention-legal';
-import { dictationSpellingLegalSection } from './dictation-legal';
 import { weatherSolarLegalSection, weatherAndroidSolarLegalSection, weatherSourcesLegalSection } from './weather-legal';
 
 export const LEGAL_UPDATED = "2026-11-24";
@@ -33,7 +32,6 @@ export const legalPages = {
       accountRetentionPrivacySection,
       ["Платежи ЮKassa", releaseLegalCopy.ru.paymentData],
       ["Дневник снов и диктовка", releaseLegalCopy.ru.dreamData],
-      dictationSpellingLegalSection,
       ["Добровольные чаевые CloudTips", releaseLegalCopy.ru.tipsData],
       [donationMethodCopy.ru.title,donationMethodCopy.ru.privacy],
       [dailyAdviceCopy.ru.dataTitle, dailyAdviceCopy.ru.dataNotice + " " + dailyAdviceCopy.ru.ageData],
@@ -87,7 +85,6 @@ export const legalPages = {
       ...accountRetentionTermsSections,
       ["Исполнитель платных услуг", releaseLegalCopy.ru.performer],
       ["Дневник снов и диктовка", releaseLegalCopy.ru.dreamData],
-      dictationSpellingLegalSection,
       ["Добровольные чаевые CloudTips", releaseLegalCopy.ru.tipsData],
       ["Создатель и операторы GENESIS", SERVICE_IDENTITY.ru],
       ["Назначение","GENESIS помогает планировать задачи, проекты и календарные события. Сервис не является медицинским, юридическим или финансовым советником."],

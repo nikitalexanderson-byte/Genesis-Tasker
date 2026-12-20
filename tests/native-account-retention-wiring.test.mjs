@@ -68,8 +68,8 @@ test('native donation controls request a checkout on click and notifications onl
   assert.match(app, /substringBefore\('#'\) == "donation"[\s\S]*?menuSwipeState\.settings = "links"/);
 });
 
-test('the prepared native version is 3.4.6 with monotonically increasing code 160', async () => {
+test('the prepared native version is 3.4.7 with monotonically increasing code 161', async () => {
   const gradle = await source('build.gradle.kts');
-  assert.match(gradle, /^\s*versionCode = 160\s*$/m);
-  assert.match(gradle, /^\s*versionName = "3\.4\.6"\s*$/m);
+  assert.match(gradle, /^\s*versionCode = 161\s*$/m);
+  assert.match(gradle, /^\s*versionName = "3\.4\.7"\s*$/m);
 });

@@ -2,7 +2,6 @@ import {legalPageContent} from './legal-content';
 import {currentPublicEdition,type PublicEdition} from './public-route';
 import websiteRegionCopy from './website-region-copy.json';
 import {localizedAccountRetentionSections} from './account-retention-legal';
-import {localizedDictationLegalSections} from './dictation-legal';
 import {localizedWeatherLegalSections} from './weather-legal';
 import {backupPrivacySections,backupTermsSections} from './backup-legal';
 import adviceCopy from './daily-advice-copy.json';
@@ -20,7 +19,7 @@ export function legalPresentation(page:LegalPageName,language:string,translate:T
   const source=legalPageContent(page,language,edition);
   const availability=availabilityCopy[language as keyof typeof availabilityCopy]??availabilityCopy.en;
   if(page==='refund')return {...source,sections:[...source.sections,[availability.title,availability.body] as const]};
-  const sections=new Map([...localizedAccountRetentionSections(language),...localizedDictationLegalSections(language),...localizedWeatherLegalSections(language)]);
+  const sections=new Map([...localizedAccountRetentionSections(language),...localizedWeatherLegalSections(language)]);
   const donations=donationMethodCopy[language as keyof typeof donationMethodCopy]??donationMethodCopy.en;
   sections.set(donationMethodCopy.ru.title,[donations.title,donations.privacy]);
   const advice=adviceCopy[language as keyof typeof adviceCopy]??adviceCopy.en;

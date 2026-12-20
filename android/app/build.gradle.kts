@@ -21,10 +21,6 @@ val releaseStore = providers.environmentVariable("GENESIS_ANDROID_SIGNING_STORE"
 val releaseStorePassword = providers.environmentVariable("GENESIS_ANDROID_SIGNING_STORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable("GENESIS_ANDROID_SIGNING_KEY_ALIAS").orNull
 val releaseKeyPassword = providers.environmentVariable("GENESIS_ANDROID_SIGNING_KEY_PASSWORD").orNull
-val yandexClientId = providers.environmentVariable("GENESIS_YANDEX_CLIENT_ID").orElse("").get().trim()
-require(yandexClientId.isEmpty() || yandexClientId.matches(Regex("[A-Za-z0-9_-]{16,128}"))) {
-    "GENESIS_YANDEX_CLIENT_ID has an invalid format"
-}
 val releaseSigningReady = listOf(releaseStore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() }
 val debugApplicationSuffix = providers.gradleProperty("genesisDebugApplicationIdSuffix").orElse(".debug").get()
@@ -44,16 +40,14 @@ android {
         applicationId = "ru.genesis.calendar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 160
-        versionName = "3.4.6"
+        versionCode = 161
+        versionName = "3.4.7"
         buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
         buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
         buildConfigField("boolean", "TRIAL_BUILD", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         manifestPlaceholders["genesisHost"] = genesisUri.host
-        manifestPlaceholders["YANDEX_CLIENT_ID"] = yandexClientId
-        buildConfigField("String", "YANDEX_CLIENT_ID", "\"$yandexClientId\"")
         buildConfigField("String", "GENESIS_ORIGIN", "\"$genesisOrigin\"")
         buildConfigField("String", "GENESIS_HOST", "\"${genesisUri.host}\"")
         resValue("string", "launch_url", genesisUrl)
@@ -129,7 +123,7 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
     }
     from(rootProject.file("third-party-licenses")) { into("third-party-licenses") }
     from(rootProject.file("../app/translations.en.json")) { into("i18n") }
-    from(rootProject.file("../releases/android-3.4.6-notes.json")) { into("i18n") }
+    from(rootProject.file("../releases/android-3.4.7-notes.json")) { into("i18n") }
     from(rootProject.file("../app")) { include("solar-model-localization.js", "solar-model-labels.json", "ui-refinement-copy.json"); into("i18n") }
     from(rootProject.file("../app")) {
         include("translations.el.a.json", "translations.el.b.json", "translations.de.json", "translations.de.b.json", "translations.fr.json", "translations.fr.b.json",
@@ -158,7 +152,6 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
     from(rootProject.file("../app/diary-copy.json")) { into("i18n") }
     from(rootProject.file("../app/dream-journal-copy.json")) { into("i18n") }
     from(rootProject.file("../app/release-319-copy.json")) { into("i18n") }
-    from(rootProject.file("../app/dictation-copy.json")) { into("i18n") }
     from(rootProject.file("../app/dark-palette-copy.json")) { into("i18n") }
     from(rootProject.file("../app/lunar-triad-copy.json")) { into("i18n") }
     from(rootProject.file("../app/email-verification-copy.json")) { into("i18n") }
@@ -282,8 +275,6 @@ dependencies {
     implementation("com.google.android.play:app-update-ktx:2.1.0")
     implementation("com.android.billingclient:billing:9.1.0")
     implementation("com.google.android.play:integrity:1.6.0")
-    implementation("com.yandex.android:authsdk:3.1.3")
-    // YandexAuthLoginOptions references this annotation; R8 needs it in release builds.
     implementation("org.jetbrains.kotlin:kotlin-parcelize-runtime:2.2.10")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

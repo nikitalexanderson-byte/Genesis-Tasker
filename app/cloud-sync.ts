@@ -2269,87 +2269,6 @@ export async function signInWithGoogle(direction?: CalendarDirection) {
   return Promise.resolve();
 }
 
-export async function loadAuthProviders(): Promise<{ google: boolean; yandex: boolean }> {
-  if (!API_BASE) return { google: false, yandex: false };
-  return api<{ google: boolean; yandex: boolean }>("/auth/providers");
-}
-
-export async function signInWithYandex() {
-  if (!API_BASE) throw new Error("Сервер GENESIS ещё не подключён");
-  if (privateDeviceAccessBlocked()) {
-    const oldSession = await api<{ loginId?: string }>("/session");
-    prepareLocalSignIn(localStorage, oldSession.loginId || "");
-  }
-  const returnTo = cleanGenesisAppUrl(window.location.href);
-  window.location.assign(`${API_BASE}/auth/yandex/start?return_to=${encodeURIComponent(returnTo)}`);
-  return Promise.resolve();
-}
-
-export function connectLocalAccount(provider: "yandex") {
-  if (!API_BASE) throw new Error("Сервер GENESIS ещё не подключён");
-  const url = new URL(window.location.href);
-  url.searchParams.set("account_link", "1");
-  const returnTo = cleanGenesisAppUrl(url);
-  window.location.assign(`${API_BASE}/auth/${provider}/start?purpose=link&return_to=${encodeURIComponent(returnTo)}`);
-}
-
-export type PendingLocalAccountLink = {
-  provider: "yandex";
-  memberId: string;
-  email: string;
-  displayName: string;
-  sourceWorkspace: {
-    key: string;
-    keyMode: "account";
-    envelope: WorkspaceEnvelope | null;
-  };
-};
-
-export async function getPendingLocalAccountLink() {
-  return (await api<{ pending: PendingLocalAccountLink | null }>("/account/local-link/pending")).pending;
-}
-
-export async function cancelPendingLocalAccountLink() {
-  await api<{ ok: true }>("/account/local-link/cancel", { method: "POST", body: "{}" });
-}
-
-export async function mergePendingLocalAccountLink(pending: PendingLocalAccountLink) {
-  const generation = sessionGeneration;
-  requireActiveLocalSession(generation);
-  if (!workspaceKey || !workspaceUserId) throw new Error("Сначала откройте защищённое пространство GENESIS.");
-  const source = pending.sourceWorkspace.envelope;
-  const target = await fetchWorkspaceEnvelope();
-  let mergedWorkspace: Awaited<ReturnType<typeof encryptWorkspaceDocument>> | undefined;
-  if (source) {
-    if (!pending.sourceWorkspace.key) throw new Error("Ключ второго пространства недоступен.");
-    const sourceKey = await crypto.subtle.importKey("raw", base64ToBytes(pending.sourceWorkspace.key),
-      "AES-GCM", false, ["decrypt"]);
-    const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(source.iv) },
-      sourceKey, base64ToBytes(source.ciphertext));
-    requireActiveLocalSession(generation);
-    const sourceDocument = JSON.parse(new TextDecoder().decode(plaintext)) as SyncableWorkspaceDocument;
-    const decodedTarget = target ? await decryptWorkspaceEnvelope(target) : null;
-    const targetDocument = decodedTarget
-      ? workspaceDocument(decodedTarget.structure, decodedTarget.metadata)
-      : workspaceDocument({ projects: [], categories: [], taskListLinks: [], taskLists: [],
-          ...normalizeHabitWorkspace(EMPTY_HABIT_WORKSPACE) });
-    const merged = mergeIndependentWorkspaceDocuments({
-      primary: targetDocument,
-      secondary: sourceDocument,
-      defaults: workspaceDocument({ projects: [], categories: [], taskListLinks: [], taskLists: [],
-        ...normalizeHabitWorkspace(EMPTY_HABIT_WORKSPACE) }),
-      clock: syncFallback(target?.version ?? 0, target?.updatedAt, workspaceDeviceId),
-    });
-    const structure = structureFromDocument(merged.document);
-    mergedWorkspace = await encryptWorkspaceDocument(structure, merged.metadata, target?.version ?? 0);
-  }
-  requireActiveLocalSession(generation);
-  return api<{ user: GenesisUser }>("/account/local-link/commit", {
-    method: "POST",
-    body: JSON.stringify({ sourceVersion: source?.version ?? 0, mergedWorkspace }),
-  });
-}
-
 export function connectGoogleServices() {
   if (!API_BASE) throw new Error("Сервер GENESIS ещё не подключён");
   const returnTo = cleanGenesisAppUrl(window.location.href);
@@ -2485,19 +2404,6 @@ export function disconnectGoogleServices() {
   return api<{ user: GenesisUser }>("/account/google-services/disconnect", {
     method: "POST",
     body: "{}",
-  });
-}
-
-export function connectYandexCalendar(accountId: string) {
-  if (!API_BASE) throw new Error("Сервер GENESIS ещё не подключён");
-  const returnTo = cleanGenesisAppUrl(window.location.href);
-  window.location.assign(`${API_BASE}/auth/yandex/calendar/start?account_id=${encodeURIComponent(accountId)}&return_to=${encodeURIComponent(returnTo)}`);
-}
-
-export function disconnectYandexCalendar(accountId?: string) {
-  return api<{ user: GenesisUser }>("/account/yandex-calendar/disconnect", {
-    method: "POST",
-    body: JSON.stringify({ accountId }),
   });
 }
 

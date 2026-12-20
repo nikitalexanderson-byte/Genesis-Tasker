@@ -33,7 +33,6 @@ internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     (method == "GET" && path.matches(Regex("/shared/storage-index[?]collection=(?:spaces|lists|(?:projects|archived-projects|space-layout|space-labels|space-categories)&spaceId=[A-Za-z0-9_-]{1,160})"))) ||
     (path == "/stoicheion/timeline/cards" && method in setOf("GET", "POST")) ||
     path in setOf("/session", "/auth/providers", "/workspace", "/bootstrap", "/stoicheion/draws", "/stoicheion/spread/cards", "/auth/google/native/challenge",
-        "/auth/yandex/native", "/account/yandex-calendar/connect", "/account/yandex-calendar/disconnect",
         "/auth/google/native", "/auth/google/native/services/config", "/auth/google/native/services",
         "/auth/logout", "/account/preferences", "/admin/stats", "/feature-usage") ||
     (path == "/account/email/verification" && method in setOf("GET", "POST")) ||
@@ -729,16 +728,6 @@ internal class AuthSessionClient(context: Context,
         require(idToken.length in 1..16384)
         return request(expected, "/auth/google/native", JSONObject().put("idToken", idToken))
     }
-    fun authenticateYandex(expected: Long, accessToken: String): JSONObject {
-        require(accessToken.length in 1..16384)
-        return request(expected, "/auth/yandex/native", JSONObject().put("accessToken", accessToken))
-    }
-    fun connectYandexCalendar(expected: Long, accessToken: String, expiresIn: Long, accountId: String? = null): JSONObject =
-        request(expected, "/account/yandex-calendar/connect",
-            JSONObject().put("accessToken", accessToken).put("expiresIn", expiresIn).put("accountId", accountId))
-    fun disconnectYandexCalendar(expected: Long, accountId: String? = null): JSONObject =
-        request(expected, "/account/yandex-calendar/disconnect", JSONObject().put("accountId", accountId))
-
     fun revoke(expected: Long, old: SessionSecret) {
         if (old.cookie.isBlank() || old.csrf.isBlank()) return
         request(expected, "/auth/logout", JSONObject(), old, persist = false)

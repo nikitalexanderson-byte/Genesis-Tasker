@@ -195,7 +195,6 @@ import { SingleLineTitle } from "./SingleLineTitle";
 import { lunarPatronArt, lunarPatronForDay, lunarTriadCopy } from "./lunar-triad";
 import { WeekdaySymbol } from "./WeekdaySymbol";
 import { RecurrenceBuilder } from "./RecurrenceBuilder";
-import { YandexCalendarConnectDialog } from "./YandexCalendarConnectDialog";
 import { HabitCompletionFeedback } from "./HabitCompletionFeedback";
 import { habitDisplayText } from "./habit-display-text";
 import { WorkspaceRecoveryDialog } from "./WorkspaceRecoveryDialog";
@@ -1325,7 +1324,6 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     return () => window.cancelAnimationFrame(frame);
   }, [cloudUser?.uid]);
   const [accountIdentityExpanded, setAccountIdentityExpanded] = useState(false);
-  const [yandexConnectPromptUserId, setYandexConnectPromptUserId] = useState<string | null>(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [taskComposer, setTaskComposer] = useState<"today" | "projects" | null>(null);
   const [composerTab, setComposerTab] = useState<EntryType | "lists">("task");
@@ -1390,15 +1388,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const [taskNewListAccountId, setTaskNewListAccountId] = useState("");
   const [taskTags, setTaskTags] = useState("");
   const [taskReminders, setTaskReminders] = useState<TaskReminder[]>([{ kind: "relative", minutes: 30 }]);
-  const [yandexEntryType, setYandexEntryType] = useState<"task" | "meeting">("task");
-  const [yandexEndTime, setYandexEndTime] = useState("");
-  const [yandexLocation, setYandexLocation] = useState("");
-  const [yandexTelemostUrl, setYandexTelemostUrl] = useState("");
-  const [yandexAttendees, setYandexAttendees] = useState("");
-  const [yandexOptionalAttendees, setYandexOptionalAttendees] = useState("");
-  const [yandexBusy, setYandexBusy] = useState(true);
-  const [yandexVisibility, setYandexVisibility] = useState<"private" | "public">("private");
-  const [yandexReminders, setYandexReminders] = useState<number[]>([]);
+  const [meetingEndTime, setMeetingEndTime] = useState("");
   const [taskRecurrenceConfig, setTaskRecurrenceConfig] = useState<RecurrenceConfig>(DEFAULT_RECURRENCE_CONFIG);
   const [taskDependsOn, setTaskDependsOn] = useState<string[]>([]);
   const [taskPriority, setTaskPriority] = useState("5");
@@ -1455,8 +1445,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     taskTitle, taskDescription, taskFormCalendar, taskScope, taskDueDate, taskUndated,
     taskEndDate, taskTime, taskProject, taskTaskListId, taskNewListTitle, taskNewListAccountId,
     taskTags, taskReminders, taskRecurrenceConfig, taskDependsOn, taskPriority, taskSyncAccountIds,
-    yandexEntryType, yandexEndTime, yandexLocation, yandexTelemostUrl, yandexAttendees,
-    yandexOptionalAttendees, yandexBusy, yandexVisibility, yandexReminders,
+    meetingEndTime,
     newProjectTitle, newProjectDescription, newProjectParent, newProjectCategory, newProjectTags,
     newCategoryTitle, newTaskListTitle, taskListScope, newTaskListProject, newTaskListAccountId,
     newTaskListDrafts, taskListBatchTitles, taskListBatchDates, editingCategoryId,
@@ -2350,19 +2339,6 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   }, [hydrated, cloudUser, workspaceRecoveryKey, activeTaskCalendarMode]);
 
   useEffect(() => {
-    if (!hydrated || !authResolved || !cloudUser || cloudUser.authProvider !== "yandex" || cloudUser.calendarConnected || !navigator.onLine) return;
-    const key = `genesis.yandex-calendar-offer.v1.${cloudUser.uid}`;
-    try {
-      if (localStorage.getItem(key)) return;
-    } catch { /* The offer can still appear once in this session. */ }
-    const timer = window.setTimeout(() => {
-      try { localStorage.setItem(key, "1"); } catch { /* Storage may be unavailable. */ }
-      setYandexConnectPromptUserId(cloudUser.uid);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [hydrated, authResolved, cloudUser]);
-
-  useEffect(() => {
     if (!hydrated || privateDeviceAccessBlocked() || (isGoogleSyncConfigured && !cloudUser)) return;
     const cacheKey = cloudUser?.uid ?? "local";
     if (habitWorkspace.analyticsSnapshots.length) {
@@ -3093,27 +3069,10 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       setSyncStatus("error");
       return;
     }
-    if (newEntryType === "meeting" && taskTime && yandexEndTime && `${newTaskEndDate}T${yandexEndTime}` <= `${newTaskDueDate}T${taskTime}`) {
+    if (newEntryType === "meeting" && taskTime && meetingEndTime && `${newTaskEndDate}T${meetingEndTime}` <= `${newTaskDueDate}T${taskTime}`) {
       setSyncError("Окончание встречи должно быть позже её начала."); setSyncStatus("error"); return;
     }
-    if (cloudUser?.authProvider === "yandex" && yandexEntryType === "meeting") {
-      if (taskTime && (!yandexEndTime || `${newTaskEndDate}T${yandexEndTime}` <= `${newTaskDueDate}T${taskTime}`)) {
-        setSyncError("Окончание встречи должно быть позже её начала.");
-        setSyncStatus("error");
-        return;
-      }
-      if ([yandexAttendees, yandexOptionalAttendees].flatMap((value) => value.split(/[,;\n]/))
-        .map((value) => value.trim()).filter(Boolean).some((value) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) {
-        setSyncError("Проверьте адреса участников встречи.");
-        setSyncStatus("error");
-        return;
-      }
-      if (yandexTelemostUrl && !/^https:\/\/telemost\.yandex\.[a-z.]+\/[A-Za-z0-9/_?=&%-]+$/.test(yandexTelemostUrl.trim())) {
-        setSyncError("Укажите корректную ссылку Яндекс Телемоста.");
-        setSyncStatus("error");
-        return;
-      }
-    }
+
     const recurrenceDates = taskRecurrenceConfig.enabled
       ? buildRecurrenceDates(newTaskDueDate, taskRecurrenceConfig)
       : [newTaskDueDate];
@@ -3210,19 +3169,12 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       googleAccountId: selectedTaskList?.accountId ?? null,
       googleAccountEmail: selectedTaskList?.accountEmail ?? "",
       createdIn: "genesis",
-      entryType: newEntryType, endTime: newEntryType === "meeting" ? yandexEndTime : "",
+      entryType: newEntryType, endTime: newEntryType === "meeting" ? meetingEndTime : "",
       googleEventId: null,
       googleTaskId: null,
       googleTaskListId: selectedTaskList?.id ?? null,
       googleTaskListTitle: selectedTaskList?.title ?? "",
       googleReadOnly: false,
-      ...(cloudUser?.authProvider === "yandex" ? {
-        yandexEntryType, yandexEndTime, yandexLocation: yandexLocation.trim(),
-        yandexTelemostUrl: yandexTelemostUrl.trim(),
-        yandexAttendees: yandexAttendees.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean),
-        yandexOptionalAttendees: yandexOptionalAttendees.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean),
-        yandexBusy, yandexVisibility, yandexReminders,
-      } : {}),
       updatedAt: timestamp(),
     };
 
@@ -3265,15 +3217,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     setTaskTime("");
     setTaskTags("");
     setTaskReminders([{ kind: "relative", minutes: 30 }]);
-    setYandexEntryType("task");
-    setYandexEndTime("");
-    setYandexLocation("");
-    setYandexTelemostUrl("");
-    setYandexAttendees("");
-    setYandexOptionalAttendees("");
-    setYandexBusy(true);
-    setYandexVisibility("private");
-    setYandexReminders([]);
+    setMeetingEndTime("");
     setTaskDependsOn([]);
     setTaskPriority("5");
     setTaskSyncAccountIds(null);
@@ -3391,26 +3335,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       setSyncStatus("error");
       return;
     }
-    if (cloudUser?.authProvider === "yandex" && taskDraft.yandexEntryType === "meeting") {
-      if (taskDraft.time && (!taskDraft.yandexEndTime ||
-        `${taskDraft.endDate || taskDraft.dueDate}T${taskDraft.yandexEndTime}` <= `${taskDraft.dueDate}T${taskDraft.time}`)) {
-        setSyncError("Окончание встречи должно быть позже её начала.");
-        setSyncStatus("error");
-        return;
-      }
-      if ([...(taskDraft.yandexAttendees ?? []), ...(taskDraft.yandexOptionalAttendees ?? [])]
-        .some((value) => !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))) {
-        setSyncError("Проверьте адреса участников встречи.");
-        setSyncStatus("error");
-        return;
-      }
-      if (taskDraft.yandexTelemostUrl &&
-        !/^https:\/\/telemost\.yandex\.[a-z.]+\/[A-Za-z0-9/_?=&%-]+$/.test(taskDraft.yandexTelemostUrl.trim())) {
-        setSyncError("Укажите корректную ссылку Яндекс Телемоста.");
-        setSyncStatus("error");
-        return;
-      }
-    }
+
     const dueDate = new Date(`${taskDraft.dueDate}T12:00:00`);
     if (taskDraft.dueDate && Number.isNaN(dueDate.getTime())) return;
     const sacred = taskDraft.dueDate ? getSacredDate(dueDate) : { sacredYear: 0, monthIndex: 0, day: 0 };
@@ -4564,9 +4489,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     }
     const needsNewTaskLists = plan.taskLists.some((planned) => !taskLists.some((existing) => nameKey(existing.title) === nameKey(planned.title)));
     if (needsNewTaskLists && !cloudUser?.calendarConnected) {
-      throw new Error(cloudUser?.authProvider === "yandex"
-        ? "Подключите Яндекс.Календарь перед созданием списка задач."
-        : language === "en" ? "Connect Google Calendar and Tasks before creating a task list." : "Подключите Google Calendar и Tasks перед созданием списка задач.");
+      throw new Error(language === "en" ? "Connect Google Calendar and Tasks before creating a task list." : "Подключите Google Calendar и Tasks перед созданием списка задач.");
     }
 
     setSyncStatus("syncing");
@@ -4960,7 +4883,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const openTaskComposer = (context: "today" | "projects") => {
     setMindmapConversion(null);
     setTaskUndated(false);
-    setNewEntryType("task"); setYandexEntryType("task"); setYandexEndTime("");
+    setNewEntryType("task"); setMeetingEndTime("");
     setTaskFormCalendar(activeTaskCalendarMode);
     setTaskRecurrenceConfig(alignRecurrenceConfigWithCalendar(taskRecurrenceConfig, activeTaskCalendarMode, todayDateValue));
     setTaskScope("personal"); setTaskListScope("personal"); setComposerTab("task");
@@ -5209,13 +5132,8 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       {scopeSwitcher}
       <form className="task-form" data-exp-ui="form" onSubmit={addTask} aria-label="Создание задачи">
         {personalListReturn&&selectedTaskList?<p className="task-list-composer-context"><span>{translateText('Список',language)}: </span><strong data-no-translate>{selectedTaskList.title}</strong></p>:null}
-        {context !== "composer" ? <EntryTypeChoice value={newEntryType} english={language === "en"} onChange={value => { setNewEntryType(value); setTaskUndated(false); if(taskComposer)setComposerTab(value); setYandexEntryType(value === "meeting" ? "meeting" : "task"); }} /> : null}
-        {cloudUser?.authProvider === "yandex" ? <label>
-          <span>Тип записи в Яндекс.Календаре</span>
-          <select value={yandexEntryType} onChange={(event) => setYandexEntryType(event.target.value as "task" | "meeting")}>
-            <option value="task">Задача</option><option value="meeting">Встреча</option>
-          </select>
-        </label> : null}
+        {context !== "composer" ? <EntryTypeChoice value={newEntryType} english={language === "en"} onChange={value => { setNewEntryType(value); setTaskUndated(false); if(taskComposer)setComposerTab(value); }} /> : null}
+
         {dueDateIsPast ? (
           <p className="past-date-notice" role="status">Выберите сегодняшний или будущий срок для новой задачи.</p>
         ) : null}
@@ -5228,7 +5146,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           <textarea rows={2} value={taskDescription} onChange={(event) => setTaskDescription(event.target.value)} placeholder="Подробности, ожидаемый результат и заметки" />
         </label>
         {taskDescription && <Suspense fallback={null}><TaskLinkPreviews description={taskDescription} language={language}/></Suspense>}
-          {personalMindmapsEnabled && newEntryType === "task" && cloudUser?.authProvider !== "yandex" ? <label className="record-undated-choice">
+          {personalMindmapsEnabled && newEntryType === "task" ? <label className="record-undated-choice">
             <input type="checkbox" checked={taskUndated} onChange={event => {
               setTaskUndated(event.target.checked);
               if (event.target.checked) { setTaskTime(""); setTaskReminders([]); setTaskRecurrenceConfig({ ...DEFAULT_RECURRENCE_CONFIG, enabled: false }); }
@@ -5258,37 +5176,10 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             <span>Срок выполнения</span>
             <CalendarDatePicker id={`${context}-task-end-date`} mode={taskFormCalendarMode} min={newTaskDueDate} value={newTaskEndDate} onChange={setTaskEndDate} required />
           </label>
-          {newEntryType === "meeting" && cloudUser?.authProvider !== "yandex" ? <label htmlFor={`${context}-meeting-end-time`}><span>{language === "en" ? "End time" : "Время окончания"}</span><TimeClockPicker id={`${context}-meeting-end-time`} ariaLabel={language === "en" ? "End time" : "Время окончания"} value={yandexEndTime} timeFormat={activeTimeFormat} onChange={setYandexEndTime} /></label> : null}
-          {cloudUser?.authProvider === "yandex" ? <label className="yandex-all-day"><input type="checkbox" checked={!taskTime}
-            onChange={(event) => {
-              setTaskTime(event.target.checked ? "" : "09:00");
-              setYandexEndTime(event.target.checked ? "" : "09:30");
-            }} /><span>Весь день</span></label> : null}
+          {newEntryType === "meeting" ? <label htmlFor={`${context}-meeting-end-time`}><span>{language === "en" ? "End time" : "Время окончания"}</span><TimeClockPicker id={`${context}-meeting-end-time`} ariaLabel={language === "en" ? "End time" : "Время окончания"} value={meetingEndTime} timeFormat={activeTimeFormat} onChange={setMeetingEndTime} /></label> : null}
+
         </div> : null}
-        {cloudUser?.authProvider === "yandex" ? <div className="task-form-section yandex-task-fields" aria-label="Поля Яндекс.Календаря">
-          {yandexEntryType === "meeting" ? <>
-            <label htmlFor="new-yandex-end-time"><span>Время окончания встречи · время устройства</span>
-              <TimeClockPicker id="new-yandex-end-time" value={yandexEndTime} onChange={setYandexEndTime} disabled={!taskTime} ariaLabel="Время окончания"/></label>
-            <label><span>Участники · адреса через запятую</span>
-              <input type="text" value={yandexAttendees} onChange={(event) => setYandexAttendees(event.target.value)} autoComplete="off" /></label>
-            <label><span>Необязательные участники</span>
-              <input type="text" value={yandexOptionalAttendees} onChange={(event) => setYandexOptionalAttendees(event.target.value)} autoComplete="off" /></label>
-            <label><span>Место</span><input value={yandexLocation} onChange={(event) => setYandexLocation(event.target.value)} /></label>
-            <label><span>Ссылка на Телемост</span><input type="url" value={yandexTelemostUrl} onChange={(event) => setYandexTelemostUrl(event.target.value)} placeholder="https://telemost.yandex.ru/..." /></label>
-          </> : null}
-          <label><span>Занятость</span><select value={yandexBusy ? "busy" : "free"} onChange={(event) => setYandexBusy(event.target.value === "busy")}>
-            <option value="busy">Занят</option><option value="free">Свободен</option></select></label>
-          <label><span>Видимость в Яндекс.Календаре</span><select value={yandexVisibility} onChange={(event) => setYandexVisibility(event.target.value as "private" | "public")}>
-            <option value="private">Только участники</option><option value="public">Все</option></select></label>
-          <fieldset><legend>Напоминания Яндекс.Календаря</legend>
-            {[0, 10, 30, 60, 1440].map((minutes) => <label key={minutes}>
-              <input type="checkbox" checked={yandexReminders.includes(minutes)} onChange={(event) => setYandexReminders((current) =>
-                event.target.checked ? [...current, minutes].slice(0, 5) : current.filter((item) => item !== minutes))} />
-              <span>{minutes === 0 ? "В момент события" : minutes === 10 ? "За 10 минут" : minutes === 30 ? "За 30 минут" : minutes === 60 ? "За час" : "За день"}</span>
-            </label>)}
-          </fieldset>
-          <small>Даты сакрального и лунного календарей преобразуются в григорианские по часовому поясу устройства перед отправкой в Яндекс.</small>
-        </div> : null}
+
         <div className="task-form-section task-form-destination" aria-label="Контекст задачи">
 
           <label>
@@ -5302,7 +5193,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 setTaskReminders([]);
               }
             }}>
-              <option value="" disabled={taskUndated && Boolean(cloudUser?.calendarConnected)}>{!cloudUser?.calendarConnected ? "На этом устройстве" : cloudUser.authProvider === "yandex" ? "Яндекс.Календарь" : "Google Calendar"}</option>
+              <option value="" disabled={taskUndated && Boolean(cloudUser?.calendarConnected)}>{!cloudUser?.calendarConnected ? "На этом устройстве" : "Google Calendar"}</option>
               {taskLists.filter((taskList) => (personalMindmapsEnabled && taskList.isDefault) || (!taskList.isDefault && (taskList.accountId == null || !["мои задачи", "my tasks", "привычки genesis"].includes(taskList.title.trim().toLocaleLowerCase())))).map((taskList) => <option value={taskList.id} key={`${taskList.accountId ?? "primary"}-${taskList.id}`}>{cloudUser?.authProvider !== "google" ? "Список GENESIS" : "Google Tasks"} · {taskList.title}{taskList.accountEmail ? ` · ${taskList.accountEmail}` : ""}</option>)}
               {!mindmapConversion ? <option value={CREATE_NEW_TASK_LIST_ID}>＋ Начать новый список задач</option> : null}
             </select>
@@ -5332,7 +5223,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           calendarMode={taskFormCalendarMode}
         /> : null}
         <div className="task-form-section task-form-settings" aria-label="Настройки задачи">
-          {cloudUser?.authProvider === "yandex" ? <strong>Дополнительные напоминания GENESIS</strong> : null}
+
           <TaskReminderPicker
             value={taskReminders}
             onChange={setTaskReminders}
@@ -5386,8 +5277,6 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           <span aria-hidden="true">✓</span>
           <span>{!cloudUser?.calendarConnected ? "Задача сохранится на этом устройстве."
             : taskUndated ? "Задача без даты будет синхронизирована с выбранным списком Google Tasks."
-            : cloudUser?.authProvider === "yandex"
-            ? translateText("Запись будет синхронизирована с Яндекс.Календарём по времени устройства.", language)
             : createsTaskList
             ? taskRecurrenceConfig.enabled
               ? `Сначала будет создан список «${taskNewListTitle.trim() || "без названия"}», затем в нём появится серия из ${recurrenceOccurrenceCount} задач`
@@ -6512,8 +6401,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                         </button>
                         {isCompletedProject(project) ? <span className="project-completed-label">Завершено</span> : null}
                         <small>{category?.name ?? "Без категории"} · {finished}/{projectTasks.length} действий{projectTaskLists.length
-                          ? cloudUser?.authProvider === "yandex" ? ` · GENESIS: ${projectTaskLists.length}`
-                            : ` · ${projectTaskLists.length} списков Google Tasks` : ""}</small>
+                          ? ` · ${projectTaskLists.length} списков Google Tasks` : ""}</small>
                         {!accountLayout.personalInboxCompact && project.description ? <p data-no-translate>{project.description}</p> : null}
                         {!accountLayout.personalInboxCompact && project.tags.length ? <em data-no-translate>{project.tags.map((tag) => `#${tag}`).join("  ")}</em> : null}
                       </div>
@@ -7114,9 +7002,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       : syncStatus === "syncing"
         ? "Синхронизация…"
         : syncStatus === "synced"
-          ? cloudUser?.authProvider === "yandex"
-            ? (cloudUser.calendarConnected ? "Яндекс.Календарь подключён" : "Сохранено на устройстве")
-            : "Синхронизировано с Google"
+          ? "Синхронизировано с Google"
           : syncStatus === "offline"
             ? "Офлайн · изменения в очереди"
             : syncStatus === "error"
@@ -7191,9 +7077,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 >
                   <ExperimentalIcon name="account" />
                   {accountIdentityExpanded ? <span>
-                    <strong>{cloudUser.displayName || (cloudUser.authProvider === "yandex" ? "Яндекс" : "Google")}</strong>
+                    <strong>{cloudUser.displayName || "Google"}</strong>
                     <small>{cloudUser.calendarConnected
-                      ? (cloudUser.authProvider === "yandex" ? "Яндекс.Календарь подключён" : "Google Calendar подключён")
+                      ? "Google Calendar подключён"
                       : "личный кабинет"}</small>
                   </span> : null}
                 </button>
@@ -7370,7 +7256,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
         <div className={`sidebar-foot sync-${syncStatus}`} title={syncError || syncLabel}>
           <span className="sync-dot" aria-hidden="true" />
           <span>
-            {cloudUser ? (cloudUser.authProvider === "yandex" ? "Яндекс.Календарь" : "Google-синхронизация") : "Локальное хранение"}
+            {cloudUser ? "Google-синхронизация" : "Локальное хранение"}
             <br />
             {cloudUser?.email ?? (isStandalone ? "Приложение установлено" : "Веб-приложение")}
           </span>
@@ -7417,7 +7303,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               } catch { /* The live verified state remains available if this cache cannot be written. */ }
             }} /> : null}
             {authError ? <p className="oauth-callback-error" role="alert">{authError}</p> : null}
-            {cloudUser && cloudUser.authProvider !== "yandex" && (!cloudUser.calendarConnected || !cloudUser.googleTasksImportReady) ? (
+            {cloudUser?.authProvider === "google" && (!cloudUser.calendarConnected || !cloudUser.googleTasksImportReady) ? (
 
                 <Suspense fallback={null}><GoogleConnectNotice language={language} key={cloudUser.uid} compact={view === "projects"} busy={syncStatus === "syncing"} onConnect={() => void handleGoogleConnect()} /></Suspense>
             ) : null}
@@ -7794,9 +7680,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
               event.preventDefault(); const tabs = (["task", "lists", "meeting", "birthday", "event"] as const).filter(tab => tab !== "birthday" || taskScope !== "shared");
               const index = tabs.indexOf(composerTab); const tab = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[tabs.length-1] : tabs[(index + (event.key === "ArrowLeft" ? -1 : 1) + tabs.length) % tabs.length];
-              setComposerTab(tab); setTaskUndated(false); if(tab !== "lists") {setNewEntryType(tab);setYandexEntryType(tab === "meeting" ? "meeting" : "task");} event.currentTarget.querySelector<HTMLButtonElement>(`#composer-tab-${tab}`)?.focus();
+              setComposerTab(tab); setTaskUndated(false); if(tab !== "lists") {setNewEntryType(tab);} event.currentTarget.querySelector<HTMLButtonElement>(`#composer-tab-${tab}`)?.focus();
             }}>
-              {(["task", "lists", "meeting", "birthday", "event"] as const).filter(tab => tab !== "birthday" || taskScope !== "shared").map((tab) => <IconActionButton id={`composer-tab-${tab}`} role="tab" key={tab} icon={tab === "lists" ? "list" : tab} label={translateText(tab === "lists" ? "Списки задач" : entryTypeLabel(tab, language === "en"), language)} showLabel choiceHint aria-selected={composerTab === tab} aria-controls={`composer-panel-${tab}`} tabIndex={composerTab === tab ? 0 : -1} onClick={() => { setComposerTab(tab); setTaskUndated(false); if(tab !== "lists"){setNewEntryType(tab);setYandexEntryType(tab === "meeting" ? "meeting" : "task");} }}/>)}
+              {(["task", "lists", "meeting", "birthday", "event"] as const).filter(tab => tab !== "birthday" || taskScope !== "shared").map((tab) => <IconActionButton id={`composer-tab-${tab}`} role="tab" key={tab} icon={tab === "lists" ? "list" : tab} label={translateText(tab === "lists" ? "Списки задач" : entryTypeLabel(tab, language === "en"), language)} showLabel choiceHint aria-selected={composerTab === tab} aria-controls={`composer-panel-${tab}`} tabIndex={composerTab === tab ? 0 : -1} onClick={() => { setComposerTab(tab); setTaskUndated(false); if(tab !== "lists"){setNewEntryType(tab);} }}/>)}
             </div>
             <div id={`composer-panel-${composerTab}`} role="tabpanel" aria-labelledby={`composer-tab-${composerTab}`}>
               {composerTab === "lists" ? renderTaskListCreateForm("composer") : renderTaskCreateForm("composer")}
@@ -7838,19 +7724,15 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
         <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setEditingTask(null); }}>
           <form ref={taskEditorDialogRef} className="editor-modal task-editor" data-exp-ui="dialog" role="dialog" aria-modal="true" aria-labelledby="task-editor-title" tabIndex={-1} onSubmit={saveTaskEdit}>
             <DialogCloseButton type="button" className="modal-close" onClick={() => setEditingTask(null)} aria-label="Закрыть" />
-            <span className="eyebrow">{cloudUser?.authProvider === "yandex" && editingTask.yandexEntryType === "meeting" ? "Редактирование встречи" : "Редактирование задачи"}</span>
-            <h2 id="task-editor-title">{cloudUser?.authProvider === "yandex" ? "Запись Яндекс.Календаря" : "Задача и её контекст"}</h2>
-            <EntryTypeChoice value={editingTask.entryType ?? "task"} english={language === "en"} onChange={value => setEditingTask(current => current ? {...current, entryType:value, ...(cloudUser?.authProvider === "yandex" ? {yandexEntryType:value === "meeting" ? "meeting" : "task"} : {})} : current)} />
+            <span className="eyebrow">Редактирование задачи</span>
+            <h2 id="task-editor-title">Задача и её контекст</h2>
+            <EntryTypeChoice value={editingTask.entryType ?? "task"} english={language === "en"} onChange={value => setEditingTask(current => current ? {...current, entryType:value} : current)} />
             <p className="editor-source-note">
               {taskOriginMeta(editingTask.createdIn).label}.
               {!cloudUser?.calendarConnected ? " Задача сохранится на этом устройстве."
-                : cloudUser.authProvider === "yandex" ? " Изменения синхронизируются с Яндекс.Календарём."
                 : editingTask.googleTaskListTitle ? ` Список Google Tasks: «${editingTask.googleTaskListTitle}».` : " Изменения синхронизируются с Google Calendar."}
             </p>
-            {cloudUser?.authProvider === "yandex" ? <label><span>Тип записи</span>
-              <select value={editingTask.yandexEntryType ?? "task"} onChange={(event) => setEditingTask((current) => current ? {
-                ...current, yandexEntryType: event.target.value as "task" | "meeting",
-              } : current)}><option value="task">Задача</option><option value="meeting">Встреча</option></select></label> : null}
+
             {taskHasSeries(editingTask) ? (
               <fieldset className="task-series-scope">
                 <legend>Область изменений</legend>
@@ -7867,7 +7749,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               <textarea rows={4} value={editingTask.description} onChange={(event) => setEditingTask((current) => current ? { ...current, description: event.target.value } : current)} placeholder="Подробности, результат и заметки" />
             </label>
             {editingTask.description && <Suspense fallback={null}><TaskLinkPreviews key={editingTask.id} description={editingTask.description} language={language}/></Suspense>}
-            {(personalMindmapsEnabled || !editingTask.dueDate) && (editingTask.entryType ?? "task") === "task" && cloudUser?.authProvider !== "yandex" ? <label className="record-undated-choice">
+            {(personalMindmapsEnabled || !editingTask.dueDate) && (editingTask.entryType ?? "task") === "task" ? <label className="record-undated-choice">
               <input type="checkbox" checked={!editingTask.dueDate} disabled={Boolean(cloudUser?.calendarConnected && !editingTask.googleTaskListId) || taskHasSeries(editingTask)} onChange={event => setEditingTask(current => current ? {
                 ...current, dueDate: event.target.checked ? "" : todayDateValue, endDate: event.target.checked ? "" : todayDateValue,
                 time: "", reminders: [], reminderMinutes: null, calendarNote: "",
@@ -7887,7 +7769,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 <span>Проект</span>
                 <select value={editingTask.projectId ?? ""} onChange={(event) => setEditingTask((current) => current ? { ...current, projectId: event.target.value || null } : current)}>
                   <option value="">{editingTask.googleTaskListId && linkedProjectId(editingTask.googleTaskListId)
-                    ? (cloudUser?.authProvider === "yandex" ? "По проекту списка GENESIS" : "По проекту списка Google Tasks")
+                    ? "По проекту списка Google Tasks"
                     : (language === "en" ? "Inbox" : "Хаос-бокс")}</option>
                   <option value={TASK_INBOX_PROJECT_ID}>Хаос-бокс — без проекта</option>
                   {flattenProjects(projects).map(({ project, depth }) => <option key={project.id} value={project.id}>{"— ".repeat(depth)}{project.title}</option>)}
@@ -7905,43 +7787,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 <span>Срок выполнения</span>
                 <CalendarDatePicker id="edit-task-end-date" mode={editTaskCalendarMode} min={editingTask.dueDate} value={editingTask.endDate || editingTask.dueDate} onChange={(nextDate) => setEditingTask((current) => current ? { ...current, endDate: nextDate } : current)} required />
               </label> : null}
-              {editingTask.entryType === "meeting" && cloudUser?.authProvider !== "yandex" ? <label htmlFor="edit-meeting-end-time"><span>{language === "en" ? "End time" : "Время окончания"}</span><TimeClockPicker id="edit-meeting-end-time" ariaLabel={language === "en" ? "End time" : "Время окончания"} value={editingTask.endTime ?? ""} timeFormat={activeTimeFormat} onChange={value => setEditingTask(current => current ? {...current,endTime:value} : current)} /></label> : null}
-              {cloudUser?.authProvider === "yandex" ? <label className="yandex-all-day"><input type="checkbox" checked={!editingTask.time}
-                onChange={(event) => setEditingTask((current) => current ? {
-                  ...current, time: event.target.checked ? "" : "09:00",
-                  yandexEndTime: event.target.checked ? "" : "09:30",
-                } : current)} /><span>Весь день</span></label> : null}
-              {cloudUser?.authProvider === "yandex" ? <div className="task-form-section yandex-task-fields" aria-label="Поля Яндекс.Календаря">
-                {editingTask.yandexEntryType === "meeting" ? <>
-                  <label htmlFor="edit-yandex-end-time"><span>Время окончания · время устройства</span><TimeClockPicker id="edit-yandex-end-time" value={editingTask.yandexEndTime ?? ""} disabled={!editingTask.time} ariaLabel="Время окончания"
-                    onChange={(value) => setEditingTask((current) => current ? { ...current, yandexEndTime: value } : current)} /></label>
-                  <label><span>Участники · через запятую</span><input defaultValue={(editingTask.yandexAttendees ?? []).join(", ")}
-                    onChange={(event) => setEditingTask((current) => current ? { ...current,
-                      yandexAttendees: event.target.value.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean) } : current)} /></label>
-                  <label><span>Необязательные участники</span><input defaultValue={(editingTask.yandexOptionalAttendees ?? []).join(", ")}
-                    onChange={(event) => setEditingTask((current) => current ? { ...current,
-                      yandexOptionalAttendees: event.target.value.split(/[,;\n]/).map((item) => item.trim()).filter(Boolean) } : current)} /></label>
-                  <label><span>Место</span><input value={editingTask.yandexLocation ?? ""}
-                    onChange={(event) => setEditingTask((current) => current ? { ...current, yandexLocation: event.target.value } : current)} /></label>
-                  <label><span>Ссылка на Телемост</span><input type="url" value={editingTask.yandexTelemostUrl ?? ""}
-                    onChange={(event) => setEditingTask((current) => current ? { ...current, yandexTelemostUrl: event.target.value } : current)} /></label>
-                </> : null}
-                <label><span>Занятость</span><select value={editingTask.yandexBusy ? "busy" : "free"}
-                  onChange={(event) => setEditingTask((current) => current ? { ...current, yandexBusy: event.target.value === "busy" } : current)}>
-                  <option value="busy">Занят</option><option value="free">Свободен</option></select></label>
-                <label><span>Видимость</span><select value={editingTask.yandexVisibility ?? "private"}
-                  onChange={(event) => setEditingTask((current) => current ? { ...current, yandexVisibility: event.target.value as "private" | "public" } : current)}>
-                  <option value="private">Только участники</option><option value="public">Все</option></select></label>
-                <fieldset><legend>Напоминания Яндекс.Календаря</legend>
-                  {[0, 10, 30, 60, 1440].map((minutes) => <label key={minutes}><input type="checkbox"
-                    checked={(editingTask.yandexReminders ?? []).includes(minutes)}
-                    onChange={(event) => setEditingTask((current) => current ? { ...current,
-                      yandexReminders: event.target.checked ? [...(current.yandexReminders ?? []), minutes].slice(0, 5)
-                        : (current.yandexReminders ?? []).filter((item) => item !== minutes) } : current)} />
-                    <span>{minutes === 0 ? "В момент события" : minutes === 10 ? "За 10 минут" : minutes === 30 ? "За 30 минут" : minutes === 60 ? "За час" : "За день"}</span>
-                  </label>)}
-                </fieldset>
-              </div> : null}
+              {editingTask.entryType === "meeting" ? <label htmlFor="edit-meeting-end-time"><span>{language === "en" ? "End time" : "Время окончания"}</span><TimeClockPicker id="edit-meeting-end-time" ariaLabel={language === "en" ? "End time" : "Время окончания"} value={editingTask.endTime ?? ""} timeFormat={activeTimeFormat} onChange={value => setEditingTask(current => current ? {...current,endTime:value} : current)} /></label> : null}
+
+
               <label>
                 <span>Календарь или список задач</span>
                 <select value={editingTask.googleTaskListId ?? ""} onChange={(event) => {
@@ -7970,11 +7818,11 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                     recurrenceSeriesId: nextListId && cloudUser?.authProvider === "google" ? null : current.recurrenceSeriesId,
                   } : current);
                 }}>
-                  <option value="">{!cloudUser?.calendarConnected ? "На этом устройстве" : cloudUser.authProvider === "yandex" ? "Яндекс.Календарь" : "Google Calendar"}</option>
+                  <option value="">{!cloudUser?.calendarConnected ? "На этом устройстве" : "Google Calendar"}</option>
                   {taskLists.map((taskList) => <option value={taskList.id} key={`${taskList.accountId ?? "primary"}-${taskList.id}`}>Список · {taskList.title}{taskList.accountEmail ? ` · ${taskList.accountEmail}` : ""}</option>)}
                 </select>
               </label>
-              {cloudUser?.authProvider === "yandex" ? <strong>Дополнительные напоминания GENESIS</strong> : null}
+
               <TaskReminderPicker
                 value={editingTask.reminders}
                 onChange={(reminders) => setEditingTask((current) => current ? {
@@ -8180,12 +8028,6 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             }}
           />
         </Suspense>
-      ) : null}
-      {cloudUser?.authProvider === "yandex" && !cloudUser.calendarConnected && !workspaceRecoveryRequest && !accountOpen && yandexConnectPromptUserId === cloudUser.uid ? (
-        <YandexCalendarConnectDialog
-          user={cloudUser}
-          onClose={() => setYandexConnectPromptUserId(null)}
-        />
       ) : null}
       {voiceLanguageEnabled && voiceAssistantOpen ? (
         <Suspense fallback={<DeferredDialogFallback label={language === "en" ? "Opening voice assistant…" : "Открываем голосового помощника…"} />}><LocalVoiceAssistant

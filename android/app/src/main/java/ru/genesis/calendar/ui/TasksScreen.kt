@@ -220,7 +220,6 @@ import ru.genesis.calendar.data.*
     var projectId by rememberSaveable { mutableStateOf<String?>(null) }
     val connected = accounts?.accounts.orEmpty().filter { it.tasksConnected }
     val localList = accounts?.authProvider != "google"
-    val yandex = accounts?.authProvider == "yandex"
     var accountId by rememberSaveable { mutableStateOf(connected.firstOrNull { it.id in accounts?.routing?.defaultAccountIds.orEmpty() }?.id ?: connected.firstOrNull()?.id.orEmpty()) }
     var date by rememberSaveable { mutableStateOf(java.time.LocalDate.now().toString()) }
     var formCalendarMode by rememberSaveable { mutableStateOf(prefs.input) }
@@ -275,7 +274,6 @@ import ru.genesis.calendar.data.*
                         }
                     }
                     Text(if (sharedScope) "Общий список хранится на сервере GENESIS и виден участникам выбранного проекта."
-                        else if (yandex) "Список хранится в зашифрованном пространстве GENESIS; задачи отображаются в Яндекс.Календаре."
                         else "Список хранится в Google Tasks и доступен на сайте и смартфоне.",style=MaterialTheme.typography.bodySmall)
                     EditorSection("Список задач") {
                         OutlinedTextField(title,{title=it; sharedRequestId=UUID.randomUUID().toString()},label={Text("Название списка")},

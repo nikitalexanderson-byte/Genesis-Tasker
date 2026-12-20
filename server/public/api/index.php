@@ -42,8 +42,6 @@ require $serverRoot . '/src/diary.php';
 require $serverRoot . '/src/shared-mindmaps.php';
 require $serverRoot . '/src/ads.php';
 require $serverRoot . '/src/google.php';
-require $serverRoot . '/src/yandex.php';
-require $serverRoot . '/src/yandex-calendar.php';
 require $serverRoot . '/src/local-accounts.php';
 require $serverRoot . '/src/native-auth.php';
 require $serverRoot . '/src/gemini.php';
@@ -137,15 +135,6 @@ function genesisRequireGoogleUser(string $userId): array
     $user = genesisFindUser($userId);
     if ($user === null || genesisUserProvider($user) !== 'google') {
         genesisJson(['error' => 'GOOGLE_ACCOUNT_REQUIRED'], 403);
-    }
-    return $user;
-}
-
-function genesisRequireYandexUser(string $userId): array
-{
-    $user = genesisFindUser($userId);
-    if ($user === null || genesisUserProvider($user) !== 'yandex') {
-        genesisJson(['error' => 'YANDEX_ACCOUNT_REQUIRED'], 403);
     }
     return $user;
 }
@@ -265,18 +254,6 @@ try {
     if ($path === 'physis' || str_starts_with($path, 'physis/')) {
         genesisPhysisRoute($method, $path);
     }
-    $googleOnly = (bool)(genesisConfig()['google_only'] ?? false);
-    if ($googleOnly && str_contains($path, 'yandex')) {
-        genesisJson(['error' => 'NOT_FOUND'], 404);
-    }
-    $sessionUserId = genesisCurrentUserId();
-    if ($sessionUserId !== null) {
-        $sessionUser = genesisFindUser($sessionUserId);
-        if ($sessionUser !== null && (genesisUserProvider($sessionUser) === 'unsupported'
-            || ($googleOnly && genesisUserProvider($sessionUser) !== 'google'))) {
-            unset($_SESSION['user_id'], $_SESSION['csrf'], $_SESSION['pending_local_link']);
-        }
-    }
     genesisEnforceApiBudget($method, $path, genesisCurrentUserId());
     if (($segments[0] ?? '') === 'partners' || (($segments[0] ?? '') === 'admin' && ($segments[1] ?? '') === 'partners')) {
         genesisPartnerRoute($method, $segments);
@@ -298,7 +275,7 @@ try {
     if (($segments[0]??'')==='referrals') genesisReferralRoute($method,$path);
 
     if ($method === 'GET' && $path === 'auth/providers') {
-        genesisJson(['google' => true, 'yandex' => genesisYandexConfigured()]);
+        genesisJson(['google' => true, 'yandex' => false]);
     }
 
     if ($method === 'GET' && $path === 'ads/today') {
@@ -373,12 +350,8 @@ try {
         $tasks = [];
         $syncWarning = null;
         try {
-            if (genesisUserProvider($user) !== 'google') {
-                $tasks = genesisLocalTasksForClient($user);
-            } else {
-                $tasks = genesisListAllGoogleTasks($user);
-                $syncWarning = genesisGoogleTasksSyncWarning();
-            }
+            $tasks = genesisListAllGoogleTasks($user);
+            $syncWarning = genesisGoogleTasksSyncWarning();
         } catch (Throwable $googleError) {
             $syncWarning = $googleError->getMessage();
         }
@@ -391,9 +364,7 @@ try {
             'csrf' => (string)$_SESSION['csrf'],
             'tasks' => $tasks,
             'deletedTaskIds' => genesisDeletedTaskIds($userId),
-            'tasksDeferred' => genesisUserProvider($user) === 'yandex'
-                && !array_reduce(genesisLocalAccountMembers($user),
-                    static fn(bool $found, array $account): bool => $found || !empty($account['tasksConnected']), false),
+            'tasksDeferred' => false,
             'taskLists' => genesisGoogleTaskListsForClient(),
             'workspace' => genesisWorkspaceForClient($user),
             'syncWarning' => $syncWarning,
@@ -449,15 +420,13 @@ try {
             genesisJson(['error' => 'AUTH_REQUIRED'], 401);
         }
         session_write_close();
-        $provider = genesisUserProvider($user);
-        $local = $provider !== 'google';
-        $tasks = $local ? genesisLocalTasksForClient($user) : genesisListAllGoogleTasks($user);
+        $tasks = genesisListAllGoogleTasks($user);
         genesisJson([
             'tasks' => $tasks,
             'deletedTaskIds' => genesisDeletedTaskIds($userId),
-            'taskLists' => $local ? [] : genesisGoogleTaskListsForClient(),
+            'taskLists' => genesisGoogleTaskListsForClient(),
             'syncedAt' => genesisNow(),
-            'syncWarning' => $local ? null : genesisGoogleTasksSyncWarning(),
+            'syncWarning' => genesisGoogleTasksSyncWarning(),
         ]);
     }
 
@@ -583,132 +552,6 @@ try {
             'csrf' => (string)$_SESSION['csrf'],
             'syncWarning' => $calendarWarning,
         ]);
-    }
-
-    if ($method === 'GET' && $path === 'auth/yandex/start') {
-        if (!genesisYandexConfigured()) genesisJson(['error' => 'YANDEX_NOT_CONFIGURED'], 503);
-        $purpose = (string)($_GET['purpose'] ?? 'login') === 'link' ? 'link' : 'login';
-        $linkOwner = null;
-        if ($purpose === 'link') {
-            $linkOwner = genesisRequireUserId();
-            $owner = genesisFindUser($linkOwner);
-            if ($owner === null || genesisUserProvider($owner) !== 'yandex') {
-                genesisJson(['error' => 'LOCAL_ACCOUNT_REQUIRED'], 403);
-            }
-        }
-        $returnTo = genesisSafeReturnTo((string)($_GET['return_to'] ?? '/'));
-        $state = genesisBase64Url(random_bytes(32));
-        $verifier = genesisBase64Url(random_bytes(64));
-        $_SESSION['yandex_oauth_request'] = [
-            'state' => $state,
-            'verifier' => $verifier,
-            'return_to' => $returnTo,
-            'purpose' => $purpose,
-            'owner_id' => $linkOwner,
-            'issued_at' => time(),
-        ];
-        header('Cache-Control: no-store');
-        header('Location: ' . genesisYandexAuthUrl(
-            $state, genesisBase64Url(hash('sha256', $verifier, true)),
-        ), true, 302);
-        exit;
-    }
-
-    if ($method === 'GET' && $path === 'auth/yandex/calendar/start') {
-        if (!genesisYandexConfigured()) genesisJson(['error' => 'YANDEX_NOT_CONFIGURED'], 503);
-        $ownerId = genesisRequireUserId();
-        $accountId = trim((string)($_GET['account_id'] ?? $ownerId));
-        $member = genesisLocalMemberForOwner($ownerId, $accountId);
-        if ($member === null || $member['provider'] !== 'yandex') genesisJson(['error' => 'YANDEX_ACCOUNT_REQUIRED'], 403);
-        $state = genesisBase64Url(random_bytes(32));
-        $verifier = genesisBase64Url(random_bytes(64));
-        $_SESSION['yandex_oauth_request'] = [
-            'state' => $state, 'verifier' => $verifier,
-            'return_to' => genesisSafeReturnTo((string)($_GET['return_to'] ?? '/')),
-            'purpose' => 'calendar', 'owner_id' => $ownerId, 'account_id' => $accountId,
-            'issued_at' => time(),
-        ];
-        header('Cache-Control: no-store');
-        header('Location: ' . genesisYandexAuthUrl(
-            $state, genesisBase64Url(hash('sha256', $verifier, true)), true,
-        ), true, 302);
-        exit;
-    }
-
-    if ($method === 'POST' && $path === 'auth/yandex/native') {
-        genesisRequireCsrf();
-        if (!genesisYandexConfigured()) genesisJson(['error' => 'YANDEX_NOT_CONFIGURED'], 503);
-        $payload = genesisReadJson();
-        $token = is_string($payload['accessToken'] ?? null) ? trim($payload['accessToken']) : '';
-        if ($token === '' || strlen($token) > 16384) genesisJson(['error' => 'INVALID_TOKEN'], 400);
-        try {
-            $profile = genesisYandexUserInfo($token);
-            $newAccount = genesisFindUserByYandexUid((string)$profile['id']) === null;
-            $user = genesisUpsertYandexUser($profile);
-        } catch (DomainException $error) {
-            genesisJson(['error' => 'ACCOUNT_CONFLICT'], 409);
-        }
-        if (!session_regenerate_id(true)) genesisJson(['error' => 'SESSION_UNAVAILABLE'], 503);
-        $_SESSION['user_id'] = (string)$user['id'];
-        $_SESSION['csrf'] = bin2hex(random_bytes(24));
-        unset($_SESSION['auth_identity'], $_SESSION['authenticated_at']);
-        $_SESSION['auth_login_id'] = bin2hex(random_bytes(16));
-        genesisObserveAndroid(static fn() => genesisReportAndroidClient((string)$user['id']));
-        genesisJson(['user' => genesisUserForClient($user), 'csrf' => (string)$_SESSION['csrf'],
-            'newAccount' => $newAccount]);
-    }
-
-    if ($method === 'GET' && $path === 'auth/yandex/callback') {
-        $request = $_SESSION['yandex_oauth_request'] ?? null;
-        unset($_SESSION['yandex_oauth_request']);
-        $state = (string)($_GET['state'] ?? '');
-        if (!is_array($request) || $state === '' || !hash_equals((string)($request['state'] ?? ''), $state)
-            || (int)($request['issued_at'] ?? 0) < time() - 600) {
-            genesisOAuthRedirect('/', 'yandex_invalid_state');
-        }
-        $returnTo = genesisSafeReturnTo((string)($request['return_to'] ?? '/'));
-        if (trim((string)($_GET['error'] ?? '')) !== '') {
-            genesisOAuthRedirect($returnTo, ($_GET['error'] ?? '') === 'access_denied' ? 'yandex_access_denied' : 'yandex_oauth_failed');
-        }
-        $code = trim((string)($_GET['code'] ?? ''));
-        if ($code === '' || strlen($code) > 8192) genesisOAuthRedirect($returnTo, 'yandex_oauth_failed');
-        try {
-            $tokens = genesisExchangeYandexCode($code, (string)($request['verifier'] ?? ''));
-            $profile = genesisYandexUserInfo((string)($tokens['access_token'] ?? ''));
-            if (($request['purpose'] ?? 'login') === 'calendar') {
-                $ownerId = (string)($request['owner_id'] ?? '');
-                $accountId = (string)($request['account_id'] ?? '');
-                if ($ownerId === '' || genesisCurrentUserId() !== $ownerId
-                    || genesisLocalMemberForOwner($ownerId, $accountId) === null) {
-                    genesisOAuthRedirect($returnTo, 'session_expired');
-                }
-                genesisYandexCalendarConnectOauth($accountId, $tokens);
-                genesisOAuthRedirect($returnTo);
-            }
-            if (($request['purpose'] ?? 'login') === 'link') {
-                $ownerId = (string)($request['owner_id'] ?? '');
-                if ($ownerId === '' || genesisCurrentUserId() !== $ownerId) {
-                    genesisOAuthRedirect($returnTo, 'session_expired');
-                }
-                genesisBeginLocalLink($ownerId, 'yandex', $profile);
-                genesisOAuthRedirect($returnTo);
-            }
-            $user = genesisUpsertYandexUser($profile);
-            if (!session_regenerate_id(true)) throw new RuntimeException('Session could not be renewed.');
-            $_SESSION['user_id'] = (string)$user['id'];
-            $_SESSION['csrf'] = bin2hex(random_bytes(24));
-            unset($_SESSION['auth_identity'], $_SESSION['authenticated_at']);
-            $_SESSION['auth_login_id'] = bin2hex(random_bytes(16));
-        } catch (DomainException $error) {
-            genesisLogError('Yandex account conflict.', $error);
-            genesisOAuthRedirect($returnTo, ($request['purpose'] ?? '') === 'calendar'
-                ? 'yandex_calendar_failed' : 'account_conflict');
-        } catch (Throwable $error) {
-            genesisLogError('Yandex OAuth callback failed.', $error);
-            genesisOAuthRedirect($returnTo, ($request['purpose'] ?? '') === 'calendar'
-                ? 'yandex_calendar_failed' : 'yandex_oauth_failed');
-        }
-        genesisOAuthRedirect($returnTo);
     }
 
     if ($method === 'GET' && $path === 'auth/google/start') {
@@ -1658,59 +1501,11 @@ try {
         genesisFinishSession(['ok' => true, 'deleted' => true]);
     }
 
-    if ($method === 'GET' && $path === 'account/local-link/pending') {
-        $userId = genesisRequireUserId();
-        header('Cache-Control: no-store');
-        genesisJson(['pending' => genesisPendingLocalLink($userId)]);
-    }
-
-    if ($method === 'POST' && $path === 'account/local-link/commit') {
-        $userId = genesisRequireUserId();
-        genesisRequireCsrf();
-        genesisJson(['user' => genesisUserForClient(genesisCommitLocalLink($userId, genesisReadJson()))]);
-    }
-
-    if ($method === 'POST' && $path === 'account/local-link/cancel') {
-        genesisRequireUserId();
-        genesisRequireCsrf();
-        unset($_SESSION['pending_local_link']);
-        genesisJson(['ok' => true]);
-    }
-
     if ($method === 'POST' && $path === 'account/google-services/disconnect') {
         $userId = genesisRequireUserId();
         genesisRequireGoogleUser($userId);
         genesisRequireCsrf();
         $user = genesisDisconnectGoogleServices($userId);
-        genesisJson(['user' => genesisUserForClient($user)]);
-    }
-
-    if ($method === 'POST' && $path === 'account/yandex-calendar/connect') {
-        $userId = genesisRequireUserId();
-        $user = genesisFindUser($userId);
-        if ($user === null || genesisUserProvider($user) !== 'yandex') genesisJson(['error' => 'LOCAL_ACCOUNT_REQUIRED'], 403);
-        genesisRequireCsrf();
-        $payload = genesisReadJson();
-        $accountId = trim((string)($payload['accountId'] ?? $userId));
-        $member = genesisLocalMemberForOwner($userId, $accountId);
-        if ($member === null || $member['provider'] !== 'yandex') genesisJson(['error' => 'YANDEX_ACCOUNT_REQUIRED'], 403);
-        genesisYandexCalendarConnectOauth($accountId, [
-            'access_token' => is_string($payload['accessToken'] ?? null) ? $payload['accessToken'] : '',
-            'expires_in' => max(0, min(31536000, (int)($payload['expiresIn'] ?? 0))),
-        ]);
-        genesisJson(['user' => genesisUserForClient($user)]);
-    }
-
-    if ($method === 'POST' && $path === 'account/yandex-calendar/disconnect') {
-        $userId = genesisRequireUserId();
-        $user = genesisFindUser($userId);
-        if ($user === null || genesisUserProvider($user) !== 'yandex') genesisJson(['error' => 'LOCAL_ACCOUNT_REQUIRED'], 403);
-        genesisRequireCsrf();
-        $payload = genesisReadJson();
-        $accountId = trim((string)($payload['accountId'] ?? $userId));
-        $member = genesisLocalMemberForOwner($userId, $accountId);
-        if ($member === null || $member['provider'] !== 'yandex') genesisJson(['error' => 'YANDEX_ACCOUNT_REQUIRED'], 403);
-        genesisYandexCalendarDisconnect($accountId);
         genesisJson(['user' => genesisUserForClient($user)]);
     }
 
@@ -1838,13 +1633,10 @@ try {
                 unset($task['createOnly']);
                 genesisJson(['task' => genesisCreatePersonalTaskOnce($user, $id, $task)]);
             }
-            genesisJson(['task' => genesisUserProvider($user) === 'google'
-                ? genesisSyncTaskToGoogle($userId, $id, $task)
-                : genesisSyncTaskToLocalGroup($user, $id, $task)]);
+            genesisJson(['task' => genesisSyncTaskToGoogle($userId, $id, $task)]);
         }
         if ($method === 'DELETE') {
-            if (genesisUserProvider($user) === 'google') genesisDeleteGoogleTaskEvent($userId, $id, genesisReadJson());
-            else genesisDeleteTaskFromLocalGroup($user, $id);
+            genesisDeleteGoogleTaskEvent($userId, $id, genesisReadJson());
             genesisJson(['ok' => true]);
         }
     }

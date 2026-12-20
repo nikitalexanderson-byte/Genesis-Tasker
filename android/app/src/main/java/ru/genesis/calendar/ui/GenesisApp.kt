@@ -91,7 +91,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import ru.genesis.calendar.*
 import ru.genesis.calendar.auth.GoogleServicesFirstRunModal
-import ru.genesis.calendar.auth.YandexCalendarFirstRunDialog
 import ru.genesis.calendar.auth.activity
 import ru.genesis.calendar.data.*
 import ru.genesis.calendar.domain.*
@@ -1066,8 +1065,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                     })
             }
             if(creatingTaskList) TaskListEditor(structure,authState.accountSettings,prefs,
-                canCreate=authState.ready && !authState.requiresSignIn && authState.user!=null &&
-                    (authState.accountSettings?.authProvider != "yandex" || authState.accountSettings?.calendarConnected == true),
+                canCreate=authState.ready && !authState.requiresSignIn && authState.user!=null,
                 sharedCanCreate=authState.ready && !authState.requiresSignIn && authState.user!=null && sharedProjectsEnabled,
                 onDismiss={creatingTaskList=false;sharedListRefreshKey++},onCreate=authController::createTaskList,
                 sharedController=authController.takeIf { sharedProjectsEnabled },
@@ -1091,7 +1089,6 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
             }
         }
         if (!testWorkspace) GoogleServicesFirstRunModal(authState, authController)
-        if (!testWorkspace && !accountGate) YandexCalendarFirstRunDialog(authState, authController)
         ReleaseNotesAutoDialog(!testWorkspace && !accountGate && !authState.offerGoogleServices)
         AndroidUpdatePrompt(app, authState.checkedAt,
             !testWorkspace && !authState.offerGoogleServices,
@@ -1449,22 +1446,10 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
     var absoluteDate by rememberSaveable { mutableStateOf(date) }
     var absoluteTime by rememberSaveable { mutableStateOf(time.ifBlank { "09:00" }) }
     var absoluteCalendarMode by rememberSaveable(task?.id) { mutableStateOf(prefs.input) }
-    val yandex = accountSettings?.authProvider == "yandex"
-    val yandexFields = remember(task?.id) { JSONObject(task?.sourceFieldsJson ?: "{}") }
-    var entryType by rememberSaveable(task?.id, initialEntryType) { mutableStateOf(yandexFields.optString("entryType", initialEntryType)) }
-    var yandexEntryType by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optString("yandexEntryType", if (entryType in setOf("event", "meeting")) "meeting" else "task")) }
-    var yandexEndDate by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optString("endDate").takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) } ?: date) }
-    var yandexEndTime by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optString("yandexEndTime", yandexFields.optString("endTime"))) }
-    var yandexLocation by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optString("yandexLocation")) }
-    var yandexTelemost by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optString("yandexTelemostUrl")) }
-    var yandexAttendees by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optJSONArray("yandexAttendees")?.let { rows ->
-        (0 until rows.length()).joinToString(", ") { rows.optString(it) } } ?: "") }
-    var yandexOptionalAttendees by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optJSONArray("yandexOptionalAttendees")?.let { rows ->
-        (0 until rows.length()).joinToString(", ") { rows.optString(it) } } ?: "") }
-    var yandexBusy by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optBoolean("yandexBusy", true)) }
-    var yandexVisibility by rememberSaveable(task?.id) { mutableStateOf(yandexFields.optString("yandexVisibility", "private")) }
-    var yandexReminders by remember(task?.id) { mutableStateOf<List<Int>>(yandexFields.optJSONArray("yandexReminders")?.let { rows ->
-        (0 until rows.length()).map { rows.optInt(it) } } ?: emptyList()) }
+    val taskFields = remember(task?.id) { JSONObject(task?.sourceFieldsJson ?: "{}") }
+    var entryType by rememberSaveable(task?.id, initialEntryType) { mutableStateOf(taskFields.optString("entryType", initialEntryType)) }
+    var eventEndDate by rememberSaveable(task?.id) { mutableStateOf(taskFields.optString("endDate").takeIf { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}")) } ?: date) }
+    var eventEndTime by rememberSaveable(task?.id) { mutableStateOf(taskFields.optString("endTime", taskFields.optString("yandexEndTime"))) }
     val googleTaskBacked = accountSettings?.authProvider == "google" && (listId!=null || task?.sourceFieldsJson?.let { raw ->
         runCatching { JSONObject(raw).optString("googleTaskId") }.getOrNull()?.let {
             it.isNotBlank() && it != "null"
@@ -1478,9 +1463,7 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
         runCatching { TaskOccurrences.occursOn(task,LocalDate.parse(selected)) }.getOrDefault(false)) selected
         else task?.date ?: selected
     val draftFingerprint = listOf(title, description, date, time, priority, projectId, listId,
-        recurrence, reminders, syncTargets, formCalendarMode, entryType, yandexEntryType, yandexEndDate,
-        yandexEndTime, yandexLocation, yandexTelemost, yandexAttendees, yandexOptionalAttendees,
-        yandexBusy, yandexVisibility, yandexReminders).joinToString("\u001f")
+        recurrence, reminders, syncTargets, formCalendarMode, entryType, eventEndDate, eventEndTime).joinToString("\u001f")
     val originalFingerprint = rememberSaveable(task?.id) { draftFingerprint }
     var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     val migrationContext=LocalContext.current
@@ -1490,9 +1473,8 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
     RememberMigrationInput(migrationIdentity.user?.takeIf{!it.privateVault}?.uid,"tasks",migrationBase.id){
         val draft=migrationBase.copy(title=title,description=description,date=date,time=time,priority=priority,projectId=projectId,recurrence=recurrence,reminders=reminders)
         val state=JSONObject().put("form","personal-task").put("draft",JSONObject(draft.json())).put("calendarMode",formCalendarMode.wireValue)
-            .put("taskListId",listId?:JSONObject.NULL).put("syncTargets",JSONArray(syncTargets)).put("entryType",entryType).put("yandexEntryType",yandexEntryType)
-            .put("endDate",yandexEndDate).put("endTime",yandexEndTime).put("location",yandexLocation).put("telemost",yandexTelemost)
-            .put("attendees",yandexAttendees).put("optionalAttendees",yandexOptionalAttendees).put("busy",yandexBusy).put("visibility",yandexVisibility).put("providerReminders",JSONArray(yandexReminders))
+            .put("taskListId",listId?:JSONObject.NULL).put("syncTargets",JSONArray(syncTargets)).put("entryType",entryType)
+            .put("endDate",eventEndDate).put("endTime",eventEndTime)
             .put("customReminder",customReminder).put("customRelative",customRelative).put("customAmount",customAmount).put("customUnit",customUnit)
             .put("absoluteDate",absoluteDate).put("absoluteTime",absoluteTime).put("absoluteCalendarMode",absoluteCalendarMode.wireValue)
             .put("confirmDelete",confirmDelete).put("pendingExit",pendingExit!=null)
@@ -1506,8 +1488,7 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
         Surface(Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(8.dp),shape=AffairsLayout.shape) {
             Column(Modifier.padding(horizontal = 8.dp, vertical = 16.dp).imePadding()) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                EditorDialogHeader(if (yandex) (if(task==null) "Новая запись Яндекс.Календаря" else "Изменить запись Яндекс.Календаря")
-                    else if(task==null) when (entryType) { "event" -> "Новое событие"; "meeting" -> "Новая встреча"; else -> "Новая задача" } else "Изменить задачу",
+                EditorDialogHeader(if(task==null) when (entryType) { "event" -> "Новое событие"; "meeting" -> "Новая встреча"; else -> "Новая задача" } else "Изменить задачу",
                     "close-task-editor", { requestExit(onDismiss) })
                 }
               Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
@@ -1521,7 +1502,7 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                 }
                 EditorSection("Основное") {
                     task?.let { PersonalTaskDiscussion(it) }
-                    if (!yandex) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("task" to "Задача", "event" to "Событие", "meeting" to "Встреча").forEach { (kind, label) ->
                             FilterChip(entryType == kind, { entryType = kind }, { Text(label) },
                                 modifier = Modifier.testTag("personal-entry-$kind"))
@@ -1531,15 +1512,9 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                     OutlinedTextField(title,{title=it},label={Text("Название")},modifier=Modifier.fillMaxWidth().testTag("task-title"))
                     OutlinedTextField(description,{description=it},label={Text("Описание")},modifier=Modifier.fillMaxWidth())
                     TaskLinkPreviews(description, task?.id)
-                    if (yandex) {
-                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                            FilterChip(yandexEntryType=="task", { yandexEntryType="task" }, label={Text("Задача")})
-                            FilterChip(yandexEntryType=="meeting", { yandexEntryType="meeting" }, label={Text("Встреча")})
-                        }
-                    }
                 }
                 EditorSection("Дата и время", Modifier.testTag("task-date-time-section")) {
-                    if (!yandex) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = date.isBlank(), onCheckedChange = { blank ->
                             date = if (blank) "" else LocalDate.now().toString()
                             if (blank) { time = ""; reminders = emptyList(); recurrence = recurrence.copy(enabled = false) }
@@ -1548,19 +1523,12 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                     }
                     if (date.isNotBlank()) {
                         EditorCalendarModePicker(formCalendarMode, { formCalendarMode = it }, tag = "task-form-calendar")
-                        if (yandex) Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = time.isBlank(), onCheckedChange = { allDay ->
-                                time = if (allDay) "" else "09:00"
-                                yandexEndTime = if (allDay) "" else "09:30"
-                            })
-                            Text("Весь день")
-                        }
                         Row(Modifier.fillMaxWidth().testTag("task-date-time-row"),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             AuthorDatePicker(date, formCalendarMode,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("task-date-picker")) { date = it }
-                            if (!yandex || time.isNotBlank()) AuthorTimePicker(time, prefs.use24,
+                            AuthorTimePicker(time, prefs.use24,
                                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("task-time-picker")) { time = it }
                         }
                     }
@@ -1604,43 +1572,10 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                     }
                     }
                 }
-                if (!yandex && entryType in setOf("event", "meeting") && date.isNotBlank()) EditorSection("Окончание") {
-                    AuthorDatePicker(yandexEndDate, formCalendarMode, minDate = LocalDate.parse(date),
-                        modifier = Modifier.fillMaxWidth().testTag("personal-entry-end-date")) { yandexEndDate = it }
-                    if (time.isNotBlank()) AuthorTimePicker(yandexEndTime, prefs.use24) { yandexEndTime = it }
-                }
-                if (yandex) {
-                    if (yandexEntryType == "meeting") {
-                        EditorSection("Детали встречи") {
-                        Text("Окончание встречи")
-                        AuthorDatePicker(yandexEndDate, formCalendarMode) { yandexEndDate=it }
-                        if (time.isNotBlank()) AuthorTimePicker(yandexEndTime, prefs.use24) { yandexEndTime=it }
-                        OutlinedTextField(yandexAttendees,{yandexAttendees=it},label={Text("Участники · адреса через запятую")},modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(yandexOptionalAttendees,{yandexOptionalAttendees=it},label={Text("Необязательные участники")},modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(yandexLocation,{yandexLocation=it},label={Text("Место")},modifier=Modifier.fillMaxWidth())
-                        OutlinedTextField(yandexTelemost,{yandexTelemost=it},label={Text("Ссылка на Телемост")},modifier=Modifier.fillMaxWidth())
-                        }
-                    }
-                    EditorSection("Настройки Яндекс.Календаря") {
-                    Text("Занятость")
-                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        FilterChip(yandexBusy,{yandexBusy=true},label={Text("Занят")})
-                        FilterChip(!yandexBusy,{yandexBusy=false},label={Text("Свободен")})
-                    }
-                    Text("Видимость")
-                    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        FilterChip(yandexVisibility=="private",{yandexVisibility="private"},label={Text("Только участники")})
-                        FilterChip(yandexVisibility=="public",{yandexVisibility="public"},label={Text("Все")})
-                    }
-                    Text("Напоминания Яндекс.Календаря",style=MaterialTheme.typography.titleMedium)
-                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                        listOf(0 to "В момент",10 to "10 мин",30 to "30 мин",60 to "1 час",1440 to "1 день").forEach { (minutes,label) ->
-                            FilterChip(minutes in yandexReminders,{ yandexReminders=if(minutes in yandexReminders)
-                                yandexReminders.filterNot { it==minutes } else (yandexReminders+minutes).take(5) },label={Text(label)})
-                        }
-                    }
-                    Text("Выбранные даты преобразуются в григорианские по часовому поясу устройства.",style=MaterialTheme.typography.bodySmall)
-                    }
+                if (entryType in setOf("event", "meeting") && date.isNotBlank()) EditorSection("Окончание") {
+                    AuthorDatePicker(eventEndDate, formCalendarMode, minDate = LocalDate.parse(date),
+                        modifier = Modifier.fillMaxWidth().testTag("personal-entry-end-date")) { eventEndDate = it }
+                    if (time.isNotBlank()) AuthorTimePicker(eventEndTime, prefs.use24) { eventEndTime = it }
                 }
                 EditorSection("Приоритет") { PriorityControl(priority){priority=it} }
                 if(task?.recurrence?.enabled==true) Text(
@@ -1649,9 +1584,8 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(!googleTaskBacked && date.isNotBlank()) TaskRecurrenceEditor(recurrence,date,prefs.input) { recurrence=it;validation=null }
                 EditorSection("Напоминания") {
-                Text((if (yandex) "Дополнительные напоминания GENESIS" else "Напомнить") + " · ${reminders.size}/5",style=MaterialTheme.typography.titleMedium)
-                Text(if (yandex) "Эти напоминания показываются самим GENESIS на устройстве; настройки выше отправляются в Яндекс.Календарь."
-                    else "Число показывает, сколько напоминаний добавлено. Для события Google Calendar доступно не более пяти.",
+                Text("Напомнить · ${reminders.size}/5",style=MaterialTheme.typography.titleMedium)
+                Text("Число показывает, сколько напоминаний добавлено. Для события Google Calendar доступно не более пяти.",
                     style=MaterialTheme.typography.bodySmall,
                     color=MaterialTheme.colorScheme.onSurfaceVariant)
                 if(googleTaskBacked) Text("Для задачи из списка Google Tasks напоминания здесь недоступны; они поддерживаются для событий Google Calendar.",
@@ -1726,10 +1660,10 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                     modifier=Modifier.testTag("task-save-error"), style=MaterialTheme.typography.bodySmall) }
                 validation?.let { Text(it,color=MaterialTheme.colorScheme.error) }
                 PrivateGoogleCopyEntry(JSONObject().put("title",title).put("description",description)
-                    .put("dueDate",yandexEndDate.takeIf{entryType in setOf("meeting","event")&&it.isNotBlank()}?:date.ifBlank{null}?:JSONObject.NULL)
+                    .put("dueDate",eventEndDate.takeIf{entryType in setOf("meeting","event")&&it.isNotBlank()}?:date.ifBlank{null}?:JSONObject.NULL)
                     .put("startDate",date.ifBlank{null}?:JSONObject.NULL).put("startTime",time.ifBlank{null}?:JSONObject.NULL)
-                    .put("endTime",yandexEndTime.ifBlank{null}?:JSONObject.NULL).put("timeZone",java.util.TimeZone.getDefault().id)
-                    .put("completedAt",yandexFields.optString("completedAt").takeUnless{it.isBlank()||it=="null"}?:JSONObject.NULL))
+                    .put("endTime",eventEndTime.ifBlank{null}?:JSONObject.NULL).put("timeZone",java.util.TimeZone.getDefault().id)
+                    .put("completedAt",taskFields.optString("completedAt").takeUnless{it.isBlank()||it=="null"}?:JSONObject.NULL))
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
                     TextButton(onClick={ requestExit(onDismiss) },enabled=!saving){Text("Отмена")}
                     Button(enabled=!saving && title.isNotBlank() && (routing?.mode!="choose" ||
@@ -1741,19 +1675,12 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                         }.getOrDefault(0)
                         validation = when {
                             date.isNotBlank() && start == null -> "Выберите корректную дату задачи."
-                            (entryType in setOf("event", "meeting") || yandex && yandexEntryType == "meeting") && time.isNotBlank() &&
-                                (runCatching { LocalDateTime.parse("${yandexEndDate}T${yandexEndTime}") }.getOrNull()
+                            entryType in setOf("event", "meeting") && time.isNotBlank() &&
+                                (runCatching { LocalDateTime.parse("${eventEndDate}T${eventEndTime}") }.getOrNull()
                                     ?.isAfter(runCatching { LocalDateTime.parse("${date}T${time}") }.getOrNull()) != true) ->
                                 "Окончание встречи должно быть позже её начала."
-                            (entryType in setOf("event", "meeting") || yandex && yandexEntryType == "meeting") && yandexEndDate < date ->
+                            entryType in setOf("event", "meeting") && eventEndDate < date ->
                                 "Окончание встречи должно быть позже её начала."
-                            yandex && yandexEntryType == "meeting" &&
-                                (yandexAttendees + "," + yandexOptionalAttendees).split(',', ';', '\n')
-                                    .map(String::trim).filter(String::isNotBlank).any { !android.util.Patterns.EMAIL_ADDRESS.matcher(it).matches() } ->
-                                "Проверьте адреса участников встречи."
-                            yandex && yandexTelemost.isNotBlank() &&
-                                !Regex("https://telemost\\.yandex\\.[a-z.]+/[A-Za-z0-9/_?=&%-]+").matches(yandexTelemost.trim()) ->
-                                "Укажите корректную ссылку Яндекс Телемоста."
                             recurrence.enabled && (start == null || end == null || end < start || end > start.plusYears(5).minusDays(1)) ->
                                 "Период повторения — от даты задачи до пяти лет."
                             recurrence.enabled && occurrenceCount !in 1..500 ->
@@ -1761,18 +1688,8 @@ internal fun TaskEditor(task:LocalTask?,selected:String,prefs:UiPreferences,stru
                             else -> null
                         }
                         val source = JSONObject(task?.sourceFieldsJson ?: "{}")
-                        source.put("calendarMode",formCalendarMode.wireValue).put("entryType", if (entryType == "birthday") entryType else if (yandex) if (yandexEntryType == "meeting") "meeting" else "task" else entryType)
-                        if (!yandex && entryType in setOf("event", "meeting")) source.put("endDate", yandexEndDate).put("endTime", yandexEndTime)
-                        if (yandex) {
-                            source.put("yandexEntryType", yandexEntryType)
-                                .put("yandexEndTime", yandexEndTime).put("yandexLocation", yandexLocation.trim())
-                                .put("yandexTelemostUrl", yandexTelemost.trim())
-                                .put("yandexBusy", yandexBusy).put("yandexVisibility", yandexVisibility)
-                                .put("yandexReminders", JSONArray(yandexReminders))
-                                .put("yandexAttendees", JSONArray(yandexAttendees.split(',', ';', '\n').map(String::trim).filter(String::isNotBlank)))
-                                .put("yandexOptionalAttendees", JSONArray(yandexOptionalAttendees.split(',', ';', '\n').map(String::trim).filter(String::isNotBlank)))
-                                .put("dueDate", date).put("endDate", if (yandexEntryType == "meeting") yandexEndDate else date)
-                        }
+                        source.put("calendarMode",formCalendarMode.wireValue).put("entryType", entryType)
+                        if (entryType in setOf("event", "meeting")) source.put("endDate", eventEndDate).put("endTime", eventEndTime)
                         if((task==null || task.revision==0L) && selectedList!=null) {
                             val listFields=listTaskFields(selectedList,prefs.input)
                             listFields.keys().forEach { field -> source.put(field,listFields.get(field)) }

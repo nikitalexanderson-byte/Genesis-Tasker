@@ -100,25 +100,9 @@ try{
     checks.push('public Google-only configuration ends a retained historical Yandex session before E2EE discovery');
     assert.equal(historical('historical-channel').googleOnly,false);
     const history=historical('session'),browser=client(history.session);
-    assert.equal((await browser.session()).user.uid,history.userId);
-    const initial=await browser.req('e2ee/v1/status');assert(initial.pilotAllowed);assert.deepEqual(initial.scopes,[]);
-    const target=await setup(history.userId),path='e2ee/v1'+e2eeWirePath('/bootstrap',target.packet);
-    const gate=await browser.req(path,target.packet,403);assert.equal(gate.error,'E2EE_REAUTH_REQUIRED');
-    async function googleConfirmation(expected){
-      const {nonce}=await browser.req('auth/google/native/e2ee-challenge',{intent:gate.intent});
-      const {idToken}=historical('token',history.session,nonce);
-      return browser.req('auth/google/native/e2ee-confirm',{intent:gate.intent,idToken},expected);
-    }
-    assert.equal((await googleConfirmation(403)).error,'GOOGLE_IDENTITY_NOT_LINKED');
-    assert.deepEqual((await browser.req('e2ee/v1/status')).scopes,[]);
-    assert(historical('existing-link',history.session).existingLink);
-    assert.deepEqual((await browser.req('e2ee/v1/status')).scopes,[]);
-    assert((await googleConfirmation(200)).confirmed);
-    assert.deepEqual((await browser.req('e2ee/v1/status')).scopes,[]);
-    const created=await browser.req(path,target.packet);assert.equal(created.state,'preparing');
-    assert.deepEqual(await browser.req(path,target.packet),created);
-    assert.equal((await browser.req('e2ee/v1/status')).scopes.length,1);
-    checks.push('compatible nonpublic Yandex channel: all mode offers transfer, same-email unlinked Google denied; pre-existing active linked Google permits scoped step-up; only explicit retry creates one scope');
+    assert.equal((await browser.session()).user,null);
+    await browser.req('e2ee/v1/status',undefined,401);
+    checks.push('retired Yandex sessions are rejected even with the legacy channel configuration');
     assert.equal(historical('public-channel').googleOnly,true);
   }
   const ch=await fresh.req('auth/google/native/challenge',{});
