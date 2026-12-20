@@ -1,10 +1,11 @@
 package ru.genesis.calendar.ui
 
+import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.auth.UiVisibility
 
 /** Use the drawer's actual destinations and order, including the independent diary and messenger. */
 internal fun menuVisibilityDestinations(sharedEnabled: Boolean = true) = mobileDestinations(
-    listOf("Сегодня", "Календарь", "Проекты", "Дневник", "Сообщения", "Привычки", "Сакральное", "Настройки"),
+    listOf("Сегодня", "Календарь", "Проекты", "Дневник", "Сообщения", "Привычки", if (BuildConfig.SUNNA_EDITION) "Ибадат" else "Сакральное", "Настройки"),
     UiVisibility(), sharedEnabled = sharedEnabled, settingsSubmenus = false)
 
 private fun pairedMenuSections(destination: MobileDestination): Pair<String, String>? = when (destination.page) {

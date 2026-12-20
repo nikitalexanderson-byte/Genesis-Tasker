@@ -84,9 +84,11 @@ import ru.genesis.calendar.data.*
         "habit-feedback-haptics") { onChange(settings.copy(haptics = it)) }
     FeedbackSwitch("Уведомления о достижениях", "Показывать новое достижение в уведомлении о выполнении.", settings.achievementPopups, enabled,
         "habit-feedback-achievements") { onChange(settings.copy(achievementPopups = it)) }
-    FeedbackSwitch("Испытания", "Создавать и показывать ежедневные, недельные и эпические испытания.", settings.questsEnabled, enabled,
-        "habit-feedback-quests") { onChange(settings.copy(questsEnabled = it)) }
-    FeedbackSwitch("Игровые блоки", "Показывать ранги, Лавры, награды серии и достижения.", settings.gamificationWidgets, enabled,
-        "habit-feedback-gamification") { onChange(settings.copy(gamificationWidgets = it)) }
+    if (!ru.genesis.calendar.BuildConfig.SUNNA_EDITION) {
+        FeedbackSwitch("Испытания", "Создавать и показывать ежедневные, недельные и эпические испытания.", settings.questsEnabled, enabled,
+            "habit-feedback-quests") { onChange(settings.copy(questsEnabled = it)) }
+        FeedbackSwitch("Игровые блоки", "Показывать ранги, Лавры, награды серии и достижения.", settings.gamificationWidgets, enabled,
+            "habit-feedback-gamification") { onChange(settings.copy(gamificationWidgets = it)) }
+    }
     HabitFeedbackSoundSettings(app, settings, enabled, onChange)
 }

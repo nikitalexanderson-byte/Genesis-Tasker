@@ -130,6 +130,18 @@ try {
   async function session(client) {
     return (await client.get('/api/session')).json();
   }
+  const nativeClient = await client();
+  const nativeSession = await session(nativeClient);
+  for (const [data, status] of [[{ calendarDirection: 'sunna' }, 200], [{ calendarDirection: 'tao' }, 400], [{}, 200]]) {
+    const challenge = await nativeClient.post('/api/auth/google/native/challenge', {
+      headers: { 'X-CSRF-Token': nativeSession.csrf }, data,
+    });
+    assert.equal(challenge.status(), status);
+    const result = await challenge.json();
+    if (status === 200) assert.ok(result.nonce && result.serverClientId);
+    else assert.equal(result.error, 'CALENDAR_DIRECTION_UNAVAILABLE');
+  }
+
   async function exchange(client, purpose, direction, expectedPath, callbackOverride) {
     const query = new URLSearchParams({ purpose, return_to: expectedPath });
     if (direction) query.set('calendar_direction', direction);

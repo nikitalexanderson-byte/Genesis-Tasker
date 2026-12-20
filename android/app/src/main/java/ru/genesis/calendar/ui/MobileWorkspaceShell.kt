@@ -81,6 +81,7 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
     if (("sacred.stoicheion" !in visibility.hiddenSubmenus && "stoicheion" !in visibility.hiddenMenuItems) ||
         ("sacred.theokyklos" !in visibility.hiddenSubmenus && "theokyklos" !in visibility.hiddenMenuItems))
         entry("Сакральное", null, "Оракул", GenesisPageIcon.ORACLE, "Развитие")
+    entry("Ибадат", null, "Ибадат", GenesisPageIcon.SUNNA, "Развитие")
     if (settingsSubmenus) settingsSections.forEach { section ->
         entry("Настройки", section.id, if (section.id == "habits") "Настройки привычек" else section.ru, section.icon, "Настройки")
     } else entry("Настройки", null, "Настройки", GenesisPageIcon.SETTINGS, "Настройки")
@@ -132,7 +133,7 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
                             contentAlignment = Alignment.Center) {
                             GenesisBrandLogo(Modifier.size(36.dp))
                         }
-                        Text("Genesis Tasker", Modifier.weight(1f).padding(start = 8.dp),
+                        Text(genesisEditionName, Modifier.weight(1f).padding(start = 8.dp),
                             style = MaterialTheme.typography.titleLarge)
                         val closeLabel = genesisTranslate("Закрыть меню")
                         IconButton(onClick = { scope.launch { drawer.close() } },
@@ -207,7 +208,7 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
                         .testTag("drawer-version-row"), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Genesis Tasker ${BuildConfig.VERSION_NAME}\nСборка · ${BuildConfig.VERSION_CODE}",
+                        Text("$genesisEditionName ${BuildConfig.VERSION_NAME}\nСборка · ${BuildConfig.VERSION_CODE}",
                             Modifier.weight(1f).testTag("trial-build-info"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.labelSmall)

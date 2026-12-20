@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
@@ -34,6 +35,7 @@ import java.time.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
+import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.GenesisApplication
 import ru.genesis.calendar.data.*
 import ru.genesis.calendar.domain.*
@@ -85,7 +87,14 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
     var deleteCandidate by remember { mutableStateOf<Habit?>(null) }
     var editorOpen by remember { mutableStateOf(false) }
     var voiceDraftTitle by remember { mutableStateOf("") }
-    var area by rememberSaveable { mutableStateOf(if(openHeroPath) "development" else if(openSacredHabits) "sacred" else "today") }
+    val sunna = BuildConfig.SUNNA_EDITION
+    var area by rememberSaveable {
+        mutableStateOf(when {
+            !sunna && openHeroPath -> "development"
+            !sunna && openSacredHabits -> "sacred"
+            else -> "today"
+        })
+    }
     val areaHistory=rememberScreenBackHistory(area)
     var workspaceArea by rememberSaveable { mutableStateOf("today") }
     var screenMenuOpen by remember { mutableStateOf(false) }
@@ -105,7 +114,7 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
     var analysisHistory by remember { mutableStateOf<Pair<String,LocalDate>?>(null) }
     var historyHabitId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(openHeroPath) {
-        if (openHeroPath) { area="development";onHeroPathOpened() }
+        if (!sunna && openHeroPath) { area="development";onHeroPathOpened() }
     }
     var busy by remember { mutableStateOf(false) }
     var today by remember { mutableStateOf(LocalDate.now()) }
@@ -191,7 +200,7 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
             onVoiceRequestConsumed()
         }
     }
-    LaunchedEffect(openSacredHabits) { if (openSacredHabits) area = "sacred" }
+    LaunchedEffect(openSacredHabits) { if (!sunna && openSacredHabits) area = "sacred" }
     LaunchedEffect(timerHabitId) { if (timerHabitId != null) { withFrameNanos { }; timerFocus.bringIntoView() } }
     LaunchedEffect(reminderRequest?.nonce) { if (reminderRequest != null) { area = "today"; workspaceArea = "today" } }
     LaunchedEffect(area) { if (area == "data") { area = workspaceArea; dataOpen = true } }
@@ -233,7 +242,7 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
                     Triple("history", "История и статистика", "chart-no-axes-column"),
                     Triple("catalogue", "Подборка привычек", "layout-template"),
                     Triple("development", "Путь Героя и награды", "sparkles"),
-                ).forEach { (id, label, icon) ->
+                ).filterNot { sunna && it.first == "development" }.forEach { (id, label, icon) ->
                     DropdownMenuItem(text = { Text(label) }, leadingIcon = { GenesisLucideIcon(icon) },
                         onClick = { openArea(id) },
                         modifier = Modifier.testTag("habit-open-$id"))
@@ -271,6 +280,8 @@ private fun HabitWorkspaceContent(app: GenesisApplication, experimental: Boolean
             if (!storageError) WorkspaceLoadingIndicator()
         } else {
             if (area in setOf("today", "library")) {
+                if (sunna) OriginalImage("sunna/art/habits-mihrab.webp", null,
+                    Modifier.fillMaxWidth().height(116.dp).clip(AffairsLayout.shape))
                 HabitDaySummary(current, today) { openArea("history") }
                 HabitReminderFocus(app, current, repository, reminderRequest)
                 current.habits.filter { HabitRuleHistory.state(it, LocalDate.MAX).conflicts.isNotEmpty() }.forEach { habit ->

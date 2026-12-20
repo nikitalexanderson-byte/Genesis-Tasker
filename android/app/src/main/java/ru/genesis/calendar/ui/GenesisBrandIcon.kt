@@ -15,7 +15,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.R
+
+internal val genesisEditionName = if (BuildConfig.SUNNA_EDITION) "GENESIS.Sunna" else "Genesis Tasker"
 
 internal object GenesisBrandIcon {
     private val launcherLock = Mutex()
@@ -24,7 +27,7 @@ internal object GenesisBrandIcon {
     fun alias(value: String, dark: Boolean): String = "ru.genesis.calendar.Launcher" +
         palette(value).replaceFirstChar { it.uppercase() } + if (dark) "Dark" else "Light"
 
-    @DrawableRes fun drawable(value: String, dark: Boolean): Int = when (palette(value) to dark) {
+    @DrawableRes fun drawable(value: String, dark: Boolean): Int = if (BuildConfig.SUNNA_EDITION) R.drawable.genesis_sunna_mark else when (palette(value) to dark) {
         "blue" to false -> R.drawable.genesis_brand_blue_light
         "blue" to true -> R.drawable.genesis_brand_blue_dark
         "burgundy" to false -> R.drawable.genesis_brand_burgundy_light
@@ -67,5 +70,5 @@ internal object GenesisBrandIcon {
 }
 
 @Composable internal fun GenesisIdentityImage(modifier: Modifier = Modifier) {
-    Image(painterResource(GenesisBrandIcon.drawable(LocalDarkPalette.current, LocalEveningTheme.current)), "GENESIS", modifier)
+    Image(painterResource(GenesisBrandIcon.drawable(LocalDarkPalette.current, LocalEveningTheme.current)), genesisEditionName, modifier)
 }

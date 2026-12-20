@@ -75,6 +75,8 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     try { window.sessionStorage.setItem(PUBLIC_CALENDAR_CHOICE, direction); }
     catch { /* The active page still retains the selection. */ }
   }, [showCalendarDirections, direction]);
+  const sunnaLanding = showCalendarDirections && typeof window !== "undefined" &&
+    calendarDirectionFromPath(window.location.pathname, APP_BASE) === "sunna";
   const directionAvailable = isCalendarDirection(direction);
   const previewOnly = showCalendarDirections && !directionAvailable;
   const upcoming = upcomingDirections[language];
@@ -226,6 +228,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
 
           {retainingCalendarWorkspace ? <p data-no-translate>{directionExitCopy[language].resume}</p> : null}
           {showCalendarDirections ? googleButton() : null}
+          {sunnaLanding && direction === "sunna" ? <AndroidDownload sunna language={language} /> : null}
 
           <PublicRegionControl language={language}/>
           <div className="welcome-language-picker">
@@ -245,7 +248,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
 
           <PartnerInvitation language={language} onBusyChange={setInvitationBusy} />
           {!showCalendarDirections ? googleButton() : null}
-          {nativeAndroidApkUrl ? <AndroidDownload href={nativeAndroidApkUrl} language={language} /> : null}
+          {direction !== "sunna" && nativeAndroidApkUrl ? <AndroidDownload href={nativeAndroidApkUrl} language={language} /> : null}
 
           <div className="auth-trust-note" role="note">
             <strong>{translateText(copy.secureSignIn, language)}</strong>

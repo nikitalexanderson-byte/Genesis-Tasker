@@ -54,6 +54,7 @@ import ru.genesis.calendar.ui.Dialog
 import ru.genesis.calendar.domain.CalendarMode
 import ru.genesis.calendar.domain.CalendarRange
 import ru.genesis.calendar.domain.GenesisCalendar
+import ru.genesis.calendar.domain.SunnaCalendar
 import ru.genesis.calendar.domain.SacredCatalog
 import ru.genesis.calendar.domain.SacredMonth
 import ru.genesis.calendar.domain.MoonInfo
@@ -128,6 +129,12 @@ internal fun lunarMonthArtPath(index: Int): String {
     return "lunar-month-art-v1/month-${(index + 1).toString().padStart(2, '0')}.webp"
 }
 
+private fun GenesisCalendar.displayMonth(date: LocalDate, mode: CalendarMode, hijri: Boolean): CalendarRange =
+    if (hijri) SunnaCalendar.month(date) else monthRange(date, mode)
+
+private fun GenesisCalendar.displayShiftYear(date: LocalDate, mode: CalendarMode, offset: Int, hijri: Boolean): LocalDate =
+    if (hijri) SunnaCalendar.shiftYear(date, offset) else shiftYear(date, mode, offset)
+
 /** The display calendar controls this screen only; task input and recurrence remain independent. */
 @Composable
 fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) -> Unit,
@@ -151,6 +158,7 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
     onOpenSharedProjects: () -> Unit = {},
     loadSharedDay: suspend (LocalDate) -> List<SharedCalendarEntry> = { day -> sharedTasks.filter { it.dueDate == day.toString() } },
     onOpenSharedTask: (SharedCalendarEntry) -> Unit = {}) {
+    val hijri = LocalSunnaHijriDisplay.current
     val sacredFeatures = LocalSacredFeaturesEnabled.current
     val mode = if (sacredFeatures) mode else CalendarMode.PROFANE
     val calendar = remember { GenesisCalendar() }
@@ -162,7 +170,7 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
         else if ("calendar.year" in hiddenSubmenus) false
         else menuSwipeState?.calendar == "year" || menuSwipeState == null && localYearView
     val title = "Календарь"
-    val subtitle = if (!sacredFeatures) null else if (LocalGenesisLanguage.current == "ru")
+    val subtitle = if (hijri) sunnaCopy().getString("hijri") else if (!sacredFeatures) null else if (LocalGenesisLanguage.current == "ru")
         calendarModeLabel(mode)
     else mobileCalendarCopy(LocalGenesisLanguage.current).calendarName(mode)
     val viewSwitch: @Composable () -> Unit = {
@@ -213,7 +221,7 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
     var voiceScrollToken by remember { mutableIntStateOf(0) }
     var voiceScrollDirection by remember { mutableStateOf("down") }
     val shownDate = LocalDate.parse(shown)
-    val range = remember(shownDate, mode) { runCatching { calendar.monthRange(shownDate, mode) } }
+    val range = remember(shownDate, mode, hijri) { runCatching { calendar.displayMonth(shownDate, mode, hijri) } }
 
     LaunchedEffect(voiceRequest) {
         when(val action=voiceRequest) {
@@ -224,8 +232,8 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
             is NativeVoiceAction.CalendarStep -> {
                 val target=runCatching {
                     val current=LocalDate.parse(shown)
-                    if(action.year) calendar.shiftYear(current, mode, action.step) else {
-                        val period=calendar.monthRange(current,mode)
+                    if(action.year) calendar.displayShiftYear(current, mode, action.step, hijri) else {
+                        val period=calendar.displayMonth(current, mode, hijri)
                         if(action.step>0) period.end.plusDays(1) else period.start.minusDays(1)
                     }
                 }.getOrNull()
@@ -235,7 +243,7 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
             is NativeVoiceAction.CalendarSwipe -> {
                 val current=LocalDate.parse(shown)
                 val target=runCatching {
-                    if(yearView) calendar.shiftYear(current, mode, action.step) else calendar.monthRange(current,mode).let {
+                    if(yearView) calendar.displayShiftYear(current, mode, action.step, hijri) else calendar.displayMonth(current, mode, hijri).let {
                         if(action.step>0) it.end.plusDays(1) else it.start.minusDays(1)
                     }
                 }.getOrNull()
@@ -358,7 +366,7 @@ fun CalendarScreen(date: LocalDate, mode: CalendarMode, onSelect: (LocalDate) ->
             }, dismissButton = if (recurring) null else ({ TextButton({ deletingTaskId = null }) { Text("Отмена") } }))
     }
     yearTaskMonth?.let { raw ->
-        CalendarYearTasksDialog(calendar.monthRange(LocalDate.parse(raw), mode),tasks,use24,yearTasksShared,
+        CalendarYearTasksDialog(calendar.displayMonth(LocalDate.parse(raw), mode, hijri),tasks,use24,yearTasksShared,
             sharedCounts,loadSharedDay,onCompleteTask,
             onCreate={ day -> yearTaskMonth=null;onCreateTask(day) },
             onEdit={ task,day -> yearTaskMonth=null;onEditTask(task,day) },
@@ -401,6 +409,7 @@ private fun CalendarMonthContent(calendar: GenesisCalendar, range: CalendarRange
     taskActions: @Composable (LocalDate) -> Unit,
     habitActions: (@Composable (LocalDate) -> Unit)?) {
     val locale = Locale.forLanguageTag(LocalGenesisLanguage.current).takeIf { it.language.isNotBlank() } ?: ru
+    val hijri = LocalSunnaHijriDisplay.current
     val solarLocation by rememberAutomaticSolarLocation(calendar.zoneId)
     val scroll = rememberScrollState()
     LaunchedEffect(voiceScrollToken) {
@@ -428,8 +437,8 @@ private fun CalendarMonthContent(calendar: GenesisCalendar, range: CalendarRange
         val choose: (LocalDate) -> Unit = { day -> previewRequested = true; onChoose(day) }
         val monthContent: @Composable () -> Unit = {
         CalendarPeriodPager(range,
-            remember(range, mode) { runCatching { calendar.monthRange(range.start.minusDays(1), mode) }.getOrNull()?.takeIf { it.end.year >= 1900 } },
-            remember(range, mode) { runCatching { calendar.monthRange(range.end.plusDays(1), mode) }.getOrNull()?.takeIf { it.start.year <= 2100 } },
+            remember(range, mode, hijri) { runCatching { calendar.displayMonth(range.start.minusDays(1), mode, hijri) }.getOrNull()?.takeIf { it.end.year >= 1900 } },
+            remember(range, mode, hijri) { runCatching { calendar.displayMonth(range.end.plusDays(1), mode, hijri) }.getOrNull()?.takeIf { it.start.year <= 2100 } },
             { onNavigate(range.start.minusDays(1)) },
             { onNavigate(range.end.plusDays(1)) }, Modifier.fillMaxWidth(),
             transitionMillis = if (android.animation.ValueAnimator.areAnimatorsEnabled()) 360 else 0) { page, previous, next ->
@@ -474,6 +483,9 @@ private fun CalendarMonthContent(calendar: GenesisCalendar, range: CalendarRange
         }
         val dayContent: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (hijri) UntranslatedText(SunnaCalendar.format(selected, locale),
+                    Modifier.padding(horizontal = 12.dp).testTag("sunna-selected-hijri"),
+                    style = MaterialTheme.typography.titleMedium)
                 SelectedDayCard(calendar, selected, mode, experimental, solarLocation)
                 Card(Modifier.fillMaxWidth().testTag("calendar-day-actions"), shape = AffairsLayout.shape,
                     colors = CardDefaults.cardColors(containerColor = if (LocalEveningTheme.current)
@@ -556,7 +568,7 @@ private fun SacredDayGrid(calendar: GenesisCalendar, range: CalendarRange, selec
                 val definition = SacredCatalog.months[sacred.monthIndex].days[sacred.day - 1]
                 CalendarDay(calendar, date, sacred.day, listOf("I", "II", "III", "IIII", "V")[(sacred.day - 1) % 5],
                     definition.name, date == selected, onChoose, Modifier.weight(1f),
-                    if (experimental) calendar.moonInfo(date) else null,
+                    if (experimental && LocalSacredFeaturesEnabled.current) calendar.moonInfo(date) else null,
                     if (experimental) "${date.dayOfMonth}.${date.monthValue}" else null,
                     if (experimental) tasksByDate[date.toString()].orEmpty().size else 0,
                     if (experimental && LocalSacredFeaturesEnabled.current) calendar.solarEvent(date) else null,
@@ -573,6 +585,8 @@ private fun SevenDayGrid(calendar: GenesisCalendar, range: CalendarRange, mode: 
     selected: LocalDate, onChoose: (LocalDate) -> Unit, experimental: Boolean,
     tasksByDate: Map<String, List<LocalTask>>, onOpenTaskList: (LocalDate) -> Unit,
     solarLocation: SolarLocation, weekStartsOnSunday: Boolean) {
+    val hijri = LocalSunnaHijriDisplay.current
+    val locale = Locale.forLanguageTag(LocalGenesisLanguage.current)
     val sundayFirst = mode == CalendarMode.PROFANE && weekStartsOnSunday
     val english = LocalGenesisLanguage.current == "en"
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -606,13 +620,14 @@ private fun SevenDayGrid(calendar: GenesisCalendar, range: CalendarRange, mode: 
                         if (experimental) solarLocation else null,
                         completedTaskCount = if (experimental && !adjacent) tasksByDate[date.toString()].orEmpty().count { it.done } else 0)
                 } else CalendarDay(calendar, date,
-                    if (mode == CalendarMode.LUNAR) calendar.lunarDate(date).day else date.dayOfMonth,
-                    null, calendar.formatDate(date, mode), date == selected, onChoose, Modifier.weight(1f),
+                    if (hijri) SunnaCalendar.day(date) else date.dayOfMonth,
+                    if (hijri) date.dayOfMonth.toString() else null,
+                    if (hijri) "${SunnaCalendar.format(date, locale)} · ${date.format(dateLabel(locale))}" else calendar.formatDate(date, mode), date == selected, onChoose, Modifier.weight(1f),
                     if (experimental) calendar.moonInfo(date) else null,
                     if (experimental && mode != CalendarMode.PROFANE) calendar.sacredDate(date).let { "${it.day} · ${SacredCatalog.months[it.monthIndex].name}" } else null,
                     if (experimental && date in range.start..range.end) tasksByDate[date.toString()].orEmpty().size else 0,
                     if (experimental && LocalSacredFeaturesEnabled.current) calendar.solarEvent(date) else null,
-                    patron = if (mode == CalendarMode.PROFANE) weekdayPatronMark(date) else null,
+                    patron = if (mode == CalendarMode.PROFANE && LocalSacredFeaturesEnabled.current) weekdayPatronMark(date) else null,
                     adjacent = mode == CalendarMode.PROFANE && date !in range.start..range.end,
                     onTaskBadgeClick = onOpenTaskList,
                     completedTaskCount = if (experimental && date in range.start..range.end)
@@ -1222,7 +1237,8 @@ private fun CalendarYearOverview(calendar: GenesisCalendar, shown: LocalDate, mo
     voiceScrollToken: Int, voiceScrollDirection: String,
     onMonth: (LocalDate) -> Unit, onDay: (LocalDate) -> Unit, onYear: (LocalDate) -> Unit,
     onTasks: (LocalDate, Boolean) -> Unit) {
-    val period = if (mode == CalendarMode.PROFANE) LocalDate.of(
+    val hijri = LocalSunnaHijriDisplay.current
+    val period = if (hijri) SunnaCalendar.yearStart(shown) else if (mode == CalendarMode.PROFANE) LocalDate.of(
         shown.year - if (gregorianYearStartsInMarch && shown.monthValue < 3) 1 else 0,
         if (gregorianYearStartsInMarch) 3 else 1, 1)
         else calendar.yearRange(shown, mode).start
@@ -1231,9 +1247,9 @@ private fun CalendarYearOverview(calendar: GenesisCalendar, shown: LocalDate, mo
     var springSuggestionDismissed by remember { mutableStateOf(suggestionPrefs.getBoolean("spring-year-dismissed", false)) }
     Box(Modifier.fillMaxSize()) {
         CalendarPeriodPager(period,
-            runCatching { calendar.shiftYear(period, mode, -1) }.getOrNull()?.takeIf { calendar.yearRange(it,mode).end.year >= 1900 },
-            runCatching { calendar.shiftYear(period, mode, 1) }.getOrNull()?.takeIf { it.year <= 2100 },
-            { onYear(calendar.shiftYear(period, mode, -1)) }, { onYear(calendar.shiftYear(period, mode, 1)) },
+            runCatching { calendar.displayShiftYear(period, mode, -1, hijri) }.getOrNull()?.takeIf { (if (hijri) it.plusYears(1).year else calendar.yearRange(it, mode).end.year) >= 1900 },
+            runCatching { calendar.displayShiftYear(period, mode, 1, hijri) }.getOrNull()?.takeIf { it.year <= 2100 },
+            { onYear(calendar.displayShiftYear(period, mode, -1, hijri)) }, { onYear(calendar.displayShiftYear(period, mode, 1, hijri)) },
             Modifier.fillMaxSize(), fillHeight = true) { page, previous, next ->
             CalendarYearPanel(calendar, page, mode, onModeChange, experimental, tasks,
                 gregorianYearStartsInMarch, regionalSeasonArt, seasonRegionZone,
@@ -1255,11 +1271,13 @@ private fun CalendarYearPanel(calendar: GenesisCalendar, shown: LocalDate, mode:
     voiceScrollToken: Int, voiceScrollDirection: String, activePage: Boolean) {
     val locale = Locale.forLanguageTag(LocalGenesisLanguage.current)
     val sacredFeaturesEnabled = LocalSacredFeaturesEnabled.current
+    val hijri = LocalSunnaHijriDisplay.current
     val sacredYear = if (mode == CalendarMode.LUNAR) calendar.lunarDate(shown).year.sacredYear else calendar.sacredDate(shown).sacredYear
-    val yearLabel = if (mode == CalendarMode.PROFANE && gregorianYearStartsInMarch)
+    val yearLabel = if (hijri) SunnaCalendar.format(shown, locale, "y") else if (mode == CalendarMode.PROFANE && gregorianYearStartsInMarch)
         "${shown.year}–${shown.year + 1}" else if (mode == CalendarMode.PROFANE) shown.year.toString() else sacredYear.toString()
-    val entries = remember(shown, mode, locale, gregorianYearStartsInMarch) { runCatching {
-        when (mode) {
+    val entries = remember(shown, mode, locale, gregorianYearStartsInMarch, hijri) { runCatching {
+        if (hijri) SunnaCalendar.months(shown).map { start -> Triple(start, SunnaCalendar.format(start, locale, "LLLL"), "") }
+        else when (mode) {
             CalendarMode.SACRED -> SacredCatalog.months.map { month ->
                 Triple(calendar.gregorianDate(sacredYear, month.index, 1), month.name, month.title)
             }
@@ -1286,8 +1304,8 @@ private fun CalendarYearPanel(calendar: GenesisCalendar, shown: LocalDate, mode:
     }
     val months = entries.getOrThrow()
     // Recurrences are expanded once per year, rather than once for every month card.
-    val taskCounts = remember(tasks, months, mode) {
-        val ranges = months.map { calendar.monthRange(it.first, mode) }
+    val taskCounts = remember(tasks, months, mode, hijri) {
+        val ranges = months.map { calendar.displayMonth(it.first, mode, hijri) }
         val occurrences = TaskOccurrences.byDate(tasks, ranges.first().start, ranges.last().end)
         months.zip(ranges).associate { (entry, range) ->
             val monthTasks = range.dates().flatMap { occurrences[it.toString()].orEmpty() }
@@ -1369,7 +1387,7 @@ private fun CalendarYearPanel(calendar: GenesisCalendar, shown: LocalDate, mode:
                         }
                     }
                 }
-                if (mode == CalendarMode.PROFANE && !gregorianYearStartsInMarch && !springSuggestionDismissed) {
+                if (!hijri && mode == CalendarMode.PROFANE && !gregorianYearStartsInMarch && !springSuggestionDismissed) {
                     item(key = "year-spring-suggestion") {
                         Box(Modifier.padding(horizontal = 8.dp)) {
                             SpringYearSuggestionCard(onStartGregorianYearInMarch, onDismissSpringSuggestion)
@@ -1423,7 +1441,7 @@ private fun CalendarYearPanel(calendar: GenesisCalendar, shown: LocalDate, mode:
                                 if (index > 0) HorizontalDivider(color = accent.copy(alpha = .28f))
                                 CalendarYearMonthCard(calendar, start, mode,
                                     if (mode == CalendarMode.SACRED) group.firstOrdinal + index + 1
-                                    else gregorianMonthOrdinal(start.monthValue, gregorianYearStartsInMarch),
+                                    else if (hijri) SunnaCalendar.monthNumber(start) else gregorianMonthOrdinal(start.monthValue, gregorianYearStartsInMarch),
                                     name, title,
                                     taskCounts[start] ?: YearTaskCount(0, 0), onMonth, onTasks, locale, seasonRegionZone, shown.year)
                             }
@@ -1492,7 +1510,7 @@ private fun CalendarYearMonthCard(calendar: GenesisCalendar, start: LocalDate, m
     name: String, title: String, taskCount: YearTaskCount, onMonth: (LocalDate) -> Unit,
     onTasks: (LocalDate, Boolean) -> Unit, locale: Locale, seasonRegionZone: ZoneId, geometryYear: Int) {
     val english = LocalGenesisLanguage.current == "en"
-    val range = calendar.monthRange(start, mode)
+    val range = calendar.displayMonth(start, mode, LocalSunnaHijriDisplay.current)
     val sacredIndex = if (mode == CalendarMode.SACRED) calendar.sacredDate(start).monthIndex else -1
     val monthTag = when (mode) {
         CalendarMode.SACRED -> "sacred-year-month-$sacredIndex"

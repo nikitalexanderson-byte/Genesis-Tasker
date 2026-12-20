@@ -457,9 +457,16 @@ try {
         if ($clientId === '') {
             throw new GenesisNativeAuthException(503, 'NATIVE_AUTH_NOT_CONFIGURED');
         }
+        $request = genesisReadJson();
+        $direction = $request['calendarDirection'] ?? null;
+        if ($direction !== null && (!is_string($direction) || !genesisCalendarDirectionEnabled($direction, genesisSunnaAvailable(genesisConfig())))) {
+            throw new GenesisNativeAuthException(400, 'CALENDAR_DIRECTION_UNAVAILABLE');
+        }
+        $nonce = genesisNativeChallenge($_SESSION, time());
+        if ($direction !== null) $_SESSION['native_auth_challenge']['calendar_direction'] = $direction;
         header('Cache-Control: no-store');
         genesisJson([
-            'nonce' => genesisNativeChallenge($_SESSION, time()),
+            'nonce' => $nonce,
             'expiresIn' => 300,
             'serverClientId' => $clientId,
         ]);
@@ -502,6 +509,7 @@ try {
             throw new GenesisNativeAuthException(503, 'NATIVE_AUTH_TEMPORARILY_UNAVAILABLE');
         }
         genesisEstablishGoogleSession($user, (string)$profile['sub'], $profile, 'native');
+        genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $challenge['calendar_direction'] ?? null);
         unset($_SESSION['oauth_request']);
         genesisObserveAndroid(static fn() => genesisReportAndroidClient((string)$user['id']));
         genesisLogError('[AuthFlow] ' . ($linkAction === 'created' ? 'GOOGLE_LINK_CREATED' : 'GOOGLE_LINK_FOUND'));

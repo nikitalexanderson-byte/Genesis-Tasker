@@ -149,7 +149,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
     val privateCustodyRevision by ru.genesis.calendar.security.NativePrivateProducts.custodyRevision.collectAsStateWithLifecycle()
     var closedAdviceNonce by rememberSaveable(activeScope) { mutableStateOf<Long?>(null) }
     // Derive this before the first Today composition: an effect would allow an accidental draw underneath the reader.
-    val activeAdviceRequest = openedAdvice?.takeIf { it.scope == activeScope && it.nonce != closedAdviceNonce }
+    val activeAdviceRequest = openedAdvice?.takeUnless { BuildConfig.SUNNA_EDITION }?.takeIf { it.scope == activeScope && it.nonce != closedAdviceNonce }
     val model: GenesisViewModel = viewModel(key = "genesis-$activeScope")
     val tasks by model.tasks.collectAsStateWithLifecycle()
     val error by model.error.collectAsStateWithLifecycle()
@@ -181,8 +181,21 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
     }
     val prefsStore=remember(app, activeScope) { LocalPreferences(app,activeScope) }
     val savedPrefs by prefsStore.values.collectAsStateWithLifecycle(UiPreferences())
-    val sacredFeaturesEnabled = authState.accountSettings?.uiVisibility?.sacredFeaturesEnabled != false
-    val visibleCalendarChoices = authState.accountSettings?.uiVisibility?.visibleCalendars ?: setOf("profane", "lunar")
+    val sunnaEdition = BuildConfig.SUNNA_EDITION
+    val sunnaPreferences = remember(app, activeScope) {
+        app.getSharedPreferences("genesis.sunna.appearance.$activeScope", android.content.Context.MODE_PRIVATE)
+    }
+    var sunnaHijriDisplay by remember { mutableStateOf(sunnaEdition && sunnaPreferences.getBoolean("hijri", true)) }
+    var sunnaSchool by remember {
+        mutableStateOf(ru.genesis.calendar.domain.SunnaSchool.entries.firstOrNull {
+            it.name == sunnaPreferences.getString("school", null)
+        } ?: ru.genesis.calendar.domain.SunnaSchool.SHAFI)
+    }
+    var sunnaReaderReference by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val sacredFeaturesEnabled = !sunnaEdition && authState.accountSettings?.uiVisibility?.sacredFeaturesEnabled != false
+    val visibleCalendarChoices = if (sunnaEdition) setOf("profane") else
+        authState.accountSettings?.uiVisibility?.visibleCalendars ?: setOf("profane", "lunar")
     val fallbackCalendar = CalendarMode.entries.firstOrNull { it.wireValue in visibleCalendarChoices } ?: CalendarMode.PROFANE
     // Retain legacy stored values for compatibility; the Android workspace has one menu layout.
     val prefs = (if (sacredFeaturesEnabled) savedPrefs else savedPrefs.copy(
@@ -438,13 +451,14 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
         mutableStateOf<ru.genesis.calendar.auth.UiVisibility?>(null)
     }
     val accountUiVisibility = pendingUiVisibility ?: serverUiVisibility
-    val uiVisibility = accountUiVisibility.copy(hiddenTodayBlocks =
+    val uiVisibility = accountUiVisibility.copy(
+        sacredFeaturesEnabled = !sunnaEdition && accountUiVisibility.sacredFeaturesEnabled, hiddenTodayBlocks =
         ru.genesis.calendar.data.todayHiddenBlockIds(prefs.todayHiddenBlocks, accountUiVisibility.hiddenTodayBlocks))
     LaunchedEffect(authState.busy, serverUiVisibility, pendingUiVisibility) {
         if (!authState.busy && pendingUiVisibility != null &&
             serverUiVisibility == pendingUiVisibility) pendingUiVisibility = null
     }
-    val visiblePages = listOf("Сегодня", "Проекты", "Календарь", "Привычки", "Сакральное", "Настройки", "Дневник", "Сообщения")
+    val visiblePages = listOf("Сегодня", "Проекты", "Календарь", "Привычки", if (sunnaEdition) "Ибадат" else "Сакральное", "Настройки", "Дневник", "Сообщения")
         .filter { (it != "Дневник" || !testWorkspace && authState.user != null) &&
             (it != "Сообщения" || !testWorkspace && authState.user != null && accountAccess.allows("messenger")) &&
             (habitTrackingEnabled || it != "Привычки") && menuVisibilityId(it) !in uiVisibility.hiddenMenuItems &&
@@ -475,7 +489,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
         uiVisibility.hiddenMenuItems, uiVisibility.hiddenSubmenus, uiVisibility.sacredFeaturesEnabled) {
         menuSwipeSequence(prefs.menuSwipeSubmenus, habitTrackingEnabled, sharedProjectsEnabled,
             uiVisibility.hiddenMenuItems, uiVisibility.hiddenSubmenus,
-            prefs.settingsSubmenuEnabled, uiVisibility.sacredFeaturesEnabled)
+            prefs.settingsSubmenuEnabled, uiVisibility.sacredFeaturesEnabled, sunnaEdition)
     }
     val swipeSection = if (prefs.menuSwipeSubmenus &&
         (tab != "Настройки" || prefs.settingsSubmenuEnabled))
@@ -492,6 +506,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                 "Календарь" -> listOf("menu.calendar", "submenu.calendar.${menuSwipeState.calendar}",
                     "calendar.${prefs.display.wireValue}")
                 "Привычки" -> listOf("menu.habits", "submenu.habits.${if (menuSwipeState.habits == "Привычки") "habits" else "sleep"}")
+                "Ибадат" -> listOf("menu.ibadat")
                 "Сакральное" -> listOf("menu.sacred", "submenu.sacred.${menuSwipeState.sacred}")
                 "Настройки" -> listOf("menu.settings", "submenu.settings.${menuSwipeState.settings}")
                 else -> emptyList()
@@ -562,6 +577,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
           LocalEnabledCalendars provides CalendarMode.entries
               .filter { it.wireValue in uiVisibility.visibleCalendars }.toSet(),
           LocalSacredFeaturesEnabled provides uiVisibility.sacredFeaturesEnabled,
+          LocalSunnaHijriDisplay provides sunnaHijriDisplay,
           LocalDreamJournalEnabled provides uiVisibility.dreamJournalEnabled,
           LocalDreamRepository provides diaryRepository,
           LocalFeatureAccess provides (authState.accountSettings?.featureAccess ?: ru.genesis.calendar.auth.FeatureAccess()),
@@ -598,6 +614,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                 pendingWrites == false && observedPreferences != null && accountTaskSync?.confirmed == true && authState.checkedAt != null -> "Синхронизировано."
                 else -> "Сохранено на этом устройстве"
             }
+            val sunnaIbadatTitle = if (sunnaEdition) sunnaCopy().getString("ibadat") else ""
             val destinations = mobileDestinations(visiblePages, uiVisibility, sharedProjectsEnabled,
                 prefs.settingsSubmenuEnabled)
             var editingTodayBlocks by rememberSaveable { mutableStateOf(false) }
@@ -633,7 +650,16 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                         GenesisLucideIcon(if(editingTodayBlocks)"check" else "arrow-up-down",Modifier.size(22.dp))
                     }
                     Box(Modifier.testTag("global-calendar-switch")) {
-                        CalendarModeSwitcher(prefs.display, {
+                        if (sunnaEdition) {
+                            val labels = sunnaCopy()
+                            val next = labels.getString(if (sunnaHijriDisplay) "gregorian" else "hijri")
+                            WorkspaceHeaderButton(next, "sunna-calendar-toggle", onClick = {
+                                sunnaHijriDisplay = !sunnaHijriDisplay
+                                sunnaPreferences.edit().putBoolean("hijri", sunnaHijriDisplay).apply()
+                            }) {
+                                GenesisLucideIcon(if (sunnaHijriDisplay) "moon" else "calendar-days", Modifier.size(22.dp))
+                            }
+                        } else CalendarModeSwitcher(prefs.display, {
                             changeDisplayCalendar(nextAvailableCalendarMode(prefs.display,
                                 CalendarMode.entries.filter { it.wireValue in uiVisibility.visibleCalendars }.toSet()))
                         }, size = 48.dp, interactive = uiVisibility.visibleCalendars.size > 1)
@@ -747,7 +773,13 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                         openHeroPath=requestedHeroPath,
                         onHeroPathOpened={requestedHeroPath=false},
                         hiddenSubmenus=uiVisibility.hiddenSubmenus, reminderRequest=openedHabit, diaryRepository=diaryRepository)
-                    "Сакральное" -> Column(Modifier.fillMaxSize()) {
+                    "Ибадат" -> if (sunnaEdition) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(AffairsLayout.gutter)) {
+                        SunnaWorship(sunnaSchool, prefs.use24, full = true,
+                            onChooseCity = { focusSolarPlace = true; menuSwipeState.settings = "region"; tab = "Настройки" },
+                            openLibrary = {}, openReader = { sunnaReaderReference = it })
+                    }
+                    "Сакральное" -> if (!sunnaEdition) Column(Modifier.fillMaxSize()) {
                         val pages = listOf("stoicheion", "theokyklos").filter {
                             "sacred.$it" !in uiVisibility.hiddenSubmenus && it !in uiVisibility.hiddenMenuItems
                         }
@@ -837,7 +869,8 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                             if (next.hiddenTodayBlocks != uiVisibility.hiddenTodayBlocks) scope.launch {
                                 prefsStore.set("todayHiddenBlocks", ru.genesis.calendar.data.encodeTodayHiddenBlocks(next.hiddenTodayBlocks))
                             }
-                            val shared = next.copy(hiddenTodayBlocks = accountUiVisibility.hiddenTodayBlocks)
+                            val shared = next.copy(hiddenTodayBlocks = accountUiVisibility.hiddenTodayBlocks,
+                                sacredFeaturesEnabled = if (sunnaEdition) accountUiVisibility.sacredFeaturesEnabled else next.sacredFeaturesEnabled)
                             if (shared != accountUiVisibility) {
                                 pendingUiVisibility = shared
                                 authController.updateUiVisibility(shared)
@@ -853,7 +886,11 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                         },
                         menuVisibilityExpanded = menuVisibilityExpanded,
                         onMenuVisibilityExpanded = { menuVisibilityExpanded = it },
-                        focusSolarPlace = focusSolarPlace, onSolarPlaceFocused = { focusSolarPlace = false })
+                        focusSolarPlace = focusSolarPlace, onSolarPlaceFocused = { focusSolarPlace = false },
+                        sunnaSchool = sunnaSchool, onSunnaSchool = { option ->
+                            sunnaSchool = option
+                            sunnaPreferences.edit().putString("school", option.name).apply()
+                        })
                     "Календарь" -> CalendarScreen(LocalDate.parse(selected),prefs.display,
                         entryRequest = calendarEntryRequest,
                         onSelect={selected=it.toString()},
@@ -914,6 +951,12 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                                     selectedSeasonZone(prefs).takeIf { prefs.regionSource in setOf("manual", "ip") },
                                     weatherController = authController.takeUnless { testWorkspace }, use24Hour = prefs.use24,
                                     onChooseCity = { focusSolarPlace = true; menuSwipeState.settings = "region"; tab = "Настройки" })
+                                if (sunnaEdition && sunnaHijriDisplay) {
+                                    val label = ru.genesis.calendar.domain.SunnaCalendar.format(LocalDate.parse(todayPageDate),
+                                        java.util.Locale.forLanguageTag(language))
+                                    UntranslatedText(label, Modifier.padding(horizontal = 12.dp).testTag("sunna-today-hijri"),
+                                        style = MaterialTheme.typography.titleMedium)
+                                }
                                 if ("tasks" in uiVisibility.hiddenTodayBlocks && "quickCreate" !in uiVisibility.hiddenTodayBlocks)
                                     Button(onClick = { selected=todayPageDate; creating=true; editId=null;
                                         newTaskProjectId=null; newTaskListId=null }) {
@@ -923,7 +966,13 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                     }, blocks = buildList {
                             if (uiVisibility.sacredFeaturesEnabled)
                                 add(TodayBlock("rhythm", "Сакральное время") { DayRhythmPanel(prefs.use24) })
-                            if (!testWorkspace && activeAdviceRequest == null && authState.ready && !authState.requiresSignIn) {
+                            if (sunnaEdition) add(TodayBlock("ibadat", sunnaIbadatTitle) {
+                                SunnaWorship(sunnaSchool, prefs.use24, full = false,
+                                    onChooseCity = { focusSolarPlace = true; menuSwipeState.settings = "region"; tab = "Настройки" },
+                                    openLibrary = { tab = "Ибадат" },
+                                    openReader = { tab = "Ибадат"; sunnaReaderReference = it })
+                            })
+                            if (!sunnaEdition && !testWorkspace && activeAdviceRequest == null && authState.ready && !authState.requiresSignIn) {
                                 authState.user?.uid?.let { uid ->
                                     add(TodayBlock("advice", "Совет дня") {
                                     val adviceGateway = remember(authController, uid) { authController.dailyAdviceTransport(uid) }
@@ -1088,8 +1137,11 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
                 }
             }
         }
+        if (sunnaEdition && !accountGate && tab == "Ибадат") sunnaReaderReference?.let { reference ->
+            SunnaQuranReader(reference, onClose = { sunnaReaderReference = null })
+        }
         if (!testWorkspace) GoogleServicesFirstRunModal(authState, authController)
-        ReleaseNotesAutoDialog(!testWorkspace && !accountGate && !authState.offerGoogleServices)
+        ReleaseNotesAutoDialog(!sunnaEdition && !testWorkspace && !accountGate && !authState.offerGoogleServices)
         AndroidUpdatePrompt(app, authState.checkedAt,
             !testWorkspace && !authState.offerGoogleServices,
             offerOptional = prefs.updateRemindersEnabled)
@@ -1807,7 +1859,9 @@ private fun SettingsScreen(app:GenesisApplication,prefs:UiPreferences,sectionId:
     scrollState: ScrollState, menuVisibilityExpanded: Boolean,
     onMenuVisibilityExpanded: (Boolean) -> Unit, adminGateway: ru.genesis.calendar.auth.AdminGateway? = null,
     onOpenAssistant: (() -> Unit)? = null, focusSolarPlace: Boolean = false,
-    onSolarPlaceFocused: () -> Unit = {}) {
+    onSolarPlaceFocused: () -> Unit = {},
+    sunnaSchool: ru.genesis.calendar.domain.SunnaSchool = ru.genesis.calendar.domain.SunnaSchool.SHAFI,
+    onSunnaSchool: (ru.genesis.calendar.domain.SunnaSchool) -> Unit = {}) {
     var refresh by remember { mutableIntStateOf(0) }
     var calendarReference by rememberSaveable { mutableStateOf<String?>(null) }
     var adminOpen by rememberSaveable { mutableStateOf(false) }
@@ -1873,7 +1927,7 @@ private fun SettingsScreen(app:GenesisApplication,prefs:UiPreferences,sectionId:
         }
         if (accountSettings != null && sharedController != null) {
             val adviceUser = sharedController.state.collectAsStateWithLifecycle().value.user?.uid
-            if (adviceUser != null) key(adviceUser) {
+            if (!BuildConfig.SUNNA_EDITION && adviceUser != null) key(adviceUser) {
                 DailyAdviceSettings(accountSettings.advicePreferences, accountSettings.adviceAvailableCategories,
                     accountSettings.adviceCatalogAvailable, prefs.language, !sharedBusy,accountSettings.adviceCollectionsReady, use24 = prefs.use24) { patch ->
                     sharedController.saveAdvicePreferences(adviceUser, patch)
@@ -1976,6 +2030,7 @@ private fun SettingsScreen(app:GenesisApplication,prefs:UiPreferences,sectionId:
         "region" -> {
         SeasonRegionSettings(prefs, onSetLocal)
         SolarPlaceSettings(focusSolarPlace, onSolarPlaceFocused)
+        if (BuildConfig.SUNNA_EDITION) SunnaSchoolSettings(sunnaSchool, onSunnaSchool)
         }
         "account" -> {
         if (!BuildConfig.PLAY_DISTRIBUTION) {
@@ -2184,6 +2239,7 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
     fun submenuHidden(id: String): Boolean = id in visibility.hiddenSubmenus ||
         (id.startsWith("sacred.") && id.substringAfter('.') in visibility.hiddenMenuItems)
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (!BuildConfig.SUNNA_EDITION) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text(genesisTranslate("Сакральные функции"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Switch(checked = visibility.sacredFeaturesEnabled, enabled = accountSettings != null,
@@ -2192,6 +2248,7 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
             }
             Text(genesisTranslate("Оракул, сакральный календарь и практики. Отключение скрывает эти функции, сохраняя ваши задачи, привычки и настройки."),
                 style = MaterialTheme.typography.bodySmall)
+            }
             Text(if (prefs.language == "en") "Menu item display" else "Отображение элементов меню",
                 style = MaterialTheme.typography.titleMedium)
             OutlinedButton(onClick = { onExpandedChange(!expanded) },

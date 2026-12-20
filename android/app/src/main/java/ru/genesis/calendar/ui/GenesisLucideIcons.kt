@@ -123,6 +123,7 @@ internal fun GenesisPageIcon.lucideName(): String = when (this) {
     GenesisPageIcon.SACRED -> "sparkles"
     GenesisPageIcon.ORACLE, GenesisPageIcon.STOICHEION -> "eye"
     GenesisPageIcon.DIARY -> "book-open"
+    GenesisPageIcon.SUNNA -> "moon"
     GenesisPageIcon.FUTURE_MODELING -> "future-modeling"
     GenesisPageIcon.THEOKYKLOS -> "eight-sectors"
     GenesisPageIcon.SETTINGS -> "settings"

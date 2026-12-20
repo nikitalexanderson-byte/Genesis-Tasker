@@ -74,7 +74,7 @@ fun WelcomeScreen(state: AuthPanelState, controller: AuthController, language: S
         @Composable fun Intro() {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 GenesisIdentityImage(Modifier.size(44.dp))
-                Text("Genesis Tasker", Modifier.padding(start = 10.dp), color = welcomeCream,
+                Text(genesisEditionName, Modifier.padding(start = 10.dp), color = welcomeCream,
                     style = MaterialTheme.typography.titleLarge.copy(fontFamily = GenesisHeadingFont))
             }
             Text("Выбор языка", color = welcomeMuted, style = MaterialTheme.typography.labelMedium)
@@ -94,7 +94,7 @@ fun WelcomeScreen(state: AuthPanelState, controller: AuthController, language: S
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         WelcomeMeaningIcon("lock-keyhole", "account")
-                        Text("Войти в GENESIS", color = welcomeCream,
+                        Text(if (BuildConfig.SUNNA_EDITION) "GENESIS.Sunna" else "Войти в GENESIS", color = welcomeCream,
                             style = MaterialTheme.typography.titleLarge.copy(fontFamily = GenesisHeadingFont))
                     }
                     Text("Вход через Google открывает ваши данные GENESIS. Подключение календаря и задач выполняется отдельно.",
@@ -268,5 +268,6 @@ internal fun balancedLanguageColumns(count: Int, availableColumns: Int): Int =
 
 private fun openWebsite(context: Context, language: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
-        Uri.parse(ru.genesis.calendar.auth.AUTH_ORIGIN + publicPagePath(language))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        Uri.parse(ru.genesis.calendar.auth.AUTH_ORIGIN +
+            if (BuildConfig.SUNNA_EDITION) "/sunna" else publicPagePath(language))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }

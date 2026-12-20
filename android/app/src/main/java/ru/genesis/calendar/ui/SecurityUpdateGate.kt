@@ -92,7 +92,7 @@ internal fun SecurityUpdateBoundary(app: GenesisApplication, content: @Composabl
                     Button(enabled=!busy,onClick={scope.launch { checkAvailability(true) }}) { Text(appUpdateCopy(prefs.language).action,translate=false) }
                     TextButton(enabled=!busy,onClick={scope.launch { checkAvailability(false) }}) { Text(copy.retry,translate=false) }
                     TextButton(onClick={
-                        val url=if(BuildConfig.PLAY_DISTRIBUTION)"https://play.google.com/store/apps/details?id=ru.genesis.calendar" else "https://genesiscalendar.com/android"
+                        val url=if(BuildConfig.PLAY_DISTRIBUTION)"https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}" else BuildConfig.GENESIS_ORIGIN + if (BuildConfig.SUNNA_EDITION) "/sunna" else "/android"
                         runCatching { app.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { error=true }
                     }) { Text(copy.channel,translate=false) }
                     EmergencyExportAction(app,copy)

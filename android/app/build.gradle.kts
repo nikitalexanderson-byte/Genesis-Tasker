@@ -17,10 +17,14 @@ require(genesisUri.rawPath in listOf("", "/") && genesisUri.rawQuery == null && 
     "-PgenesisUrl must be an HTTPS origin without a path, query, or credentials"
 }
 val genesisOrigin = "https://${genesisUri.authority}"
-val releaseStore = providers.environmentVariable("GENESIS_ANDROID_SIGNING_STORE").orNull
-val releaseStorePassword = providers.environmentVariable("GENESIS_ANDROID_SIGNING_STORE_PASSWORD").orNull
-val releaseKeyAlias = providers.environmentVariable("GENESIS_ANDROID_SIGNING_KEY_ALIAS").orNull
-val releaseKeyPassword = providers.environmentVariable("GENESIS_ANDROID_SIGNING_KEY_PASSWORD").orNull
+val genesisEdition = providers.gradleProperty("genesisEdition").orElse("tasker").get()
+require(genesisEdition in setOf("tasker", "sunna")) { "Unknown GENESIS edition: $genesisEdition" }
+val sunnaEdition = genesisEdition == "sunna"
+val signingPrefix = if (sunnaEdition) "GENESIS_SUNNA_ANDROID_SIGNING_" else "GENESIS_ANDROID_SIGNING_"
+val releaseStore = providers.environmentVariable(signingPrefix + "STORE").orNull
+val releaseStorePassword = providers.environmentVariable(signingPrefix + "STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable(signingPrefix + "KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable(signingPrefix + "KEY_PASSWORD").orNull
 val releaseSigningReady = listOf(releaseStore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
     .all { !it.isNullOrBlank() }
 val debugApplicationSuffix = providers.gradleProperty("genesisDebugApplicationIdSuffix").orElse(".debug").get()
@@ -37,11 +41,13 @@ android {
     }
 
     defaultConfig {
-        applicationId = "ru.genesis.calendar"
+        applicationId = if (sunnaEdition) "ru.genesis.sunna" else "ru.genesis.calendar"
         minSdk = 26
         targetSdk = 37
         versionCode = 161
         versionName = "3.4.7"
+        if (sunnaEdition) versionName = "1.0.0"
+        buildConfigField("boolean", "SUNNA_EDITION", sunnaEdition.toString())
         buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
         buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
         buildConfigField("boolean", "TRIAL_BUILD", "false")
@@ -51,7 +57,13 @@ android {
         buildConfigField("String", "GENESIS_ORIGIN", "\"$genesisOrigin\"")
         buildConfigField("String", "GENESIS_HOST", "\"${genesisUri.host}\"")
         resValue("string", "launch_url", genesisUrl)
-        resValue("string", "app_name", "Genesis Tasker")
+        resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna" else "Genesis Tasker")
+        val launcherIcons = listOf("ic_launcher") + listOf("green", "blue", "burgundy", "violet").flatMap { color ->
+            listOf("light", "dark").map { scheme -> "ic_launcher_${color}_${scheme}" }
+        }
+        launcherIcons.forEach { icon ->
+            manifestPlaceholders[icon] = if (sunnaEdition) "@drawable/genesis_sunna_mark" else "@mipmap/$icon"
+        }
     }
 
     signingConfigs {
@@ -66,7 +78,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = debugApplicationSuffix
-            resValue("string", "app_name", "Genesis Tasker · Проверка")
+            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · Проверка" else "Genesis Tasker · Проверка")
         }
         release {
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("genesisRelease")
@@ -80,7 +92,7 @@ android {
         create("play") {
             initWith(getByName("release"))
             buildConfigField("boolean", "PLAY_DISTRIBUTION", "true")
-            buildConfigField("boolean", "PLAY_BILLING_ENABLED", "true")
+            buildConfigField("boolean", "PLAY_BILLING_ENABLED", (!sunnaEdition).toString())
         }
         // Local QA uses release R8/resource packaging under its own package and
         // a disposable debug certificate, so it cannot replace a user's release.
@@ -88,7 +100,7 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".qa1103.release"
             signingConfig = signingConfigs.getByName("debug")
-            resValue("string", "app_name", "Genesis Tasker · QA release")
+            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · QA" else "Genesis Tasker · QA release")
         }
     }
 
@@ -120,6 +132,16 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
             "theokyklos-art/**", "theokyklos-symbols/**", "stoicheion-cards/**",
             "achievement-art/**", "habit-ranks/**", "habit-reward-art/**", "hero-path/**",
             "calendar-art/**", "gregorian-months-v1/**", "solar-landscapes-v1/**", "tracker-art/**", "fonts/**", "genesis-hero.png", "month-frieze-v2.png")
+    }
+    if (sunnaEdition) {
+        from(rootProject.file("../app")) {
+            include("sunna-copy.json", "sunna-reader-copy.json", "sunna-terms.json",
+                "sunna-quran.json", "sunna-quran-index.json")
+            into("sunna")
+        }
+        from(rootProject.file("../public/sunna-quran")) { into("sunna/quran") }
+        from(rootProject.file("../public/sunna-art")) { into("sunna/art") }
+        from(rootProject.file("../public/sunna-sources.txt")) { into("sunna") }
     }
     from(rootProject.file("third-party-licenses")) { into("third-party-licenses") }
     from(rootProject.file("../app/translations.en.json")) { into("i18n") }
@@ -221,16 +243,18 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
     into(assetsDirectory.dir("originals"))
 }
 abstract class GenesisAuroraAssetsTask : DefaultTask() {
+    @get:Input abstract val edition: Property<String>
     @get:OutputDirectory abstract val assetsDirectory: DirectoryProperty
     @TaskAction fun bundle() {
         project.providers.exec {
             workingDir(project.rootProject.file(".."))
             commandLine("node", project.rootProject.file("../scripts/aurora/build-native.mjs").absolutePath,
-                "--out", assetsDirectory.get().asFile.absolutePath)
+                "--out", assetsDirectory.get().asFile.absolutePath, "--edition", edition.get())
         }.result.get().assertNormalExitValue()
     }
 }
 val genesisAuroraAssets = tasks.register<GenesisAuroraAssetsTask>("genesisAuroraAssets") {
+    edition.set(genesisEdition)
     assetsDirectory.set(layout.buildDirectory.dir("generated/auroraAssets"))
     // The native web entry points also import shared dictionaries and style sheets transitively.
     inputs.files(rootProject.fileTree("../app") {
@@ -248,6 +272,7 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8" }
 
 dependencies {
+    implementation("com.batoulapps.adhan:adhan:1.2.1")
     val composeBom = platform(libs.compose.bom)
 
     // RFC 9180 HPKE and RFC 5869 HKDF; no application implementation of either primitive.

@@ -84,7 +84,7 @@ internal fun updateInstallIntent(context: Context, apk: Uri): Intent =
     }
 
 internal fun fetchAndroidRelease(): AndroidRelease? {
-    val connection = URL("${ru.genesis.calendar.auth.AUTH_ORIGIN}/android-update.json?check=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
+    val connection = URL("${ru.genesis.calendar.auth.AUTH_ORIGIN}${if (BuildConfig.SUNNA_EDITION) "/downloads/sunna" else ""}/android-update.json?check=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
     connection.instanceFollowRedirects = false
     connection.connectTimeout = 10_000
     connection.readTimeout = 12_000
@@ -208,7 +208,7 @@ internal fun AndroidUpdateDialog(context: Context, release: AndroidRelease, secu
             Button(onClick = {
                 if (BuildConfig.PLAY_DISTRIBUTION) {
                     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
-                        Uri.parse("https://play.google.com/store/apps/details?id=ru.genesis.calendar"))
+                        Uri.parse("https://play.google.com/store/apps/details?id=${BuildConfig.APPLICATION_ID}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { installError = true }
                     return@Button
                 }
@@ -254,7 +254,7 @@ internal fun AndroidUpdateDialog(context: Context, release: AndroidRelease, secu
                                 val directory = requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS))
                                 val file = File(directory, name)
                                 val request = DownloadManager.Request(Uri.parse(
-                                    "${ru.genesis.calendar.auth.AUTH_ORIGIN}/downloads/GENESIS-Android-Native-${latest.versionName}.apk"))
+                                    "${ru.genesis.calendar.auth.AUTH_ORIGIN}/downloads/${if (BuildConfig.SUNNA_EDITION) "GENESIS-Sunna-Android" else "GENESIS-Android-Native"}-${latest.versionName}.apk"))
                                     .setTitle("GENESIS ${latest.versionName}")
                                     .setDescription(translateGenesisText(context,"Обновление приложения",language))
                                     .setMimeType("application/vnd.android.package-archive")

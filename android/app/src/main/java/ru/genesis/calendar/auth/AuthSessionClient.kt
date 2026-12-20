@@ -402,7 +402,9 @@ internal class AuthSessionClient(context: Context,
         return request(expected, "/task-lists/${android.net.Uri.encode(id)}",
             JSONObject().put("accountId",accountId),method="DELETE")
     }
-    fun challenge(expected: Long): JSONObject = request(expected, "/auth/google/native/challenge", JSONObject())
+    fun challenge(expected: Long): JSONObject = request(expected, "/auth/google/native/challenge", JSONObject().apply {
+        if (BuildConfig.SUNNA_EDITION) put("calendarDirection", "sunna")
+    })
     fun enrollmentChallenge(expected: Long, intent: String): JSONObject =
         request(expected, "/auth/google/native/e2ee-challenge", JSONObject().put("intent", intent))
     fun confirmEnrollment(expected: Long, intent: String, token: String): JSONObject =

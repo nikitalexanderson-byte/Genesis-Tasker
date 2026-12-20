@@ -1,0 +1,190 @@
+name: Sunna Android website release
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Deployed and checked main commit
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: genesis-production
+  cancel-in-progress: false
+
+env:
+  DEPLOY_COMMIT: ${{ inputs.commit }}
+  EXPECTED_CURRENT_COMMIT: ${{ inputs.commit }}
+  GENESIS_DEPLOY_TARGET: ${{ vars.GENESIS_DEPLOY_TARGET }}
+  GENESIS_DEPLOY_ANDROID: 'false'
+  GH_TOKEN: ${{ github.token }}
+  SUNNA_APK: GENESIS-Sunna-Android-1.0.0.apk
+
+jobs:
+  signed-apk:
+    if: github.repository == 'nikitalexanderson-byte/Genesis-Tasker' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+      - name: Require exact current-main and deployed website
+        run: |
+          set -euo pipefail
+          node scripts/deployment/source-checks.mjs
+          curl -fsS --retry 4 --retry-all-errors --max-time 25 \
+            "https://genesiscalendar.com/deploy-meta.json?sunna=$GITHUB_RUN_ID" \
+            | jq -e --arg sha "$DEPLOY_COMMIT" '.commit == $sha'
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.19.0'
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - name: Prepare Android SDK and build memory
+        run: |
+          sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+          bash scripts/android/prepare-runner-memory.sh
+      - name: Build signed website APK
+        working-directory: android
+        env:
+          SUNNA_KEYSTORE_B64: ${{ secrets.GENESIS_SUNNA_ANDROID_KEYSTORE_B64 }}
+          GENESIS_SUNNA_ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.GENESIS_SUNNA_ANDROID_STORE_PASSWORD }}
+          GENESIS_SUNNA_ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.GENESIS_SUNNA_ANDROID_STORE_PASSWORD }}
+          GENESIS_SUNNA_ANDROID_SIGNING_KEY_ALIAS: genesis-sunna
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$SUNNA_KEYSTORE_B64"
+          test -n "$GENESIS_SUNNA_ANDROID_SIGNING_STORE_PASSWORD"
+          export GENESIS_SUNNA_ANDROID_SIGNING_STORE="$RUNNER_TEMP/genesis-sunna.p12"
+          trap 'rm -f -- "$GENESIS_SUNNA_ANDROID_SIGNING_STORE"' EXIT
+          printf '%s' "$SUNNA_KEYSTORE_B64" | base64 --decode > "$GENESIS_SUNNA_ANDROID_SIGNING_STORE"
+          bash ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease \
+            -PgenesisEdition=sunna -Pkotlin.compiler.execution.strategy=in-process \
+            '-Dorg.gradle.jvmargs=-Xmx11264m -Dfile.encoding=UTF-8' \
+            --max-workers=1 --no-daemon --console=plain
+      - name: Verify the Sunna APK and create its update metadata
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          mkdir -p sunna-artifact
+          "$tools/apksigner" verify --print-certs "$apk" > sunna-artifact/signing-certificate.txt
+          grep -Fix 'Signer #1 certificate SHA-256 digest: 322dc3db968f01c5b96c8371c9c11e23f8ebce5809bf6fac1f7954d5de0edf98' sunna-artifact/signing-certificate.txt
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > sunna-artifact/apk-metadata.txt
+          grep -Fq "package: name='ru.genesis.sunna' versionCode='161' versionName='1.0.0'" sunna-artifact/apk-metadata.txt
+          if grep -q '^application-debuggable' sunna-artifact/apk-metadata.txt; then exit 1; fi
+          unzip -p "$apk" assets/originals/sunna/sunna-quran-index.json | cmp - app/sunna-quran-index.json
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/sunna-asset-paths.txt"
+          grep -Fxq 'assets/aurora/backup.html' "$RUNNER_TEMP/sunna-asset-paths.txt"
+          if grep -Fxq -e 'assets/aurora/index.html' -e 'assets/aurora/source.html' -e 'assets/aurora/olympians.html' "$RUNNER_TEMP/sunna-asset-paths.txt"; then exit 1; fi
+          cp "$apk" "sunna-artifact/$SUNNA_APK"
+          sha="$(sha256sum "$apk" | cut -d' ' -f1)"
+          jq -n --arg sha "$sha" --arg commit "$GITHUB_SHA" \
+            '{versionName:"1.0.0",versionCode:161,minimumSupportedVersionCode:161,sha256:$sha,commit:$commit}' \
+            > sunna-artifact/android-update.json
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: genesis-sunna-android-${{ github.sha }}
+          path: sunna-artifact/
+          if-no-files-found: error
+
+  publish-website:
+    needs: signed-apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: genesis-sunna-android-${{ github.sha }}
+          path: sunna-artifact
+      - name: Stage Sunna files and the pinned Hostinger key
+        id: stage
+        run: |
+          set -euo pipefail
+          install -m 600 ops/deploy-known-hosts "$RUNNER_TEMP/genesis-deploy-known-hosts"
+          ssh-keygen -F '[82.198.232.224]:65002' -f "$RUNNER_TEMP/genesis-deploy-known-hosts" >/dev/null
+          sha="$(sha256sum "sunna-artifact/$SUNNA_APK" | cut -d' ' -f1)"
+          jq -e --arg sha "$sha" --arg commit "$DEPLOY_COMMIT" \
+            '.sha256 == $sha and .commit == $commit and .versionName == "1.0.0" and .versionCode == 161' \
+            sunna-artifact/android-update.json
+          mkdir -p dist-sunna/apk dist-sunna/metadata
+          install -m 644 "sunna-artifact/$SUNNA_APK" "dist-sunna/apk/$SUNNA_APK"
+          install -m 644 sunna-artifact/android-update.json dist-sunna/metadata/
+          printf 'apk_sha=%s\n' "$sha" >> "$GITHUB_OUTPUT"
+      - name: Upload the signed Sunna APK
+        uses: easingthemes/ssh-deploy@2cc5b27bf3029d0455dd5e09fe02633904031447 # v6
+        with:
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          REMOTE_HOST: 82.198.232.224
+          REMOTE_USER: u531952483
+          REMOTE_PORT: 65002
+          SSH_CMD_ARGS: "-o StrictHostKeyChecking=yes, -o UserKnownHostsFile=${{ runner.temp }}/genesis-deploy-known-hosts, -o GlobalKnownHostsFile=/dev/null, -o UpdateHostKeys=no"
+          SOURCE: 'dist-sunna/apk/'
+          TARGET: '/home/u531952483/domains/genesiscalendar.com/public_html/downloads/'
+          ARGS: '-rlztO --stats --delay-updates'
+          SCRIPT_BEFORE: |
+            set -eu
+            ROOT=/home/u531952483/domains/genesiscalendar.com
+            test "$(readlink -f "$ROOT")" = "$ROOT"
+            for relative in public_html public_html/deploy-meta.json public_html/downloads public_html/downloads/GENESIS-Sunna-Android-1.0.0.apk; do
+              test ! -L "$ROOT/$relative"
+            done
+            php -r '$m=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR);if(($m["commit"]??null)!==$argv[2])exit(1);' \
+              "$ROOT/public_html/deploy-meta.json" '${{ inputs.commit }}'
+            APK="$ROOT/public_html/downloads/GENESIS-Sunna-Android-1.0.0.apk"
+            if test -e "$APK"; then
+              test "$(sha256sum "$APK" | cut -d' ' -f1)" = '${{ steps.stage.outputs.apk_sha }}'
+            fi
+          SCRIPT_BEFORE_REQUIRED: true
+      - name: Activate Sunna update metadata
+        uses: easingthemes/ssh-deploy@2cc5b27bf3029d0455dd5e09fe02633904031447 # v6
+        with:
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          REMOTE_HOST: 82.198.232.224
+          REMOTE_USER: u531952483
+          REMOTE_PORT: 65002
+          SSH_CMD_ARGS: "-o StrictHostKeyChecking=yes, -o UserKnownHostsFile=${{ runner.temp }}/genesis-deploy-known-hosts, -o GlobalKnownHostsFile=/dev/null, -o UpdateHostKeys=no"
+          SOURCE: 'dist-sunna/metadata/'
+          TARGET: '/home/u531952483/domains/genesiscalendar.com/public_html/downloads/sunna/'
+          ARGS: '-rlztO --stats --delay-updates'
+          SCRIPT_BEFORE: |
+            set -eu
+            WEB=/home/u531952483/domains/genesiscalendar.com/public_html
+            test "$(readlink -f "$WEB")" = "$WEB"
+            for relative in downloads downloads/sunna downloads/sunna/android-update.json downloads/GENESIS-Sunna-Android-1.0.0.apk; do
+              test ! -L "$WEB/$relative"
+            done
+            test "$(sha256sum "$WEB/downloads/GENESIS-Sunna-Android-1.0.0.apk" | cut -d' ' -f1)" = '${{ steps.stage.outputs.apk_sha }}'
+            if test -f "$WEB/downloads/sunna/android-update.json"; then
+              php -r '$m=json_decode(file_get_contents($argv[1]),true,512,JSON_THROW_ON_ERROR);$c=$m["versionCode"]??0;if($c>161||($c===161&&($m["sha256"]??null)!==$argv[2]))exit(1);' \
+                "$WEB/downloads/sunna/android-update.json" '${{ steps.stage.outputs.apk_sha }}'
+            fi
+          SCRIPT_BEFORE_REQUIRED: true
+      - name: Verify the public Sunna manifest and exact APK bytes
+        run: |
+          set -euo pipefail
+          site=https://genesiscalendar.com
+          curl -fsSL --retry 3 --max-time 25 "$site/sunna" -o /dev/null
+          curl -fsS --retry 3 --max-time 25 "$site/downloads/sunna/android-update.json?run=$GITHUB_RUN_ID" \
+            | jq -e --arg sha '${{ steps.stage.outputs.apk_sha }}' '.sha256 == $sha and .versionName == "1.0.0" and .versionCode == 161'
+          curl -fsS --retry 3 --max-time 120 "$site/downloads/$SUNNA_APK?run=$GITHUB_RUN_ID" -o public-sunna.apk
+          test "$(sha256sum public-sunna.apk | cut -d' ' -f1)" = '${{ steps.stage.outputs.apk_sha }}'

@@ -4,7 +4,7 @@ import test from 'node:test';
 
 test('automatic source checks use no deployment credentials or distribution artifacts', () => {
   const directory = new URL('../.github/workflows/', import.meta.url);
-  assert.deepEqual(readdirSync(directory).sort(), ['android-publish.yml', 'android-release.yml', 'checks.yml', 'deploy.yml']);
+  assert.deepEqual(readdirSync(directory).sort(), ['android-publish.yml', 'android-release.yml', 'checks.yml', 'deploy.yml', 'sunna-android-release.yml']);
   const workflow = readFileSync(new URL('checks.yml', directory), 'utf8');
   assert.match(workflow, /permissions:\s+contents: read/);
   assert.match(workflow, /persist-credentials: false/);
@@ -18,7 +18,7 @@ test('automatic source checks use no deployment credentials or distribution arti
 });
 
 test('Android distribution remains manual, source-gated and separate from automatic checks', () => {
-  for (const name of ['android-release.yml','android-publish.yml']) {
+  for (const name of ['android-release.yml','android-publish.yml','sunna-android-release.yml']) {
     const workflow=readFileSync(new URL(`../.github/workflows/${name}`,import.meta.url),'utf8');
     const triggers=workflow.slice(workflow.indexOf('\non:'),workflow.indexOf('\npermissions:'));
     assert.match(triggers,/workflow_dispatch:/);
@@ -42,6 +42,13 @@ test('Android distribution remains manual, source-gated and separate from automa
   assert(publish.indexOf('name: Stage the immutable checked APK')<publish.indexOf('name: Activate the update manifest'));
   assert.match(publish,/BACKUP="\$ROOT\/backups\/android-manifest-/);
   assert.doesNotMatch(publish,/--delete|GENESIS_ANDROID_RELEASE_|server\/config\.php/);
+  const sunna=readFileSync(new URL('../.github/workflows/sunna-android-release.yml',import.meta.url),'utf8');
+  assert.match(sunna,/group: genesis-production/);
+  assert.match(sunna,/needs: signed-apk/);
+  assert.match(sunna,/ru\.genesis\.sunna/);
+  assert.match(sunna,/public_html\/downloads\/sunna\//);
+  assert(sunna.indexOf('name: Upload the signed Sunna APK')<sunna.indexOf('name: Activate Sunna update metadata'));
+  assert.doesNotMatch(sunna,/--delete|bundlePlay|assemblePlay|GENESIS_ANDROID_RELEASE_|server\/config\.php/);
 });
 
 test('production deployment is manual, source-gated and restricted to the website root', () => {
