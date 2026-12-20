@@ -50,7 +50,6 @@ import { sessionEnvelope, sessionReader, SessionResponseError } from "./browser-
 import type { CalendarDirection, CalendarDirectionSession } from "./calendar-direction";
 import {
   mergeWorkspaceDocuments,
-  mergeIndependentWorkspaceDocuments,
   normalizeWorkspaceSyncMetadata,
   prepareWorkspaceForSync,
   type SyncableWorkspaceDocument,
