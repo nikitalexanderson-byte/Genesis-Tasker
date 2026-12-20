@@ -39,6 +39,7 @@ try {
     const picker = home.locator('.welcome-nav .calendar-direction-picker');
     await picker.waitFor();
     assert.equal(await picker.getByRole('radio').count(), 7);
+    assert.deepEqual(await picker.getByRole('radio').evaluateAll(radios => radios.slice(0, 3).map(radio => radio.value)), ['tasker', 'aurora', 'sunna']);
     assert.equal(await picker.locator('.calendar-direction-cycle').first().locator('label[data-available="true"]').count(), 3);
     assert.equal(await home.locator('button.google-login-primary').count(), 1);
     assert.equal(await picker.getByRole('radio', { name: 'Genesis.Aurora' }).isChecked(), true);
@@ -80,11 +81,18 @@ try {
   const choices = picker.locator('.calendar-direction-cycle').first().locator('label');
   await choices.filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await picker.locator('.calendar-direction-wheel, .calendar-direction-arrow').count(), 0);
-  for (const future of ['Genesis.Taoism', 'Genesis.Bodhi', 'Genesis.Catholic', 'Genesis.Othodox']) {
+  for (const future of ['Genesis.Taoism', 'Genesis.Bodhi', 'Genesis.Catholic']) {
     await choices.filter({ hasText: future }).click();
     assert.equal(await google.isDisabled(), true);
     assert.match(await picker.locator('#calendar-direction-description').innerText(), /Coming soon/);
   }
+  await choices.filter({ hasText: 'Genesis.Othodox' }).click();
+  assert.equal(await google.isDisabled(), true);
+  await picker.getByRole('link', { name: 'Open web preview (in Russian)' }).click();
+  await home.waitForURL('**/orthodox/');
+  await home.getByRole('heading', { name: 'Демо-день', exact: true }).waitFor();
+  await home.goBack();
+  await picker.waitFor();
   await choices.filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await picker.getAttribute('data-direction'), 'aurora');
   assert.equal(await google.isEnabled(), true);

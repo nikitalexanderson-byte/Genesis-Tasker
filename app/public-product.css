@@ -178,6 +178,14 @@
 .calendar-direction-motion:focus-visible { outline: 2px solid #f5eedc; outline-offset: -2px; }
 .calendar-direction-motion svg { inline-size: 17px; block-size: 17px; }
 .calendar-direction-picker p { margin: 0 0 3px; font-size: .8rem; line-height: 1.35; }
+.calendar-direction-picker p a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 44px;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
 @media (min-width: 1120px) {
   .calendar-direction-options label > span { min-block-size: clamp(46px, 3.75vw, 54px); }
 }

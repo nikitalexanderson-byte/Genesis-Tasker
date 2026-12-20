@@ -1,0 +1,81 @@
+/* Web STANDART token subset from app/globals.css, app/experimental-theme.css and app/dark-theme.css. */
+@font-face {
+  font-family: Inter;
+  src: url("../fonts/experimental/Inter-cyrillic.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 100 900;
+  unicode-range: U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116;
+}
+@font-face {
+  font-family: Inter;
+  src: url("../fonts/experimental/Inter-latin.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 100 900;
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+FEFF,U+FFFD;
+}
+:root {
+  --night: #07171b;
+  --night-2: #0d2629;
+  --gregorian-weekday-0: #403925;
+  --gregorian-weekday-1: #303c45;
+  --gregorian-weekday-2: #453132;
+  --gregorian-weekday-3: #273e37;
+  --gregorian-weekday-4: #293e51;
+  --gregorian-weekday-5: #3d3247;
+  --gregorian-weekday-6: #303c36;
+}
+html[data-genesis-theme^="standart"] {
+  --font-ui: Inter, "Source Sans 3", "Segoe UI", sans-serif;
+  --font-heading: var(--font-ui);
+  --type-body: 14px;
+  --type-caption: 12px;
+  --type-label: 13px;
+  --type-title: 22px;
+  --ui-radius: 10px;
+  --ui-control-height: 44px;
+  --exp-gap: 24px;
+  --exp-panel: var(--surface);
+  --exp-muted: var(--ink-soft);
+  --exp-hover: color-mix(in srgb, var(--teal) 9%, var(--surface));
+  --exp-accent-wash: color-mix(in srgb, var(--gold) 12%, var(--surface));
+  --exp-border: color-mix(in srgb, var(--ink) 13%, transparent);
+  --exp-sidebar: var(--night);
+  --exp-sidebar-width: 240px;
+  --exp-sidebar-text: #c6d7d0;
+  --ui-accent: var(--teal);
+  --ui-on-accent: var(--white);
+  font-family: var(--font-ui);
+  scrollbar-color: var(--ink-soft) var(--paper);
+}
+html[data-genesis-theme="standart-dark"] {
+  --paper: #0b1511;
+  --paper-deep: #0e1c16;
+  --surface: #12241c;
+  --white: #193127;
+  --night: #06130f;
+  --night-2: #0d241b;
+  --ink: #f0eee7;
+  --ink-soft: #afbeb2;
+  --line: #ffffff18;
+  --gold: #e4c78c;
+  --gold-light: #e4c78c;
+  --teal: #acc7af;
+  --ui-accent: var(--gold);
+  --ui-on-accent: #12241c;
+  --dark-control: #193127;
+  --dark-on-accent: #12241c;
+  --dark-info: #c2ccaf;
+  --dark-info-surface: #193127;
+}
+html[data-genesis-theme="standart"] {
+  --paper: #eee9dc;
+  --paper-deep: #e1d9c8;
+  --surface: #fffdf8;
+  --white: #fffdf8;
+  --ink: #132426;
+  --ink-soft: #526263;
+  --line: #21383820;
+  --gold: #8c672b;
+  --gold-light: #d8bd80;
+  --teal: #255b59;
+}

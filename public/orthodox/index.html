@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="ru" data-genesis-theme="standart-dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1511">
+  <title>Genesis.Othodox · Православный календарь</title>
+  <link rel="stylesheet" href="standart.css">
+  <link rel="stylesheet" href="orthodox.css">
+  <script defer src="orthodox.js"></script>
+</head>
+<body>
+  <svg class="icon-library" aria-hidden="true" width="0" height="0">
+    <symbol id="ui-cross" viewBox="0 0 24 24"><path d="M12 2v20M9 6h6M5 10h14M8 16l8 3"/></symbol>
+    <symbol id="ui-today" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2m-7.07-15.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></symbol>
+    <symbol id="ui-calendar" viewBox="0 0 24 24"><path d="M8 2v4m8-4v4M3 10h18"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/></symbol>
+    <symbol id="ui-tasks" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7 8 1 1 2-2m3 1h4m-10 6 1 1 2-2m3 1h4"/></symbol>
+    <symbol id="ui-feasts" viewBox="0 0 24 24"><path d="M8 2v4m8-4v4M3 9h18"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="m12 11 1.4 2.8 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4Z"/></symbol>
+    <symbol id="ui-prayers" viewBox="0 0 24 24"><path d="M12 5C8 2 4 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-2-1-6-2-10 1Zm0 0v16"/></symbol>
+    <symbol id="ui-icons" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M6 17l4-4 3 2 4-5 4 4"/><circle cx="9" cy="8" r="1"/></symbol>
+    <symbol id="ui-moon" viewBox="0 0 24 24"><path d="M19.79 15.5A8 8 0 0 1 8.5 4.21 8 8 0 1 0 19.79 15.5Z"/></symbol>
+    <symbol id="ui-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="ui-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="ui-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  </svg>
+  <a class="skip" href="#workspace">К содержанию</a>
+  <div class="shell">
+    <aside class="rail" aria-label="Основная навигация">
+      <button class="brand" type="button" data-open="today">
+        <svg class="glyph brand-mark" aria-hidden="true" focusable="false"><use href="#ui-cross"></use></svg>
+        <span><strong>Genesis.Othodox</strong><small>Православный календарь</small></span>
+      </button>
+      <nav class="navigation" aria-label="Разделы календаря">
+        <button type="button" data-view="today" aria-current="page"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-today"></use></svg>Демо-день</button>
+        <button type="button" data-view="calendar"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-calendar"></use></svg>Календарь</button>
+        <button type="button" data-view="feasts"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-feasts"></use></svg>Праздники и посты</button>
+        <button type="button" data-view="prayers"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-prayers"></use></svg>Молитвослов</button>
+        <button type="button" data-view="icons"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-icons"></use></svg>Иконостас</button>
+        <button type="button" data-view="tasks"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-tasks"></use></svg>Задачи</button>
+      </nav>
+      <div class="rail-note"><span class="rail-dot"></span><span>Веб-прототип<br><small>Календарь РПЦ · 2026</small></span></div>
+    </aside>
+
+    <main id="workspace">
+      <header class="topbar">
+        <button type="button" class="brand mobile-brand" data-open="today"><svg class="glyph brand-mark" aria-hidden="true" focusable="false"><use href="#ui-cross"></use></svg><strong>Genesis.Othodox</strong></button>
+        <div class="topbar-title"><h1 id="page-title" tabindex="-1">Демо-день</h1></div>
+        <div class="top-controls">
+          <button type="button" class="calendar-style" id="calendar-style" aria-label="Григорианский календарь. Переключить на юлианский">
+            <svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-calendar"></use></svg><span id="calendar-style-label">Григорианский</span>
+          </button>
+          <button type="button" class="icon-button" id="theme" aria-label="Включить светлую схему" title="Включить светлую схему"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-today"></use></svg></button>
+        </div>
+      </header>
+
+      <section id="view-today" aria-labelledby="page-title">
+        <div class="day-layout">
+          <div class="hero">
+            <article class="hero-copy">
+              <time id="today-date" datetime="2026-04-12">
+                <span id="today-weekday">Воскресенье</span>
+                <span id="today-date-label">12 апреля 2026 г.</span>
+              </time>
+              <p id="today-other-date" class="hero-other">30 марта 2026 г. по юлианскому календарю</p>
+              <div class="hero-event">
+                <h2>Пасха Христова</h2>
+                <p>Светлое Христово Воскресение</p>
+              </div>
+              <button type="button" class="primary" data-event="pascha">Открыть праздник <span aria-hidden="true">↗</span></button>
+            </article>
+          </div>
+          <aside class="day-details">
+            <header><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-cross"></use></svg><h2>Церковный день</h2></header>
+            <dl>
+              <div><dt>Пост</dt><dd>Поста нет</dd></div>
+              <div><dt>Чтения Литургии</dt><dd>Деян. 1:1–8 · Ин. 1:1–17</dd></div>
+              <div><dt>Молитва дня</dt><dd>Пасхальный тропарь</dd></div>
+            </dl>
+            <button type="button" class="text-button" data-prayer="paschal">Открыть молитву <span aria-hidden="true">→</span></button>
+          </aside>
+          <a class="photo-credit" href="https://commons.wikimedia.org/wiki/File:Троице_-_Сергиева_лавра.jpg" target="_blank" rel="noopener">Троице-Сергиева лавра · Юрий Кепа, CC BY-SA 3.0</a>
+        </div>
+
+        <div class="home-bottom">
+          <section class="panel upcoming">
+            <header><svg class="glyph section-icon" aria-hidden="true" focusable="false"><use href="#ui-calendar"></use></svg><h2>Ближайшие дни</h2><button class="text-button" type="button" data-open="calendar">Месяц <span aria-hidden="true">→</span></button></header>
+            <ul id="upcoming-list" class="item-list"></ul>
+          </section>
+          <section class="panel">
+            <header><svg class="glyph section-icon" aria-hidden="true" focusable="false"><use href="#ui-tasks"></use></svg><h2>Задачи дня</h2><button class="text-button" type="button" data-open="tasks">Все задачи <span aria-hidden="true">→</span></button></header>
+            <div id="today-tasks" class="tasks"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="view-calendar" aria-labelledby="page-title" hidden>
+        <div class="calendar-layout calendar-workspace">
+          <header class="month-banner">
+            <div class="month-heading">
+              <h2 id="month-title" aria-live="polite"></h2>
+              <span id="month-days"></span>
+            </div>
+            <div class="month-actions">
+              <button class="icon-button" type="button" id="prev-month" aria-label="Предыдущий месяц"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-left"></use></svg></button>
+              <button class="secondary" type="button" id="calendar-today">Демо-день</button>
+              <button class="icon-button" type="button" id="next-month" aria-label="Следующий месяц"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-right"></use></svg></button>
+            </div>
+          </header>
+          <section class="panel calendar-panel" aria-labelledby="month-title">
+            <div class="weekday-labels" aria-hidden="true"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>
+            <div id="calendar-grid" class="calendar-grid" aria-labelledby="month-title"></div>
+            <ul class="calendar-legend"><li><i class="marker feast"></i>Праздник</li><li><i class="marker fast"></i>Пост</li><li><i class="marker memory"></i>Поминовение</li></ul>
+          </section>
+          <section class="panel selected-day" id="selected-day" aria-live="polite"></section>
+        </div>
+      </section>
+
+      <section id="view-feasts" aria-labelledby="page-title" hidden>
+        <section class="panel">
+          <header><h2>Апрель 2026</h2>
+            <div class="segmented" role="group" aria-label="Тип события">
+              <button type="button" data-filter="all" aria-pressed="true">Все</button>
+              <button type="button" data-filter="feast" aria-pressed="false">Праздники</button>
+              <button type="button" data-filter="fast" aria-pressed="false">Посты</button>
+              <button type="button" data-filter="memory" aria-pressed="false">Поминовение</button>
+            </div>
+          </header>
+          <p class="muted list-hint">Даты выбранных записей приводятся по обоим стилям.</p>
+          <ul class="item-list" id="observances-list"></ul>
+        </section>
+      </section>
+
+      <section id="view-prayers" aria-labelledby="page-title" hidden>
+        <div class="calendar-layout reading-layout">
+          <section class="panel"><header><h2>Молитвы</h2></header><div id="prayer-list" class="catalog-list"></div></section>
+          <article class="panel reading" id="prayer-reading" aria-live="polite"></article>
+        </div>
+      </section>
+
+      <section id="view-icons" aria-labelledby="page-title" hidden>
+        <section class="panel icon-panel">
+          <header><h2>Иконы и святые</h2></header>
+
+          <div class="icon-grid" id="icon-grid"></div>
+        </section>
+      </section>
+
+      <section id="view-tasks" aria-labelledby="page-title" hidden>
+        <section class="panel">
+          <header><h2>Дела</h2></header>
+
+          <div id="all-tasks" class="tasks"></div>
+          <form id="new-task" class="new-task">
+            <label for="task-title">Новая задача</label>
+            <div><input id="task-title" maxlength="100" required placeholder="Например, составить план недели"><button class="primary" type="submit">Добавить</button></div>
+          </form>
+        </section>
+      </section>
+
+      <footer class="workspace-footer">
+        <span>Демо-дата 12 апреля 2026 · Ограниченный набор церковных записей</span>
+        <a href="https://azbyka.ru/days/2026-04-12" target="_blank" rel="noopener">Календарная сверка ↗</a>
+        <a href="../">Главная GENESIS</a>
+      </footer>
+    </main>
+  </div>
+
+  <nav class="mobile-dock" aria-label="Основная навигация">
+    <button type="button" data-view="today" aria-current="page"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-today"></use></svg><span>Демо-день</span></button>
+    <button type="button" data-view="tasks"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-tasks"></use></svg><span>Дела</span></button>
+    <button type="button" data-view="calendar"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-calendar"></use></svg><span>Календарь</span></button>
+    <button type="button" id="church-menu-button" aria-haspopup="dialog" aria-controls="church-menu" aria-expanded="false"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-cross"></use></svg><span>Церковь</span></button>
+  </nav>
+
+  <dialog id="church-menu" aria-labelledby="church-menu-title">
+    <div class="dialog-heading">
+      <h2 id="church-menu-title">Церковь</h2>
+      <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></form>
+    </div>
+    <nav class="church-navigation" aria-label="Церковные разделы">
+      <button type="button" data-view="feasts"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-feasts"></use></svg>Праздники и посты</button>
+      <button type="button" data-view="prayers"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-prayers"></use></svg>Молитвослов</button>
+      <button type="button" data-view="icons"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-icons"></use></svg>Иконостас</button>
+    </nav>
+  </dialog>
+
+  <dialog id="details-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-heading">
+      <h2 id="dialog-title"></h2>
+      <form method="dialog"><button class="icon-button" aria-label="Закрыть"><svg class="glyph" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></form>
+    </div>
+    <div id="dialog-content"></div>
+  </dialog>
+</body>
+</html>

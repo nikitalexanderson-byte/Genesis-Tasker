@@ -1,0 +1,42 @@
+[
+  {
+    "file": "lavra.jpg",
+    "title": "File:Троице - Сергиева лавра.jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:%D0%A2%D1%80%D0%BE%D0%B8%D1%86%D0%B5_-_%D0%A1%D0%B5%D1%80%D0%B3%D0%B8%D0%B5%D0%B2%D0%B0_%D0%BB%D0%B0%D0%B2%D1%80%D0%B0.jpg",
+    "license": "CC BY-SA 3.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0",
+    "artist": "Юрий Кепа"
+  },
+  {
+    "file": "christ.jpg",
+    "title": "File:Spas_vsederzhitel_sinay.jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Spas_vsederzhitel_sinay.jpg",
+    "license": "Public domain",
+    "licenseUrl": null,
+    "artist": "Unknown artist Unknown artist"
+  },
+  {
+    "file": "virgin.jpg",
+    "title": "File:Virgin_of_Vladimir.jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Virgin_of_Vladimir.jpg",
+    "license": "Public domain",
+    "licenseUrl": null,
+    "artist": "Michel Bakni"
+  },
+  {
+    "file": "trinity.jpg",
+    "title": "File:Angelsatmamre-trinity-rublev-1410.jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Angelsatmamre-trinity-rublev-1410.jpg",
+    "license": "Public domain",
+    "licenseUrl": null,
+    "artist": "Andrei Rublev"
+  },
+  {
+    "file": "nicholas.jpg",
+    "title": "File:Icon of Saint Nicholas the Wonderworker (19th century) - Polotsk Museum-Reserve.jpg",
+    "url": "https://commons.wikimedia.org/wiki/File:Icon_of_Saint_Nicholas_the_Wonderworker_(19th_century)_-_Polotsk_Museum-Reserve.jpg",
+    "license": "Public domain",
+    "licenseUrl": null,
+    "artist": "Unknown author Unknown author"
+  }
+]

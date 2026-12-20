@@ -1,4 +1,4 @@
-// Reserved paths do not present a public entry or resolve an authenticated mode.
+// Only signed-in editions resolve to a session mode. Orthodox has a public preview.
 export const CALENDAR_DIRECTION_PATHS = {
   aurora: "/aurora",
   sunna: "/sunna",
@@ -10,7 +10,7 @@ export const CALENDAR_DIRECTION_PATHS = {
 } as const;
 
 export type CalendarDirection = "aurora" | "sunna" | "tasker";
-export const CALENDAR_DIRECTION_OPTIONS = ["aurora", "sunna", "tasker", "tao", "buddhist", "catholic", "orthodox"] as const;
+export const CALENDAR_DIRECTION_OPTIONS = ["tasker", "aurora", "sunna", "tao", "buddhist", "catholic", "orthodox"] as const;
 export type CalendarOption = typeof CALENDAR_DIRECTION_OPTIONS[number];
 
 export const CALENDAR_DIRECTION_NAMES = {
