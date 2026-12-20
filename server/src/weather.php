@@ -36,7 +36,7 @@ function genesisWeatherPoint(array $input): ?array
     if(array_diff(array_keys($input),['latitude','longitude','locationSource']))throw new InvalidArgumentException('WEATHER_REQUEST_INVALID');
     $source=$input['locationSource']??null;
     if($input===[]||in_array($source,['timezone-network','timezone-fallback'],true))return null;
-    if(!in_array($source,['selected-city','network'],true))throw new InvalidArgumentException('WEATHER_LOCATION_SOURCE_INVALID');
+    if(!in_array($source,['selected-city','device','network'],true))throw new InvalidArgumentException('WEATHER_LOCATION_SOURCE_INVALID');
     $latitude=genesisWeatherNumber($input['latitude']??null,-90,90);$longitude=genesisWeatherNumber($input['longitude']??null,-180,180);
     if($latitude===null||$longitude===null)throw new InvalidArgumentException('WEATHER_COORDINATES_INVALID');
     return ['latitude'=>round($latitude,4)+0.0,'longitude'=>round($longitude,4)+0.0,'approximate'=>$source==='network'];

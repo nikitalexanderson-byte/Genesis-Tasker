@@ -50,7 +50,7 @@ export type DeviceLocation = {
 };
 
 export type AutomaticSolarLocation = DeviceLocation & {
-  source: "network" | "timezone-network" | "timezone-fallback" | "selected-city";
+  source: "network" | "timezone-network" | "timezone-fallback" | "selected-city" | "device";
 };
 
 export type SunriseSunset = {

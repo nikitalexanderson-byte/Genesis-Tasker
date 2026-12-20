@@ -1343,9 +1343,7 @@ internal fun DayHeader(date: LocalDate, mode: CalendarMode, explicitSeasonZone: 
         if (!sacredFeaturesEnabled) {
             CivilTodayHero(solarLocation, calendar, regionZone, weatherController, use24Hour, onChooseCity)
         } else Box(Modifier.fillMaxWidth()) {
-            val winterArt = rememberTodaySnowArt(date.monthValue - 1, regionZone, solarLocation, weatherController)
-            if (winterArt != null) Box(Modifier.matchParentSize().background(Color(0xff79899a)))
-            OriginalImage(winterArt ?: copy.imagePath,
+            OriginalImage(copy.imagePath,
                 null, Modifier.matchParentSize().testTag("today-calendar-image"), dimInDarkTheme = false,
                 lightThemeBrightness = 1f,
                 artworkTint = todayHeroArtworkTint(mode, LocalEveningTheme.current, LocalDarkPalette.current),

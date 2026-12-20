@@ -23,4 +23,4 @@ export type WeatherSnapshotV1 = {
   fetchedAt:string|null; expiresAt:string|null; retryAt:string|null;
   current:WeatherCurrentV1|null;
 };
-export type WeatherRequestV1 = {latitude:number;longitude:number;locationSource:'selected-city'|'network'};
+export type WeatherRequestV1 = {latitude:number;longitude:number;locationSource:'selected-city'|'device'|'network'};

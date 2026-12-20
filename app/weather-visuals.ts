@@ -19,22 +19,17 @@ export function isWeatherFresh(weather:WeatherSnapshotV1|null,now:number):boolea
   return Number.isFinite(now)&&Number.isFinite(end)&&now>=start&&now<end;
 }
 
-/** Select terrain from fresh depth data, with a seasonal illustration when depth is unavailable. */
-export function snowTerrainLevel(artKey:string, latitude:number, weather:WeatherSnapshotV1|null, now:number):'bare'|'cover'|'deep' {
+/** Snowfall and time of year do not establish how much snow is on the ground. */
+export function snowTerrainLevel(weather:WeatherSnapshotV1|null, now:number):'bare'|'cover'|'deep' {
   const current=isWeatherFresh(weather,now)?weather?.current:null;
   const depth=metric(current?.snowDepthCm);
-  if(depth!==null){
-    if(depth>=policy.winterTerrain.deepSnowFromCm)return 'deep';
-    return depth>0?'cover':'bare';
-  }
-  const temperature=current?.temperatureC;
-  if(typeof temperature==='number'&&temperature>policy.winterTerrain.maxTemperatureC)return 'bare';
-  return latitude>=policy.winterTerrain.minLatitude&&/^(?:temperate|boreal)\/(?:12|01|02)\.webp$/u.test(artKey)?'cover':'bare';
+  if(depth===null||depth===0)return 'bare';
+  return depth>=policy.winterTerrain.deepSnowFromCm?'deep':'cover';
 }
 
 export function weatherVisualState(weather:WeatherSnapshotV1|null,now:number) {
   const fresh=isWeatherFresh(weather,now),current=fresh?weather!.current:null;
-  const rate=current?(metric(current.precipitationRateMmH)??metric(current.precipitation1hMm)):null;
+  const rate=metric(current?.precipitationRateMmH);
   const kind=current?.precipitationKind;
   const precipitation:WeatherPrecipitationKind=current&&rate!==null&&rate>0&&current.intensity!=='none'
     &&kind&&['drizzle','rain','snow','sleet','freezing-rain','hail'].includes(kind)?kind:'none';

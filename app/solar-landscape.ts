@@ -65,13 +65,13 @@ export function solarLandscapeState(now:Date,location:DeviceLocation|null,device
   const monthIndex=Number(new Intl.DateTimeFormat('en',{timeZone:zone,month:'numeric'}).format(now))-1;
   const artKey=solarLandscapeArtKey(monthIndex,observer),candidate=plates[artKey],visuals=weatherVisualState(weather,now.valueOf());
   const compatibleCoverKey=artKey==='boreal/12.webp'?'boreal/01.webp':artKey;
-  const level=snowTerrainLevel(artKey,observer.latitude,weather,now.valueOf());
+  const level=snowTerrainLevel(weather,now.valueOf());
   const region=artKey.split('/')[0];
   const deepKey=region==='boreal'?'boreal/01.webp':`${region}/12.webp`;
   const available=(plate:SnowPlate|undefined,path:string)=>plate?.path===path&&validPlate(plate)&&!unavailableArt?.has(`solar-landscapes-v1/${path}`);
-  const seasonalPreview=level==='cover'&&!visuals.fresh&&(locationSource==='timezone-fallback'||locationSource==='timezone-network');
-  const deep=(level==='deep'||seasonalPreview)&&available(deepPlates[deepKey],`deep-snow/${deepKey}`)?deepPlates[deepKey]:null;
-  const cover=level!=='bare'&&available(snowPlates[compatibleCoverKey],`snow-cover/${compatibleCoverKey}`)?snowPlates[compatibleCoverKey]:null;
+  const deep=level==='deep'&&available(deepPlates[deepKey],`deep-snow/${deepKey}`)?deepPlates[deepKey]:null;
+  const coverKey=[compatibleCoverKey,deepKey].find(key=>available(snowPlates[key],`snow-cover/${key}`));
+  const cover=level!=='bare'&&coverKey?snowPlates[coverKey]:null;
   const snow=deep??cover;
   const plate=snow??(validPlate(candidate)?candidate:null);
   const horizonY=plate?.horizonY??0.64,position=getSolarPosition(now,observer),sun=projectSolarPosition(position,observer.latitude,horizonY);
@@ -84,10 +84,10 @@ export function solarLandscapeState(now:Date,location:DeviceLocation|null,device
   const daylight=smooth(-12,8,position.altitudeDeg),directLight=smooth(0,30,position.altitudeDeg);
   const warmth=smooth(-12,-2,position.altitudeDeg)*(1-smooth(8,28,position.altitudeDeg));
   const side=(sun.x-0.5)/palette.projection.horizontalAmplitude;
-  return {monthIndex,artKey,artPath:plate?`solar-landscapes-v1/${snow?.path??artKey}`:null,assetRevision:manifest.assetRevision,waterArtKey:deep?null:cover?compatibleCoverKey:artKey,snowCover:Boolean(snow),weather:visuals,plate,horizonY,position,sun,observer,
+  return {monthIndex,artKey,artPath:plate?`solar-landscapes-v1/${snow?.path??artKey}`:null,assetRevision:manifest.assetRevision,waterArtKey:deep?null:cover?coverKey??artKey:artKey,snowCover:Boolean(snow),weather:visuals,plate,horizonY,position,sun,observer,
     // Use the same apparent rise/set times as the visible Today panel.
     sunrise:events.sunrise,sunset:events.sunset,sunVisible,sunOpacity:sunVisible?0.4+0.6*visuals.sunTransmission:0,
-    approximate:locationSource!=='selected-city',locationSource,
+    approximate:locationSource!=='selected-city'&&locationSource!=='device',locationSource,
     sky:skyColors(position.altitudeDeg),daylight,directLight,warmth:warmth*(1-visuals.cloudCover*0.7),night:(1-smooth(-18,-6,position.altitudeDeg))*(1-visuals.cloudCover),
     terrainBrightness:mix(palette.terrain.nightBrightness,palette.terrain.dayBrightness,daylight)*(1-visuals.groundDimming*daylight),
     terrainSaturation:mix(palette.terrain.nightSaturation,palette.terrain.daySaturation,daylight),

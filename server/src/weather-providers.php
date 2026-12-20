@@ -138,7 +138,7 @@ function genesisWeatherNormalizeOpenMeteo(array $body,int $now): array
             // Keep the hourly total separately and show the short-interval equivalent rate.
             $amount=genesisWeatherMetric($live,$liveUnits,'precipitation','mm',0,1000);
             $rate=$amount===null?null:genesisWeatherNumber($amount*3600/$interval,0,1000);
-            if($rate!==null)$short['precipitationRateMmH']=$rate;
+            $short['precipitationRateMmH']=$rate;
             $points[]=['at'=>$at,'until'=>$at+$interval,'current'=>$short];
         }
     }

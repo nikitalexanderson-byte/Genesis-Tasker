@@ -7,7 +7,7 @@ import type {WeatherRequestV1} from './weather-types';
 const stores=new Map<string,ReturnType<typeof createWeatherStore>>();
 const serverSnapshot={status:'idle',weather:null,evaluatedAt:0,visible:false} as const;
 function storedWeather(ownerId:string|null,location:DeviceLocation|null,source:AutomaticSolarLocation['source']|null) {
-  const valid=Boolean(ownerId&&location&&Number.isFinite(location.latitude)&&Math.abs(location.latitude)<=90&&Number.isFinite(location.longitude)&&Math.abs(location.longitude)<=180&&(source==='selected-city'||source==='network'));
+  const valid=Boolean(ownerId&&location&&Number.isFinite(location.latitude)&&Math.abs(location.latitude)<=90&&Number.isFinite(location.longitude)&&Math.abs(location.longitude)<=180&&(source==='selected-city'||source==='device'||source==='network'));
   const key=valid?`${ownerId}|${location!.latitude}|${location!.longitude}|${source}`:`${ownerId??''}|no-location`;
   let store=stores.get(key);
   if(!store) {

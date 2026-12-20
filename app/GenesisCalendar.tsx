@@ -267,7 +267,7 @@ import {
   getSunriseSunset,
   getTimezoneFallbackLocation,
 } from "./solar-times";
-import { readSolarPlace, readSolarTimesVisible, SOLAR_PLACE_CHANGED } from "./solar-place";
+import { getDeviceSolarPlace, readSolarPlace, readSolarTimesVisible, SOLAR_PLACE_CHANGED } from "./solar-place";
 import { usePwaInstall } from "./use-pwa-install";
 import { AndroidDownload } from "./AndroidDownload";
 import {
@@ -1732,32 +1732,45 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const savedSunnaSchool = useMemo(() => isSunna ? readSunnaMadhhab(sunnaOwner) : "shafi", [isSunna, sunnaOwner]);
   const activeSunnaSchool = sunnaSchool?.owner === sunnaOwner ? sunnaSchool.school : savedSunnaSchool;
   const seasonLocation = deviceLocation ?? getTimezoneFallbackLocation(deviceTimeZone);
+  const exactSolarPlace = solarLocationSource === "selected-city" || solarLocationSource === "device";
   const displaySolarTime = (date: Date) =>
-    `${solarLocationSource === "selected-city" ? "" : "≈"}${formatDeviceSolarTime(date, solarTimeZone)}`;
+    `${exactSolarPlace ? "" : "≈"}${formatDeviceSolarTime(date, solarTimeZone)}`;
 
   useEffect(() => {
     const controller = new AbortController();
+    let activeRead = 0;
 
     const synchronizeSolarLocation = async () => {
+      const read = ++activeRead;
       document.documentElement.dataset.genesisSolarTimes = readSolarTimesVisible() ? "visible" : "hidden";
       const saved = readSolarPlace();
-      if (saved) {
-        setDeviceLocation(saved);
-        setSolarLocationSource("selected-city");
+      const device = saved?.deviceFixAt ? await getDeviceSolarPlace() ??
+        (Date.now() - saved.deviceFixAt <= 900_000 ? saved : null) : null;
+      if (controller.signal.aborted || read !== activeRead) return;
+      if (device || (saved && !saved.deviceFixAt)) {
+        setDeviceLocation(device ?? saved);
+        setSolarLocationSource(device ? "device" : "selected-city");
         setSolarLocationStatus("ready");
         return;
       }
       const location = await getAutomaticSolarLocation(deviceTimeZone, controller.signal);
-      if (controller.signal.aborted || readSolarPlace()) return;
+      if (controller.signal.aborted || read !== activeRead) return;
       setDeviceLocation(location);
       setSolarLocationSource(location.source);
       setSolarLocationStatus("ready");
     };
 
     void synchronizeSolarLocation();
+    const refreshDevicePlace = () => {
+      if (readSolarPlace()?.deviceFixAt && document.visibilityState === "visible") void synchronizeSolarLocation();
+    };
+    const timer = window.setInterval(refreshDevicePlace, 600_000);
+    window.addEventListener("focus", refreshDevicePlace);
     window.addEventListener(SOLAR_PLACE_CHANGED, synchronizeSolarLocation);
     return () => {
       controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshDevicePlace);
       window.removeEventListener(SOLAR_PLACE_CHANGED, synchronizeSolarLocation);
     };
   }, [deviceTimeZone]);
@@ -1796,6 +1809,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     return sacredFeaturesAvailable ? saved : { ...saved, sacredFeaturesEnabled: false };
   }, [cloudUser?.uiVisibility, sacredFeaturesAvailable]);
   const sacredFeaturesEnabled = storedVisibility.sacredFeaturesEnabled;
+  const showWeatherPanorama = !sacredFeaturesEnabled && (calendarDirection === "aurora" || isTasker);
   const visibility = { ...storedVisibility, enabledCalendars: visibleCalendarModes(storedVisibility),
     hiddenMenuItems: sacredFeaturesEnabled ? storedVisibility.hiddenMenuItems : [...storedVisibility.hiddenMenuItems,"sacred"] };
   const activeCalendarMode = useMemo(() => visibleCalendarMode(cloudUser?.calendarMode ?? "sacred", storedVisibility), [cloudUser?.calendarMode, storedVisibility]);
@@ -5343,7 +5357,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       <SunnaWorship key={sunnaOwner} owner={sunnaOwner} language={language} timeFormat={activeTimeFormat} school={activeSunnaSchool}
         place={solarLocationSource === "timezone-fallback" ? null : deviceLocation} timeZone={solarTimeZone}
         cityName={deviceLocation && "name" in deviceLocation && typeof deviceLocation.name === "string" ? deviceLocation.name : undefined}
-        exactCity={solarLocationSource === "selected-city"} full={full} onOpen={() => navigateTo("ibadat")}
+        exactCity={exactSolarPlace} full={full} onOpen={() => navigateTo("ibadat")}
         onChooseCity={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(cloudUser?.uid ?? null); setAccountMenuOpen(false); setAccountOpen(true); }} />
     </Suspense>
   );
@@ -5413,7 +5427,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       {activeCalendarMode === "sacred" ? <SingleLineTitle className="hero-day-title-primary" text={heroTitlePrimary}/> : <span className="hero-day-title-primary">{heroTitlePrimary}</span>}
       {heroTitleTranslation ? <span className="hero-day-title-translation" style={{ fontSize: dayTitleTranslationSize }}>{heroTitleTranslation}</span> : null}
     </h1>;
-    const heroSolarTimes = <TodaySolarTimes today={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} approximate={solarLocationSource !== "selected-city"}
+    const heroSolarTimes = <TodaySolarTimes today={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} approximate={!exactSolarPlace}
       ready={solarLocationStatus === "ready"} language={language} timeFormat={activeTimeFormat} compact={!sacredFeaturesEnabled}/>;
     const heroActions = <div className="hero-actions">
       <button className="primary-button" type="button" onClick={openTodayInCalendar} aria-label={translateText("Открыть день в календаре", language)}>
@@ -5425,7 +5439,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       <TodayBlocks order={todayOrder} halfBlocks={todayHalves}>
         <TodayBlock id="hero">
         <section className={`hero-card mode-${activeCalendarMode}${activeCalendarMode === "profane" ? ` weekday-${gregorian.getDay()}` : ""}`} style={activeCalendarMode === "lunar" ? {"--lunar-day-art":`url("${APP_BASE}/${lunarPatronArt(moon.day)}")`, "--genesis-hero-image":`url("${APP_BASE}/${lunarPatronArt(moon.day)}")`, "--genesis-hero-fallback":"none"} as CSSProperties : undefined} data-lunar-patron={activeCalendarMode === "lunar" ? lunarPatronForDay(moon.day) : undefined} aria-labelledby="today-title" data-genesis-preserve="today-hero-art">
-          <Suspense fallback={null}><SolarLandscapeHero now={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} source={solarLocationSource} basePath={APP_BASE} ownerId={cloudUser?.uid??null} winterOnly={sacredFeaturesEnabled}/></Suspense>
+          {showWeatherPanorama ? <Suspense fallback={null}><SolarLandscapeHero now={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} source={solarLocationSource} basePath={APP_BASE} ownerId={cloudUser?.uid??null}/></Suspense> : null}
+          {isSunna ? <span className="sunna-today-panorama" aria-hidden="true"
+            style={{ backgroundImage: `url("${APP_BASE}/${gregorianMonthPanoramaArt(today.getMonth(), seasonLocation)}")` }} /> : null}
           <span className="hero-palette-art" aria-hidden="true" />
           <div className="hero-copy">
             {sacredFeaturesEnabled ? <div className="eyebrow-row">
@@ -6827,8 +6843,12 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     };
 
     return (
-      <div className={`year-view calendar-mode-year mode-${mode}`} data-genesis-preserve="alternative-year-calendar-and-art">
+      <div className={`year-view calendar-mode-year mode-${mode}`} data-genesis-preserve="alternative-year-calendar-and-art"
+        style={mode === "profane" && showWeatherPanorama ? {
+          "--month-panorama": `url("${APP_BASE}/${gregorianMonthPanoramaArt(selectedDate.getMonth(), seasonLocation)}")`,
+        } as CSSProperties : undefined}>
         <header className="projects-header year-header">
+          {mode === "profane" && showWeatherPanorama ? <span className="gregorian-season-art" aria-hidden="true" /> : null}
           <div>
             <span className="eyebrow">{yearDayCount} {language === "en" ? "days" : "дней"} · {yearMonths.length} {language === "en" ? "months" : "месяцев"}</span>
             <h1>{yearTitle}</h1>
@@ -7183,6 +7203,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       className={`genesis-app mode-${activeCalendarMode}${habitWorkspace.habitSettings.feedback.animations ? "" : " habit-animations-off"}`}
       data-exp-layout="app-shell"
       data-calendar-direction={calendarDirection ?? undefined}
+      data-civil-panorama={showWeatherPanorama || undefined}
       data-sacred-features={sacredFeaturesEnabled}
       data-sidebar-collapsed={sidebarCollapsed}
       data-sidebar-compact={sidebarWidth < 208}
@@ -7651,7 +7672,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                       <div><dt>Закат</dt><dd>{selectedSunset}</dd></div>
                     </dl>
                     <small>{selectedSunriseSunset
-                      ? `${solarTimeZone} · ${solarLocationSource === "selected-city" ? "координаты выбранного города" : "автоматический расчёт для региона устройства"}`
+                      ? `${solarTimeZone} · ${exactSolarPlace ? solarLocationSource === "device" ? "координаты устройства" : "координаты выбранного города" : "автоматический расчёт для региона устройства"}`
                       : solarLocationStatus === "ready"
                       ? "В этот день солнце не пересекает линию горизонта"
                       : "Синхронизируем данные о Солнце…"}</small>

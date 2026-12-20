@@ -20,13 +20,20 @@ html[data-genesis-theme] .genesis-app .calendar-view.mode-profane > .calendar-he
   display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-rows:auto; align-items:center;
   min-height:0; padding:20px; gap:16px;
 }
-html[data-genesis-theme][data-genesis-palette] .genesis-app .calendar-view.mode-profane > .calendar-header.calendar-mode-header > .gregorian-season-art {
+html[data-genesis-theme][data-genesis-palette] .genesis-app :is(.calendar-view.mode-profane > .calendar-header.calendar-mode-header, .calendar-mode-year.mode-profane > .year-header) > .gregorian-season-art {
   position:absolute; z-index:0; inset:0; width:100%; height:100%; aspect-ratio:auto; border-radius:inherit;
   grid-column:auto; grid-row:auto;
   background:linear-gradient(90deg,rgb(0 0 0 / .62),rgb(0 0 0 / .35) 65%,rgb(0 0 0 / .18)),var(--month-panorama);
   background-position:center; background-size:cover; background-repeat:no-repeat;
   background-blend-mode:normal; filter:none; opacity:1;
 }
+html[data-genesis-theme] .genesis-app[data-civil-panorama] :is(.calendar-view.mode-profane > .calendar-header.calendar-mode-header, .calendar-mode-year.mode-profane > .year-header) {
+  position: relative; overflow: hidden; min-block-size: clamp(170px, 12vw, 184px);
+}
+html[data-genesis-theme] .genesis-app[data-civil-panorama] .calendar-mode-year.mode-profane > .year-header > div {
+  position: relative; z-index: 1;
+}
+html[data-genesis-theme] .genesis-app[data-civil-panorama] .calendar-mode-year.mode-profane > .year-header :is(h1, .eyebrow) { color: #fff5e3; }
 html[data-genesis-theme] .genesis-app .calendar-view.mode-profane > .calendar-header.calendar-mode-header > div:not(.month-switcher) {
   grid-column:1; grid-row:1; min-width:0; align-self:center; padding:0; background:transparent;
 }
@@ -74,8 +81,9 @@ html[data-genesis-theme] .genesis-app .lunar-year-triad-art > img { display:bloc
     white-space:nowrap; overflow-wrap:normal; word-break:normal; hyphens:none;
   }
   html[data-genesis-theme] .genesis-app[data-sacred-features="false"] .calendar-mode-year.mode-profane > .year-header {
-    min-height:0; padding:16px; gap:12px;
+    padding:16px; gap:12px;
   }
+  html[data-genesis-theme] .genesis-app[data-sacred-features="false"]:not([data-civil-panorama]) .calendar-mode-year.mode-profane > .year-header { min-height:0; }
   html[data-genesis-theme] .genesis-app[data-sacred-features="false"] .calendar-mode-year.mode-profane > .year-header h1 { display:none; }
   html[data-genesis-theme] .genesis-app[data-sacred-features="false"] .calendar-mode-year.mode-profane > .year-header .year-switcher {
     box-sizing:border-box; display:grid; grid-template-columns:44px minmax(0,1fr) 44px;

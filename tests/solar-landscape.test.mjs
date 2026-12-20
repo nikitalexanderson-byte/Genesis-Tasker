@@ -148,7 +148,7 @@ test('a different IP time zone cannot replace the device winter region',async t=
   assert.equal(approximate.timeZone,moscow.timezone);
   assert.equal(approximate.source,'timezone-network');
   const scene=landscape.solarLandscapeState(new Date('2026-12-17T11:25:00Z'),approximate,moscow.timezone,approximate.source);
-  assert.equal(scene.artPath,'solar-landscapes-v1/deep-snow/temperate/12.webp');
+  assert.equal(scene.artPath,'solar-landscapes-v1/temperate/12.webp');
   assert.equal(scene.weather.snowCover,false);
 });
 

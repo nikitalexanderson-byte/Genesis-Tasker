@@ -9,6 +9,14 @@ html[data-genesis-theme="standart"] .genesis-app[data-calendar-direction="sunna"
 .genesis-app[data-calendar-direction="sunna"] .brand-mark > strong { align-self: center; letter-spacing: 0; }
 .genesis-app[data-calendar-direction="sunna"] .app-brand-header .sunna-mark { width: 30px; height: 30px; }
 .genesis-app[data-calendar-direction="sunna"] .app-brand-header > button > strong { letter-spacing: 0; }
+.sunna-today-panorama {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-position: center;
+  background-size: cover;
+  opacity: .46;
+}
 .sunna-school-choice {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

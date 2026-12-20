@@ -16,6 +16,7 @@
 .solar-weather-particle::after { content:""; position:absolute; width:var(--particle-size); height:var(--particle-length); border-radius:50%; opacity:var(--particle-opacity); filter:blur(var(--particle-blur)); background:linear-gradient(transparent,rgb(223 237 247 / .82) 75%,rgb(245 250 255 / .9)); transform:rotate(var(--particle-angle)); }
 .solar-weather-particle.snow::after { height:var(--particle-size); border-radius:50%; background:radial-gradient(circle at 40% 35%,#fff 15%,#e6f1f8 55%,transparent 80%); animation:solar-snow-sway calc(var(--particle-duration) * .6) ease-in-out infinite alternate; }
 .solar-weather-particle.hail::after { height:var(--particle-size); border-radius:45%; background:radial-gradient(circle at 35% 30%,#fff,#a7c6d8); }
+.solar-weather-particle.freezing-rain::after { background:linear-gradient(transparent,#9bd9ff 72%,#effaff); }
 .solar-weather-effects[data-weather-precipitation="drizzle"] .solar-weather-particle::after { opacity:calc(var(--particle-opacity) * .7); }
 .solar-weather-effects[data-weather-blizzard="true"] .solar-weather-particle::after { width:calc(var(--particle-size) * 1.7); opacity:.8; }
 .solar-weather-wind { inset:0; opacity:.12; }

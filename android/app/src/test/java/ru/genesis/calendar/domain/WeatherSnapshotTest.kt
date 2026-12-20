@@ -55,22 +55,19 @@ class WeatherSnapshotTest {
             intensity = "light", precipitationRateMmH = 2.5, precipitation1hMm = 2.5)), now, policy).particles)
     }
 
-    @Test fun decemberUsesSnowTerrainWithoutAProviderDepthMeasurement() {
+    @Test fun terrainRequiresFreshProviderDepth() {
         val original = WeatherSnapshotV1.fromJson(fixture())
         val current = requireNotNull(original.current).copy(temperatureC = -3.0, snowDepthCm = null)
         val winter = original.copy(current = current)
-        val scene = "solar-landscapes-v1/temperate/12.webp"
-        fun level(weather: WeatherSnapshotV1?) = snowTerrainLevel(scene, 55.76, weather, now, policy)
+        fun level(weather: WeatherSnapshotV1?) = snowTerrainLevel(weather, now, policy)
         fun atDepth(depth: Double) = winter.copy(current = current.copy(snowDepthCm = depth))
-        assertEquals(SnowTerrainLevel.Cover, level(winter))
-        assertEquals(SnowTerrainLevel.Cover, level(null))
-        assertEquals(SnowTerrainLevel.Cover, snowTerrainLevel("solar-landscapes-v1/boreal/12.webp", 64.5, winter, now, policy))
+        assertEquals(SnowTerrainLevel.Bare, level(winter))
+        assertEquals(SnowTerrainLevel.Bare, level(null))
         assertEquals(SnowTerrainLevel.Bare, level(atDepth(0.0)))
         assertEquals(SnowTerrainLevel.Cover, level(atDepth(14.9)))
         assertEquals(SnowTerrainLevel.Deep, level(atDepth(15.0)))
-        assertEquals(SnowTerrainLevel.Cover, level(atDepth(33.0).copy(status = "stale")))
+        assertEquals(SnowTerrainLevel.Bare, level(atDepth(33.0).copy(status = "stale")))
         assertEquals(SnowTerrainLevel.Bare, level(winter.copy(current = current.copy(temperatureC = 5.0))))
-        assertEquals(SnowTerrainLevel.Bare, snowTerrainLevel("solar-landscapes-v1/arid/12.webp", 25.2, null, now, policy))
     }
 
     @Test(expected = IllegalArgumentException::class)

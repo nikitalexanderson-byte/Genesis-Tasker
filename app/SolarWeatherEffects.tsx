@@ -21,7 +21,7 @@ export function SolarWeatherEffects({weather,paused}:{weather:Visuals;paused:boo
     {weather.windVisible?<span className={`solar-weather-wind${weather.windStrong?' strong':''}`}><i/><i/><i/></span>:null}
     {weather.particles?Array.from({length:weather.particles},(_,index)=>{
       const snow=weather.precipitation==='snow'||weather.precipitation==='sleet'&&index%2===0;
-      const kind=snow?'snow':weather.precipitation==='hail'?'hail':'rain';
+      const kind=snow?'snow':weather.precipitation==='hail'||weather.precipitation==='freezing-rain'?weather.precipitation:'rain';
       const depth=(index%5)/4;
       const particleStyle={'--particle-x':`${((index*0.61803398875)%1)*100}%`,'--particle-y':`${((index*0.38196601125)%1)*100}%`,
         '--particle-duration':`${duration*(1.35-depth*.55)}s`,'--particle-delay':`${-(index*1.17)%duration}s`,

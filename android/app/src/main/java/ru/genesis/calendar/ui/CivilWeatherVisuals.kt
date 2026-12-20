@@ -40,7 +40,6 @@ internal data class CivilWeatherVisualPolicy(
     val fogBelowM: Double = 1000.0, val fogMaxOpacity: Float = .48f,
     val cloudSeconds: Float = 60f, val windSeconds: Float = 7f,
     val stormSeconds: Float = 18f, val stormGlowOpacity: Float = .08f,
-    val winterMinLatitude: Double = 48.0, val winterMaxTemperatureC: Double = 0.0,
     val deepSnowFromCm: Double = 15.0,
 )
 
@@ -73,29 +72,20 @@ private fun readCivilWeatherVisualPolicy(assets: AssetManager): CivilWeatherVisu
         number(fog, "maxOpacity", maximum = 1.0).toFloat(), number(motion, "cloudSeconds", 1.0).toFloat(),
         number(motion, "windSeconds", 1.0).toFloat(), number(motion, "stormSeconds", 10.0).toFloat(),
         number(motion, "stormGlowOpacity", maximum = .08).toFloat(),
-        winter?.let { number(it, "minLatitude", 0.0, 90.0) } ?: 48.0,
-        winter?.let { number(it, "maxTemperatureC", -20.0, 10.0) } ?: 0.0,
         winter?.takeIf { it.has("deepSnowFromCm") }?.let { number(it, "deepSnowFromCm", .1) } ?: 15.0)
 }.getOrDefault(CivilWeatherVisualPolicy())
 
 internal enum class SnowTerrainLevel { Bare, Cover, Deep }
 
-/** Select terrain from fresh depth data, with a seasonal illustration when depth is unavailable. */
-internal fun snowTerrainLevel(path: String, latitude: Double, weather: WeatherSnapshotV1?, now: Instant,
+/** Snowfall and time of year do not establish how much snow is on the ground. */
+internal fun snowTerrainLevel(weather: WeatherSnapshotV1?, now: Instant,
     policy: CivilWeatherVisualPolicy): SnowTerrainLevel {
-    val current = weather?.takeIf { it.isFresh(now) }?.current
-    current?.snowDepthCm?.let {
-        return when {
-            it >= policy.deepSnowFromCm -> SnowTerrainLevel.Deep
-            it > 0.0 -> SnowTerrainLevel.Cover
-            else -> SnowTerrainLevel.Bare
-        }
+    val depth = weather?.takeIf { it.isFresh(now) }?.current?.snowDepthCm ?: return SnowTerrainLevel.Bare
+    return when {
+        depth >= policy.deepSnowFromCm -> SnowTerrainLevel.Deep
+        depth > 0.0 -> SnowTerrainLevel.Cover
+        else -> SnowTerrainLevel.Bare
     }
-    if (current?.temperatureC?.let { it > policy.winterMaxTemperatureC } == true) return SnowTerrainLevel.Bare
-    val region = path.substringBeforeLast('/').substringAfterLast('/')
-    val winter = latitude >= policy.winterMinLatitude && region in setOf("temperate", "boreal") &&
-        path.substringAfterLast('/') in setOf("12.webp", "01.webp", "02.webp")
-    return if (winter) SnowTerrainLevel.Cover else SnowTerrainLevel.Bare
 }
 
 internal data class CivilWeatherEffects(
@@ -107,9 +97,9 @@ internal data class CivilWeatherEffects(
 
 internal fun civilWeatherEffects(weather: WeatherSnapshotV1?, now: Instant, policy: CivilWeatherVisualPolicy): CivilWeatherEffects {
     val current = weather?.takeIf { it.isFresh(now) }?.current ?: return CivilWeatherEffects()
-    val rate = current.precipitationRateMmH ?: current.precipitation1hMm
+    val rate = current.precipitationRateMmH
     val precipitation = current.precipitationKind.takeIf {
-        it !in setOf("none", "unknown") && rate != null && rate > 0.0 && current.intensity != "none"
+        it in setOf("drizzle", "rain", "snow", "sleet", "freezing-rain", "hail") && rate != null && rate > 0.0 && current.intensity != "none"
     } ?: "none"
     val snow = precipitation in setOf("snow", "sleet")
     val fallbackCloud = when (current.condition) { "cloudy" -> .9; "partly-cloudy" -> .45; else -> 0.0 }
@@ -210,7 +200,8 @@ internal fun CivilWeatherOverlay(effects: CivilWeatherEffects, policy: CivilWeat
             val sway = if (snow) sin(elapsed * .7f + index) * 12.dp.toPx() else 0f
             val x = fraction(seededX + (progress * drift + sway) / size.width) * size.width
             val y = progress * (size.height + 20.dp.toPx()) - 10.dp.toPx()
-            val color = Color(0xffe8f4fa).copy(alpha = .16f + depth * .38f)
+            val color = (if (effects.precipitation == "freezing-rain") Color(0xff9bd9ff) else Color(0xffe8f4fa))
+                .copy(alpha = .16f + depth * .38f)
             when {
                 snow || hail -> {
                     val radius = (if (hail) .7f + depth * .5f else .6f + depth * 1.1f).dp.toPx()

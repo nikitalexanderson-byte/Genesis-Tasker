@@ -20,6 +20,7 @@ export type SolarPlace = DeviceLocation & {
   country: string;
   region: string;
   timeZone: string;
+  deviceFixAt?: number;
 };
 
 export function solarPlaceLabel(place: SolarPlace) {
@@ -32,12 +33,28 @@ export function readSolarPlace(): SolarPlace | null {
     const value = window.localStorage.getItem(SOLAR_PLACE_KEY);
     if (!value) return null;
     const place = JSON.parse(value) as SolarPlace;
-    if (!place.name || !place.country || !place.timeZone ||
+    if (!place.name || (!place.country && !place.deviceFixAt) || !place.timeZone ||
       !Number.isFinite(place.latitude) || place.latitude < -90 || place.latitude > 90 ||
       !Number.isFinite(place.longitude) || place.longitude < -180 || place.longitude > 180) return null;
     new Intl.DateTimeFormat("en", { timeZone: place.timeZone });
     return place;
   } catch { return null; }
+}
+
+export async function getDeviceSolarPlace(requestPermission = false): Promise<SolarPlace | null> {
+  if (!navigator.geolocation) return null;
+  if (!requestPermission) {
+    try {
+      if ((await navigator.permissions?.query({ name: "geolocation" }))?.state !== "granted") return null;
+    } catch { return null; }
+  }
+  return new Promise(resolve => navigator.geolocation.getCurrentPosition(({ coords, timestamp }) => resolve({
+    latitude: Math.round(coords.latitude * 1000) / 1000,
+    longitude: Math.round(coords.longitude * 1000) / 1000,
+    name: "Device location", country: "", region: "",
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+    deviceFixAt: timestamp,
+  }), () => resolve(null), { maximumAge: 300_000, timeout: 8000 }));
 }
 
 export function saveSolarPlace(place: SolarPlace | null) {
