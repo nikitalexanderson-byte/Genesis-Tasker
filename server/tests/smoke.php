@@ -702,6 +702,8 @@ try {
     // Exercise the new owner-scoped namespaces for both the deleted account and
     // an unrelated survivor; do not weaken the full-table deletion guard.
     foreach ([$userId, $survivorId] as $noticeOwner) {
+        $db->prepare("INSERT INTO web_client_editions (user_id,app_edition,last_seen_at) VALUES (?,'tasker',?)")
+            ->execute([$noticeOwner,$now]);
         $db->prepare('INSERT INTO stoicheion_timeline_sessions (user_id,period_key,source_day_key,seed_value,revision,created_at,updated_at) VALUES (?,?,?,?,1,?,?)')
             ->execute([$noticeOwner,'2026-09-14','2026-09-18',42,$now,$now]);
         foreach ([0,1,2] as $position) {
