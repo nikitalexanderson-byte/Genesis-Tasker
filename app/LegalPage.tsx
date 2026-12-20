@@ -30,7 +30,7 @@ export function LegalPage({page,edition=currentPublicEdition()}:{page:LegalPageN
   const content=legalPresentation(page,language,text=>translateText(text,language),text=>c(text,translateText(text,'en')),edition);
   const href = useSyncExternalStore(subscribeLocation, () => window.location.href, () => "");
   useEffect(() => {
-    document.title = `${content.title} · Genesis Tasker`;
+    document.title = `${content.title} · Genesis.Aurora`;
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     if (description) description.content = content.intro;
   }, [content.title, content.intro]);

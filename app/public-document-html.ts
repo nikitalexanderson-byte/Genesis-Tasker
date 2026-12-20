@@ -28,7 +28,7 @@ export function publicHomeHtml(language:RegionLanguage,translate:Translate,base=
   return `<main class="welcome-screen" aria-labelledby="fallback-title"><div class="welcome-shell">
     <header class="welcome-nav"><a class="welcome-brand" href="${home}">GENESIS</a><nav aria-label="GENESIS"><a href="#features">${escape(c.features)}</a><a href="#pricing">${escape(c.pricing)}</a><a href="${login}">${escape(c.signIn)}</a></nav></header>
     <section class="welcome-copy"><p class="welcome-kicker">${escape(pageCopy[language].kicker)}</p>
-      <h1 id="fallback-title"><span>Genesis Tasker</span><em>${escape(pageCopy[language].title)}</em></h1>
+      <h1 id="fallback-title"><span>Genesis.Aurora</span><em>${escape(pageCopy[language].title)}</em></h1>
       <p>${t('GENESIS — приложение для планирования личных и рабочих задач, проектов, подпроектов, повторений и напоминаний. Календарь помогает составлять план дня, связывать действия и отмечать выполненное на компьютере или телефоне.')}</p>
       <p class="public-hero-actions"><a class="public-action" href="#pricing">${escape(c.pricing)}</a><a href="${login}">${escape(c.getStarted)}</a></p>
       <section class="google-data-purpose" aria-labelledby="fallback-google-purpose"><h2 id="fallback-google-purpose">${t('Как GENESIS использует Google Calendar и Google Tasks')}</h2>

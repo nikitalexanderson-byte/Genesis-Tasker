@@ -26,7 +26,7 @@ export function PublicProduct({language,edition=currentPublicEdition(),direction
   };
   return <div className="public-product" data-no-translate>
     <section className="public-section" id="features" aria-labelledby="public-features-title">
-      {sunna ? <h2 id="public-features-title">{sunnaText.screenshots}</h2> : <div dangerouslySetInnerHTML={{__html:publicFeatureIntroHtml(language,edition)}} />}
+      {sunna ? <h2 id="public-features-title">{sunnaText.screenshots}</h2> : <div dangerouslySetInnerHTML={{__html:publicFeatureIntroHtml(language,edition,direction)}} />}
       {isCalendarDirection(direction) ? <><PublicGallery key={`${language}:${direction}`} direction={direction} language={language} title={sunna ? sunnaText.screenshots : c.previews} />
         <p className="public-caption">{c.sampleData}</p></> : null}
     </section>

@@ -47,7 +47,7 @@ import {clearHabitRestoreJournal} from "./habit-restore-journal";
 import {clearSharedEditorDraftStorage} from "./shared-editor-indexed-storage";
 import { acceptAuthenticatedLogin, clearPrivateDeviceStorage, hasLocalSignOut, LOCAL_SIGN_OUT_KEY, markLocalSignOut, prepareLocalSignIn, privateDeviceAccessBlocked, retainedCalendarOwner, rememberCalendarSession } from "./local-sign-out";
 import { sessionEnvelope, sessionReader, SessionResponseError } from "./browser-session";
-import type { CalendarDirection, CalendarDirectionSession } from "./calendar-direction";
+import { calendarDirectionFromPath, type CalendarDirection, type CalendarDirectionSession } from "./calendar-direction";
 import {
   mergeWorkspaceDocuments,
   normalizeWorkspaceSyncMetadata,
@@ -371,11 +371,13 @@ export type AdminUserStats = {
   androidLastDownloadVersion: string | null;
   androidDeviceCount: number;
   androidReportedVersion: string | null;
+  androidDetectedEdition?: CalendarDirection | null;
+  webAppEditions?: { edition: CalendarDirection; lastSeenAt: string }[];
   androidLastSeenAt: string | null;
   androidLastServerSyncAt: string | null;
   androidServerSyncStatus: "ok" | "warning" | null;
   androidGoogleSyncStatus: "ok" | "warning" | "disconnected" | null;
-  androidVersions?: { version: string; installationCount: number; lastSeenAt: string;
+  androidVersions?: { version: string; edition?: CalendarDirection | null; installationCount: number; lastSeenAt: string;
     lastServerSyncAt: string | null; serverSyncStatus: string | null; googleSyncStatus: string | null }[];
 };
 
@@ -1264,6 +1266,9 @@ async function apiOverHttp<T>(path: string, init: RequestInit = {}, feedback: Ap
         "X-Genesis-Foreground": typeof document !== "undefined" && document.visibilityState === "visible" ? "1" : "0",
         ...(retentionVisitId ? { "X-Genesis-Visit": retentionVisitId } : {}),
         "X-Genesis-Time-Zone": deviceTimeZone(),
+        ...(typeof window !== "undefined" &&
+          calendarDirectionFromPath(window.location.pathname, process.env.NEXT_PUBLIC_GENESIS_BASE_PATH) === "tasker"
+          ? { "X-Genesis-Web-Edition": "tasker" } : {}),
         "X-Genesis-Data-Generation": String(backupDataGeneration),
         ...(csrfToken ? { "X-CSRF-Token": csrfToken } : {}),
         ...init.headers,

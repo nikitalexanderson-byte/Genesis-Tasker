@@ -31,20 +31,20 @@ export async function generateMetadata(): Promise<Metadata> {
   return {
     metadataBase: new URL(origin),
     title: {
-      default: "Genesis Tasker",
-      template: "%s · Genesis Tasker",
+      default: "Genesis.Aurora",
+      template: "%s · Genesis.Aurora",
     },
     description:
       "GENESIS — календарь задач и менеджер проектов с планом дня, напоминаниями и необязательной синхронизацией Google Calendar и Google Tasks.",
-    applicationName: "Genesis Tasker",
+    applicationName: "Genesis.Aurora",
     authors: [{ name: "GENESIS" }],
     manifest: "/manifest.webmanifest",
     category: "productivity",
-    keywords: ["календарь", "планировщик", "эллинизм", "лунный календарь", "Genesis Tasker"],
+    keywords: ["календарь", "планировщик", "эллинизм", "лунный календарь", "Genesis.Aurora"],
     appleWebApp: {
       capable: true,
       statusBarStyle: "black-translucent",
-      title: "Genesis Tasker",
+      title: "Genesis.Aurora",
     },
     icons: {
       icon: [
@@ -54,7 +54,7 @@ export async function generateMetadata(): Promise<Metadata> {
       apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
     },
     openGraph: {
-      title: "Genesis Tasker",
+      title: "Genesis.Aurora",
       description: "Календарь задач и менеджер проектов с синхронизацией Google Calendar и Google Tasks.",
       type: "website",
       url: origin,
@@ -62,7 +62,7 @@ export async function generateMetadata(): Promise<Metadata> {
     },
     twitter: {
       card: "summary_large_image",
-      title: "Genesis Tasker",
+      title: "Genesis.Aurora",
       description: "Календарь задач и менеджер проектов с синхронизацией Google Calendar и Google Tasks.",
       images: [`${origin}/og.png`],
     },

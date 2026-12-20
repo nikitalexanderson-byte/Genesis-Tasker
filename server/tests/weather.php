@@ -89,10 +89,12 @@ try{
     $om=[...$accepted,'db_path'=>$weatherTestRoot.'/commercial/test.sqlite','weather'=>['provider'=>'open-meteo','open_meteo_commercial_api_key'=>'synthetic-commercial-key']];
     $omBody=['hourly_units'=>['time'=>'unixtime','temperature_2m'=>'°C','apparent_temperature'=>'°C','relative_humidity_2m'=>'%','pressure_msl'=>'hPa','wind_speed_10m'=>'m/s','wind_direction_10m'=>'°','wind_gusts_10m'=>'m/s','cloud_cover'=>'%','precipitation'=>'mm','rain'=>'mm','showers'=>'mm','snow_depth'=>'m','visibility'=>'m'],
         'hourly'=>['time'=>[$base,$base+3600],'temperature_2m'=>[2,3],'apparent_temperature'=>[0,1],'relative_humidity_2m'=>[80,70],'pressure_msl'=>[1000,1001],'wind_speed_10m'=>[5,6],'wind_direction_10m'=>[360,90],'wind_gusts_10m'=>[8,9],'cloud_cover'=>[80,70],'precipitation'=>[1,0],'rain'=>[0.5,0],'showers'=>[0.5,0],'snow_depth'=>[0.03,0],'visibility'=>[800,10000],'weather_code'=>[51,96]],
-        'current_units'=>['time'=>'unixtime','temperature_2m'=>'°C','relative_humidity_2m'=>'%','wind_speed_10m'=>'m/s'],
-        'current'=>['time'=>$now,'interval'=>900,'temperature_2m'=>2.5,'relative_humidity_2m'=>75,'wind_speed_10m'=>5.5,'weather_code'=>51]];
+        'current_units'=>['time'=>'unixtime','precipitation'=>'mm','temperature_2m'=>'°C','relative_humidity_2m'=>'%','wind_speed_10m'=>'m/s'],
+        'current'=>['time'=>$now,'interval'=>900,'precipitation'=>0.1,'temperature_2m'=>2.5,'relative_humidity_2m'=>75,'wind_speed_10m'=>5.5,'weather_code'=>51]];
     $omRequest=null;$commercial=genesisWeatherCurrent($point,$now,function($request)use(&$omRequest,$omBody){$omRequest=$request;return ['status'=>200,'headers'=>[],'body'=>json_encode($omBody,JSON_THROW_ON_ERROR)];},$om);
     weatherExpect($commercial['status']==='fresh'&&$commercial['current']['snowDepthCm']===3.0&&$commercial['current']['condition']==='drizzle'&&$commercial['current']['rain1hMm']===1.0,'Commercial units/current normalization failed.');
+    weatherExpect($commercial['current']['precipitationRateMmH']===0.4&&$commercial['current']['precipitation1hMm']===1.0,
+        'Short-interval intensity must not reuse or rewrite the hourly accumulation.');
     weatherExpect($commercial['issuedAt']===null&&$commercial['observedAt']===null&&$commercial['provider']['dataKind']==='forecast','Model estimate became observation.');
     weatherExpect(str_starts_with($omRequest['url'],'https://customer-api.open-meteo.com/')&&str_contains($omRequest['url'],'models=best_match')&&!str_contains(json_encode($commercial),'synthetic-commercial-key'),'Commercial credentials/endpoint leaked.');
     $noKey=genesisWeatherCurrent($point,$now,$transport,[...$om,'weather'=>['provider'=>'open-meteo']]);weatherExpect($noKey['status']==='disabled','Public noncommercial fallback enabled.');

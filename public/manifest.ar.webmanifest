@@ -1,6 +1,6 @@
 {
-  "name": "Genesis Tasker",
-  "short_name": "Genesis Tasker",
+  "name": "Genesis.Aurora",
+  "short_name": "Genesis.Aurora",
   "description": "تقويم للمهام وإدارة المشاريع، مع إمكانية العمل بلا اتصال والتخطيط اليومي والتذكيرات والمزامنة مع تقويم Google.",
   "id": "./",
   "start_url": "./",

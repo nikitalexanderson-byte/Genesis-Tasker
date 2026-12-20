@@ -1,6 +1,6 @@
 {
-  "name": "Genesis Tasker",
-  "short_name": "Genesis Tasker",
+  "name": "Genesis.Aurora",
+  "short_name": "Genesis.Aurora",
   "description": "Календарь задач и менеджер проектов с офлайн-доступом, планом дня, напоминаниями и синхронизацией Google Calendar.",
   "id": "./",
   "start_url": "./",

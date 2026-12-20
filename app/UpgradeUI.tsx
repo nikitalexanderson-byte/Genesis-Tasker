@@ -67,7 +67,7 @@ function suggestedPlan(request:UpgradeRequest,user:GenesisUser):BillingPlan {
 }
 
 /** One host serves the sidebar, settings comparison and feature/quota explanations. */
-export function UpgradeAccessUI({user,onUserChange,sunna=false}:{user:GenesisUser|null;sunna?:boolean;onUserChange?:(user:GenesisUser)=>void}) {
+export function UpgradeAccessUI({user,onUserChange,sunna=false,tasker=false}:{user:GenesisUser|null;sunna?:boolean;tasker?:boolean;onUserChange?:(user:GenesisUser)=>void}) {
   const [request,setRequest]=useState<UpgradeRequest|null>(null);
   const [returnOrder,setReturnOrder]=useState<string|null>(null);
   const [modelingOrder,setModelingOrder]=useState<string|null>(null);
@@ -79,10 +79,10 @@ export function UpgradeAccessUI({user,onUserChange,sunna=false}:{user:GenesisUse
     window.addEventListener(UPGRADE_REQUEST_EVENT,open);return()=>window.removeEventListener(UPGRADE_REQUEST_EVENT,open);
   },[user]);
   const showOrder=(id:string)=>{if(!billingReturnOrderId(`${window.location.origin}/?billingOrder=${encodeURIComponent(id)}`))return;setRequest(null);setReturnOrder(id);const url=new URL(window.location.href);url.searchParams.set('billingOrder',id);window.history.replaceState(window.history.state,'',url);};
-  return user&&modelingOrder?<FutureModelingPaymentReturn key={`${user.uid}:${modelingOrder}`} user={user} orderId={modelingOrder} onClose={()=>{setModelingOrder(null);const url=new URL(window.location.href);url.searchParams.delete('modelingOrder');window.history.replaceState(window.history.state,'',url);}}/>:user&&returnOrder?<PaymentReturnDialog key={`${user.uid}:${returnOrder}`} user={user} orderId={returnOrder} onUserChange={onUserChange} onClose={()=>{setReturnOrder(null);window.history.replaceState(window.history.state,'',billingReturnCloseUrl(window.location.href));}}/>:user&&request?<UpgradeDialog key={user.uid} user={user} sunna={sunna} request={request} onOrder={showOrder} onUserChange={onUserChange} onClose={()=>setRequest(null)}/>:null;
+  return user&&!tasker&&modelingOrder?<FutureModelingPaymentReturn key={`${user.uid}:${modelingOrder}`} user={user} orderId={modelingOrder} onClose={()=>{setModelingOrder(null);const url=new URL(window.location.href);url.searchParams.delete('modelingOrder');window.history.replaceState(window.history.state,'',url);}}/>:user&&returnOrder?<PaymentReturnDialog key={`${user.uid}:${returnOrder}`} user={user} orderId={returnOrder} onUserChange={onUserChange} onClose={()=>{setReturnOrder(null);window.history.replaceState(window.history.state,'',billingReturnCloseUrl(window.location.href));}}/>:user&&request?<UpgradeDialog key={user.uid} user={user} sunna={sunna} tasker={tasker} request={request} onOrder={showOrder} onUserChange={onUserChange} onClose={()=>setRequest(null)}/>:null;
 }
 
-export function UpgradeDialog({user,request=DEFAULT_UPGRADE_REQUEST,onClose,onOrder,onUserChange,sunna=false}:{user:GenesisUser;sunna?:boolean;request?:UpgradeRequest;onClose:()=>void;onOrder?:(id:string)=>void;onUserChange?:(user:GenesisUser)=>void}) {
+export function UpgradeDialog({user,request=DEFAULT_UPGRADE_REQUEST,onClose,onOrder,onUserChange,sunna=false,tasker=false}:{user:GenesisUser;sunna?:boolean;tasker?:boolean;request?:UpgradeRequest;onClose:()=>void;onOrder?:(id:string)=>void;onUserChange?:(user:GenesisUser)=>void}) {
   const text=upgradeCopy(user.language);const [catalog,setCatalog]=useState<BillingCatalog|null>(null);
   const [selected,setSelected]=useState<BillingPlan>(()=>suggestedPlan(request,user));const [months,setMonths]=useState<1|12>(1);
   const [currency,setCurrency]=useState(()=>requestedPublicCurrency()??savedPublicCurrency());const [busy,setBusy]=useState(false);const [error,setError]=useState('');
@@ -223,7 +223,7 @@ export function UpgradeDialog({user,request=DEFAULT_UPGRADE_REQUEST,onClose,onOr
       {selected==='premium4life'?<p className="upgrade-lifetime-note">{text.life}{catalog?.lifetimeSeats?<span>{text.seats}: <strong>{catalog.lifetimeSeats.remaining}</strong></span>:null}</p>:null}
       <dl className="upgrade-quota-grid" aria-label={text.limits}>{BILLING_RESOURCES.map((resource,index)=><div key={resource}><dt>{upgradeLabel(UPGRADE_RESOURCE_NAMES[index][0],UPGRADE_RESOURCE_NAMES[index][1],user.language)}</dt><dd>{limits[resource]===null?text.unlimited:limits[resource]??0}</dd></div>)}</dl>
       {billingPlanAllows(policy,selected,'shared-projects')?<p className="upgrade-policy-note">{features.sharedProjectPool}</p>:null}
-      <ul className="upgrade-feature-list">{UPGRADE_FEATURES.filter(([feature])=>!sunna||!feature.startsWith('stoicheion')).map(([feature,ru,en])=>{const included=billingPlanAllows(policy,selected,feature);return <li key={feature} data-feature={feature} data-included={included}><ExperimentalIcon name={included?'check':'close'}/><span>{BILLING_FEATURE_COPY_KEYS[feature]?(features as Record<string,string>)[BILLING_FEATURE_COPY_KEYS[feature]]:upgradeLabel(ru,en,user.language)}</span><span className="sr-only">{included?text.included:text.excluded}</span></li>;})}
+      <ul className="upgrade-feature-list">{UPGRADE_FEATURES.filter(([feature])=>(!sunna&&!tasker)||!feature.startsWith('stoicheion')).map(([feature,ru,en])=>{const included=billingPlanAllows(policy,selected,feature);return <li key={feature} data-feature={feature} data-included={included}><ExperimentalIcon name={included?'check':'close'}/><span>{BILLING_FEATURE_COPY_KEYS[feature]?(features as Record<string,string>)[BILLING_FEATURE_COPY_KEYS[feature]]:upgradeLabel(ru,en,user.language)}</span><span className="sr-only">{included?text.included:text.excluded}</span></li>;})}
       </ul>
     </section>
     {selected==='free'?<p className="upgrade-free-selected">{text.freeSelected}</p>:<section className="upgrade-checkout" aria-labelledby="upgrade-payment-title">

@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const GENESIS_WEATHER_USER_AGENT = 'GENESIS/3.2.4 (+https://genesiscalendar.com; https://github.com/nikitalexanderson-byte/calendar-genesis)';
+const GENESIS_WEATHER_USER_AGENT = 'GENESIS (+https://genesiscalendar.com; https://github.com/nikitalexanderson-byte/Genesis-Tasker)';
 const GENESIS_WEATHER_MAX_BODY = 2097152;
 
 function genesisWeatherProvider(string $id): array
@@ -134,6 +134,11 @@ function genesisWeatherNormalizeOpenMeteo(array $body,int $now): array
                 'windSpeedMps'=>['wind_speed_10m','m/s',0,150],'windDirectionDeg'=>['wind_direction_10m','°',0,360],
                 'windGustMps'=>['wind_gusts_10m','m/s',0,200],'cloudCoverPercent'=>['cloud_cover','%',0,100]] as $key=>[$source,$unit,$min,$max])$short[$key]=genesisWeatherMetric($live,$liveUnits,$source,$unit,$min,$max);
             if($short['windDirectionDeg']===360.0)$short['windDirectionDeg']=0.0;
+            // Current precipitation is accumulated over the provider's short interval.
+            // Keep the hourly total separately and show the short-interval equivalent rate.
+            $amount=genesisWeatherMetric($live,$liveUnits,'precipitation','mm',0,1000);
+            $rate=$amount===null?null:genesisWeatherNumber($amount*3600/$interval,0,1000);
+            if($rate!==null)$short['precipitationRateMmH']=$rate;
             $points[]=['at'=>$at,'until'=>$at+$interval,'current'=>$short];
         }
     }
@@ -153,7 +158,7 @@ function genesisWeatherProviderRequest(string $provider,array $point,array $sett
         if($settings['commercialKey']==='')throw new LogicException('WEATHER_COMMERCIAL_KEY_REQUIRED');
         $hourly='temperature_2m,relative_humidity_2m,apparent_temperature,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,precipitation,rain,showers,snow_depth,visibility,weather_code';
         $url='https://customer-api.open-meteo.com/v1/forecast?'.http_build_query(['latitude'=>$point['latitude'],'longitude'=>$point['longitude'],
-            'apikey'=>$settings['commercialKey'],'models'=>'best_match','current'=>'temperature_2m,relative_humidity_2m,apparent_temperature,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,weather_code',
+            'apikey'=>$settings['commercialKey'],'models'=>'best_match','current'=>'temperature_2m,relative_humidity_2m,apparent_temperature,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,cloud_cover,precipitation,weather_code',
             'hourly'=>$hourly,'temperature_unit'=>'celsius','wind_speed_unit'=>'ms','precipitation_unit'=>'mm','timezone'=>'UTC','timeformat'=>'unixtime','forecast_days'=>2,'past_days'=>1]);
     }
     return ['url'=>$url,'headers'=>$headers,'connectTimeoutMs'=>2000,'timeoutMs'=>6000,'maxBytes'=>GENESIS_WEATHER_MAX_BODY];

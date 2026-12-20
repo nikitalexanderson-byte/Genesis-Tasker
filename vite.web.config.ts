@@ -117,18 +117,18 @@ function publicLegalDocuments(): Plugin {
       for(const edition of ['domestic'] as const)for(const language of REGION_LANGUAGES) {
         const translate=(text:string)=>translateText(text,language);
         const shareImage = `${PUBLIC_ORIGIN}${base}social-preview/${language}.jpg`;
-        const shareImageAlt = escape(`${publicPageCopy[language].title} · Genesis Tasker`);
+        const shareImageAlt = escape(`${publicPageCopy[language].title} · Genesis.Aurora`);
         const backup=JSON.parse(readFileSync(path.join(projectRoot,'app/backup-locales',`${language}.json`),'utf8')) as Record<string,string>;
         for(const page of PUBLIC_PAGES) {
           const canonical=publicPagePath(language,page,base,edition);
           const legal=page!=='home'&&page!=='login'?publicLegalHtml(page,language,translate,text=>backup[text]??translate(text),base,edition):null;
           const markup=legal?.markup??publicHomeHtml(language,translate,base,edition,page === "login" ? "login" : "home");
-          const title = `${legal?.title ?? publicPageCopy[language].title} · Genesis Tasker`;
+          const title = `${legal?.title ?? publicPageCopy[language].title} · Genesis.Aurora`;
           const description=legal?.description??translate('GENESIS — календарь задач и менеджер проектов с планом дня, напоминаниями и необязательной синхронизацией Google Calendar и Google Tasks.');
           const alternates=publicPageAlternates(page,base,edition).map(row=>`<link rel="alternate" hreflang="${row.language}" href="${PUBLIC_ORIGIN}${row.path}" />`).join('\n');
           const shareTags = [
             '<meta property="og:type" content="website" />',
-            '<meta property="og:site_name" content="Genesis Tasker" />',
+            '<meta property="og:site_name" content="Genesis.Aurora" />',
             `<meta property="og:url" content="${escape(PUBLIC_ORIGIN + canonical)}" />`,
             `<meta property="og:title" content="${escape(title)}" />`,
             `<meta property="og:description" content="${escape(description)}" />`,

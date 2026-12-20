@@ -38,8 +38,8 @@ try {
     await home.goto('/?lang=' + language);
     const picker = home.locator('.welcome-nav .calendar-direction-picker');
     await picker.waitFor();
-    assert.equal(await picker.getByRole('radio').count(), 6);
-    assert.equal(await picker.locator('.calendar-direction-cycle').first().locator('label[data-available="true"]').count(), 2);
+    assert.equal(await picker.getByRole('radio').count(), 7);
+    assert.equal(await picker.locator('.calendar-direction-cycle').first().locator('label[data-available="true"]').count(), 3);
     assert.equal(await home.locator('button.google-login-primary').count(), 1);
     assert.equal(await picker.getByRole('radio', { name: 'Genesis.Aurora' }).isChecked(), true);
     assert.equal(await home.locator('html').getAttribute('lang'), language);
@@ -100,7 +100,12 @@ try {
   await home.route('**/api/auth/google/start?**', route => route.fulfill({ status: 204 }));
   await home.locator('button.google-login-primary').click();
   assert.equal(new URL((await loginRequest).url()).searchParams.get('calendar_direction'), 'sunna');
-  console.log('Landing: six buttons, exactly two sign-in options, 18 locales, RTL, four widths and keyboard.');
+  console.log('Landing: seven buttons, three sign-in options, 18 locales, RTL, four widths and keyboard.');
+  await home.goto('/tasker?lang=en#sign-in');
+  await picker.waitFor();
+  assert.ok(await picker.getByRole('radio', { name: 'Genesis Tasker' }).isChecked());
+  assert.equal(await home.locator('img[src*="/calendar-sacred.jpg"]').count(), 0);
+  assert.equal(await home.locator('.public-plan').getByText(/Gno Meter/).count(), 0);
   await publicContext.close();
 
   const motionContext = await browser.newContext({ baseURL, locale: 'en-US', reducedMotion: 'no-preference', viewport: { width: 1440, height: 900 } });
@@ -111,7 +116,7 @@ try {
   const pause = animated.getByRole('button', { name: 'Pause calendar scrolling' });
   const resume = animated.getByRole('button', { name: 'Resume calendar scrolling' });
   await pause.waitFor();
-  assert.equal(await animated.getByRole('radio').count(), 6);
+  assert.equal(await animated.getByRole('radio').count(), 7);
   assert.ok(await animated.getByRole('radio', { name: 'Genesis.Aurora', exact: true }).isChecked());
   const placement = await rail.evaluate(node => {
     const header = node.closest('.welcome-nav').getBoundingClientRect();
@@ -143,10 +148,13 @@ try {
 
   const auroraContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const sunnaContext = await browser.newContext({ baseURL, locale: 'en-US' });
+  const taskerContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const outsiderContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const aurora = await signIn(auroraContext, 'aurora');
   let sunna = await signIn(sunnaContext, 'sunna');
   const outsider = await signIn(outsiderContext, 'aurora', 'outsider');
+  const tasker = await signIn(taskerContext, 'tasker');
+  assert.equal(tasker.user.uid, aurora.user.uid);
   assert.equal(aurora.user.uid, sunna.user.uid);
   assert.notEqual(aurora.user.uid, outsider.user.uid);
   assert.notEqual(aurora.loginId, sunna.loginId);
@@ -181,6 +189,18 @@ try {
   const updated = (await json(await sunnaContext.request.get(taskPath))).task;
   assert.equal(updated.id, task.id);
   assert.equal(updated.title, 'Updated from Aurora');
+  assert.equal((await json(await taskerContext.request.get(taskPath))).task.id, task.id);
+  const taskerPage = await taskerContext.newPage();
+  await taskerPage.goto('/tasker?lang=en#stoicheion');
+  await taskerPage.locator('[data-calendar-direction="tasker"][data-sacred-features="false"]').waitFor();
+  await taskerPage.locator('.today-view .hero-card').waitFor();
+  assert.equal(await taskerPage.locator('.calendar-mode-cycle, .sunna-worship, .sacred-features-setting').count(), 0);
+  await taskerContext.close();
+  const sameLoginTasker = await auroraContext.newPage();
+  await sameLoginTasker.goto('/tasker?lang=en#today');
+  await sameLoginTasker.locator('[data-calendar-direction="tasker"][data-sacred-features="false"]').waitFor();
+  assert.equal((await json(await auroraContext.request.get('/api/session'))).calendarDirection, 'aurora');
+  await sameLoginTasker.close();
   assert.ok([403, 404].includes((await outsiderContext.request.get(taskPath)).status()));
   console.log('PHP API: one account, separate sessions, immutable direction, same shared task ID, outsider denied.');
 

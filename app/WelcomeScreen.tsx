@@ -172,7 +172,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
         </a>
         {showCalendarDirections ? <CalendarDirectionPicker
           language={language} label={directionLabel}
-          descriptions={{ aurora: auroraDescription, sunna: sunnaDescription }}
+          descriptions={{ aurora: auroraDescription, sunna: sunnaDescription, tasker: pageCopy[language].title }}
           names={CALENDAR_DIRECTION_NAMES}
           unavailable={directionAvailable ? upcoming.unavailable : `${upcoming[direction]} · ${upcoming.unavailable}`}
           direction={direction}
@@ -188,9 +188,9 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
       <section className="welcome-grid">
         <div className="welcome-copy">
           <span className="welcome-kicker" data-no-translate>{pageCopy[language].kicker}</span>
-          <h1><span data-no-translate>{showCalendarDirections ? 'GENESIS' : 'Genesis Tasker'}</span><em data-no-translate>
-            {showCalendarDirections ? platformTitle : language==='ru'||language==='en'?copy.title:pageCopy[language].title}</em></h1>
-          <p className="welcome-purpose" data-no-translate={showCalendarDirections || undefined}>{showCalendarDirections ? platformDescription : copy.purpose}</p>
+          <h1><span data-no-translate>{showCalendarDirections && direction === 'tasker' ? CALENDAR_DIRECTION_NAMES.tasker : showCalendarDirections ? 'GENESIS' : CALENDAR_DIRECTION_NAMES.aurora}</span><em data-no-translate>
+            {showCalendarDirections && direction !== "tasker" ? platformTitle : language==='ru'||language==='en'?copy.title:pageCopy[language].title}</em></h1>
+          <p className="welcome-purpose" data-no-translate={showCalendarDirections || undefined}>{showCalendarDirections && direction !== "tasker" ? platformDescription : copy.purpose}</p>
           <div className="public-hero-actions" data-no-translate><a className="public-action" href="#pricing">{product.pricing}</a><a href={login}>{product.getStarted}</a></div>
           <section className="google-data-purpose" aria-labelledby="google-purpose-title">
             <h2 id="google-purpose-title">{copy.googlePurposeTitle}</h2>
@@ -247,7 +247,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
 
           <PartnerInvitation language={language} onBusyChange={setInvitationBusy} />
           {!showCalendarDirections ? googleButton() : null}
-          {direction !== "sunna" && nativeAndroidApkUrl ? <AndroidDownload href={nativeAndroidApkUrl} language={language} /> : null}
+          {direction === "aurora" && nativeAndroidApkUrl ? <AndroidDownload href={nativeAndroidApkUrl} language={language} /> : null}
 
           <div className="auth-trust-note" role="note">
             <strong>{translateText(copy.secureSignIn, language)}</strong>

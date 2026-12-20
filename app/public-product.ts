@@ -37,15 +37,15 @@ export function publicPricingCardsHtml(language:string,currency:PublicCurrency,b
     return `<article class="public-plan"><h3>${['Standard','Premium','Business','Elite'][index]}</h3>
       <p class="public-price">${money(lifetime ? lifetimePrice : prices['1'])}<span> ${currency} / ${escape(lifetime ? c.once : c.month)}</span></p>
       ${lifetime ? `<p>${escape(c.lifetime)}</p>` : `<p class="public-yearly">${money(prices['12'])} ${currency} / ${escape(c.year)}</p>`}
-      <ul>${[c.projects.replace('{n}', String(limits['personal-projects'])), c.habits.replace('{n}', String(limits.habits)), c.mindmaps.replace('{n}', String(limits.mindmaps)), c.diary.replace('{n}', String(limits.diary)), ...(index > 0 && direction !== "sunna" ? [c.gno] : []), ...(index > 1 ? [c.team] : [])].map(text => `<li>${escape(text)}</li>`).join('')}</ul>
+      <ul>${[c.projects.replace('{n}', String(limits['personal-projects'])), c.habits.replace('{n}', String(limits.habits)), c.mindmaps.replace('{n}', String(limits.mindmaps)), c.diary.replace('{n}', String(limits.diary)), ...(index > 0 && direction !== "sunna" && direction !== "tasker" ? [c.gno] : []), ...(index > 1 ? [c.team] : [])].map(text => `<li>${escape(text)}</li>`).join('')}</ul>
       <a class="public-action" href="${publicLink(language,'login',base,edition)}#sign-in">${escape(c.getStarted)}</a></article>`;
   }).join('');
 }
 
-export function publicFeatureIntroHtml(language:string,edition:PublicEdition=currentPublicEdition()):string {
+export function publicFeatureIntroHtml(language:string,edition:PublicEdition=currentPublicEdition(),direction:CalendarOption="aurora"):string {
   const c=publicProductCopy(language,edition),escape=escapePublicText;
   return `<h2 id="public-features-title">${escape(c.benefits)}</h2>
-    <div class="public-features">${c.featureTitles.map((title, index) => `<article><h3>${escape(title)}</h3><p>${escape(c.featureBodies[index])}</p></article>`).join('')}</div>
+    <div class="public-features">${c.featureTitles.map((title, index) => direction === 'tasker' && index === 1 ? '' : `<article><h3>${escape(title)}</h3><p>${escape(c.featureBodies[index])}</p></article>`).join('')}</div>
     <h2>${escape(c.previews)}</h2>`;
 }
 

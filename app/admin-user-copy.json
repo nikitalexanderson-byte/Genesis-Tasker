@@ -1,5 +1,9 @@
 {
   "ru": {
+    "appsAndVersions": "Приложения и версии",
+    "appReportDetails": "Приложения и даты откликов",
+    "unknownApp": "Android · приложение не определено",
+    "webApp": "Веб",
     "plan": "Тариф",
     "save": "Сохранить",
     "saving": "Сохраняем…",
@@ -24,6 +28,10 @@
     "registered": "Регистрация"
   },
   "en": {
+    "appsAndVersions": "Apps and versions",
+    "appReportDetails": "App reports and contact dates",
+    "unknownApp": "Android · app unknown",
+    "webApp": "Web",
     "plan": "Plan",
     "save": "Save",
     "saving": "Saving…",
@@ -48,6 +56,10 @@
     "registered": "Registered"
   },
   "de": {
+    "appsAndVersions": "Apps und Versionen",
+    "appReportDetails": "App-Berichte und Kontaktzeiten",
+    "unknownApp": "Android · App unbekannt",
+    "webApp": "Web",
     "plan": "Tarif",
     "save": "Speichern",
     "saving": "Wird gespeichert…",
@@ -72,6 +84,10 @@
     "registered": "Registriert"
   },
   "fr": {
+    "appsAndVersions": "Applications et versions",
+    "appReportDetails": "Applications et dates de contact",
+    "unknownApp": "Android · application inconnue",
+    "webApp": "Web",
     "plan": "Offre",
     "save": "Enregistrer",
     "saving": "Enregistrement…",
@@ -96,6 +112,10 @@
     "registered": "Inscription"
   },
   "es": {
+    "appsAndVersions": "Aplicaciones y versiones",
+    "appReportDetails": "Aplicaciones y fechas de contacto",
+    "unknownApp": "Android · aplicación desconocida",
+    "webApp": "Web",
     "plan": "Plan",
     "save": "Guardar",
     "saving": "Guardando…",
@@ -120,6 +140,10 @@
     "registered": "Registro"
   },
   "it": {
+    "appsAndVersions": "App e versioni",
+    "appReportDetails": "App e date di contatto",
+    "unknownApp": "Android · app sconosciuta",
+    "webApp": "Web",
     "plan": "Piano",
     "save": "Salva",
     "saving": "Salvataggio…",
@@ -144,6 +168,10 @@
     "registered": "Registrazione"
   },
   "pt": {
+    "appsAndVersions": "Aplicações e versões",
+    "appReportDetails": "Aplicações e datas de contacto",
+    "unknownApp": "Android · aplicação desconhecida",
+    "webApp": "Web",
     "plan": "Plano",
     "save": "Guardar",
     "saving": "A guardar…",
@@ -168,6 +196,10 @@
     "registered": "Registo"
   },
   "pl": {
+    "appsAndVersions": "Aplikacje i wersje",
+    "appReportDetails": "Aplikacje i daty kontaktu",
+    "unknownApp": "Android · nieznana aplikacja",
+    "webApp": "WWW",
     "plan": "Plan",
     "save": "Zapisz",
     "saving": "Zapisywanie…",
@@ -192,6 +224,10 @@
     "registered": "Rejestracja"
   },
   "el": {
+    "appsAndVersions": "Εφαρμογές και εκδόσεις",
+    "appReportDetails": "Εφαρμογές και ημερομηνίες επικοινωνίας",
+    "unknownApp": "Android · άγνωστη εφαρμογή",
+    "webApp": "Ιστός",
     "plan": "Πρόγραμμα",
     "save": "Αποθήκευση",
     "saving": "Αποθήκευση…",
@@ -216,6 +252,10 @@
     "registered": "Εγγραφή"
   },
   "sr": {
+    "appsAndVersions": "Апликације и верзије",
+    "appReportDetails": "Апликације и датуми контакта",
+    "unknownApp": "Android · непозната апликација",
+    "webApp": "Веб",
     "plan": "Тарифа",
     "save": "Сачувај",
     "saving": "Чување…",
@@ -240,6 +280,10 @@
     "registered": "Регистрација"
   },
   "uk": {
+    "appsAndVersions": "Застосунки та версії",
+    "appReportDetails": "Застосунки та дати зв’язку",
+    "unknownApp": "Android · невідомий застосунок",
+    "webApp": "Веб",
     "plan": "Тариф",
     "save": "Зберегти",
     "saving": "Зберігаємо…",
@@ -264,6 +308,10 @@
     "registered": "Реєстрація"
   },
   "zh": {
+    "appsAndVersions": "应用与版本",
+    "appReportDetails": "应用与联系时间",
+    "unknownApp": "Android · 未知应用",
+    "webApp": "网页",
     "plan": "方案",
     "save": "保存",
     "saving": "保存中…",
@@ -288,6 +336,10 @@
     "registered": "注册时间"
   },
   "tr": {
+    "appsAndVersions": "Uygulamalar ve sürümler",
+    "appReportDetails": "Uygulamalar ve bağlantı tarihleri",
+    "unknownApp": "Android · bilinmeyen uygulama",
+    "webApp": "Web",
     "plan": "Plan",
     "save": "Kaydet",
     "saving": "Kaydediliyor…",
@@ -312,6 +364,10 @@
     "registered": "Kayıt"
   },
   "ja": {
+    "appsAndVersions": "アプリとバージョン",
+    "appReportDetails": "アプリと接続日時",
+    "unknownApp": "Android · 不明なアプリ",
+    "webApp": "ウェブ",
     "plan": "プラン",
     "save": "保存",
     "saving": "保存中…",
@@ -336,6 +392,10 @@
     "registered": "登録日時"
   },
   "he": {
+    "appsAndVersions": "אפליקציות וגרסאות",
+    "appReportDetails": "אפליקציות ומועדי חיבור",
+    "unknownApp": "Android · אפליקציה לא מזוהה",
+    "webApp": "אינטרנט",
     "plan": "תוכנית",
     "save": "שמירה",
     "saving": "שומרת...",
@@ -360,6 +420,10 @@
     "registered": "רשום"
   },
   "ar": {
+    "appsAndVersions": "التطبيقات والإصدارات",
+    "appReportDetails": "التطبيقات وتواريخ الاتصال",
+    "unknownApp": "Android · تطبيق غير معروف",
+    "webApp": "الويب",
     "plan": "الخطة",
     "save": "حفظ",
     "saving": "إنقاذ ...",
@@ -384,6 +448,10 @@
     "registered": "المسجلة"
   },
   "ko": {
+    "appsAndVersions": "앱 및 버전",
+    "appReportDetails": "앱 및 접속 날짜",
+    "unknownApp": "Android · 알 수 없는 앱",
+    "webApp": "웹",
     "plan": "계획",
     "save": "저장",
     "saving": "저장 중...",
@@ -408,6 +476,10 @@
     "registered": "등록됨"
   },
   "nl": {
+    "appsAndVersions": "Apps en versies",
+    "appReportDetails": "Apps en contactdatums",
+    "unknownApp": "Android · onbekende app",
+    "webApp": "Web",
     "plan": "Plan",
     "save": "Opslaan",
     "saving": "Bezig met opslaan…",

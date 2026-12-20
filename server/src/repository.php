@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/calendar-direction.php';
 require_once __DIR__ . '/daily-advice.php';
 require_once __DIR__.'/account-email.php';
 require_once __DIR__.'/habit-reminders.php';
@@ -461,7 +462,14 @@ function genesisRecordClientActivity(string $userId, bool $login = false): void
     $kind = genesisRequestClientKind($_SERVER);
     if ($kind === null) return; // Cron and old unidentifiable requests do not become desktop activity.
     $now = genesisNow();
-    $statement = genesisDb()->prepare('INSERT INTO user_client_activity(user_id, client_kind, last_seen_at, last_login_at)
+    $db = genesisDb();
+    if ($kind !== 'android_app' && ($_SESSION['auth_identity']['channel'] ?? null) === 'web') {
+        $edition = genesisWebRequestCalendarDirection($_SESSION, $userId, $_SERVER);
+        $db->prepare('INSERT INTO web_client_editions (user_id, app_edition, last_seen_at)
+            VALUES (?, ?, ?) ON CONFLICT(user_id, app_edition) DO UPDATE SET last_seen_at = excluded.last_seen_at')
+            ->execute([$userId, $edition, $now]);
+    }
+    $statement = $db->prepare('INSERT INTO user_client_activity(user_id, client_kind, last_seen_at, last_login_at)
         VALUES(:user, :kind, :now, :login) ON CONFLICT(user_id, client_kind) DO UPDATE SET
         last_seen_at = excluded.last_seen_at, last_login_at = COALESCE(excluded.last_login_at, user_client_activity.last_login_at)');
     $statement->execute(['user' => $userId, 'kind' => $kind, 'now' => $now, 'login' => $login ? $now : null]);
@@ -476,6 +484,9 @@ function genesisObserveClientActivity(string $userId, bool $login = false): void
     $key = $userId . ':' . $kind;
     $android = $kind === 'android_app' ? genesisAndroidClientHeader() : null;
     if ($android !== null) $key .= ':' . implode(':', $android);
+    elseif (($_SESSION['auth_identity']['channel'] ?? null) === 'web') {
+        $key .= ':' . genesisWebRequestCalendarDirection($_SESSION, $userId, $_SERVER);
+    }
     if (!$login && time() - (int)($_SESSION['client_activity_observed'][$key] ?? 0) < 60) return;
     try {
         genesisRecordClientActivity($userId, $login);
@@ -1007,6 +1018,17 @@ function genesisAndroidClientHeader(): ?array
     return [$version, strtolower($installationId)];
 }
 
+function genesisAndroidAppEdition(string $userId): ?string
+{
+    $edition = $_SERVER['HTTP_X_GENESIS_APP_EDITION'] ?? null;
+    if (in_array($edition, ['aurora', 'sunna', 'tasker'], true)) return $edition;
+    if (($_SESSION['auth_identity']['channel'] ?? null) !== 'native' ||
+        ($_SESSION['user_id'] ?? null) !== $userId) return null;
+    $selection = $_SESSION['web_calendar_direction'] ?? null;
+    return ($selection['user_id'] ?? null) === $userId && ($selection['direction'] ?? null) === 'sunna'
+        ? 'sunna' : 'aurora';
+}
+
 function genesisReportAndroidClient(string $userId, ?string $serverSyncStatus = null,
     ?string $googleSyncStatus = null): void
 {
@@ -1017,10 +1039,11 @@ function genesisReportAndroidClient(string $userId, ?string $serverSyncStatus = 
     $serverSyncStatus = in_array($serverSyncStatus, ['ok', 'warning'], true) ? $serverSyncStatus : 'unknown';
     $googleSyncStatus = in_array($googleSyncStatus, ['ok', 'warning', 'disconnected'], true)
         ? $googleSyncStatus : 'unknown';
-    genesisDb()->prepare('INSERT INTO android_client_reports (user_id, installation_id, app_version, first_seen_at, last_seen_at, last_server_sync_at, server_sync_status, google_sync_status) VALUES (:user_id, :installation_id, :app_version, :first_seen_at, :last_seen_at, :last_server_sync_at, :server_sync_status, :google_sync_status) ON CONFLICT(user_id, installation_id) DO UPDATE SET app_version = excluded.app_version, last_seen_at = excluded.last_seen_at, last_server_sync_at = COALESCE(excluded.last_server_sync_at, android_client_reports.last_server_sync_at), server_sync_status = CASE WHEN excluded.last_server_sync_at IS NULL THEN android_client_reports.server_sync_status ELSE excluded.server_sync_status END, google_sync_status = CASE WHEN excluded.last_server_sync_at IS NULL THEN android_client_reports.google_sync_status ELSE excluded.google_sync_status END')->execute([
+    genesisDb()->prepare('INSERT INTO android_client_reports (user_id, installation_id, app_version, app_edition, first_seen_at, last_seen_at, last_server_sync_at, server_sync_status, google_sync_status) VALUES (:user_id, :installation_id, :app_version, :app_edition, :first_seen_at, :last_seen_at, :last_server_sync_at, :server_sync_status, :google_sync_status) ON CONFLICT(user_id, installation_id) DO UPDATE SET app_version = excluded.app_version, app_edition = COALESCE(excluded.app_edition, android_client_reports.app_edition), last_seen_at = excluded.last_seen_at, last_server_sync_at = COALESCE(excluded.last_server_sync_at, android_client_reports.last_server_sync_at), server_sync_status = CASE WHEN excluded.last_server_sync_at IS NULL THEN android_client_reports.server_sync_status ELSE excluded.server_sync_status END, google_sync_status = CASE WHEN excluded.last_server_sync_at IS NULL THEN android_client_reports.google_sync_status ELSE excluded.google_sync_status END')->execute([
         'user_id' => $userId,
         'installation_id' => $header[1],
         'app_version' => $header[0],
+        'app_edition' => genesisAndroidAppEdition($userId),
         'first_seen_at' => $now,
         'last_seen_at' => $now,
         'last_server_sync_at' => $hasSync ? $now : null,
@@ -1119,23 +1142,25 @@ function genesisAdminFeatureUsage(int $userCount): array
 function genesisAdminAndroidReports(): array
 {
     $byUser = [];
-    $rows = genesisDb()->query('SELECT user_id, installation_id, app_version, last_seen_at, last_server_sync_at, server_sync_status, google_sync_status FROM android_client_reports')->fetchAll();
+    $rows = genesisDb()->query('SELECT user_id, installation_id, app_version, app_edition, last_seen_at, last_server_sync_at, server_sync_status, google_sync_status FROM android_client_reports')->fetchAll();
     usort($rows, static fn(array $a, array $b): int => strcmp($b['last_seen_at'], $a['last_seen_at'])
         ?: version_compare($b['app_version'], $a['app_version']) ?: strcmp($a['installation_id'], $b['installation_id']));
     foreach ($rows as $row) {
         $user = (string)$row['user_id']; $version = (string)$row['app_version'];
-        $report = ['version' => $version, 'lastSeenAt' => $row['last_seen_at'],
+        $edition = $row['app_edition'];
+        $report = ['version' => $version, 'edition' => $edition, 'lastSeenAt' => $row['last_seen_at'],
             'lastServerSyncAt' => $row['last_server_sync_at'] ?: null,
             'serverSyncStatus' => $row['server_sync_status'] ?: null,
             'googleSyncStatus' => $row['google_sync_status'] ?: null];
         $byUser[$user] ??= ['latest' => $report, 'installationCount' => 0, 'versions' => []];
         $byUser[$user]['installationCount']++;
-        $byUser[$user]['versions'][$version] ??= $report + ['installationCount' => 0];
-        $byUser[$user]['versions'][$version]['installationCount']++;
+        $versionKey = ($edition ?? 'unknown') . ':' . $version;
+        $byUser[$user]['versions'][$versionKey] ??= $report + ['installationCount' => 0];
+        $byUser[$user]['versions'][$versionKey]['installationCount']++;
     }
     foreach ($byUser as &$user) {
         $user['versions'] = array_values($user['versions']);
-        usort($user['versions'], static fn(array $a, array $b): int => version_compare($b['version'], $a['version']));
+        usort($user['versions'], static fn(array $a, array $b): int => version_compare($b['version'], $a['version']) ?: strcmp($a['edition'] ?? '', $b['edition'] ?? ''));
     }
     unset($user);
     return $byUser;
@@ -1144,6 +1169,10 @@ function genesisAdminAndroidReports(): array
 function genesisAdminStats(): array
 {
     $androidReports = genesisAdminAndroidReports();
+    $webReports = [];
+    foreach (genesisDb()->query('SELECT user_id, app_edition, last_seen_at FROM web_client_editions ORDER BY last_seen_at DESC, app_edition') as $report) {
+        $webReports[$report['user_id']][] = ['edition' => $report['app_edition'], 'lastSeenAt' => $report['last_seen_at']];
+    }
     $clientActivity = [];
     foreach (genesisDb()->query('SELECT user_id, client_kind, last_seen_at, last_login_at FROM user_client_activity ORDER BY client_kind') as $client) {
         $clientActivity[$client['user_id']][] = ['kind' => $client['client_kind'], 'lastSeenAt' => $client['last_seen_at'], 'lastLoginAt' => $client['last_login_at'] ?: null];
@@ -1192,6 +1221,8 @@ function genesisAdminStats(): array
             'androidFirstDownloadAt' => $row['android_first_download_at'] ?: null,
             'androidLastDownloadAt' => $row['android_last_download_at'] ?: null,
             'androidLastDownloadVersion' => $row['android_last_download_version'] ?: null,
+            'webAppEditions' => $webReports[$row['id']] ?? [],
+            'androidDetectedEdition' => $androidReports[$row['id']]['latest']['edition'] ?? null,
             'androidDeviceCount' => $androidReports[$row['id']]['installationCount'] ?? 0,
             'androidReportedVersion' => $androidReports[$row['id']]['latest']['version'] ?? null,
             'androidLastSeenAt' => $androidReports[$row['id']]['latest']['lastSeenAt'] ?? null,
@@ -1613,6 +1644,7 @@ function genesisAccountDataLocations(): array
         'feature_usage' => 'user_id',
         'android_download_activity' => 'user_id',
         'android_client_reports' => 'user_id',
+        'web_client_editions' => 'user_id',
         'stoicheion_draws' => 'user_id',
         'stoicheion_timeline_draws' => 'user_id',
         'stoicheion_timeline_card_windows' => 'user_id',

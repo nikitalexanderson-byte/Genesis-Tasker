@@ -16,6 +16,7 @@ function observeMotion(listener: () => void) {
 
 const symbolPaths: Record<Exclude<CalendarOption, "sunna">, ReactNode> = {
   aurora: <><circle cx="16" cy="16" r="6" /><path d="M16 3v4m0 18v4M3 16h4m18 0h4M7 7l3 3m12 12 3 3M7 25l3-3m12-12 3-3" /></>,
+  tasker: <><rect x="5" y="7" width="22" height="21" rx="3" /><path d="M10 4v6m12-6v6M5 14h22m-16 5h1m4 0h1m4 0h1m-11 4h1m4 0h1m4 0h1" /></>,
   tao: <><circle cx="16" cy="16" r="12" /><path d="M16 4a6 6 0 0 0 0 12 6 6 0 0 1 0 12" /><circle cx="16" cy="10" r="1" fill="currentColor" /><circle cx="16" cy="22" r="1" fill="currentColor" /></>,
   buddhist: <><circle cx="16" cy="16" r="12" /><circle cx="16" cy="16" r="3" /><path d="M16 4v9m0 6v9M4 16h9m6 0h9M7.5 7.5l6.3 6.3m4.4 4.4 6.3 6.3m0-17-6.3 6.3m-4.4 4.4-6.3 6.3" /></>,
   catholic: <path d="M16 4v24M7 12h18" />,

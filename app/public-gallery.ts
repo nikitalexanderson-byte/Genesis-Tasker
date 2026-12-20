@@ -16,5 +16,7 @@ export function publicGalleryItems(language:string,direction:CalendarDirection="
     ].map(({id,caption})=>({id,caption,src:`/product-preview/sunna/${locale}/${id}.jpg`}));
   }
   const locale=Object.hasOwn(copy,language)?language:'en';
-  return PUBLIC_GALLERY_IDS.map((id,index)=>({id,src:`/product-preview/free/${locale}/${id}.jpg`,caption:publicGalleryCopy(locale).items[index]}));
+  const items = PUBLIC_GALLERY_IDS.map((id,index)=>({id,src:`/product-preview/free/${locale}/${id}.jpg`,caption:publicGalleryCopy(locale).items[index]}));
+  return direction === "tasker" ? items.filter(({ id }) =>
+    ["projects", "project-create", "task-create", "task-recurrence", "mindmap"].includes(id)) : items;
 }

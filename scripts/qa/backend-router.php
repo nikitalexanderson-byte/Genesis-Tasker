@@ -63,7 +63,6 @@ if (getenv('GENESIS_QA_PHONE_PREVIEWS') === '1' && in_array($_GET['path'], ['pri
 if ($_GET['path'] === 'qa/login') {
     require dirname(__DIR__, 2) . '/server/src/bootstrap.php';
     require dirname(__DIR__, 2) . '/server/src/repository.php';
-    require dirname(__DIR__, 2) . '/server/src/calendar-direction.php';
     $direction = $_GET['calendar_direction'] ?? null;
     if ($direction !== null && (!is_string($direction) ||
         !genesisCalendarDirectionEnabled($direction, ($config['sunna_web_enabled'] ?? false) === true))) {
@@ -85,8 +84,8 @@ if ($_GET['path'] === 'qa/login') {
         genesisDb()->prepare('INSERT OR IGNORE INTO linked_google_accounts(id,owner_user_id,google_sub,email,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
             ->execute(['qa-link-'.$user['id'],$user['id'],$sub,$email,'Synthetic linked identity',genesisNow(),genesisNow()]);
     }
-    genesisEstablishGoogleSession($user, $sub, ['sub' => $sub, 'email' => $email, 'email_verified' => true], 'web');
     genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $direction);
+    genesisEstablishGoogleSession($user, $sub, ['sub' => $sub, 'email' => $email, 'email_verified' => true], 'web');
     if ($direction !== null && ($_GET['navigate'] ?? null) === '1') {
         header('Cache-Control: no-store');
         header('Location: /' . $direction, true, 303);

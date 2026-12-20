@@ -35,7 +35,7 @@ try {
   console.log(`Application: ${origin}/`);
   for (const tier of ['free', 'standart', 'premium', 'business', 'premium4life']) console.log(`Synthetic ${tier}: ${origin}/api/qa/login?tier=${tier}`);
   if (args.includes('--calendar-directions')) {
-    for (const direction of ['aurora', 'sunna']) {
+    for (const direction of ['aurora', 'sunna', 'tasker']) {
       console.log('Synthetic ' + direction + ': ' + origin + '/api/qa/login?tier=business&calendar_direction=' + direction + '&navigate=1');
     }
   }

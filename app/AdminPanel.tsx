@@ -14,6 +14,7 @@ import { AdminAdsPanel } from "./AdminAdsPanel";
 import { AdminRecoveryPanel } from './AccountSecurityPanels';
 import { SubscriptionControl } from "./SubscriptionControl";
 import { adminUserCopy as userCopy } from "./admin-user-copy";
+import { CALENDAR_DIRECTION_NAMES, type CalendarDirection } from "./calendar-direction";
 
 const mobileUsersQuery = () => window.matchMedia("(max-width: 760px)");
 const subscribeMobileUsers = (listener: () => void) => { const query=mobileUsersQuery();query.addEventListener("change",listener);return()=>query.removeEventListener("change",listener); };
@@ -26,12 +27,33 @@ function formatActivity(value: string | null) {
   return Number.isFinite(timestamp) ? new Intl.DateTimeFormat(runtimeLocale(), { dateStyle: "medium", timeStyle: "short" }).format(timestamp) : "—";
 }
 
-function AndroidVersionReports({ user, english }: { user: AdminUserStats; english: boolean }) {
-  const versions = user.androidVersions ?? (user.androidReportedVersion ? [{ version: user.androidReportedVersion,
-    installationCount: user.androidDeviceCount, lastSeenAt: user.androidLastSeenAt ?? '' }] : []);
-  return <div className="admin-app-versions"><strong>{versions.length ? versions.slice(0, 3).map(report => report.version).join(' · ') : english ? 'No reports yet' : 'Пока нет откликов'}</strong>
-    <small>{english ? 'Registered installations' : 'Зарегистрированных установок'}: {user.androidDeviceCount}</small>
-    {versions.length > 0 && <details><summary>{english ? 'Versions and contact dates' : 'Версии и даты откликов'}</summary><ul>{versions.map(report => <li key={report.version}><strong>{report.version}</strong><span>{english ? 'Installations' : 'Установок'}: {report.installationCount}</span><small>{english ? 'Last contact' : 'Последний отклик'}: {formatActivity(report.lastSeenAt)}</small></li>)}</ul></details>}
+function appName(edition: CalendarDirection | null | undefined) {
+  return edition ? CALENDAR_DIRECTION_NAMES[edition] : userCopy("unknownApp");
+}
+
+function ClientAppReports({ user, english }: { user: AdminUserStats; english: boolean }) {
+  const android = user.androidVersions ?? (user.androidReportedVersion ? [{ version: user.androidReportedVersion,
+    edition: user.androidDetectedEdition, installationCount: user.androidDeviceCount, lastSeenAt: user.androidLastSeenAt ?? '' }] : []);
+  const reports = [
+    ...(user.webAppEditions ?? []).map(report => ({
+      key: 'web:' + report.edition, label: appName(report.edition) + ' · ' + userCopy("webApp"),
+      lastSeenAt: report.lastSeenAt, installations: null,
+    })),
+    ...android.map(report => ({
+      key: 'android:' + report.edition + ':' + report.version,
+      label: appName(report.edition) + ' · ' + report.version,
+      lastSeenAt: report.lastSeenAt, installations: report.installationCount,
+    })),
+  ];
+  if (!reports.length) return <small>{english ? 'No reports yet' : 'Пока нет откликов'}</small>;
+  return <div className="admin-app-versions" data-no-translate>
+    {reports.slice(0, 3).map(report => <strong key={report.key}>{report.label}</strong>)}
+    <details><summary>{userCopy("appReportDetails")}</summary>
+      <ul>{reports.map(report => <li key={report.key}><strong>{report.label}</strong>
+        {report.installations !== null && <span>{english ? 'Installations' : 'Установок'}: {report.installations}</span>}
+        <small>{english ? 'Last contact' : 'Последний отклик'}: {formatActivity(report.lastSeenAt)}</small>
+      </li>)}</ul>
+    </details>
   </div>;
 }
 
@@ -91,7 +113,7 @@ export function AdminPanel({ partnersEnabled = false }: { partnersEnabled?: bool
     users: "users", habits: "habits", tasks: "tasks", projects: "projects", blocked: "blacklisted",
     user: "User", activity: "Last activity", logins: "Logins", google: "Google", moderation: "Moderation", admin: "administrator", aggregate: "encrypted aggregate", open: "open", completed: "completed", events: "events", connected: "Connected", no: "No", lastCheck: "Last check", protected: "Protected", remove: "Delete",
     androidTitle: "Android downloads and sync", androidIntro: "Download requests are attributed only when a user is signed in on this site. Direct and anonymous APK downloads cannot be tied to an account. Versions are reported by installations, including old or reinstalled ones. Each version has its own contact date. Sync state below belongs to the most recently contacting installation; a download request does not prove installation.",
-    trackedDownloads: "account download requests", reportingUsers: "users with an app report", download: "Download", version: "Reported app versions", googleServices: "Google services", server: "Server", noDownload: "No attributed request", first: "First", last: "Last", requested: "requested", devices: "installations", lastContact: "Last contact", noReport: "No report yet", authorized: "Authorized", disconnected: "Disconnected", syncOk: "OK", syncWarning: "Needs attention", syncUnknown: "Not checked", staleSync: "Not checked recently", lastSync: "Last sync", calendarSync: "Calendar",
+    trackedDownloads: "account download requests", reportingUsers: "users with an app report", download: "Download", version: userCopy("appsAndVersions"), googleServices: "Google services", server: "Server", noDownload: "No attributed request", first: "First", last: "Last", requested: "requested", devices: "installations", lastContact: "Last contact", noReport: "No report yet", authorized: "Authorized", disconnected: "Disconnected", syncOk: "OK", syncWarning: "Needs attention", syncUnknown: "Not checked", staleSync: "Not checked recently", lastSync: "Last sync", calendarSync: "Calendar",
     irreversible: "Irreversible action", deleteTitle: "Delete user?", deleteLead: "The account, encrypted workspace, habits, statistics, tasks and all related server data will be permanently deleted for",
     blacklistAria: "Add user to blacklist", blacklistTitle: "Add to blacklist after deletion", blacklistHelp: "Future sign-in with the same Google ID or email will be blocked. Only irreversible cryptographic fingerprints remain on the server.",
     confirmLabel: "Enter the user's email to confirm", cancel: "Cancel", deleting: "Deleting…", deleteAndBlock: "Delete and block", deleteUser: "Delete user",
@@ -101,7 +123,7 @@ export function AdminPanel({ partnersEnabled = false }: { partnersEnabled?: bool
     users: "пользователей", habits: "привычек", tasks: "задач", projects: "проектов", blocked: "в чёрном списке",
     user: "Пользователь", activity: "Последняя активность", logins: "Входы", google: "Google", moderation: "Модерация", admin: "администратор", aggregate: "зашифрованный агрегат", open: "открыто", completed: "завершено", events: "событий", connected: "Подключён", no: "Нет", lastCheck: "Последняя проверка", protected: "Защищён", remove: "Удалить",
     androidTitle: "Android: загрузки и синхронизация", androidIntro: "Считаются запросы на загрузку из авторизованного аккаунта на сайте. Анонимную или прямую загрузку APK нельзя связать с пользователем. Версии передаются самими установками, в том числе старыми и переустановленными. У каждой версии своя дата отклика. Статус синхронизации ниже относится к установке с последним откликом; загрузка не подтверждает установку.",
-    trackedDownloads: "запросов из аккаунтов", reportingUsers: "пользователей с откликом приложения", download: "Загрузка", version: "Версии по откликам", googleServices: "Сервисы Google", server: "Сервер", noDownload: "Нет учтённых запросов", first: "Первый", last: "Последний", requested: "запрошена", devices: "установок", lastContact: "Последняя связь", noReport: "Пока нет данных", authorized: "Авторизован", disconnected: "Не подключён", syncOk: "В порядке", syncWarning: "Нужна проверка", syncUnknown: "Не проверено", staleSync: "Давно не проверялось", lastSync: "Последняя синхронизация", calendarSync: "Календарь",
+    trackedDownloads: "запросов из аккаунтов", reportingUsers: "пользователей с откликом приложения", download: "Загрузка", version: userCopy("appsAndVersions"), googleServices: "Сервисы Google", server: "Сервер", noDownload: "Нет учтённых запросов", first: "Первый", last: "Последний", requested: "запрошена", devices: "установок", lastContact: "Последняя связь", noReport: "Пока нет данных", authorized: "Авторизован", disconnected: "Не подключён", syncOk: "В порядке", syncWarning: "Нужна проверка", syncUnknown: "Не проверено", staleSync: "Давно не проверялось", lastSync: "Последняя синхронизация", calendarSync: "Календарь",
     irreversible: "Необратимое действие", deleteTitle: "Удалить пользователя?", deleteLead: "Будут окончательно удалены аккаунт, зашифрованное пространство, привычки, статистика, задачи и все связанные серверные данные пользователя",
     blacklistAria: "Добавить пользователя в чёрный список", blacklistTitle: "Добавить в чёрный список после удаления", blacklistHelp: "Повторный вход с тем же Google ID или e-mail будет заблокирован. На сервере сохранятся только необратимые криптографические отпечатки.",
     confirmLabel: "Для подтверждения введите e-mail пользователя", cancel: "Отмена", deleting: "Удаляем…", deleteAndBlock: "Удалить и заблокировать", deleteUser: "Удалить пользователя",
@@ -256,7 +278,7 @@ export function AdminPanel({ partnersEnabled = false }: { partnersEnabled?: bool
                 <td data-label={copy.google}>{user.calendarConnected ? copy.connected : copy.no}<small>{user.googleSyncedCount} {copy.events}</small></td>
                   <td data-label={copy.download}><strong>{user.androidDownloadCount > 0 ? user.androidDownloadCount : copy.noDownload}</strong>
                     {user.androidDownloadCount > 0 ? <small>{copy.first}: {formatActivity(user.androidFirstDownloadAt)}<br />{copy.last}: {formatActivity(user.androidLastDownloadAt)} · {user.androidLastDownloadVersion} {copy.requested}</small> : null}</td>
-                  <td data-label={copy.version}><AndroidVersionReports user={user} english={isEnglish} /></td>
+                  <td data-label={copy.version}><ClientAppReports user={user} english={isEnglish} /></td>
                   <td data-label={copy.googleServices}><strong>{user.googleAuthConnected ? copy.authorized : copy.disconnected}</strong>
                     <small>{user.androidReportedVersion ? `${user.androidReportedVersion} · ` : ""}{syncStatusLabel(user.androidGoogleSyncStatus, copy, user.androidLastServerSyncAt)} · {copy.lastSync}: {formatActivity(user.androidLastServerSyncAt)}
                       {user.lastGoogleCalendarSyncAt ? <><br />{copy.calendarSync}: {formatActivity(user.lastGoogleCalendarSyncAt)}</> : null}</small></td>

@@ -1,6 +1,6 @@
 {
-  "name": "Genesis Tasker",
-  "short_name": "Genesis Tasker",
+  "name": "Genesis.Aurora",
+  "short_name": "Genesis.Aurora",
   "description": "오프라인 사용, 일일 계획, 알림 및 Google 캘린더 동기화를 지원하는 작업 캘린더 및 프로젝트 관리 앱입니다.",
   "id": "./",
   "start_url": "./",

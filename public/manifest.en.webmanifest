@@ -1,6 +1,6 @@
 {
-  "name": "Genesis Tasker",
-  "short_name": "Genesis Tasker",
+  "name": "Genesis.Aurora",
+  "short_name": "Genesis.Aurora",
   "description": "Task calendar and project manager with offline access, daily planning, reminders, and Google Calendar synchronization.",
   "id": "./",
   "start_url": "./",

@@ -10,7 +10,7 @@ function genesisSunnaAvailable(array $config): bool
 
 function genesisCalendarDirectionEnabled(string $direction, bool $sunnaEnabled): bool
 {
-    return $direction === 'aurora' || ($direction === 'sunna' && $sunnaEnabled);
+    return in_array($direction, ['aurora', 'tasker'], true) || ($direction === 'sunna' && $sunnaEnabled);
 }
 
 /** Older authenticated sessions use Aurora without changing their stored state. */
@@ -18,8 +18,17 @@ function genesisSessionCalendarDirection(array $session, ?string $userId): ?stri
 {
     if ($userId === null) return null;
     $selection = $session['web_calendar_direction'] ?? null;
-    return ($selection['user_id'] ?? null) === $userId && ($selection['direction'] ?? null) === 'sunna'
-        ? 'sunna' : 'aurora';
+    $direction = $selection['direction'] ?? null;
+    return ($selection['user_id'] ?? null) === $userId && in_array($direction, ['sunna', 'tasker'], true)
+        ? $direction : 'aurora';
+}
+
+function genesisWebRequestCalendarDirection(array $session, ?string $userId, array $request): ?string
+{
+    // A Tasker tab can use the current web login without changing the saved edition of other tabs.
+    if ($userId !== null && ($session['auth_identity']['channel'] ?? null) === 'web' &&
+        ($request['HTTP_X_GENESIS_WEB_EDITION'] ?? null) === 'tasker') return 'tasker';
+    return genesisSessionCalendarDirection($session, $userId);
 }
 
 function genesisHasExplicitCalendarDirection(array $session, ?string $userId): bool
@@ -30,7 +39,7 @@ function genesisHasExplicitCalendarDirection(array $session, ?string $userId): b
 /** Called only after a successful login-purpose Google exchange. */
 function genesisRecordCalendarDirection(array &$session, string $userId, ?string $direction): void
 {
-    if ($direction === 'aurora' || $direction === 'sunna') {
+    if (in_array($direction, ['aurora', 'sunna', 'tasker'], true)) {
         $session['web_calendar_direction'] = ['user_id' => $userId, 'direction' => $direction];
     } elseif (!genesisHasExplicitCalendarDirection($session, $userId)) {
         unset($session['web_calendar_direction']);

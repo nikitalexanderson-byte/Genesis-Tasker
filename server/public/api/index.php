@@ -32,7 +32,6 @@ define('GENESIS_STATELESS_REQUEST', $method === 'OPTIONS'
     || ($method === 'POST' && str_starts_with($path, 'billing/webhooks/'))
     || ($method === 'GET' && in_array($path, ['health', 'auth/providers', 'billing/location', 'donations/methods'], true)));
 require $serverRoot . '/src/bootstrap.php';
-require $serverRoot . '/src/calendar-direction.php';
 require $serverRoot . '/src/repository.php';
 require $serverRoot . '/src/consumer-referral-api.php';
 require $serverRoot . '/src/mindmaps.php';
@@ -332,7 +331,7 @@ try {
             'user' => $user ? genesisUserForClient($user) : null,
             'csrf' => (string)$_SESSION['csrf'],
             'loginId' => $user ? (string)($_SESSION['auth_login_id'] ?? '') : '',
-            'calendarDirection' => genesisSessionCalendarDirection($_SESSION, $user ? $userId : null),
+            'calendarDirection' => genesisWebRequestCalendarDirection($_SESSION, $user ? $userId : null, $_SERVER),
             'sunnaAvailable' => genesisSunnaAvailable(genesisConfig()),
         ]);
     }
@@ -508,8 +507,9 @@ try {
         if (!session_regenerate_id(true)) {
             throw new GenesisNativeAuthException(503, 'NATIVE_AUTH_TEMPORARILY_UNAVAILABLE');
         }
+        $nativeDirection = ($challenge['calendar_direction'] ?? null) === 'sunna' ? 'sunna' : 'aurora';
+        genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $nativeDirection);
         genesisEstablishGoogleSession($user, (string)$profile['sub'], $profile, 'native');
-        genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $challenge['calendar_direction'] ?? null);
         unset($_SESSION['oauth_request']);
         genesisObserveAndroid(static fn() => genesisReportAndroidClient((string)$user['id']));
         genesisLogError('[AuthFlow] ' . ($linkAction === 'created' ? 'GOOGLE_LINK_CREATED' : 'GOOGLE_LINK_FOUND'));
@@ -742,8 +742,8 @@ try {
                 }
             } else {
                 $user = genesisUpsertGoogleUser($profile, $tokens, false, true, $request['partner_invitation'] ?? null, $request['consumer_invitation']??null);
-                genesisEstablishGoogleSession($user, (string)$profile['sub'], $profile, 'web');
                 genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $calendarDirection);
+                genesisEstablishGoogleSession($user, (string)$profile['sub'], $profile, 'web');
                 session_regenerate_id(true);
             }
         } catch (Throwable $oauthError) {

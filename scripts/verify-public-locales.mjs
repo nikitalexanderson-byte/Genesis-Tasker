@@ -37,7 +37,7 @@ export async function verifyPublicLocales(output) {
     const description = head.match(/<meta name="description" content="([^"]+)"/)?.[1];
     assert.ok(title && description, label + ': localized title and description');
     const cover = `https://genesiscalendar.com/social-preview/${language}.jpg`;
-    const coverAlt = escape(pageCopy[language].title + ' · Genesis Tasker');
+    const coverAlt = escape(pageCopy[language].title + ' · Genesis.Aurora');
     for (const [attribute, name, value] of [
       ['property', 'og:type', 'website'],
       ['property', 'og:url', 'https://genesiscalendar.com' + route(language, page)],

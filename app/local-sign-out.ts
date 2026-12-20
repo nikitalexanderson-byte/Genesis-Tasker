@@ -75,17 +75,19 @@ export function acceptAuthenticatedLogin(storage: Storage, loginId: string, user
 }
 
 /** A cached receipt controls offline presentation only. Online authority remains the server session. */
-export function rememberCalendarSession(storage: Storage, userId: string, loginId: string, direction: "aurora" | "sunna") {
+import { isCalendarDirection, type CalendarDirection } from "./calendar-direction.ts";
+
+export function rememberCalendarSession(storage: Storage, userId: string, loginId: string, direction: CalendarDirection) {
   if (loginId && storage.getItem(LOGIN_ID_KEY) === loginId && !hasLocalSignOut(storage)) {
     storage.setItem(CALENDAR_SESSION_KEY, JSON.stringify({ userId, loginId, direction }));
   }
 }
 
-export function offlineCalendarSession(storage: Storage, userId: string): "aurora" | "sunna" | null {
+export function offlineCalendarSession(storage: Storage, userId: string): CalendarDirection | null {
   if (hasLocalSignOut(storage)) return null;
   const receipt = decodeStoredRecord(storage.getItem(CALENDAR_SESSION_KEY));
   if (!receipt || !receipt.loginId || receipt.loginId !== storage.getItem(LOGIN_ID_KEY) || receipt.userId !== userId) return null;
-  return receipt.direction === "aurora" || receipt.direction === "sunna" ? receipt.direction : null;
+  return isCalendarDirection(receipt.direction) ? receipt.direction : null;
 }
 
 export function clearPrivateDeviceStorage(storage: Storage) {

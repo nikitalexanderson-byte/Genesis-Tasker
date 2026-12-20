@@ -1,6 +1,6 @@
 {
-  "name": "Genesis Tasker",
-  "short_name": "Genesis Tasker",
+  "name": "Genesis.Aurora",
+  "short_name": "Genesis.Aurora",
   "description": "Takenkalender en projectbeheer met offline toegang, dagplanning, herinneringen en synchronisatie met Google Agenda.",
   "id": "./",
   "start_url": "./",

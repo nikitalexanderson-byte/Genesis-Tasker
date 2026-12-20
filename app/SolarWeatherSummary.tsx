@@ -12,9 +12,13 @@ import './solar-weather-summary.css';
 export function weatherCopy(language:string) {return copy[language as keyof typeof copy]??copy.en;}
 const finite=(value:number|null|undefined):value is number=>typeof value==='number'&&Number.isFinite(value);
 
-export function SolarWeatherDetails({weather,loadStatus,now,language,onChooseCity,units=DEFAULT_WEATHER_DISPLAY}:{weather:WeatherSnapshotV1|null;loadStatus:WeatherLoadSnapshot['status'];now:Date;language:string;deviceTimeZone:string;timeFormat:TimeFormat;onChooseCity?:()=>void;units?:WeatherDisplay}) {
+export function SolarWeatherDetails({weather,loadStatus,now,language,deviceTimeZone,timeFormat,onChooseCity,units=DEFAULT_WEATHER_DISPLAY}:{weather:WeatherSnapshotV1|null;loadStatus:WeatherLoadSnapshot['status'];now:Date;language:string;deviceTimeZone:string;timeFormat:TimeFormat;onChooseCity?:()=>void;units?:WeatherDisplay}) {
   const c=weatherCopy(language),fresh=isWeatherFresh(weather,now.valueOf());
-  const current=weather?.current,number=new Intl.NumberFormat(language,{maximumFractionDigits:1});
+  const sampleTime=weather?.validAt ? Date.parse(weather.validAt) : NaN;
+  const validUntil=weather?.validUntil ? Date.parse(weather.validUntil) : NaN;
+  const current=Number.isFinite(sampleTime)&&Number.isFinite(validUntil)&&now.valueOf()>=sampleTime
+    &&now.valueOf()<validUntil+2*3_600_000 ? weather?.current : null;
+  const number=new Intl.NumberFormat(language,{maximumFractionDigits:1});
   const temperature=(value:number)=>`${new Intl.NumberFormat(language,{maximumFractionDigits:0,signDisplay:'exceptZero'}).format(weatherTemperature(value,units.temperature)!)}${units.temperature==='fahrenheit'?'°F':'°C'}`;
   if(!current){
     const requiresCity=loadStatus==='requires-location'||weather?.status==='requires-location';
@@ -28,7 +32,9 @@ export function SolarWeatherDetails({weather,loadStatus,now,language,onChooseCit
     [c.humidity,finite(current.humidityPercent)?`${number.format(current.humidityPercent)}%`:null],
     [c.pressure,finite(current.pressureMslHpa)?`${number.format(weatherPressure(current.pressureMslHpa,units.pressure)!)} ${units.pressure==='mmhg'?c.mmHg:c.hPa}`:null],
     [c.precipitation,finite(current.precipitationRateMmH)?`${number.format(current.precipitationRateMmH)} mm/h`:null],
+    [c.snowDepth,finite(current.snowDepthCm)?new Intl.NumberFormat(language,{style:'unit',unit:'centimeter',maximumFractionDigits:1}).format(current.snowDepthCm):null],
   ].filter((row):row is [string,string]=>Boolean(row[1]));
+  const validTime=new Intl.DateTimeFormat(language,{timeZone:deviceTimeZone,timeStyle:'short',hour12:timeFormat==='12h'}).format(sampleTime);
   return <section className="solar-weather-summary" data-no-translate aria-label={c.title} data-weather-status={fresh?'fresh':'stale'}>
     <div className="solar-weather-readings">
     <div className="solar-weather-current">
@@ -41,6 +47,9 @@ export function SolarWeatherDetails({weather,loadStatus,now,language,onChooseCit
       <dl>{rows.map(([label,value])=><div key={label} className={label===c.pressure?'solar-weather-pressure':undefined}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </div>
     </div>
+    {weather && <small className="solar-weather-attribution"><a href={weather.provider.attributionUrl} target="_blank" rel="noreferrer">{weather.provider.name}</a>
+      {' · '}{c.validAt} <time dateTime={weather.validAt ?? undefined}>{validTime}</time>
+      {weather.location?.approximate ? ' · '+c.approximate : null}</small>}
   </section>;
 }
 

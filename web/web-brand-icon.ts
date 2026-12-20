@@ -8,7 +8,8 @@ export function installWebBrandIcon(appBase: string) {
     const mode = root.dataset.genesisTheme?.endsWith('-dark') ? 'dark' : 'light';
     const url = `${appBase}/icons/jade-facets-${palette}-${mode}.svg`;
     root.style.setProperty('--genesis-web-brand-icon', `url("${url}")`);
-    const faviconUrl = root.dataset.genesisCalendarDirection === 'sunna' ? `${appBase}/icons/sunna.svg` : url;
+    const direction = root.dataset.genesisCalendarDirection;
+    const faviconUrl = direction === 'sunna' || direction === 'tasker' ? appBase + '/icons/' + direction + '.svg' : url;
     if (favicon && favicon.getAttribute('href') !== faviconUrl) favicon.setAttribute('href', faviconUrl);
   };
   update();
