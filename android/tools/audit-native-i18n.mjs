@@ -173,6 +173,16 @@ sacredRussian.forEach((match, index) => {
   sacred[decodeKotlinString(match[2])] = sacredEnglish[index].description;
 });
 const supplemental=JSON.parse(await readFile(path.join(ROOT,"app/ui-translations/en.json"),"utf8"));
+const sunnaCopy=JSON.parse(await readFile(path.join(ROOT,"app/sunna-copy.json"),"utf8"));
+for (const language of REGION_LANGUAGES) {
+  for (const key of ["ibadat", "legacySchedule"]) {
+    const label = sunnaCopy[language]?.[key];
+    if (typeof label !== "string" || !label.trim() || (!["ru", "uk", "sr"].includes(language) && CYRILLIC.test(label))) {
+      throw new Error(`Incomplete Sunna copy: ${language}: ${key}`);
+    }
+  }
+}
+supplemental[sunnaCopy.ru.ibadat] = sunnaCopy.en.ibadat;
 Object.assign(supplemental,JSON.parse(await readFile(path.join(ROOT,"app/year-translations/en.json"),"utf8")));
 const monthCopy = JSON.parse(await readFile(path.join(ROOT, "app/native-calendar-month-copy.json"), "utf8"));
 const alphabetCopy = JSON.parse(await readFile(path.join(ROOT, "app/stoicheion-alphabet-copy.json"), "utf8"));

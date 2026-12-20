@@ -106,10 +106,7 @@ internal fun TaskRecurrenceEditor(value: RecurrenceConfig, startDate: String, in
         }
         if (!value.enabled || start == null) return@Column
         if (BuildConfig.SUNNA_EDITION && value.mode != "classic") {
-            val text = if (LocalGenesisLanguage.current == "ru")
-                "Существующее расписание. Правила можно изменить в Genesis Tasker."
-            else "Existing schedule. Edit its rules in Genesis Tasker."
-            UntranslatedText(text, style = MaterialTheme.typography.bodySmall)
+            UntranslatedText(sunnaCopy().getString("legacySchedule"), style = MaterialTheme.typography.bodySmall)
             return@Column
         }
         if (LocalSacredFeaturesEnabled.current) {

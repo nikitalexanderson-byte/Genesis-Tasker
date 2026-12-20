@@ -1,5 +1,6 @@
 {
   "ru": {
+    "legacySchedule": "Существующее расписание. Правила можно изменить в Genesis Tasker.",
     "ibadat": "Ибадат",
     "dailyVerse": "Аят дня",
     "prayer": "Намаз",
@@ -21,6 +22,7 @@
     "gregorian": "Григорианский"
   },
   "en": {
+    "legacySchedule": "Existing schedule. Edit its rules in Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Verse of the day",
     "prayer": "Prayer times",
@@ -42,6 +44,7 @@
     "gregorian": "Gregorian"
   },
   "el": {
+    "legacySchedule": "Υπάρχον πρόγραμμα. Επεξεργαστείτε τους κανόνες του στο Genesis Tasker.",
     "ibadat": "Ιμπαντάτ",
     "dailyVerse": "Εδάφιο της ημέρας",
     "prayer": "Ώρες προσευχής",
@@ -63,6 +66,7 @@
     "gregorian": "Γρηγοριανό"
   },
   "de": {
+    "legacySchedule": "Bestehender Zeitplan. Bearbeite die Regeln in Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Vers des Tages",
     "prayer": "Gebetszeiten",
@@ -84,6 +88,7 @@
     "gregorian": "Gregorianisch"
   },
   "fr": {
+    "legacySchedule": "Planning existant. Modifiez ses règles dans Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Verset du jour",
     "prayer": "Horaires de prière",
@@ -105,6 +110,7 @@
     "gregorian": "Grégorien"
   },
   "es": {
+    "legacySchedule": "Programación existente. Edita sus reglas en Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Aleya del día",
     "prayer": "Horarios de oración",
@@ -126,6 +132,7 @@
     "gregorian": "Gregoriano"
   },
   "it": {
+    "legacySchedule": "Pianificazione esistente. Modifica le regole in Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Versetto del giorno",
     "prayer": "Orari di preghiera",
@@ -147,6 +154,7 @@
     "gregorian": "Gregoriano"
   },
   "pt": {
+    "legacySchedule": "Agenda existente. Edite as regras no Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Versículo do dia",
     "prayer": "Horários de oração",
@@ -168,6 +176,7 @@
     "gregorian": "Gregoriano"
   },
   "pl": {
+    "legacySchedule": "Istniejący harmonogram. Zmień jego reguły w Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Werset dnia",
     "prayer": "Godziny modlitw",
@@ -189,6 +198,7 @@
     "gregorian": "Gregoriański"
   },
   "sr": {
+    "legacySchedule": "Постојећи распоред. Измените правила у апликацији Genesis Tasker.",
     "ibadat": "Ибадет",
     "dailyVerse": "Ајет дана",
     "prayer": "Времена намаза",
@@ -210,6 +220,7 @@
     "gregorian": "Грегоријански"
   },
   "uk": {
+    "legacySchedule": "Наявний розклад. Змініть його правила в Genesis Tasker.",
     "ibadat": "Ібадат",
     "dailyVerse": "Аят дня",
     "prayer": "Час намазу",
@@ -231,6 +242,7 @@
     "gregorian": "Григоріанський"
   },
   "zh": {
+    "legacySchedule": "现有日程。请在 Genesis Tasker 中编辑规则。",
     "ibadat": "礼拜与功修",
     "dailyVerse": "每日经文",
     "prayer": "礼拜时间",
@@ -252,6 +264,7 @@
     "gregorian": "公历"
   },
   "tr": {
+    "legacySchedule": "Mevcut program. Kuralları Genesis Tasker'da düzenleyin.",
     "ibadat": "İbadet",
     "dailyVerse": "Günün ayeti",
     "prayer": "Namaz vakitleri",
@@ -273,6 +286,7 @@
     "gregorian": "Miladi"
   },
   "ja": {
+    "legacySchedule": "既存のスケジュールです。ルールは Genesis Tasker で編集できます。",
     "ibadat": "礼拝と実践",
     "dailyVerse": "今日の節",
     "prayer": "礼拝時刻",
@@ -294,6 +308,7 @@
     "gregorian": "グレゴリオ暦"
   },
   "he": {
+    "legacySchedule": "לוח זמנים קיים. אפשר לערוך את הכללים שלו ב־Genesis Tasker.",
     "ibadat": "עבודת האל",
     "dailyVerse": "פסוק היום",
     "prayer": "זמני תפילה",
@@ -315,6 +330,7 @@
     "gregorian": "גרגוריאני"
   },
   "ar": {
+    "legacySchedule": "جدول قائم. يمكنك تعديل قواعده في Genesis Tasker.",
     "ibadat": "العبادات",
     "dailyVerse": "آية اليوم",
     "prayer": "مواقيت الصلاة",
@@ -336,6 +352,7 @@
     "gregorian": "ميلادي"
   },
   "ko": {
+    "legacySchedule": "기존 일정입니다. 규칙은 Genesis Tasker에서 편집하세요.",
     "ibadat": "이바다트",
     "dailyVerse": "오늘의 구절",
     "prayer": "기도 시간",
@@ -357,6 +374,7 @@
     "gregorian": "그레고리력"
   },
   "nl": {
+    "legacySchedule": "Bestaand schema. Bewerk de regels in Genesis Tasker.",
     "ibadat": "Ibadat",
     "dailyVerse": "Vers van de dag",
     "prayer": "Gebedstijden",

@@ -2041,8 +2041,12 @@ private object TranslationCatalog {
 
     fun translate(context: android.content.Context, text: String, language: String): String =
         resolved.getOrPut("$language\u0000$text") {
-        val english = source(context)
         val normalized = text.trim()
+        if (ru.genesis.calendar.BuildConfig.SUNNA_EDITION && normalized == "Ибадат") {
+            val copy = sunnaAsset(context, "sunna-copy.json")
+            return@getOrPut (copy.optJSONObject(language) ?: copy.getJSONObject("en")).getString("ibadat")
+        }
+        val english = source(context)
         if (language == "en") {
             (nativeCopy[normalized] ?: english[normalized])?.let { return@getOrPut it }
         }
