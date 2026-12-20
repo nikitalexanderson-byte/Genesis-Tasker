@@ -67,8 +67,8 @@ jobs:
           curl -fsS --connect-timeout 8 --max-time 25 --retry 4 --retry-all-errors --retry-max-time 120 -H 'Cache-Control: no-cache' \
             "https://genesiscalendar.com/deploy-meta.json?release=$GITHUB_RUN_ID" \
             | jq -e --arg expected "$EXPECTED_CURRENT_COMMIT" '.commit == $expected'
-          grep -Fq 'versionCode = if (sunnaEdition) 161 else 162' android/app/build.gradle.kts
-          grep -Fq 'versionName = if (sunnaEdition) "1.0.0" else "3.4.8"' android/app/build.gradle.kts
+          grep -Eq '^[[:blank:]]*versionCode[[:blank:]]*=[[:blank:]]*162[[:space:]]*$' android/app/build.gradle.kts
+          grep -Fq 'versionName = "3.4.8"' android/app/build.gradle.kts
           grep -Fq 'buildConfigField("boolean", "TRIAL_BUILD", "false")' android/app/build.gradle.kts
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:

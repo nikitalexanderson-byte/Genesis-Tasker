@@ -68,8 +68,9 @@ test('native donation controls request a checkout on click and notifications onl
   assert.match(app, /substringBefore\('#'\) == "donation"[\s\S]*?menuSwipeState\.settings = "links"/);
 });
 
-test('the prepared native version is 3.4.7 with monotonically increasing code 161', async () => {
+test('Aurora advances to 3.4.8 (162) with Sunna retaining its own version', async () => {
   const gradle = await source('build.gradle.kts');
-  assert.match(gradle, /^\s*versionCode = 161\s*$/m);
-  assert.match(gradle, /^\s*versionName = "3\.4\.7"\s*$/m);
+  assert.match(gradle, /^\s*versionCode = 162\s*$/m);
+  assert.match(gradle, /if \(sunnaEdition\) \{\s*versionCode = 161\s*versionName = "1\.0\.0"\s*\}/);
+  assert.match(gradle, /^\s*versionName = "3\.4\.8"\s*$/m);
 });

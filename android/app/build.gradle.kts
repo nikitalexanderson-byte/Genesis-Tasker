@@ -44,8 +44,12 @@ android {
         applicationId = if (sunnaEdition) "ru.genesis.sunna" else "ru.genesis.calendar"
         minSdk = 26
         targetSdk = 37
-        versionCode = if (sunnaEdition) 161 else 162
-        versionName = if (sunnaEdition) "1.0.0" else "3.4.8"
+        versionCode = 162
+        versionName = "3.4.8"
+        if (sunnaEdition) {
+            versionCode = 161
+            versionName = "1.0.0"
+        }
         buildConfigField("boolean", "SUNNA_EDITION", sunnaEdition.toString())
         buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
         buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
