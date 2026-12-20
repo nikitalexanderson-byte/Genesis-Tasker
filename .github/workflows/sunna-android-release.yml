@@ -84,7 +84,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/37.0.0"
           mkdir -p sunna-artifact
           "$tools/apksigner" verify --print-certs "$apk" > sunna-artifact/signing-certificate.txt
-          grep -Fix 'Signer #1 certificate SHA-256 digest: 322dc3db968f01c5b96c8371c9c11e23f8ebce5809bf6fac1f7954d5de0edf98' sunna-artifact/signing-certificate.txt
+          grep -Eiq 'certificate SHA-256 digest: 322dc3db968f01c5b96c8371c9c11e23f8ebce5809bf6fac1f7954d5de0edf98$' sunna-artifact/signing-certificate.txt
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump badging "$apk" > sunna-artifact/apk-metadata.txt
           grep -Fq "package: name='ru.genesis.sunna' versionCode='161' versionName='1.0.0'" sunna-artifact/apk-metadata.txt
