@@ -22,7 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.R
 
-internal val genesisEditionName = if (BuildConfig.SUNNA_EDITION) "GENESIS.Sunna" else "Genesis Tasker"
+internal val genesisEditionName = if (BuildConfig.SUNNA_EDITION) "GENESIS.Sunna" else "Genesis.Aurora"
 
 internal object GenesisBrandIcon {
     private val launcherLock = Mutex()

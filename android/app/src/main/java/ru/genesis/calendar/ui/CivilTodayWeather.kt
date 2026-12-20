@@ -1,5 +1,8 @@
 package ru.genesis.calendar.ui
 
+import android.icu.text.MeasureFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LocalContentColor
@@ -19,6 +22,9 @@ import ru.genesis.calendar.domain.*
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Locale
 
 /** Evening/night readings have no dark shade; preserve the daylight reading highlight. */
@@ -30,6 +36,7 @@ import java.util.Locale
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CivilTodayWeather(state: CivilWeatherState, now: Instant, onChooseCity: () -> Unit = {},
+    zone: ZoneId = ZoneId.systemDefault(), use24Hour: Boolean = true,
     solar: @Composable () -> Unit = {}, header: @Composable () -> Unit) {
     if (!state.enabled) {
         Column(Modifier.fillMaxWidth().civilReadingArea(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -46,6 +53,11 @@ internal fun CivilTodayWeather(state: CivilWeatherState, now: Instant, onChooseC
     val ink = LocalContentColor.current
     val locale = remember(language) { Locale.forLanguageTag(language) }
     val number = remember(locale) { NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 1; isGroupingUsed = false } }
+    val depth = remember(locale) { MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT) }
+    val clock = remember(locale, zone, use24Hour) {
+        DateTimeFormatter.ofPattern(if (use24Hour) "HH:mm" else "h:mm a", locale).withZone(zone)
+    }
+    val date = remember(locale, zone) { DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale).withZone(zone) }
     val degrees = remember(locale) { NumberFormat.getNumberInstance(locale).apply {
         maximumFractionDigits = 0; isGroupingUsed = false; roundingMode = RoundingMode.HALF_UP } }
     Column(Modifier.fillMaxWidth().testTag("civil-weather-summary"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -98,7 +110,8 @@ internal fun CivilTodayWeather(state: CivilWeatherState, now: Instant, onChooseC
                             "humidity" to current.humidityPercent?.let { number.format(it) + "%" },
                             "pressure" to weatherPressure(current.pressureMslHpa, units.pressure)?.let {
                                 number.format(it) + " " + copy.getString(if (units.pressure == WeatherPressureUnit.MMHG) "mmHg" else "hPa") },
-                            "precipitation" to current.precipitationRateMmH?.let { number.format(it) + " mm/h" },
+                            "precipitation" to (current.precipitationRateMmH ?: current.precipitation1hMm)?.let { number.format(it) + " mm/h" },
+                            "snowDepth" to current.snowDepthCm?.let { depth.formatMeasures(Measure(it, MeasureUnit.CENTIMETER)) },
                         )
                         rows.forEach { (key, value) -> if (value != null) {
                             Text(if (key == "pressure") value else copy.getString(key) + ": " + value,
@@ -107,6 +120,13 @@ internal fun CivilTodayWeather(state: CivilWeatherState, now: Instant, onChooseC
                                 color = ink, translate = false, adjustInk = false,
                                 maxLines = if (key == "pressure") 1 else Int.MAX_VALUE)
                         } }
+                    }
+                    weather.validAt?.let { validAt ->
+                        val time = if (validAt.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate())
+                            clock.format(validAt) else date.format(validAt) + " " + clock.format(validAt)
+                        Text(weather.provider.name + " · " + copy.getString("validAt") + " " + time,
+                            Modifier.testTag("civil-weather-source-time"), style = MaterialTheme.typography.labelSmall,
+                            color = ink, textAlign = TextAlign.End, translate = false, adjustInk = false)
                     }
                     if (!fresh) Text(copy.getString("stale"), style = MaterialTheme.typography.labelMedium,
                         color = ink, textAlign = TextAlign.End, translate = false, adjustInk = false)

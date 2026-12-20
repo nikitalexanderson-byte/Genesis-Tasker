@@ -42,7 +42,8 @@ internal data class WeatherSnapshotV1(
         expiresAt?.let(now::isBefore) == true
 
     fun displayCurrent(now: Instant): WeatherCurrentV1? = current?.takeIf {
-        status in setOf("fresh", "stale") && validAt?.let { time -> !now.isBefore(time) } == true
+        status in setOf("fresh", "stale") && validAt?.let { time -> !now.isBefore(time) } == true &&
+            validUntil?.plusSeconds(7_200)?.let(now::isBefore) == true
     }
 
     fun nextReadAt(): Instant? = retryAt ?: expiresAt

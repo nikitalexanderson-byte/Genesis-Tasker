@@ -772,6 +772,7 @@ internal class AuthSessionClient(context: Context,
             connection.setRequestProperty("Cache-Control", "no-store")
             connection.setRequestProperty("Cookie", "$SESSION_COOKIE=${current.cookie}")
             connection.setRequestProperty("X-Genesis-App-Version", BuildConfig.VERSION_NAME)
+            connection.setRequestProperty("X-Genesis-App-Edition", if (BuildConfig.SUNNA_EDITION) "sunna" else "aurora")
             NativeActivityVisit.headers().forEach { (name, value) -> connection.setRequestProperty(name, value) }
             synchronized(guard) { check(expected) }
             val status = connection.responseCode
@@ -953,6 +954,7 @@ internal class AuthSessionClient(context: Context,
             require(timeZone == null || timeZone in java.time.ZoneId.getAvailableZoneIds())
             connection.setRequestProperty("X-Genesis-Time-Zone", timeZone ?: TimeZone.getDefault().id)
             connection.setRequestProperty("X-Genesis-App-Version", BuildConfig.VERSION_NAME)
+            connection.setRequestProperty("X-Genesis-App-Edition", if (BuildConfig.SUNNA_EDITION) "sunna" else "aurora")
             NativeActivityVisit.headers().forEach { (name, value) -> connection.setRequestProperty(name, value) }
             connection.setRequestProperty("X-Genesis-Data-Generation",backupEpoch.accepted().toString())
             if(legacyOwner!=null)connection.setRequestProperty("X-Genesis-Account-Id",legacyOwner)

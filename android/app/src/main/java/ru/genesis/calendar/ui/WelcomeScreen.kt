@@ -94,7 +94,7 @@ fun WelcomeScreen(state: AuthPanelState, controller: AuthController, language: S
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         WelcomeMeaningIcon("lock-keyhole", "account")
-                        Text(if (BuildConfig.SUNNA_EDITION) "GENESIS.Sunna" else "Войти в GENESIS", color = welcomeCream,
+                        Text(genesisEditionName, color = welcomeCream,
                             style = MaterialTheme.typography.titleLarge.copy(fontFamily = GenesisHeadingFont))
                     }
                     Text("Вход через Google открывает ваши данные GENESIS. Подключение календаря и задач выполняется отдельно.",

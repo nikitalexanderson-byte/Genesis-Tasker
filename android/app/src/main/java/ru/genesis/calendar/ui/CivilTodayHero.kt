@@ -366,7 +366,7 @@ internal fun CivilTodayHero(location: SolarLocation, calendar: GenesisCalendar, 
                     if (!LocalEveningTheme.current || altitude >= 0f) artworkTextShadow() else null) {
                 Column(Modifier.padding(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val ink = LocalContentColor.current
-                    CivilTodayWeather(weather, clockNow, onChooseCity, solar = {
+                    CivilTodayWeather(weather, clockNow, onChooseCity, zone = calendar.zoneId, use24Hour = use24Hour, solar = {
                         SunriseSunsetLine(today, location, calendar, accent = ink, textColor = ink, preserveInk = true)
                         val source = location.placeName?.takeIf(String::isNotBlank)
                             ?: location.timeZoneId ?: calendar.zoneId.id

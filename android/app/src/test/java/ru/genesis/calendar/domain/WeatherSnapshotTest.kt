@@ -26,6 +26,8 @@ class WeatherSnapshotTest {
         assertFalse(weather.isFresh(Instant.parse("2026-11-06T11:59:59Z")))
         assertFalse(weather.isFresh(Instant.parse("2026-11-06T13:00:00Z")))
         assertFalse(weather.copy(expiresAt = null).isFresh(now))
+        assertNotNull(weather.displayCurrent(Instant.parse("2026-11-06T14:59:59Z")))
+        assertNull(weather.displayCurrent(Instant.parse("2026-11-06T15:00:00Z")))
     }
 
     @Test fun explicitZeroRateOverridesEarlierHourRainAndStaleHasNoOngoingEffects() {

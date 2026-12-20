@@ -27,6 +27,7 @@ import ru.genesis.calendar.data.LocalPreferences
 import ru.genesis.calendar.domain.*
 import java.io.File
 import java.time.Instant
+import java.time.ZoneOffset
 
 class WeatherDisplay326Test {
     @get:Rule val compose = createAndroidComposeRule<StoicheionGestureActivity>()
@@ -44,7 +45,8 @@ class WeatherDisplay326Test {
         var width by mutableIntStateOf(widths.first())
         var dark by mutableStateOf(false)
         var units by mutableStateOf(WeatherDisplayUnits())
-        val sample = fixture()
+        val original = fixture()
+        val sample = original.copy(current = original.current!!.copy(snowDepthCm = 31.0))
         compose.setContent {
             CompositionLocalProvider(LocalGenesisLanguage provides "ru", LocalEveningTheme provides dark,
                 LocalWeatherDisplayUnits provides units,
@@ -54,7 +56,7 @@ class WeatherDisplay326Test {
                     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            CivilTodayWeather(CivilWeatherState(enabled=true, snapshot=sample), now) {
+                            CivilTodayWeather(CivilWeatherState(enabled=true, snapshot=sample), now, zone = ZoneOffset.UTC) {
                                 Column(Modifier.testTag("weather-test-date")) {
                                     Text("Воскресенье", style=MaterialTheme.typography.headlineSmall)
                                     Text("8 ноября 2026", style=MaterialTheme.typography.bodyMedium)
@@ -78,6 +80,8 @@ class WeatherDisplay326Test {
             compose.onNodeWithTag("civil-weather-current").performScrollTo().assertHasNoClickAction()
             compose.onNodeWithTag("civil-weather-temperature").assertTextEquals("+6°C")
             compose.onNodeWithTag("civil-weather-pressure").assertTextContains("1008 гПа", substring=true)
+            compose.onNodeWithTag("civil-weather-snowDepth").assertTextContains("31", substring = true)
+            compose.onNodeWithTag("civil-weather-source-time").assertTextContains("12:00", substring = true)
             val date=compose.onNodeWithTag("weather-test-date").fetchSemanticsNode().boundsInRoot
             val current=compose.onNodeWithTag("civil-weather-current").fetchSemanticsNode().boundsInRoot
             val details=compose.onNodeWithTag("civil-weather-details").fetchSemanticsNode().boundsInRoot
@@ -118,6 +122,7 @@ class WeatherDisplay326Test {
         compose.onNodeWithTag("civil-weather-temperature").assertDoesNotExist()
         compose.onNodeWithTag("civil-weather-humidity").assertDoesNotExist()
         compose.onNodeWithTag("civil-weather-pressure").assertDoesNotExist()
+        compose.onNodeWithTag("civil-weather-snowDepth").assertDoesNotExist()
         compose.onNodeWithTag("civil-weather-precipitation").assertTextContains("0 mm/h", substring=true)
         compose.runOnIdle { state=CivilWeatherState(enabled=true,requiresLocation=true) }
         compose.onNodeWithTag("civil-weather-choose-city").performClick()

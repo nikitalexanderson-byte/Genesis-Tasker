@@ -44,9 +44,8 @@ android {
         applicationId = if (sunnaEdition) "ru.genesis.sunna" else "ru.genesis.calendar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 161
-        versionName = "3.4.7"
-        if (sunnaEdition) versionName = "1.0.0"
+        versionCode = if (sunnaEdition) 161 else 162
+        versionName = if (sunnaEdition) "1.0.0" else "3.4.8"
         buildConfigField("boolean", "SUNNA_EDITION", sunnaEdition.toString())
         buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
         buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
@@ -57,7 +56,7 @@ android {
         buildConfigField("String", "GENESIS_ORIGIN", "\"$genesisOrigin\"")
         buildConfigField("String", "GENESIS_HOST", "\"${genesisUri.host}\"")
         resValue("string", "launch_url", genesisUrl)
-        resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna" else "Genesis Tasker")
+        resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna" else "Genesis.Aurora")
         val launcherIcons = listOf("ic_launcher") + listOf("green", "blue", "burgundy", "violet").flatMap { color ->
             listOf("light", "dark").map { scheme -> "ic_launcher_${color}_${scheme}" }
         }
@@ -78,7 +77,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = debugApplicationSuffix
-            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · Проверка" else "Genesis Tasker · Проверка")
+            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · Проверка" else "Genesis.Aurora · Проверка")
         }
         release {
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("genesisRelease")
@@ -100,7 +99,7 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".qa1103.release"
             signingConfig = signingConfigs.getByName("debug")
-            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · QA" else "Genesis Tasker · QA release")
+            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · QA" else "Genesis.Aurora · QA release")
         }
     }
 
@@ -145,7 +144,7 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
     }
     from(rootProject.file("third-party-licenses")) { into("third-party-licenses") }
     from(rootProject.file("../app/translations.en.json")) { into("i18n") }
-    from(rootProject.file("../releases/android-3.4.7-notes.json")) { into("i18n") }
+    if (!sunnaEdition) from(rootProject.file("../releases/android-3.4.8-notes.json")) { into("i18n") }
     from(rootProject.file("../app")) { include("solar-model-localization.js", "solar-model-labels.json", "ui-refinement-copy.json"); into("i18n") }
     from(rootProject.file("../app")) {
         include("translations.el.a.json", "translations.el.b.json", "translations.de.json", "translations.de.b.json", "translations.fr.json", "translations.fr.b.json",
