@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -105,7 +104,7 @@ private fun sunnaCalendarFile(schedule: List<SunnaPrayerTime>, names: JSONObject
     val deviceZone = ZoneId.systemDefault()
     val place by rememberAutomaticSolarLocation(deviceZone)
     val zone = remember(place.timeZoneId, deviceZone) { runCatching { place.timeZoneId?.let(ZoneId::of) }.getOrNull() ?: deviceZone }
-    val now by produceState(Instant.now()) { while (true) { delay(1000); value = Instant.now() } }
+    val now by rememberCivilDeviceNow()
     val date = now.atZone(zone).toLocalDate()
     val knownPlace = !place.approximate || !place.placeName.isNullOrBlank()
     val today = remember(date, place, school, knownPlace) {
