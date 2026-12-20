@@ -12,6 +12,15 @@ export type CalendarDirection = "aurora" | "sunna";
 export const CALENDAR_DIRECTION_OPTIONS = ["aurora", "sunna", "tao", "buddhist", "catholic", "orthodox"] as const;
 export type CalendarOption = typeof CALENDAR_DIRECTION_OPTIONS[number];
 
+export const CALENDAR_DIRECTION_NAMES = {
+  aurora: "Genesis.Aurora",
+  sunna: "Genesis.Sunna",
+  tao: "Genesis.Taoism",
+  buddhist: "Genesis.Bodhi",
+  catholic: "Genesis.Catholic",
+  orthodox: "Genesis.Othodox",
+} satisfies Record<CalendarOption, string>;
+
 export function isCalendarDirection(value: unknown): value is CalendarDirection {
   return value === "aurora" || value === "sunna";
 }

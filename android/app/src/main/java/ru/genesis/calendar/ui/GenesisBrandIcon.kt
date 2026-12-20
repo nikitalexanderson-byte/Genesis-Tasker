@@ -10,8 +10,12 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -70,5 +74,14 @@ internal object GenesisBrandIcon {
 }
 
 @Composable internal fun GenesisIdentityImage(modifier: Modifier = Modifier) {
-    Image(painterResource(GenesisBrandIcon.drawable(LocalDarkPalette.current, LocalEveningTheme.current)), genesisEditionName, modifier)
+    val palette = LocalDarkPalette.current
+    val dark = LocalEveningTheme.current
+    if (BuildConfig.SUNNA_EDITION) {
+        val scheme = if (dark) eveningPalette(palette) else daylightPalette(palette)
+        Image(painterResource(R.drawable.genesis_sunna_symbol), genesisEditionName,
+            modifier.clip(CircleShape).background(scheme.surfaceVariant),
+            colorFilter = ColorFilter.tint(scheme.primary))
+    } else {
+        Image(painterResource(GenesisBrandIcon.drawable(palette, dark)), genesisEditionName, modifier)
+    }
 }

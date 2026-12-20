@@ -15,7 +15,7 @@ import {useWebsiteRegion} from './website-region';
 import {suggestedWebsiteLanguage} from './website-region-policy';
 import pageCopy from './public-page-copy.json';
 import directionCopy from './calendar-direction-copy.json';
-import { CALENDAR_DIRECTION_OPTIONS, calendarDirectionFromPath, isCalendarDirection, type CalendarDirection, type CalendarOption } from './calendar-direction';
+import { CALENDAR_DIRECTION_NAMES, CALENDAR_DIRECTION_OPTIONS, calendarDirectionFromPath, isCalendarDirection, type CalendarDirection, type CalendarOption } from './calendar-direction';
 import { CalendarDirectionPicker } from './CalendarDirectionPicker';
 import { LOCAL_SIGN_OUT_KEY, retainedCalendarOwner } from './local-sign-out';
 import directionExitCopy from './calendar-direction-exit-copy.json';
@@ -173,9 +173,8 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
         {showCalendarDirections ? <CalendarDirectionPicker
           language={language} label={directionLabel}
           descriptions={{ aurora: auroraDescription, sunna: sunnaDescription }}
-          names={{ aurora: "Genesis.Aurora", sunna: "Genesis.Sunna", tao: upcoming.tao, buddhist: upcoming.buddhist,
-            catholic: upcoming.catholic, orthodox: upcoming.orthodox }}
-          unavailable={upcoming.unavailable}
+          names={CALENDAR_DIRECTION_NAMES}
+          unavailable={directionAvailable ? upcoming.unavailable : `${upcoming[direction]} · ${upcoming.unavailable}`}
           direction={direction}
           onChange={setDirection}
         /> : null}

@@ -80,7 +80,7 @@ try {
   const choices = picker.locator('.calendar-direction-cycle').first().locator('label');
   await choices.filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await picker.locator('.calendar-direction-wheel, .calendar-direction-arrow').count(), 0);
-  for (const future of ['Taoist', 'Buddhist', 'Catholic', 'Orthodox']) {
+  for (const future of ['Genesis.Taoism', 'Genesis.Bodhi', 'Genesis.Catholic', 'Genesis.Othodox']) {
     await choices.filter({ hasText: future }).click();
     assert.equal(await google.isDisabled(), true);
     assert.match(await picker.locator('#calendar-direction-description').innerText(), /Coming soon/);

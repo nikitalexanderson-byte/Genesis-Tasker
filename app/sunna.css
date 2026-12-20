@@ -1,9 +1,10 @@
 .genesis-app[data-calendar-direction="sunna"] .sunna-mark {
   flex: none;
-  color: #a8cdfb;
+  color: var(--ui-accent, currentColor);
 }
-html[data-genesis-theme$="-light"] .genesis-app .app-brand-header .sunna-mark,
-html[data-genesis-theme$="-light"] .genesis-app .sunna-mobile-menu .sunna-mark { color: #365e8b; }
+html[data-genesis-theme="standart"] .genesis-app[data-calendar-direction="sunna"] .brand-mark > .sunna-mark {
+  color: var(--exp-sidebar-text, currentColor);
+}
 .genesis-app[data-calendar-direction="sunna"] .brand-mark > .sunna-mark { width: 36px; height: 36px; grid-row: 1 / 3; }
 .genesis-app[data-calendar-direction="sunna"] .brand-mark > strong { align-self: center; letter-spacing: 0; }
 .genesis-app[data-calendar-direction="sunna"] .app-brand-header .sunna-mark { width: 30px; height: 30px; }
