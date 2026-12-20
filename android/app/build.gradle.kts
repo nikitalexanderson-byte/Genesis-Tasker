@@ -44,8 +44,8 @@ android {
         applicationId = if (sunnaEdition) "ru.genesis.sunna" else "ru.genesis.calendar"
         minSdk = 26
         targetSdk = 37
-        versionCode = 162
-        versionName = "3.4.8"
+        versionCode = 163
+        versionName = "3.4.9"
         if (sunnaEdition) {
             versionCode = 161
             versionName = "1.0.0"
@@ -148,7 +148,7 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
     }
     from(rootProject.file("third-party-licenses")) { into("third-party-licenses") }
     from(rootProject.file("../app/translations.en.json")) { into("i18n") }
-    if (!sunnaEdition) from(rootProject.file("../releases/android-3.4.8-notes.json")) { into("i18n") }
+    if (!sunnaEdition) from(rootProject.file("../releases/android-3.4.9-notes.json")) { into("i18n") }
     from(rootProject.file("../app")) { include("solar-model-localization.js", "solar-model-labels.json", "ui-refinement-copy.json"); into("i18n") }
     from(rootProject.file("../app")) {
         include("translations.el.a.json", "translations.el.b.json", "translations.de.json", "translations.de.b.json", "translations.fr.json", "translations.fr.b.json",
