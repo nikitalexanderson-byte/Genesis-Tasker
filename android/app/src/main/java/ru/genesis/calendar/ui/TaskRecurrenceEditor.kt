@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.ZoneId
+import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.domain.CalendarContext
 import ru.genesis.calendar.domain.CalendarMode
 import ru.genesis.calendar.domain.GenesisCalendar
@@ -104,6 +105,13 @@ internal fun TaskRecurrenceEditor(value: RecurrenceConfig, startDate: String, in
             }, modifier = Modifier.testTag("recurrence-enabled"))
         }
         if (!value.enabled || start == null) return@Column
+        if (BuildConfig.SUNNA_EDITION && value.mode != "classic") {
+            val text = if (LocalGenesisLanguage.current == "ru")
+                "Существующее расписание. Правила можно изменить в Genesis Tasker."
+            else "Existing schedule. Edit its rules in Genesis Tasker."
+            UntranslatedText(text, style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
         if (LocalSacredFeaturesEnabled.current) {
         Text("Календарь повторения", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

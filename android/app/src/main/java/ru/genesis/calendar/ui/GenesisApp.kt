@@ -2267,7 +2267,7 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
                 else "«Сегодня» и «Настройки» всегда доступны.", style = MaterialTheme.typography.bodySmall)
             Text(if (prefs.language == "en") "Main menu" else "Главное меню", style = MaterialTheme.typography.titleSmall)
             menuVisibilityDestinations(sharedProjectsEnabled).forEach { destination ->
-                val fixed = destination.page in setOf("Сегодня", "Настройки")
+                val fixed = menuVisibilityId(destination.page).isBlank()
                 val visibilityDestination = if (!sharedProjectsEnabled && destination.page == "Проекты")
                     destination.copy(section = null) else destination
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
@@ -2283,6 +2283,7 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
             Text(if (prefs.language == "en") "Submenus" else "Подменю", style = MaterialTheme.typography.titleSmall)
             val submenus = listOf("Месяц" to "calendar.month", "Год" to "calendar.year",
                 "Стойхейон" to "sacred.stoicheion", "Теокиклос" to "sacred.theokyklos")
+                .filterNot { BuildConfig.SUNNA_EDITION && it.second.startsWith("sacred.") }
             submenus.forEach { (label, id) ->
                 val group = id.substringBefore('.')
                 val lastVisible = !submenuHidden(id) && submenus.count {
@@ -2300,6 +2301,7 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
             TodayBlockVisibilitySettings(visibility.hiddenTodayBlocks) { hidden ->
                 onSetVisibility(visibility.copy(hiddenTodayBlocks = hidden))
             }
+            if (!BuildConfig.SUNNA_EDITION) {
             Text(if (prefs.language == "en") "Available calendars" else "Доступные календари",
                 style = MaterialTheme.typography.titleSmall)
             listOf(CalendarMode.PROFANE to "Григорианский", CalendarMode.SACRED to "Сакральный",
@@ -2314,6 +2316,7 @@ private fun MenuVisibilitySettings(prefs: UiPreferences,
                                 else visibility.enabledCalendars - mode.wireValue)) },
                         modifier = Modifier.testTag("calendar-visibility-${mode.wireValue}"))
                 }
+            }
             }
 
                 }

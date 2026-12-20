@@ -117,7 +117,6 @@ internal fun menuSwipeSequence(includeSubmenus: Boolean, habitsEnabled: Boolean,
 internal fun menuVisibilityId(page: String): String = when (page) {
     "Задачи" -> "tasks"; "Проекты" -> "projects"; "Календарь" -> "calendar"
     "Привычки" -> "habits"; "Сакральное" -> "sacred"
-    "Ибадат" -> "ibadat"
     "Дневник" -> "diary"; "Сообщения" -> "messages"
     else -> ""
 }

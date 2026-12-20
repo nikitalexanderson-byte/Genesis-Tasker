@@ -2,12 +2,14 @@ package ru.genesis.calendar.ui
 
 import org.junit.Assert.*
 import org.junit.Test
+import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.auth.UiVisibility
 
 class MenuVisibilityOptionsTest {
     @Test fun optionsFollowTheDrawerAndIncludeDiaryAndMessagesWithoutSharedProjects() {
         val options = menuVisibilityDestinations()
-        assertEquals(listOf("Сегодня", "Календарь", "Дела личные", "Дела общие", "Личные сообщения", "Дневник", "Привычки", "Сон и настроение", "Оракул", "Настройки"), options.map { it.title })
+        val practice = if (BuildConfig.SUNNA_EDITION) "Ибадат" else "Оракул"
+        assertEquals(listOf("Сегодня", "Календарь", "Дела личные", "Дела общие", "Личные сообщения", "Дневник", "Привычки", "Сон и настроение", practice, "Настройки"), options.map { it.title })
         val pages = options.map { it.page }.distinct()
         assertTrue(mobileDestinations(pages, UiVisibility(), false, false).any { it.page == "Сообщения" })
         for (page in listOf("Дневник", "Сообщения")) {
