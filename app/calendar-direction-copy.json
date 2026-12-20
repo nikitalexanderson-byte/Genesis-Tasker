@@ -1,6 +1,6 @@
 {
   "ru": [
-    "Одна система, два календарных направления",
+    "Одна система, разные календари",
     "Планируйте день, ведите личные дела и работайте над общими проектами в одном аккаунте GENESIS.",
     "Календари Авроры и её инструменты для ежедневной практики.",
     "Григорианский календарь и календарь хиджры.",
@@ -8,7 +8,7 @@
     "Календарное направление"
   ],
   "en": [
-    "One workspace, two calendar directions",
+    "One workspace, different calendars",
     "Plan your day, manage personal tasks, and work on shared projects with one GENESIS account.",
     "Aurora calendars and tools for daily practice.",
     "Gregorian and Hijri calendars.",
@@ -16,7 +16,7 @@
     "Calendar direction"
   ],
   "el": [
-    "Ένας χώρος εργασίας, δύο ημερολογιακές επιλογές",
+    "Ένας χώρος εργασίας, διαφορετικά ημερολόγια",
     "Οργανώστε την ημέρα σας, διαχειριστείτε προσωπικές εργασίες και συνεργαστείτε σε κοινά έργα με έναν λογαριασμό GENESIS.",
     "Τα ημερολόγια Aurora και εργαλεία για την καθημερινή πρακτική.",
     "Γρηγοριανό ημερολόγιο και ημερολόγιο Χίτζρα.",
@@ -24,7 +24,7 @@
     "Επιλογή ημερολογίου"
   ],
   "de": [
-    "Ein Arbeitsbereich, zwei Kalenderwelten",
+    "Ein Arbeitsbereich, verschiedene Kalender",
     "Planen Sie Ihren Tag, verwalten Sie persönliche Aufgaben und arbeiten Sie mit einem GENESIS-Konto an gemeinsamen Projekten.",
     "Aurora-Kalender und Werkzeuge für die tägliche Praxis.",
     "Gregorianischer Kalender und Hidschra-Kalender.",
@@ -32,7 +32,7 @@
     "Kalenderwelt"
   ],
   "fr": [
-    "Un espace de travail, deux univers calendaires",
+    "Un espace de travail, plusieurs calendriers",
     "Planifiez votre journée, gérez vos tâches personnelles et collaborez sur des projets avec un seul compte GENESIS.",
     "Les calendriers Aurora et des outils pour la pratique quotidienne.",
     "Calendriers grégorien et hégirien.",
@@ -40,7 +40,7 @@
     "Univers calendaire"
   ],
   "es": [
-    "Un espacio de trabajo, dos opciones de calendario",
+    "Un espacio de trabajo, distintos calendarios",
     "Planifica tu día, gestiona tus tareas personales y colabora en proyectos con una sola cuenta de GENESIS.",
     "Calendarios de Aurora y herramientas para la práctica diaria.",
     "Calendarios gregoriano e islámico.",
@@ -48,7 +48,7 @@
     "Opción de calendario"
   ],
   "it": [
-    "Un'area di lavoro, due modalità di calendario",
+    "Un'area di lavoro, diversi calendari",
     "Pianifica la giornata, gestisci le attività personali e collabora ai progetti con un solo account GENESIS.",
     "Calendari Aurora e strumenti per la pratica quotidiana.",
     "Calendari gregoriano e islamico.",
@@ -56,7 +56,7 @@
     "Modalità di calendario"
   ],
   "pt": [
-    "Um espaço de trabalho, duas opções de calendário",
+    "Um espaço de trabalho, vários calendários",
     "Planeie o seu dia, organize as tarefas pessoais e colabore em projetos com uma única conta GENESIS.",
     "Calendários Aurora e ferramentas para a prática diária.",
     "Calendários gregoriano e islâmico.",
@@ -64,7 +64,7 @@
     "Opção de calendário"
   ],
   "pl": [
-    "Jedna przestrzeń robocza, dwa tryby kalendarza",
+    "Jedna przestrzeń robocza, różne kalendarze",
     "Planuj dzień, zarządzaj zadaniami osobistymi i pracuj nad wspólnymi projektami na jednym koncie GENESIS.",
     "Kalendarze Aurora i narzędzia do codziennej praktyki.",
     "Kalendarz gregoriański i kalendarz hidżry.",
@@ -72,7 +72,7 @@
     "Tryb kalendarza"
   ],
   "sr": [
-    "Један радни простор, два календарска режима",
+    "Један радни простор, различити календари",
     "Планирајте дан, управљајте личним задацима и радите на заједничким пројектима са једним GENESIS налогом.",
     "Календари Aurora и алати за свакодневну праксу.",
     "Грегоријански и хиџретски календар.",
@@ -80,7 +80,7 @@
     "Календарски режим"
   ],
   "uk": [
-    "Один робочий простір, два календарні напрями",
+    "Один робочий простір, різні календарі",
     "Плануйте день, ведіть особисті справи та працюйте над спільними проєктами в одному обліковому записі GENESIS.",
     "Календарі Aurora та інструменти для щоденної практики.",
     "Григоріанський календар і календар гіджри.",
@@ -88,7 +88,7 @@
     "Календарний напрям"
   ],
   "zh": [
-    "一个工作空间，两种日历模式",
+    "一个工作空间，多种日历",
     "使用同一个 GENESIS 账号规划每天的事务、管理个人任务并协作完成项目。",
     "Aurora 日历与日常实践工具。",
     "公历与伊斯兰历。",
@@ -96,7 +96,7 @@
     "日历模式"
   ],
   "tr": [
-    "Tek çalışma alanı, iki takvim seçeneği",
+    "Tek çalışma alanı, farklı takvimler",
     "Tek bir GENESIS hesabıyla gününüzü planlayın, kişisel işlerinizi düzenleyin ve ortak projelerde çalışın.",
     "Aurora takvimleri ve günlük uygulama araçları.",
     "Miladi ve Hicri takvimler.",
@@ -104,7 +104,7 @@
     "Takvim seçeneği"
   ],
   "ja": [
-    "一つの作業スペース、二つの暦モード",
+    "一つの作業スペースに、さまざまな暦",
     "一つのGENESISアカウントで、毎日の予定や個人のタスクを管理し、共同プロジェクトに取り組めます。",
     "Auroraの暦と日々の実践を支えるツール。",
     "グレゴリオ暦とヒジュラ暦。",
@@ -112,7 +112,7 @@
     "暦モード"
   ],
   "he": [
-    "סביבת עבודה אחת, שני סוגי לוחות שנה",
+    "סביבת עבודה אחת, לוחות שנה שונים",
     "תכננו את היום, נהלו משימות אישיות ועבדו על פרויקטים משותפים בחשבון GENESIS אחד.",
     "לוחות השנה של Aurora וכלים לתרגול יומיומי.",
     "לוח השנה הגרגוריאני והלוח ההיג׳רי.",
@@ -120,7 +120,7 @@
     "סוג לוח שנה"
   ],
   "ar": [
-    "مساحة عمل واحدة وخياران للتقويم",
+    "مساحة عمل واحدة وتقويمات مختلفة",
     "خطّط ليومك وأدر مهامك الشخصية وشارك في المشاريع المشتركة بحساب GENESIS واحد.",
     "تقويمات Aurora وأدوات للممارسة اليومية.",
     "التقويمان الميلادي والهجري.",
@@ -128,7 +128,7 @@
     "خيار التقويم"
   ],
   "ko": [
-    "하나의 작업 공간, 두 가지 달력 모드",
+    "하나의 작업 공간, 다양한 달력",
     "하나의 GENESIS 계정으로 하루를 계획하고 개인 할 일을 관리하며 공동 프로젝트를 진행하세요.",
     "Aurora 달력과 일상 실천 도구.",
     "그레고리력과 히즈라력.",
@@ -136,7 +136,7 @@
     "달력 모드"
   ],
   "nl": [
-    "Eén werkruimte, twee kalendermodi",
+    "Eén werkruimte, verschillende kalenders",
     "Plan je dag, beheer persoonlijke taken en werk samen aan projecten met één GENESIS-account.",
     "Aurora-kalenders en hulpmiddelen voor dagelijkse beoefening.",
     "De gregoriaanse en islamitische kalender.",
