@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { translateText, type Language } from "./i18n";
 import { getDeviceSolarPlace, localizedSolarPlace, readSolarPlace, saveSolarPlace, searchSolarPlaces, solarPlaceLabel, readSolarTimesVisible, saveSolarTimesVisible, type SolarPlace } from "./solar-place";
 import { getSunriseSunset, getTimezoneFallbackLocation, formatDeviceSolarTime } from "./solar-times";
+import deviceLocationCopy from "./device-location-copy.json";
 
 export function SolarPlaceSettings({ language, focusCity = false }: { language: Language; focusCity?: boolean }) {
   const [selected, setSelected] = useState<SolarPlace | null>(() => readSolarPlace());
@@ -13,6 +14,7 @@ export function SolarPlaceSettings({ language, focusCity = false }: { language: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [deviceStatus, setDeviceStatus] = useState<"idle" | "reading" | "unavailable">("idle");
+  const [deviceLocationLabel, useLocationLabel, deviceUnavailable] = deviceLocationCopy[language];
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -116,7 +118,7 @@ export function SolarPlaceSettings({ language, focusCity = false }: { language: 
       <small>{timeZone}{!selected ? ` · ${copy("приблизительно", "approximate")}` : ""}</small>
     </div>
     {selected ? <div className="solar-place-selected" aria-live="polite">
-      <span>{selected.deviceFixAt ? copy("Местоположение устройства", "Device location") : copy("Выбранный город", "Selected city")}</span>
+      <span>{selected.deviceFixAt ? deviceLocationLabel : copy("Выбранный город", "Selected city")}</span>
       {selected.deviceFixAt ? null : <strong data-no-translate>{solarPlaceLabel(selected)}</strong>}
       <small data-no-translate>{selected.timeZone}</small>
       <button type="button" onClick={() => { saveSolarPlace(null); setSelected(null); setQuery(""); setOpen(false); }}>{copy("Сбросить", "Clear")}</button>
@@ -126,8 +128,8 @@ export function SolarPlaceSettings({ language, focusCity = false }: { language: 
       const place = await getDeviceSolarPlace(true);
       if (place) choose(place);
       setDeviceStatus(place ? "idle" : "unavailable");
-    }}>{copy("Использовать моё местоположение", "Use my location")}</button>
-    {deviceStatus === "unavailable" ? <p role="status">{copy("Местоположение недоступно. Выберите город или разрешите доступ в браузере.", "Location is unavailable. Choose a city or allow location access in your browser.")}</p> : null}
+    }}>{useLocationLabel}</button>
+    {deviceStatus === "unavailable" ? <p role="status">{deviceUnavailable}</p> : null}
     <div className="solar-place-combobox" ref={rootRef}>
       <label htmlFor="solar-place-query">{copy("Найти город", "Find a city")}</label>
       <div className="solar-place-input-wrap">

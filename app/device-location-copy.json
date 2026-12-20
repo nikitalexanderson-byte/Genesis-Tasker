@@ -1,0 +1,20 @@
+{
+  "ru": ["Местоположение устройства", "Использовать моё местоположение", "Местоположение недоступно. Выберите город или разрешите доступ в браузере.", "координаты устройства"],
+  "en": ["Device location", "Use my location", "Location is unavailable. Choose a city or allow location access in your browser.", "device coordinates"],
+  "el": ["Τοποθεσία συσκευής", "Χρήση της τοποθεσίας μου", "Η τοποθεσία δεν είναι διαθέσιμη. Επιλέξτε πόλη ή επιτρέψτε την πρόσβαση στην τοποθεσία στο πρόγραμμα περιήγησης.", "συντεταγμένες συσκευής"],
+  "de": ["Gerätestandort", "Meinen Standort verwenden", "Der Standort ist nicht verfügbar. Wählen Sie eine Stadt oder erlauben Sie den Standortzugriff im Browser.", "Gerätekoordinaten"],
+  "fr": ["Position de l’appareil", "Utiliser ma position", "La position est indisponible. Choisissez une ville ou autorisez la géolocalisation dans votre navigateur.", "coordonnées de l’appareil"],
+  "es": ["Ubicación del dispositivo", "Usar mi ubicación", "La ubicación no está disponible. Elige una ciudad o permite el acceso a la ubicación en tu navegador.", "coordenadas del dispositivo"],
+  "it": ["Posizione del dispositivo", "Usa la mia posizione", "La posizione non è disponibile. Scegli una città o consenti l’accesso alla posizione nel browser.", "coordinate del dispositivo"],
+  "pt": ["Localização do dispositivo", "Usar a minha localização", "A localização está indisponível. Escolha uma cidade ou permita o acesso à localização no navegador.", "coordenadas do dispositivo"],
+  "pl": ["Położenie urządzenia", "Użyj mojej lokalizacji", "Lokalizacja jest niedostępna. Wybierz miasto lub zezwól przeglądarce na dostęp do lokalizacji.", "współrzędne urządzenia"],
+  "sr": ["Локација уређаја", "Користи моју локацију", "Локација није доступна. Изаберите град или дозволите приступ локацији у прегледачу.", "координате уређаја"],
+  "uk": ["Місцеположення пристрою", "Використати моє місцеположення", "Місцеположення недоступне. Виберіть місто або дозвольте доступ у браузері.", "координати пристрою"],
+  "zh": ["设备位置", "使用我的位置", "无法获取位置。请选择城市，或允许浏览器访问您的位置。", "设备坐标"],
+  "tr": ["Cihaz konumu", "Konumumu kullan", "Konum kullanılamıyor. Bir şehir seçin veya tarayıcınızda konum erişimine izin verin.", "cihaz koordinatları"],
+  "ja": ["端末の位置情報", "現在地を使用", "位置情報を取得できません。都市を選択するか、ブラウザーで位置情報へのアクセスを許可してください。", "端末の座標"],
+  "he": ["מיקום המכשיר", "שימוש במיקום שלי", "המיקום אינו זמין. יש לבחור עיר או לאפשר גישה למיקום בדפדפן.", "קואורדינטות המכשיר"],
+  "ar": ["موقع الجهاز", "استخدام موقعي", "الموقع غير متاح. اختر مدينة أو اسمح بالوصول إلى موقعك في المتصفح.", "إحداثيات الجهاز"],
+  "ko": ["기기 위치", "내 위치 사용", "위치를 가져올 수 없습니다. 도시를 선택하거나 브라우저에서 위치 접근을 허용하세요.", "기기 좌표"],
+  "nl": ["Locatie van apparaat", "Mijn locatie gebruiken", "De locatie is niet beschikbaar. Kies een stad of geef je browser toegang tot je locatie.", "apparaatcoördinaten"]
+}

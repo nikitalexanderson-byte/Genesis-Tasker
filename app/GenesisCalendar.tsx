@@ -268,6 +268,7 @@ import {
   getTimezoneFallbackLocation,
 } from "./solar-times";
 import { getDeviceSolarPlace, readSolarPlace, readSolarTimesVisible, SOLAR_PLACE_CHANGED } from "./solar-place";
+import deviceLocationCopy from "./device-location-copy.json";
 import { usePwaInstall } from "./use-pwa-install";
 import { AndroidDownload } from "./AndroidDownload";
 import {
@@ -7672,7 +7673,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                       <div><dt>Закат</dt><dd>{selectedSunset}</dd></div>
                     </dl>
                     <small>{selectedSunriseSunset
-                      ? `${solarTimeZone} · ${exactSolarPlace ? solarLocationSource === "device" ? "координаты устройства" : "координаты выбранного города" : "автоматический расчёт для региона устройства"}`
+                      ? `${solarTimeZone} · ${exactSolarPlace ? solarLocationSource === "device" ? deviceLocationCopy[language][3] : "координаты выбранного города" : "автоматический расчёт для региона устройства"}`
                       : solarLocationStatus === "ready"
                       ? "В этот день солнце не пересекает линию горизонта"
                       : "Синхронизируем данные о Солнце…"}</small>
