@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DialogCloseButton } from "./DialogCloseButton";
 import { translateText, type Language } from "./i18n";
 import data from "./orthodox-calendar-data.json";
@@ -78,18 +78,9 @@ export default function OrthodoxWorship({ date, language, basePath, section }: {
   const [iconQuery, setIconQuery] = useState("");
   const [prayerQuery, setPrayerQuery] = useState("");
   const [selectedIcon, setSelectedIcon] = useState<Icon | null>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  function cancelHover() { clearTimeout(hoverTimer.current); }
-  useEffect(() => () => clearTimeout(hoverTimer.current), [section]);
-  function previewIcon(event: PointerEvent<HTMLButtonElement>, icon: Icon) {
-    if (event.pointerType !== "mouse") return;
-    cancelHover();
-    hoverTimer.current = setTimeout(() => setSelectedIcon(icon), 550);
-  }
   function iconButton(icon: Icon, featured = false) {
     return <button type="button" className="orthodox-icon-open" aria-label={icon[local]} aria-haspopup="dialog"
-      onPointerEnter={event => previewIcon(event, icon)} onPointerLeave={cancelHover} onPointerCancel={cancelHover}
-      onClick={() => { cancelHover(); setSelectedIcon(icon); }}>
+      onClick={() => setSelectedIcon(icon)}>
       <span className="orthodox-icon-art">
         {/* eslint-disable-next-line @next/next/no-img-element -- Local licensed reproductions retain their original aspect ratios. */}
         <img src={basePath + "/orthodox/media/" + icon.file} alt="" loading={featured ? "eager" : "lazy"} decoding="async" />
