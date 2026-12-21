@@ -250,7 +250,14 @@ try {
   await orthodoxPage.keyboard.press('Escape');
   await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Faith', exact: true }).click();
   await orthodoxPage.locator('.orthodox-worship h1').filter({ hasText: 'Iconostasis' }).waitFor();
-  await orthodoxPage.waitForFunction(() => /Results\s+[4-9],\d{3}/.test(document.querySelector('.orthodox-icon-results')?.textContent ?? ''));
+  const archive = await json(await orthodoxContext.request.get('/orthodox/library/v1/index.json'));
+  const publishedIcons = new Map(archive.map(icon => [icon.id, icon]));
+  assert.equal(publishedIcons.size, archive.length);
+  for (const id of [6338594, 16605740, 25075863, 26285223, 25804947]) {
+    assert.equal(publishedIcons.has(id), false, 'Exhibition photo or detail is still indexed: ' + id);
+  }
+  assert.ok(publishedIcons.has(67773299), 'The complete Novgorod icon should remain searchable');
+  await orthodoxPage.waitForFunction(() => /Results\s+[2-9],\d{3}/.test(document.querySelector('.orthodox-icon-results')?.textContent ?? ''));
   assert.equal(await orthodoxPage.locator('.orthodox-icon-grid button').count(), 48);
   await orthodoxPage.locator('[data-icon-of-day] a').last().waitFor();
   const firstIcon = orthodoxPage.locator('.orthodox-icon-grid button').first();
@@ -262,6 +269,16 @@ try {
   await iconDialog.waitFor();
   await orthodoxPage.keyboard.press('Escape');
   await iconDialog.waitFor({ state: 'detached' });
+  const correctedIcon = publishedIcons.get(13503505);
+  assert.ok(correctedIcon, 'The museum reproduction of the Church Militant is missing');
+  const iconSearch = orthodoxPage.locator('.orthodox-icon-search input');
+  await iconSearch.fill('Благословенно воинство');
+  await orthodoxPage.locator('.orthodox-icon-grid').getByRole('button', { name: correctedIcon.title, exact: true }).click();
+  await iconDialog.waitFor();
+  assert.equal(await iconDialog.getByRole('link', { name: 'Open full resolution', exact: true }).getAttribute('href'), correctedIcon.original);
+  await orthodoxPage.keyboard.press('Escape');
+  await iconDialog.waitFor({ state: 'detached' });
+  await iconSearch.fill('');
   await orthodoxPage.getByRole('combobox', { name: 'Icon painter' }).selectOption('rublev');
   assert.ok(await orthodoxPage.locator('.orthodox-icon-grid button').count() > 0);
   assert.ok(await orthodoxPage.locator('.orthodox-icon-grid button').count() < 48);

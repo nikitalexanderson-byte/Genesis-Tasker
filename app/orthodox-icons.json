@@ -78,18 +78,6 @@
     "guide": "sainthood"
   },
   {
-    "file": "icons/anthony-caves.webp",
-    "ru": "Преподобный Антоний Печерский",
-    "en": "Saint Anthony of the Caves",
-    "guide": "ascetic"
-  },
-  {
-    "file": "icons/theodosius-caves.webp",
-    "ru": "Преподобный Феодосий Печерский",
-    "en": "Saint Theodosius of the Caves",
-    "guide": "ascetic"
-  },
-  {
     "file": "icons/peter-moscow.webp",
     "ru": "Святитель Пётр Московский",
     "en": "Saint Peter of Moscow",
@@ -130,12 +118,6 @@
     "ru": "Мученица София",
     "en": "Martyr Sophia",
     "guide": "sainthood"
-  },
-  {
-    "file": "icons/prokopius-ioann.webp",
-    "ru": "Праведные Прокопий и Иоанн Устюжские",
-    "en": "Saints Procopius and John of Ustyug",
-    "guide": "mercy"
   },
   {
     "file": "icons/egypt.webp",
@@ -184,12 +166,6 @@
     "ru": "Собор всех святых",
     "en": "Synaxis of All Saints",
     "guide": "sainthood"
-  },
-  {
-    "file": "icons/deesis.webp",
-    "ru": "Деисус",
-    "en": "Deesis",
-    "guide": "intercession"
   },
   {
     "file": "icons/mandylion.webp",
@@ -396,22 +372,10 @@
     "guide": "theotokos"
   },
   {
-    "file": "icons/george-kostroma.webp",
-    "ru": "Георгий Победоносец с житием, Кострома",
-    "en": "Saint George with scenes from his life, Kostroma",
-    "guide": "sainthood"
-  },
-  {
     "file": "icons/twelve-apostles.webp",
     "ru": "Собор двенадцати апостолов",
     "en": "Synaxis of the Twelve Apostles",
     "guide": "ascension"
-  },
-  {
-    "file": "icons/daniel-tretyakov.webp",
-    "ru": "Пророк Даниил, образ из Третьяковской галереи",
-    "en": "Prophet Daniel, Tretyakov Gallery icon",
-    "guide": "wisdom"
   },
   {
     "file": "icons/niketas-icon.webp",
@@ -432,12 +396,6 @@
     "guide": "ascetic"
   },
   {
-    "file": "icons/intercession-riza.webp",
-    "ru": "Покров Богородицы в окладе",
-    "en": "Intercession of the Mother of God with a metal cover",
-    "guide": "intercession"
-  },
-  {
     "file": "icons/vladimir-boris-gleb.webp",
     "ru": "Князь Владимир с Борисом и Глебом",
     "en": "Prince Vladimir with Boris and Gleb",
@@ -454,18 +412,6 @@
     "ru": "Спас в силах, ростовская школа",
     "en": "Christ in Majesty, Rostov school",
     "guide": "christ"
-  },
-  {
-    "file": "icons/dormition-vita.webp",
-    "ru": "Успение с житием Иоакима, Анны и Богородицы",
-    "en": "Dormition with the Lives of Joachim, Anna and Mary",
-    "guide": "theotokos"
-  },
-  {
-    "file": "icons/john-desert.webp",
-    "ru": "Иоанн Предтеча — Ангел пустыни",
-    "en": "John the Forerunner, Angel of the Desert",
-    "guide": "baptist"
   },
   {
     "file": "icons/florus-laurus.webp",
