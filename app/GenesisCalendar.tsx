@@ -7208,7 +7208,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 <img src={`${APP_BASE}/google-signin-light-square.svg`} alt="" aria-hidden="true" data-genesis-preserve="google-signin-icon" />
               </button>
             )}
-            {isSunna ? <AndroidDownload edition="sunna" language={language} toolbar /> :
+            {isSunna ? <AndroidDownload sunna language={language} toolbar /> :
               !isOrthodox && !isTasker && nativeAndroidApkUrl ? <AndroidDownload href={nativeAndroidApkUrl} language={language} toolbar /> : null}
             {isIos && !isStandalone ? <button type="button" className="icon-button ux-action-button ios-install-button" data-tooltip={translateText("Установить GENESIS", language)} aria-label="Установить GENESIS" aria-haspopup="dialog" onClick={() => setIosInstallOpen(true)}><span className="ux-install-icon" aria-hidden="true" /></button> : null}
             {!isIos && !nativeAndroidApkUrl && !isStandalone && canInstall ? (

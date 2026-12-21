@@ -231,7 +231,7 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
 
           {retainingCalendarWorkspace ? <p data-no-translate>{directionExitCopy[language].resume}</p> : null}
           {showCalendarDirections ? googleButton() : null}
-          {sunnaLanding && direction === "sunna" ? <AndroidDownload edition="sunna" language={language} /> : null}
+          {sunnaLanding && direction === "sunna" ? <AndroidDownload sunna language={language} /> : null}
 
           <PublicRegionControl language={language}/>
           <div className="welcome-language-picker">
