@@ -132,18 +132,6 @@
     "guide": "ascetic"
   },
   {
-    "file": "icons/david.webp",
-    "ru": "Пророк Давид",
-    "en": "Prophet David",
-    "guide": "repentance"
-  },
-  {
-    "file": "icons/solomon.webp",
-    "ru": "Царь Соломон",
-    "en": "King Solomon",
-    "guide": "wisdom"
-  },
-  {
     "file": "icons/prophets.webp",
     "ru": "Пророки Даниил, Давид и Соломон",
     "en": "Prophets Daniel, David and Solomon",
