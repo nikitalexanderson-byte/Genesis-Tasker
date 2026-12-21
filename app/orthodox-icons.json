@@ -1,6 +1,332 @@
 [
-  { "file": "christ.jpg", "ru": "Христос Пантократор", "en": "Christ Pantocrator" },
-  { "file": "virgin.jpg", "ru": "Владимирская икона Божией Матери", "en": "Theotokos of Vladimir" },
-  { "file": "trinity.jpg", "ru": "Троица", "en": "The Trinity" },
-  { "file": "nicholas.jpg", "ru": "Святитель Николай Чудотворец", "en": "Saint Nicholas the Wonderworker" }
+  {
+    "file": "christ.jpg",
+    "ru": "Христос Пантократор",
+    "en": "Christ Pantocrator",
+    "guide": "christ"
+  },
+  {
+    "file": "virgin.jpg",
+    "ru": "Владимирская икона Божией Матери",
+    "en": "Theotokos of Vladimir",
+    "guide": "theotokos"
+  },
+  {
+    "file": "trinity.jpg",
+    "ru": "Троица",
+    "en": "The Trinity",
+    "guide": "trinity"
+  },
+  {
+    "file": "nicholas.jpg",
+    "ru": "Святитель Николай Чудотворец",
+    "en": "Saint Nicholas the Wonderworker",
+    "guide": "nicholas"
+  },
+  {
+    "file": "icons/george.webp",
+    "ru": "Великомученик Георгий Победоносец",
+    "en": "Great Martyr George",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/demetrius.webp",
+    "ru": "Великомученик Димитрий Солунский",
+    "en": "Great Martyr Demetrius of Thessalonica",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/baptist.webp",
+    "ru": "Святой Иоанн Предтеча",
+    "en": "Saint John the Baptist",
+    "guide": "baptist"
+  },
+  {
+    "file": "icons/michael.webp",
+    "ru": "Архангел Михаил",
+    "en": "Archangel Michael",
+    "guide": "angel"
+  },
+  {
+    "file": "icons/elijah.webp",
+    "ru": "Пророк Илия",
+    "en": "Prophet Elijah",
+    "guide": "elijah"
+  },
+  {
+    "file": "icons/barbara.webp",
+    "ru": "Великомученица Варвара",
+    "en": "Great Martyr Barbara",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/boris-gleb.webp",
+    "ru": "Благоверные князья Борис и Глеб",
+    "en": "Saints Boris and Gleb",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/boris-gleb-life.webp",
+    "ru": "Борис и Глеб с житием",
+    "en": "Saints Boris and Gleb with their lives",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/vladimir.webp",
+    "ru": "Равноапостольный князь Владимир",
+    "en": "Saint Vladimir, Equal to the Apostles",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/anthony-caves.webp",
+    "ru": "Преподобный Антоний Печерский",
+    "en": "Saint Anthony of the Caves",
+    "guide": "ascetic"
+  },
+  {
+    "file": "icons/theodosius-caves.webp",
+    "ru": "Преподобный Феодосий Печерский",
+    "en": "Saint Theodosius of the Caves",
+    "guide": "ascetic"
+  },
+  {
+    "file": "icons/peter-moscow.webp",
+    "ru": "Святитель Пётр Московский",
+    "en": "Saint Peter of Moscow",
+    "guide": "shepherd"
+  },
+  {
+    "file": "icons/cyril-belozersk.webp",
+    "ru": "Преподобный Кирилл Белозерский",
+    "en": "Saint Cyril of White Lake",
+    "guide": "ascetic"
+  },
+  {
+    "file": "icons/hypatius.webp",
+    "ru": "Священномученик Ипатий Гангрский",
+    "en": "Hieromartyr Hypatius of Gangra",
+    "guide": "shepherd"
+  },
+  {
+    "file": "icons/symeon.webp",
+    "ru": "Преподобный Симеон Столпник",
+    "en": "Saint Symeon the Stylite",
+    "guide": "ascetic"
+  },
+  {
+    "file": "icons/stephen.webp",
+    "ru": "Первомученик Стефан",
+    "en": "Protomartyr Stephen",
+    "guide": "stephen"
+  },
+  {
+    "file": "icons/basil.webp",
+    "ru": "Блаженный Василий Московский",
+    "en": "Saint Basil the Blessed of Moscow",
+    "guide": "mercy"
+  },
+  {
+    "file": "icons/sophia.webp",
+    "ru": "Мученица София",
+    "en": "Martyr Sophia",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/prokopius-ioann.webp",
+    "ru": "Праведные Прокопий и Иоанн Устюжские",
+    "en": "Saints Procopius and John of Ustyug",
+    "guide": "mercy"
+  },
+  {
+    "file": "icons/egypt.webp",
+    "ru": "Преподобная Мария Египетская",
+    "en": "Saint Mary of Egypt",
+    "guide": "repentance"
+  },
+  {
+    "file": "icons/eulogius.webp",
+    "ru": "Видение преподобного Евлогия",
+    "en": "Vision of Saint Eulogius",
+    "guide": "ascetic"
+  },
+  {
+    "file": "icons/david.webp",
+    "ru": "Пророк Давид",
+    "en": "Prophet David",
+    "guide": "repentance"
+  },
+  {
+    "file": "icons/solomon.webp",
+    "ru": "Царь Соломон",
+    "en": "King Solomon",
+    "guide": "wisdom"
+  },
+  {
+    "file": "icons/prophets.webp",
+    "ru": "Пророки Даниил, Давид и Соломон",
+    "en": "Prophets Daniel, David and Solomon",
+    "guide": "wisdom"
+  },
+  {
+    "file": "icons/paraskeva.webp",
+    "ru": "Великомученица Параскева со святыми",
+    "en": "Great Martyr Paraskeva with saints",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/paraskeva-varvara.webp",
+    "ru": "Параскева, Варвара и Иулиания",
+    "en": "Saints Paraskeva, Barbara and Juliana",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/all-saints.webp",
+    "ru": "Собор всех святых",
+    "en": "Synaxis of All Saints",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/deesis.webp",
+    "ru": "Деисус",
+    "en": "Deesis",
+    "guide": "intercession"
+  },
+  {
+    "file": "icons/mandylion.webp",
+    "ru": "Спас Нерукотворный",
+    "en": "Christ Not Made by Hands",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/enthroned.webp",
+    "ru": "Спас на престоле",
+    "en": "Christ Enthroned",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/powers.webp",
+    "ru": "Спас в силах",
+    "en": "Christ in Majesty",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/nativity.webp",
+    "ru": "Рождество Христово",
+    "en": "Nativity of Christ",
+    "guide": "nativity"
+  },
+  {
+    "file": "icons/annunciation.webp",
+    "ru": "Благовещение Пресвятой Богородицы",
+    "en": "Annunciation of the Theotokos",
+    "guide": "annunciation"
+  },
+  {
+    "file": "icons/ascension.webp",
+    "ru": "Вознесение Господне",
+    "en": "Ascension of the Lord",
+    "guide": "ascension"
+  },
+  {
+    "file": "icons/cross.webp",
+    "ru": "Воздвижение Креста Господня",
+    "en": "Exaltation of the Holy Cross",
+    "guide": "cross"
+  },
+  {
+    "file": "icons/descent.webp",
+    "ru": "Снятие со Креста",
+    "en": "Descent from the Cross",
+    "guide": "cross"
+  },
+  {
+    "file": "icons/entombment.webp",
+    "ru": "Положение во гроб",
+    "en": "Entombment of Christ",
+    "guide": "entombment"
+  },
+  {
+    "file": "icons/judgment.webp",
+    "ru": "Страшный суд",
+    "en": "Last Judgment",
+    "guide": "mercy"
+  },
+  {
+    "file": "icons/sign.webp",
+    "ru": "Икона Божией Матери «Знамение»",
+    "en": "Theotokos of the Sign",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/odigitria.webp",
+    "ru": "Икона Божией Матери «Одигитрия»",
+    "en": "Theotokos Hodegetria",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/lubiatovo.webp",
+    "ru": "Любятовская икона Божией Матери",
+    "en": "Lyubyatovo Icon of the Theotokos",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/praise.webp",
+    "ru": "Похвала Богоматери",
+    "en": "Praise of the Theotokos",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/shuya.webp",
+    "ru": "Шуйская икона Божией Матери",
+    "en": "Shuya Icon of the Theotokos",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/igor.webp",
+    "ru": "Игоревская икона Божией Матери",
+    "en": "Igor Icon of the Theotokos",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/birth-theotokos.webp",
+    "ru": "Рождество Пресвятой Богородицы",
+    "en": "Nativity of the Theotokos",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/jerusalem.webp",
+    "ru": "Иерусалимская икона Божией Матери",
+    "en": "Jerusalem Icon of the Theotokos",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/pantocrator-russian.webp",
+    "ru": "Спас Вседержитель, около 1500 года",
+    "en": "Christ Pantocrator, circa 1500",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/trinity-pskov.webp",
+    "ru": "Святая Троица, Псков",
+    "en": "The Holy Trinity, Pskov",
+    "guide": "trinity"
+  },
+  {
+    "file": "icons/baptism.webp",
+    "ru": "Крещение Господне",
+    "en": "Baptism of Christ",
+    "guide": "baptist"
+  },
+  {
+    "file": "icons/transfiguration.webp",
+    "ru": "Преображение Господне",
+    "en": "Transfiguration of Christ",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/dormition.webp",
+    "ru": "Успение Пресвятой Богородицы",
+    "en": "Dormition of the Theotokos",
+    "guide": "theotokos"
+  }
 ]

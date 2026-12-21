@@ -1,5 +1,7 @@
 "use client";
 
+import orthodoxHabits from "./orthodox-habit-copy.json";
+
 import { DreamJournal } from "./DreamJournal";
 import { createPortal } from "react-dom";
 import { habitWebHeaderCopy } from "./habit-web-header-copy";
@@ -203,6 +205,7 @@ type HabitTrackerPageProps = DailyPanelProps & {
   experimentalThemeActive?: boolean;
   hiddenSubmenus?: string[];
   sacredFeaturesEnabled?: boolean;
+  orthodox?: boolean;
   voiceRequest?: { token: number; kind: "create" | "edit" | "delete" | "section" | "sacred-practice"; id?: string; section?: string } | null;
   onVoiceRequestConsumed?: () => void;
   onReminderRequested?: (habit: Habit) => Promise<{ googleTaskId: string | null; googleEventId: string | null }>;
@@ -1007,7 +1010,7 @@ export function HabitDailyPanel({ workspace, date, language, timeFormat, calenda
                   timeFormat={timeFormat} calendarMode={calendarMode} canRecord={canRecord} onChange={onSave ?? onChange} /> : null}
                 <HabitPeriodGoalProgress habit={habit} workspace={workspace} date={date} language={language}/>
                 {(entry?.completed||choosingQuality||measurementReady||!measured && habit.intervalSchedule?.completionMode==="each" && habitIntervalTimes(habit.intervalSchedule).length===habitIntervalMarks(habit.intervalSchedule,entry).length) && habit.qualityScale!=="none" ? <HabitQualityControl key={draftKey} habit={habit} value={entry?.qualityValue??null} confirmed={Boolean(entry?.qualityConfirmedAt)} canRecord={canRecord} isEnglish={isEnglish} language={language} onApply={async quality=>{await (onSave ?? onChange)(updateHabitCompletion(workspace,habit,date,{completed:true,qualityValue:quality,qualityConfirmedAt:trackerTimestamp()}));setQualityDrafts(value=>({...value,[draftKey]:false}));}}/> : null}
-                {habit.scoringMode !== "none" ? <output aria-label={isEnglish ? `${score} XP for this completion` : `${score} XP за это выполнение`}>{score > 0 ? "+" : ""}{score}</output> : <output className="monitor" aria-label={isEnglish ? "Monitoring only, without points" : "Только наблюдение, без баллов"}>{isEnglish ? "log" : "учёт"}</output>}
+                {showGamification && habit.scoringMode !== "none" ? <output aria-label={isEnglish ? `${score} XP for this completion` : `${score} XP за это выполнение`}>{score > 0 ? "+" : ""}{score}</output> : <output className="monitor" aria-label={isEnglish ? "Monitoring only, without points" : "Только наблюдение, без баллов"}>{isEnglish ? "log" : "учёт"}</output>}
               </article>
             );
           })}
@@ -1284,9 +1287,10 @@ function AddictionEditor({ tracker, language, calendarMode, allowCalendarModeCha
   );
 }
 
-function HabitStatistics({ workspace, date, language, calendarMode, reportContext, rangeToolbar, timeFormat, scope, onOpenHistory, onDayDecision, showGamification }: { workspace: HabitWorkspace; date: string; language: Language; calendarMode: CalendarMode; reportContext?: CalendarContext; rangeToolbar?: import("react").ReactNode; showGamification: boolean;
+function HabitStatistics({ workspace, date, language, calendarMode, reportContext, rangeToolbar, timeFormat, scope, onOpenHistory, onDayDecision, showGamification, orthodox }: { orthodox: boolean; workspace: HabitWorkspace; date: string; language: Language; calendarMode: CalendarMode; reportContext?: CalendarContext; rangeToolbar?: import("react").ReactNode; showGamification: boolean;
   timeFormat: TimeFormat; scope?: string; onOpenHistory?: (date:string, habitId?:string)=>void; onDayDecision?: (command:HabitDayDecisionCommand, scope:string)=>Promise<void> }) {
   const isEnglish = language === "en";
+  const [, practiceDays, practiceCount, practiceLabel, practiceRhythm, practiceChart] = orthodoxHabits[language === "ru" ? "ru" : "en"];
   const range = reportDateRange(workspace.habitSettings, date, reportCalendarStarts(date, calendarMode, reportContext));
   const dates = useMemo(() => dateValuesBetween(range.start, range.end), [range.start, range.end]);
   const daily = useMemo(() => dates.map((value) => ({
@@ -1322,17 +1326,19 @@ function HabitStatistics({ workspace, date, language, calendarMode, reportContex
   const rank = heroicRankForProgress(workspace.userProgress);
   const nextRank = nextHeroicRankForProgress(workspace.userProgress);
   const progress = nextRank ? Math.max(0, Math.min(100, Math.round((total - rank.threshold) / (nextRank.threshold - rank.threshold) * 100))) : 100;
-  const maxDaily = Math.max(20, ...daily.map((item) => item.habit.score + item.sleep.score + item.addiction.score));
-  const points = daily.map((item, index) => `${daily.length > 1 ? index / (daily.length - 1) * 100 : 0},${55 - (item.habit.score + item.sleep.score + item.addiction.score) / maxDaily * 50}`).join(" ");
+  const values = daily.map(item => orthodox ? item.habit.completed : item.habit.score + item.sleep.score + item.addiction.score);
+  const maxDaily = Math.max(orthodox ? 1 : 20, ...values);
+  const activeDays = daily.filter(item => item.habit.completed > 0).length;
+  const points = values.map((value, index) => `${daily.length > 1 ? index / (daily.length - 1) * 100 : 0},${55 - value / maxDaily * 50}`).join(" ");
   return (
     <section className="habit-statistics" aria-labelledby="habit-statistics-title">
       <header className="habit-stats-heading"><div><span className="eyebrow">{isEnglish ? "My habit statistics" : "Статистика моих привычек"}</span><h2 id="habit-statistics-title">{isEnglish ? "Independent tracker metrics" : "Метрики отдельных трекеров"}</h2></div></header>
       <HabitInsightsPanel reportContext={reportContext} workspace={workspace} date={date} language={language} calendarMode={calendarMode} timeFormat={timeFormat} scope={scope} onOpenHistory={onOpenHistory} onDayDecision={onDayDecision} />
       {rangeToolbar}
       {showGamification ? <article className="heroic-rank-card" style={{ "--rank-color": rank.color } as CSSProperties}><div className="heroic-rank-art" /><div className="heroic-rank-copy"><span>{isEnglish ? "Heroic progression" : "Героический путь"}</span><h3>{isEnglish ? rank.titleEn : rank.title}</h3><p>{isEnglish ? `${total} lifetime XP · never spent or lost` : `${total} пожизненного XP · не тратится и не теряется`}</p><div><i style={{ width: `${progress}%` }} /></div><small>{nextRank ? (isEnglish ? `${nextRank.threshold - total} XP to ${nextRank.titleEn}` : `${nextRank.threshold - total} XP до «${nextRank.title}»`) : (isEnglish ? "Highest rank reached" : "Высший ранг достигнут")}</small></div><HeroicRankSigil className="heroic-rank-seal" rankId={rank.id} color={rank.color} /></article> : null}
-      <div className="habit-stat-cards">{showGamification ? <article className="laurels-stat"><span>{isEnglish ? "Spendable currency" : "Расходуемая валюта"}</span><strong>♕ {workspace.userProgress.laurelsBalance}</strong><small>{isEnglish ? "Laurels balance" : "Баланс Лавров"}</small></article> : null}<article className="perfect-days-stat"><span>Perfect Day</span><strong>{perfectDays}</strong><small>{isEnglish ? "in selected period" : "за выбранный период"}</small></article><article><span>{isEnglish ? "Habit completion" : "Выполнение привычек"}</span><strong>{rate}%</strong><small>{done} / {scheduled}</small></article><article><span>{isEnglish ? "Average quality" : "Среднее качество"}</span><strong>{habitQualityCount ? (habitQualityTotal / habitQualityCount).toFixed(1) : "—"}</strong><small>{habitQualityCount} {isEnglish ? "ratings" : "оценок"}</small></article><article><span>{isEnglish ? "Period score" : "Баллы периода"}</span><strong>{Math.max(0, periodScore)}</strong><small>{formatCalendarDateValue(range.start, calendarMode)} — {formatCalendarDateValue(range.end, calendarMode)}</small></article><article><span>{isEnglish ? "Average sleep" : "Средняя длительность сна"}</span><strong>{formatDuration(sleepCount ? Math.round(sleepMinutes / sleepCount) : 0, language)}</strong><small>{sleepCount} {isEnglish ? "entries" : "записей"}</small></article><article><span>{isEnglish ? "Average mood" : "Среднее настроение"}</span><strong>{moodCount ? (moodTotal / moodCount).toFixed(1) : "—"}</strong><small>{moodCount} {isEnglish ? "entries" : "записей"}</small></article><article><span>{isEnglish ? "Abstinence" : "Воздержание"}</span><strong>{cleanDays}</strong><small>{isEnglish ? `${relapses} relapse(s)` : `${relapses} срывов`}</small></article></div>
+      <div className="habit-stat-cards">{showGamification ? <article className="laurels-stat"><span>{isEnglish ? "Spendable currency" : "Расходуемая валюта"}</span><strong>♕ {workspace.userProgress.laurelsBalance}</strong><small>{isEnglish ? "Laurels balance" : "Баланс Лавров"}</small></article> : null}<article className="perfect-days-stat"><span>{orthodox ? practiceDays : "Perfect Day"}</span><strong>{orthodox ? activeDays : perfectDays}</strong><small>{isEnglish ? "in selected period" : "за выбранный период"}</small></article><article><span>{isEnglish ? "Habit completion" : "Выполнение привычек"}</span><strong>{rate}%</strong><small>{done} / {scheduled}</small></article><article><span>{isEnglish ? "Average quality" : "Среднее качество"}</span><strong>{habitQualityCount ? (habitQualityTotal / habitQualityCount).toFixed(1) : "—"}</strong><small>{habitQualityCount} {isEnglish ? "ratings" : "оценок"}</small></article><article><span>{orthodox ? practiceCount : (isEnglish ? "Period score" : "Баллы периода")}</span><strong>{orthodox ? done : Math.max(0, periodScore)}</strong><small>{formatCalendarDateValue(range.start, calendarMode)} — {formatCalendarDateValue(range.end, calendarMode)}</small></article><article><span>{isEnglish ? "Average sleep" : "Средняя длительность сна"}</span><strong>{formatDuration(sleepCount ? Math.round(sleepMinutes / sleepCount) : 0, language)}</strong><small>{sleepCount} {isEnglish ? "entries" : "записей"}</small></article><article><span>{isEnglish ? "Average mood" : "Среднее настроение"}</span><strong>{moodCount ? (moodTotal / moodCount).toFixed(1) : "—"}</strong><small>{moodCount} {isEnglish ? "entries" : "записей"}</small></article><article><span>{isEnglish ? "Abstinence" : "Воздержание"}</span><strong>{cleanDays}</strong><small>{isEnglish ? `${relapses} relapse(s)` : `${relapses} срывов`}</small></article></div>
       {showGamification ? <article className="laurel-ledger"><header><div><span className="eyebrow">{isEnglish ? "Immutable reward history" : "Неизменяемая история наград"}</span><h3>{isEnglish ? "Laurels ledger" : "Журнал Лавров"}</h3></div><strong>♕ {workspace.userProgress.laurelsBalance}</strong></header>{recentRewards.length ? <div>{recentRewards.map((transaction) => <div key={transaction.idempotencyKey}><span className={transaction.amount > 0 ? "credit" : transaction.amount < 0 ? "debit" : "neutral"}>{transaction.amount > 0 ? "+" : ""}{transaction.amount}</span><div><strong>{rewardReasonLabel(transaction.reason, isEnglish)}</strong><small>{/^\d{4}-\d{2}-\d{2}$/.test(transaction.sourceId) ? formatCalendarDateValue(transaction.sourceId, calendarMode, true) : transaction.sourceId}</small></div><code>{transaction.currency}</code></div>)}</div> : <p>{isEnglish ? "Complete a daily goal to earn the first 5 Laurels." : "Выполните дневную цель, чтобы получить первые 5 Лавров."}</p>}</article> : null}
-      <div className="habit-charts-grid"><article className="habit-line-chart"><header><div><span className="eyebrow">{isEnglish ? "Score" : "Баллы"}</span><h3>{isEnglish ? "Earned over time" : "Динамика начисления"}</h3></div><strong>+{Math.max(0, periodScore)}</strong></header><svg viewBox="0 0 100 60" preserveAspectRatio="none" role="img" aria-label={isEnglish ? "Daily points chart" : "График баллов по дням"}><line x1="0" y1="55" x2="100" y2="55" /><line x1="0" y1="30" x2="100" y2="30" /><polygon points={`0,55 ${points} 100,55`} /><polyline points={points} /></svg><footer><span>{formatCalendarDateValue(range.start, calendarMode)}</span><span>{formatCalendarDateValue(range.end, calendarMode)}</span></footer></article><article className="habit-heatmap"><header><span className="eyebrow">{isEnglish ? "Regularity" : "Регулярность"}</span><h3>{isEnglish ? "Last 30 days" : "Последние 30 дней"}</h3></header><div>{dateValuesBetween(addHabitDays(date, -29), date).map((value) => { const snapshot = trackerSnapshot(workspace, "habit", "day", value, calendarMode).metrics; const intensity = snapshot.scheduled ? snapshot.completed / snapshot.scheduled : -1; return <span className={intensity < 0 ? "rest" : ""} style={intensity >= 0 ? { opacity: .22 + intensity * .78 } : undefined} title={`${formatCalendarDateValue(value, calendarMode, true)}: ${snapshot.completed}/${snapshot.scheduled}`} key={value} />; })}</div><footer><span>{isEnglish ? "Less" : "Меньше"}</span><i /><i /><i /><i /><span>{isEnglish ? "More" : "Больше"}</span></footer></article></div>
+      <div className="habit-charts-grid"><article className="habit-line-chart"><header><div><span className="eyebrow">{orthodox ? practiceLabel : (isEnglish ? "Score" : "Баллы")}</span><h3>{orthodox ? practiceRhythm : (isEnglish ? "Earned over time" : "Динамика начисления")}</h3></div><strong>{orthodox ? done : "+" + Math.max(0, periodScore)}</strong></header><svg viewBox="0 0 100 60" preserveAspectRatio="none" role="img" aria-label={orthodox ? practiceChart : (isEnglish ? "Daily points chart" : "График баллов по дням")}><line x1="0" y1="55" x2="100" y2="55" /><line x1="0" y1="30" x2="100" y2="30" /><polygon points={`0,55 ${points} 100,55`} /><polyline points={points} /></svg><footer><span>{formatCalendarDateValue(range.start, calendarMode)}</span><span>{formatCalendarDateValue(range.end, calendarMode)}</span></footer></article><article className="habit-heatmap"><header><span className="eyebrow">{isEnglish ? "Regularity" : "Регулярность"}</span><h3>{isEnglish ? "Last 30 days" : "Последние 30 дней"}</h3></header><div>{dateValuesBetween(addHabitDays(date, -29), date).map((value) => { const snapshot = trackerSnapshot(workspace, "habit", "day", value, calendarMode).metrics; const intensity = snapshot.scheduled ? snapshot.completed / snapshot.scheduled : -1; return <span className={intensity < 0 ? "rest" : ""} style={intensity >= 0 ? { opacity: .22 + intensity * .78 } : undefined} title={`${formatCalendarDateValue(value, calendarMode, true)}: ${snapshot.completed}/${snapshot.scheduled}`} key={value} />; })}</div><footer><span>{isEnglish ? "Less" : "Меньше"}</span><i /><i /><i /><i /><span>{isEnglish ? "More" : "Больше"}</span></footer></article></div>
       <div className="tracker-insight-grid">
         <article><header><span className="eyebrow">{isEnglish ? "Sleep" : "Сон"}</span><h3>{isEnglish ? "Rhythm and quality" : "Ритм и качество"}</h3></header><dl><div><dt>{isEnglish ? "Bedtime" : "Засыпание"}</dt><dd>{sleepCount ? formatClockMinutes(sleepBedtimeMinutes / sleepCount) : "—"}</dd></div><div><dt>{isEnglish ? "Wake time" : "Пробуждение"}</dt><dd>{sleepCount ? formatClockMinutes(sleepWakeMinutes / sleepCount) : "—"}</dd></div><div><dt>{isEnglish ? "Plan deviation" : "Отклонение"}</dt><dd>{sleepCount ? `${Math.round(sleepDeviation / sleepCount)} ${isEnglish ? "min" : "мин"}` : "—"}</dd></div><div><dt>{isEnglish ? "Quality" : "Качество"}</dt><dd>{sleepQualityCount ? (sleepQualityTotal / sleepQualityCount).toFixed(1) : "—"}</dd></div></dl></article>
         <article className="mood-distribution"><header><span className="eyebrow">{isEnglish ? "Mood" : "Настроение"}</span><h3>{isEnglish ? "Distribution" : "Распределение"}</h3></header><div>{moodDistribution.map((count, index) => <i style={{ "--mood-color": moodColor(index - 5), height: `${Math.max(5, moodCount ? count / Math.max(...moodDistribution, 1) * 100 : 5)}%` } as CSSProperties} title={`${index - 5}: ${count}`} key={index}><span>{index - 5 > 0 ? `+${index - 5}` : index - 5}</span></i>)}</div></article>
@@ -1492,7 +1498,7 @@ function SacredHabitLibrary({
   );
 }
 
-export function HabitTrackerPage({ user = null, workspace, date, language, timeFormat, calendarMode, reportContext, googleTasksReady, googleCalendarReady, experimentalThemeActive = false, sacredFeaturesEnabled = true, showGamification = true, voiceRequest, reminderFocus, historyRequest, onVoiceRequestConsumed, onChange, onSave, onTimerCommand, onHistoryCommand, onLifecycleCommand, onRestoreHabits, onPreviewHabitRestore, onDayDecision, restoreScope, onOpenHistory, onReminderRequested, onReminderRemoved, webHeaderEnabled = false, webHeaderTarget }: HabitTrackerPageProps) {
+export function HabitTrackerPage({ user = null, workspace, date, language, timeFormat, calendarMode, reportContext, googleTasksReady, googleCalendarReady, experimentalThemeActive = false, sacredFeaturesEnabled = true, orthodox = false, showGamification = true, voiceRequest, reminderFocus, historyRequest, onVoiceRequestConsumed, onChange, onSave, onTimerCommand, onHistoryCommand, onLifecycleCommand, onRestoreHabits, onPreviewHabitRestore, onDayDecision, restoreScope, onOpenHistory, onReminderRequested, onReminderRemoved, webHeaderEnabled = false, webHeaderTarget }: HabitTrackerPageProps) {
   const isEnglish = language === "en";
   const workspaceRef = useRef(workspace);
   const historyDirty = useRef(false);
@@ -1548,12 +1554,12 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
   const sparkCount = workspace.userProgress.streakFreezeCount;
   const canBuySpark = sparkCount < HESTIA_SPARK_MAX && workspace.userProgress.laurelsBalance >= HESTIA_SPARK_COST;
   const latestProtectedDate = [...workspace.dailyGoalRecords].reverse().find((record) => record.status === "protected")?.date ?? null;
-  const openNewHabit = () => setEditingHabit(defaultHabit(habitDateKey(new Date()), calendarMode));
+  const openNewHabit = () => setEditingHabit({ ...defaultHabit(habitDateKey(new Date()), calendarMode), ...(orthodox ? { scoringMode: "none" as const } : {}) });
   const hasHabits = workspace.habits.length > 0;
   const activeTemplateIds = new Set(workspace.habits.flatMap((habit) => habit.sourceTemplateId ? [habit.sourceTemplateId] : []));
   const visibleStarterTemplates = STARTER_HABIT_TEMPLATES.filter((template) => !activeTemplateIds.has(template.id));
   const starterCollapsed = workspace.habitSettings.collapsedSections.includes("starter-habits");
-  const dailyPanel = <HabitDailyPanel workspace={workspace} date={date} language={language} timeFormat={timeFormat} calendarMode={calendarMode} onChange={onChange} onSave={onSave} onTimerCommand={onTimerCommand} onCreateHabit={openNewHabit} experimentalThemeActive={experimentalThemeActive} showGoalSettings />;
+  const dailyPanel = <HabitDailyPanel workspace={workspace} date={date} language={language} timeFormat={timeFormat} calendarMode={calendarMode} onChange={onChange} onSave={onSave} onTimerCommand={onTimerCommand} onCreateHabit={openNewHabit} showGamification={showGamification} experimentalThemeActive={experimentalThemeActive} showGoalSettings />;
 
   const saveHabit = async (candidate: Habit) => {
     if (habitSavePending.current) return;
@@ -1743,6 +1749,21 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         </section></HabitSectionBlock>
       )}
 
+      {orthodox ? <section className="habit-template-library experimental-habit-section experimental-habit-section-library" aria-labelledby="orthodox-practices-title" data-no-translate>
+        <h2 id="orthodox-practices-title">{orthodoxHabits[language === "ru" ? "ru" : "en"][0]}</h2>
+        <div className="habit-template-grid">
+          {orthodoxHabits.suggestions.map(([ru, en, emoji]) => {
+            const title = language === "ru" ? ru : en;
+            return <article key={en} style={{ "--habit-color": HABIT_COLORS[0] } as CSSProperties}>
+              <span className="habit-template-icon" aria-hidden="true">{emoji}</span><h3>{title}</h3>
+              <footer><button type="button" className="secondary-button" aria-label={(language === "ru" ? "Добавить: " : "Add: ") + title}
+                onClick={() => setEditingHabit({ ...defaultHabit(creationDate, calendarMode), title, emoji, scoringMode: "none" })}>
+                {language === "ru" ? "Добавить" : "Add"}
+              </button></footer>
+            </article>;
+          })}
+        </div>
+      </section> : null}
       {!hasHabits ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Daily trackers" : "Трекеры дня"} language={language} {...sectionProps("daily-trackers")}>{dailyPanel}</HabitSectionBlock> : null}
 
 
@@ -1754,7 +1775,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
 
       {gamificationVisible ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-progress" label={isEnglish ? "Achievements" : "Достижения"} language={language} {...sectionProps("achievements")}><AchievementPanel workspace={workspace} language={language} calendarMode={calendarMode} /></HabitSectionBlock> : null}
       <HabitSectionBlock className="experimental-habit-section experimental-habit-section-progress" label={isEnglish ? "My habit statistics" : "Статистика моих привычек"} language={language} {...sectionProps("statistics")}>
-      <HabitStatistics showGamification={showGamification} reportContext={reportContext} workspace={workspace} date={date} language={language} calendarMode={calendarMode} timeFormat={timeFormat} scope={restoreScope} onOpenHistory={openSourceHistory} onDayDecision={onDayDecision} rangeToolbar={<section className="habit-range-toolbar">
+      <HabitStatistics orthodox={orthodox} showGamification={showGamification} reportContext={reportContext} workspace={workspace} date={date} language={language} calendarMode={calendarMode} timeFormat={timeFormat} scope={restoreScope} onOpenHistory={openSourceHistory} onDayDecision={onDayDecision} rangeToolbar={<section className="habit-range-toolbar">
         <span>{isEnglish ? "Analytics period" : "Период аналитики"}</span>
         <div>{(["week", "days-30", "month", "quarter", "year", "custom"] as const).map((period) => <button type="button" className={workspace.habitSettings.reportRange === period ? "active" : ""} onClick={() => onChange({ ...workspace, habitSettings: { ...workspace.habitSettings, reportRange: period } })} key={period}>{period === "week" ? (isEnglish ? "7 days" : "7 дней") : period === "days-30" ? (isEnglish ? "30 days" : "30 дней") : period === "month" ? (isEnglish ? "Month" : "Месяц") : period === "quarter" ? (isEnglish ? "Quarter" : "Квартал") : period === "year" ? (isEnglish ? "Year" : "Год") : (isEnglish ? "Custom" : "Свой")}</button>)}</div>
         {workspace.habitSettings.reportRange === "custom" ? <div className="habit-range-custom" role="group" aria-label={isEnglish ? "Custom analytics period" : "Пользовательский период аналитики"}>

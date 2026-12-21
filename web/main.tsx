@@ -64,8 +64,8 @@ if (!root) {
   throw new Error("GENESIS root element is missing.");
 }
 
-void prepareLanguage(browserLanguage()).catch(() => undefined).then(() => {
-  createRoot(root).render(
+void prepareLanguage(browserLanguage()).catch(() => undefined);
+createRoot(root).render(
     <StrictMode>
       <AppUrlCleaner />
       <ButtonTooltips />
@@ -78,7 +78,6 @@ void prepareLanguage(browserLanguage()).catch(() => undefined).then(() => {
       <PrivateMigrationGate />
       <PrivateMembershipGate />
     </StrictMode>,
-  );
-});
+);
 
 import './project-calendar-contrast.css';

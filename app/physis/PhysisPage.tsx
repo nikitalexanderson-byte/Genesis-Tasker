@@ -24,6 +24,8 @@ import { PhysisMeasurements } from './measurements';
 import { PhysisTraining } from './training';
 import { PhysisDailyContext } from './daily-context';
 import { PhysisNutrition } from './nutrition';
+import { physisEditionName, type PhysisEdition } from './edition';
+import { sunnaNutritionStore } from './sunna-nutrition';
 import { PhysisPersonalProfile } from './personal-profile';
 import { HealthIcon } from './health-icons';
 import type { HealthIconName } from './health-icon-names';
@@ -35,7 +37,7 @@ import './physis.css';
 
 type PageName = 'overview' | 'today' | 'programs' | 'control' | 'exercises' | 'diary' | 'foods' | 'intakes' | 'drugs';
 type KeyState = { model: PhysisEditorModel };
-type Props = { owner: string; language: string; calendarMode: CalendarMode; inputCalendarMode: CalendarMode; timeZone: string; settingsRequest?: number; weekStart?: 'sunday' | 'monday'; webHeaderEnabled?: boolean; webHeaderTarget?: HTMLElement | null };
+type Props = { owner: string; direction?: PhysisEdition; language: string; calendarMode: CalendarMode; inputCalendarMode: CalendarMode; timeZone: string; settingsRequest?: number; weekStart?: 'sunday' | 'monday'; webHeaderEnabled?: boolean; webHeaderTarget?: HTMLElement | null };
 type Area = 'training' | 'nutrition' | 'care' | 'monitoring';
 const GROUPS: { id: Area; title: string; subtitle: string; icon: HealthIconName; pages: [PageName, string][] }[] = [
   { id: 'training', title: 'Тренировки', subtitle: 'Контроль и программы', icon: 'dumbbell', pages: [['control', 'Контроль выполнения'], ['exercises', 'Справочник упражнений']] },
@@ -44,14 +46,15 @@ const GROUPS: { id: Area; title: string; subtitle: string; icon: HealthIconName;
   { id: 'monitoring', title: 'Мониторинг показателей', subtitle: 'Измерения и история', icon: 'heart-pulse', pages: [] },
 ];
 
-function PhysisHero({ language, onSettings, onPersonal, status, area }: { language: string; onSettings?: () => void; onPersonal?: () => void; status?: string; area?: Area }) {
+function PhysisHero({ language, onSettings, onPersonal, status, area, direction }: { language: string; direction?: PhysisEdition; onSettings?: () => void; onPersonal?: () => void; status?: string; area?: Area }) {
   const copy = webHeaderCopy[language as keyof typeof webHeaderCopy] ?? webHeaderCopy.en;
+  const title = physisEditionName(direction, language, copy.title);
   const index = GROUPS.findIndex(item => item.id === area);
   return <header className="physis-hero">
-    <div className="physis-hero-copy">{index >= 0 ? <><h1 id="physis-title" data-no-translate>{copy.title} <span className="workspace-title-secondary">- {copy.tabs[index]}</span></h1><p data-no-translate>{copy.descriptions[index]}</p></> : <><h1 id="physis-title">Фюзис</h1><p>Тренировки, дневник питания, БАДы и лекарства.</p></>}</div>
+    <div className="physis-hero-copy">{index >= 0 ? <><h1 id="physis-title" data-no-translate>{title} <span className="workspace-title-secondary">- {copy.tabs[index]}</span></h1><p data-no-translate>{copy.descriptions[index]}</p></> : <><h1 id="physis-title" data-no-translate>{title}</h1><p>Тренировки, дневник питания, БАДы и лекарства.</p></>}</div>
     <div className="physis-hero-actions">
       {onPersonal ? <IconActionButton icon="account" label={language === 'ru' ? 'Личные данные' : 'Personal details'} className="physis-settings-button" aria-haspopup="dialog" onClick={onPersonal} /> : null}
-      {onSettings ? <IconActionButton icon="gear" label={translateText('Настройки Фюзиса', language as Language)} className="physis-settings-button" aria-haspopup="dialog" onClick={onSettings} /> : null}
+      {onSettings ? <IconActionButton icon="gear" label={direction ? title + ' · ' + translateText('Настройки', language as Language) : translateText('Настройки Фюзиса', language as Language)} className="physis-settings-button" aria-haspopup="dialog" onClick={onSettings} /> : null}
       {status ? <p className="physis-status" role="status" aria-live="polite">{status}</p> : null}
     </div>
   </header>;
@@ -111,7 +114,7 @@ export function PhysisPage(props: Props) {
     return () => { end(false); window.removeEventListener(LOCAL_SESSION_ENDED_EVENT, sessionEnded); window.removeEventListener(PERSONAL_DOCUMENT_READY_EVENT, retry); window.removeEventListener('online', retry); };
   }, [open, props.owner]);
   return <div className="physis" data-physis-private="true">
-    {keys ? <PhysisMigrationProvider model={keys.model}><UnlockedPhysis {...props} keys={keys} vaultState={vaultState!} /></PhysisMigrationProvider> : <><PhysisHero language={props.language} /><section className="physis-panel physis-lock">
+    {keys ? <PhysisMigrationProvider model={keys.model}><UnlockedPhysis {...props} keys={keys} vaultState={vaultState!} /></PhysisMigrationProvider> : <><PhysisHero language={props.language} direction={props.direction} /><section className="physis-panel physis-lock">
       {vaultState?.vault?.version === 1 ? <><h2>Перенести сохранённые данные</h2><p>Эти записи были сохранены со старым паролем Фюзиса. Введите его один раз, чтобы подключить их к общему аккаунту. После переноса Фюзис будет открываться вместе с сайтом.</p>
         <form className="physis-form" onSubmit={e => { e.preventDefault(); void open({ secret, method }); }}>
           <div className="physis-tabs"><button type="button" aria-pressed={method === 'password'} onClick={() => { setMethod('password'); setSecret(''); }}>Прежний пароль</button><button type="button" aria-pressed={method === 'recovery'} onClick={() => { setMethod('recovery'); setSecret(''); }}>Код восстановления</button></div>
@@ -145,6 +148,9 @@ function UnlockedPhysis(props: Props & { keys: KeyState; vaultState: VaultState 
   const settingsRecord = physisRecords<PhysisSettings>(store, 'settings')[0];
   const settings = { ...(settingsRecord?.data ?? defaultPhysisSettings(props)), calendarMode: props.calendarMode }; const context = calendarContext({ timeZone: settings.timeZone });
   const feature: PhysisFeatureProps = { store, settings, context, language: props.language, weekStart: props.weekStart, referenceCatalog };
+  const nutrition = props.direction === 'sunna'
+    ? { ...feature, halalOnly: true, referenceCatalog: undefined, store: sunnaNutritionStore(store, props.language) }
+    : feature;
   const personalRecord = physisRecords<NutritionProfile>(store, 'nutrition-profile')[0];
   const personalProfile = personalRecord?.data;
   useEffect(() => {
@@ -164,9 +170,9 @@ function UnlockedPhysis(props: Props & { keys: KeyState; vaultState: VaultState 
     downloadPhysis('physis-encrypted.json', JSON.stringify({ format: 'physis-encrypted', version: 1, owner: props.owner, exportedAt: new Date().toISOString(), vault: vaultState.vault, records }));
   };
   return <>
-    <PhysisHero language={props.language} area={props.webHeaderEnabled ? area : undefined} onSettings={() => setSettingsOpen(true)} onPersonal={() => setPersonalOpen(true)} status={({ saved: '', saving: 'Сохраняется…', offline: 'Не сохранено — нет связи', conflict: 'Конфликт устройств', error: 'Не сохранено — ошибка' })[store.status]} />
+    <PhysisHero language={props.language} direction={props.direction} area={props.webHeaderEnabled ? area : undefined} onSettings={() => setSettingsOpen(true)} onPersonal={() => setPersonalOpen(true)} status={({ saved: '', saving: 'Сохраняется…', offline: 'Не сохранено — нет связи', conflict: 'Конфликт устройств', error: 'Не сохранено — ошибка' })[store.status]} />
     <div className="habit-workspace-frame physis-workspace-frame">
-    {props.webHeaderEnabled ? props.webHeaderTarget && createPortal(<nav className="header-section-switch habit-header-tabs physis-header-tabs" aria-label={webCopy.title} data-no-translate>{GROUPS.map((item, index) => <button type="button" key={item.id} data-physis-area={item.id} aria-label={webCopy.tabs[index]} title={webCopy.tabs[index]} aria-pressed={area === item.id} onClick={() => setArea(item.id)}><HealthIcon name={item.icon} /><strong>{webCopy.tabs[index]}</strong></button>)}</nav>, props.webHeaderTarget) : <nav className="experimental-habit-tabs physis-area-switch" aria-label="Разделы Фюзиса">{GROUPS.map(item => <button type="button" key={item.id} aria-label={translateText(item.title, props.language as Language)} data-tooltip={translateText(item.title, props.language as Language)} aria-current={area === item.id ? 'page' : undefined} onClick={() => setArea(item.id)}><span className="physis-area-icon"><HealthIcon name={item.icon} /></span><strong className="physis-area-label">{item.title}</strong><small className="physis-area-subtitle">{item.subtitle}</small></button>)}</nav>}
+    {props.webHeaderEnabled ? props.webHeaderTarget && createPortal(<nav className="header-section-switch habit-header-tabs physis-header-tabs" aria-label={physisEditionName(props.direction, props.language, webCopy.title)} data-no-translate>{GROUPS.map((item, index) => <button type="button" key={item.id} data-physis-area={item.id} aria-label={webCopy.tabs[index]} title={webCopy.tabs[index]} aria-pressed={area === item.id} onClick={() => setArea(item.id)}><HealthIcon name={item.icon} /><strong>{webCopy.tabs[index]}</strong></button>)}</nav>, props.webHeaderTarget) : <nav className="experimental-habit-tabs physis-area-switch" aria-label="Разделы Фюзиса">{GROUPS.map(item => <button type="button" key={item.id} aria-label={translateText(item.title, props.language as Language)} data-tooltip={translateText(item.title, props.language as Language)} aria-current={area === item.id ? 'page' : undefined} onClick={() => setArea(item.id)}><span className="physis-area-icon"><HealthIcon name={item.icon} /></span><strong className="physis-area-label">{item.title}</strong><small className="physis-area-subtitle">{item.subtitle}</small></button>)}</nav>}
 
     {store.error ? <div role="alert" className="physis-warning"><p>{store.error}</p><div className="physis-actions"><button onClick={() => void action.run(() => model.flush())}>Повторить сохранение</button><button onClick={() => { if (confirm('Открытый файл содержит личные данные. Экспортировать локальный вариант?')) downloadPhysis('physis-unsaved.json', JSON.stringify({ format: 'physis-plain', version: 1, records: store.records })); }}>Экспортировать локальный вариант</button><button onClick={() => { if (confirm('Отменить все несохранённые изменения этой вкладки и загрузить серверный вариант?')) void action.run(async () => { await model.discardAndReload(); setEditorEpoch(value => value + 1); }); }}>Загрузить серверный вариант</button></div></div> : null}
     {action.error ? <p role="alert" className="physis-warning">{action.error}</p> : null}
@@ -175,8 +181,8 @@ function UnlockedPhysis(props: Props & { keys: KeyState; vaultState: VaultState 
     <div className={group.pages.length ? 'physis-section-frame' : 'physis-section-plain'} data-tabs={group.pages.length || undefined}>
     {group.pages.length ? <nav className="physis-tabs physis-subnav" aria-label={translateText(group.title, props.language as Language)}>{group.pages.map(([id, name]) => <button type="button" key={id} aria-current={page === id ? 'page' : undefined} onClick={() => setPage(id)}>{name}</button>)}</nav> : null}
     <section className="physis-page-content" aria-label={translateText(group.title, props.language as Language)}>
-    {area === 'training' && (page === 'today' || page === 'programs' || page === 'control' || page === 'exercises') ? <ExerciseModelProvider sex={personalProfile?.personal ? personalProfile.formulaSex : undefined}><PhysisTraining key={page} {...feature} page={page} dailyContext={<PhysisDailyContext {...feature} now={now} onNutrition={() => { setArea('nutrition'); setPages(current => ({ ...current, nutrition: 'diary' })); }} onIntakes={openIntakes} onMeasurements={() => setArea('monitoring')} />} /></ExerciseModelProvider> : null}
-    {area === 'nutrition' && (page === 'today' || page === 'diary' || page === 'foods') ? <PhysisNutrition {...feature} page={page} /> : null}
+    {area === 'training' && (page === 'today' || page === 'programs' || page === 'control' || page === 'exercises') ? <ExerciseModelProvider sex={personalProfile?.personal ? personalProfile.formulaSex : undefined}><PhysisTraining key={page} {...feature} page={page} dailyContext={<PhysisDailyContext {...nutrition} now={now} onNutrition={() => { setArea('nutrition'); setPages(current => ({ ...current, nutrition: 'diary' })); }} onIntakes={openIntakes} onMeasurements={() => setArea('monitoring')} />} /></ExerciseModelProvider> : null}
+    {area === 'nutrition' && (page === 'today' || page === 'diary' || page === 'foods') ? <PhysisNutrition {...nutrition} page={page} /> : null}
     {area === 'care' && page === 'overview' ? settings.overviewBlocks.includes('intakes') ? <PhysisIntakes {...feature} owner={props.owner} onOpenCatalog={() => setPage('drugs')} compact /> : <p className="physis-muted">Блок обзора выключен в настройках.</p> : null}
     {area === 'monitoring' ? <PhysisMeasurements key={settings.enabledMetrics.join(':')} {...feature} hintOwner={props.owner} onDisableHints={() => { void action.run(() => store.save(settingsRecord ? editPhysisRecord(settingsRecord, { ...settings, monitoringHints: false }) : newPhysisRecord('settings', { ...settings, monitoringHints: false }))); }} /> : null}
     {page === 'drugs' ? <PhysisDrugCatalog {...feature} /> : null}
@@ -188,18 +194,18 @@ function UnlockedPhysis(props: Props & { keys: KeyState; vaultState: VaultState 
     </div>
     {privateExportOpen&&model instanceof E2eePhysisMemoryStore?<PrivateContentExport owner={props.owner} language={props.language} capture={()=>model.captureBackup()}/>:null}
     {personalOpen && <PhysisPersonalProfile {...feature} onClose={() => setPersonalOpen(false)} />}
-    <PhysisSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} language={props.language}>
+    <PhysisSettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} language={props.language} direction={props.direction}>
       <PhysisSettingsForm onSaved={() => setSettingsSaved(Date.now())} key={settingsRecord?.updatedAt ?? 'general-settings'} {...feature} /><section className="physis-panel"><h2>Данные и резервные копии</h2><p>Фюзис использует ваш общий аккаунт GENESIS. Данные сохраняются в зашифрованном виде и доступны после входа на сайт. Зашифрованная копия открывается в том же аккаунте.</p><PhysisExchange store={store} exportEncrypted={exportEncrypted} /><p className="physis-muted">Удалённое содержимое убирается из активного хранилища. Журнал удалений и повторных запросов: 90 дней; минимальный реестр использованных ID сохраняется для защиты от восстановления старыми устройствами. Время удаления из резервных копий зависит от политики хранения оператора.</p></section><section className="physis-panel"><h2>Будущие подключения</h2><ul><li>Google Health API — планируется</li><li>Health Connect — планируется через отдельный Android-клиент</li><li>HealthKit — планируется через Apple-клиент</li><li>Garmin и Health Services — планируется</li></ul><p>Ни одно подключение не включено. Сейчас работают ручной учет и импорт/экспорт; данные не отправляются этим поставщикам.</p></section>
       {settingsSaved > 0 && <div className="physis-save-toast" role="status" aria-live="polite">Настройки сохранены</div>}
     </PhysisSettingsDialog>
   </>;
 }
 
-function PhysisSettingsDialog({ open, onClose, language, children }: { open: boolean; onClose: () => void; language: string; children: ReactNode }) {
+function PhysisSettingsDialog({ open, onClose, language, direction, children }: { open: boolean; onClose: () => void; language: string; direction?: PhysisEdition; children: ReactNode }) {
   const ref = useDialogAccessibility<HTMLElement>(onClose, open);
   return <div className="modal-backdrop physis-settings-backdrop" hidden={!open}>
     <section ref={ref} className="physis-settings-dialog" role="dialog" aria-modal="true" aria-labelledby="physis-settings-title" tabIndex={-1}>
-      <header className="physis-settings-heading"><h2 id="physis-settings-title">Настройки Фюзиса</h2><DialogCloseButton aria-label={translateText('Закрыть', language as Language)} onClick={onClose} /></header>
+      <header className="physis-settings-heading"><h2 id="physis-settings-title" data-no-translate>{direction ? physisEditionName(direction, language, "") + " · " + translateText("Настройки", language as Language) : translateText("Настройки Фюзиса", language as Language)}</h2><DialogCloseButton aria-label={translateText('Закрыть', language as Language)} onClick={onClose} /></header>
       <div className="physis-settings-content">{children}</div>
     </section>
   </div>;

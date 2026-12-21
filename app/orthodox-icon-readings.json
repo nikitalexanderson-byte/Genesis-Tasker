@@ -1,0 +1,102 @@
+{
+  "christ": [
+    "Прочитать о свете Христовом",
+    "Read about Christ as the light",
+    "Jn.8:12"
+  ],
+  "theotokos": [
+    "Прочитать песнь Богородицы",
+    "Read the Song of the Theotokos",
+    "Lk.1:46-55"
+  ],
+  "trinity": [
+    "Прочитать о Святой Троице в Евангелии",
+    "Read the Gospel passage on the Holy Trinity",
+    "Mt.28:16-20"
+  ],
+  "nicholas": [
+    "Вспомнить о помощи ближнему в притче о милосердном самарянине",
+    "Remember care for one’s neighbor in the parable of the Good Samaritan",
+    "Lk.10:25-37"
+  ],
+  "sainthood": [
+    "Прочитать заповеди блаженства",
+    "Read the Beatitudes",
+    "Mt.5:3-12"
+  ],
+  "baptist": [
+    "Прочитать свидетельство Иоанна Предтечи о Христе",
+    "Read John the Baptist’s testimony about Christ",
+    "Jn.1:29-34"
+  ],
+  "angel": [
+    "Прочитать о служении Архангела Михаила",
+    "Read about the ministry of Archangel Michael",
+    "Rev.12:7-12"
+  ],
+  "elijah": [
+    "Прочитать о встрече пророка Илии с Богом на Хориве",
+    "Read about Elijah’s encounter with God at Horeb",
+    "1Kgs.19:9-18"
+  ],
+  "ascetic": [
+    "Прочитать о сокровенной молитве",
+    "Read about prayer in secret",
+    "Mt.6:5-8"
+  ],
+  "shepherd": [
+    "Прочитать о Добром Пастыре",
+    "Read about the Good Shepherd",
+    "Jn.10:11-16"
+  ],
+  "stephen": [
+    "Прочитать молитву первомученика Стефана",
+    "Read the prayer of the Protomartyr Stephen",
+    "Acts.7:54-60"
+  ],
+  "mercy": [
+    "Прочитать о делах милосердия",
+    "Read about the works of mercy",
+    "Mt.25:31-46"
+  ],
+  "repentance": [
+    "Прочитать покаянный псалом Давида",
+    "Read David’s psalm of repentance",
+    "Ps.50"
+  ],
+  "wisdom": [
+    "Прочитать о молитве Соломона о мудрости",
+    "Read about Solomon’s prayer for wisdom",
+    "1Kgs.3:5-14"
+  ],
+  "intercession": [
+    "Помолиться о ближних и прочитать апостольское наставление о молитве за всех",
+    "Pray for others and read the instruction to pray for all people",
+    "1Tim.2:1-4"
+  ],
+  "nativity": [
+    "Прочитать о Рождестве Христовом",
+    "Read the account of the Nativity of Christ",
+    "Lk.2:1-20"
+  ],
+  "annunciation": [
+    "Прочитать благовестие Архангела Гавриила",
+    "Read the annunciation of the Archangel Gabriel",
+    "Lk.1:26-38"
+  ],
+  "ascension": [
+    "Прочитать о Вознесении Господнем",
+    "Read the account of the Ascension",
+    "Acts.1:1-12"
+  ],
+  "cross": [
+    "Прочитать о Кресте Христовом",
+    "Read about the Cross of Christ",
+    "Jn.19:16-37"
+  ],
+  "entombment": [
+    "Прочитать о погребении Христа",
+    "Read the account of Christ’s burial",
+    "Jn.19:38-42"
+  ]
+}

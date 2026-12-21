@@ -9,7 +9,7 @@ import nightStars from './solar-night-stars.json';
 import SolarWaterSurface from './SolarWaterSurface';
 import {solarWaterState} from './solar-water';
 import {useSolarSceneClock} from './use-solar-scene-clock';
-import {orthodoxChurchPlate} from './orthodox-daily';
+import {orthodoxChurchAnchor,orthodoxChurchPlate} from './orthodox-daily';
 export {SolarWeatherSummary} from './SolarWeatherSummary';
 
 function useSolarWater(artKey:string|null,weather:WeatherSnapshotV1|null,instant:number,horizon:number|undefined) {
@@ -53,6 +53,7 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
   const horizonY = 0.5;
   const sun=projectSolarPosition(scene.position,scene.observer.latitude,horizonY);
   const crop=scene.plate&&viewport.width>0&&viewport.height>0?solarLandscapeCrop(scene.plate,viewport.width,viewport.height,horizonY):null;
+  const churchAnchor=church&&crop&&scene.plate?orthodoxChurchAnchor(crop,viewport.width,scene.plate.horizonY,water?.surface):null;
   const previous=useRef<{instant:number;observer:string}|null>(null);
   const snapOnResume=useRef(true);
   const instant=sceneNow.valueOf();
@@ -102,8 +103,10 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
         if(scene.snowCover&&path)setUnavailableArt(paths=>new Set([...paths,path]));else setFailedArt(url);
       }}/>
       {water?<SolarWaterSurface url={url!} water={water} displayWidth={crop?.width??0} paused={!visible}/>:null}
-      {/* eslint-disable-next-line @next/next/no-img-element -- Local optimized transparent terrain overlay. */}
-      {church ? <img className="solar-orthodox-church" src={basePath + "/" + orthodoxChurchPlate(scene.artKey)} alt="" decoding="async" draggable={false}/> : null}
+      {churchAnchor?<div className="solar-orthodox-church" style={{left:churchAnchor.x,top:churchAnchor.y,height:churchAnchor.height,width:churchAnchor.height*1.35}}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- Local optimized transparent terrain overlay. */}
+        <img src={basePath + "/" + orthodoxChurchPlate(scene.artKey)} alt="" decoding="async" draggable={false}/>
+      </div>:null}
       <span className="solar-landscape-ground-light"/>
       <span className="solar-landscape-ground-shade"/>
     </>:null}

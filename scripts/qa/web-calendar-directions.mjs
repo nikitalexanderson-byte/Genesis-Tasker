@@ -243,12 +243,13 @@ try {
   await orthodoxPage.getByRole('combobox', {name:'Daily reading'}).selectOption('psalter');
   await orthodoxPage.locator('[data-orthodox-reading="psalter"]').waitFor({state:'attached'});
   await orthodoxPage.keyboard.press('Escape');
-  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Church', exact: true }).click();
-  await orthodoxPage.locator('.orthodox-worship h1').filter({ hasText: 'Church' }).waitFor();
-  await orthodoxPage.getByRole('button', { name: 'Iconostasis', exact: true }).click();
-  assert.equal(await orthodoxPage.locator('.orthodox-icon-grid img').count(), 4);
-  await orthodoxPage.getByRole('button', { name: 'Prayer book', exact: true }).click();
-  assert.match(await orthodoxPage.locator('.orthodox-worship summary').first().innerText(), /Paschal/);
+  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Devotion', exact: true }).click();
+  await orthodoxPage.locator('.orthodox-worship h1').filter({ hasText: 'Iconostasis' }).waitFor();
+  assert.ok(await orthodoxPage.locator('.orthodox-icon-grid img').count() >= 50);
+  await orthodoxPage.locator('[data-icon-of-day] a').last().waitFor();
+  await orthodoxPage.getByRole('tab', { name: 'Prayer book', exact: true }).click();
+  assert.ok(await orthodoxPage.locator('.orthodox-worship details').count() >= 17);
+  assert.ok(await orthodoxPage.locator('.orthodox-prayer-library a').count() >= 400);
   await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Today', exact: true }).click();
   for (const width of [360, 390, 768, 1440]) {
     await orthodoxPage.setViewportSize({width,height:900});

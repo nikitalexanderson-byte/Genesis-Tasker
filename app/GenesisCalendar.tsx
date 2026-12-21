@@ -187,6 +187,8 @@ import orthodoxDesktopCopy from "./orthodox-desktop-copy.json";
 import orthodoxReaderCopy from "./orthodox-reader-copy.json";
 import orthodoxArtSources from "../public/orthodox/media/sources.json";
 import orthodoxUiCopy from "./orthodox-ui-copy.json";
+import workspaceLoadingCopy from "./workspace-loading-copy.json";
+import { physisEditionName } from "./physis/edition";
 import { readSunnaMadhhab, storeSunnaMadhhab, type SunnaMadhhab } from "./sunna-settings";
 import sunnaCopy from "./sunna-copy.json";
 import calendarCycleCopy from "./calendar-mode-cycle-copy.json";
@@ -1252,6 +1254,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const recentWorkspaceSave = useRef<Promise<void> | null>(null);
   const directionExitPending = useRef(false);
   const [calendarDirection, setCalendarDirection] = useState<CalendarDirection | null>(null);
+  const [orthodoxWorshipSection, setOrthodoxWorshipSection] = useState<"icons" | "prayers">("icons");
   const [hijriDisplay, setHijriDisplay] = useState(false);
   const [julianDisplay, setJulianDisplay] = useState(false);
   const [orthodoxReading, setOrthodoxReading] = useState<{ owner: string; mode: OrthodoxReadingMode } | null>(null);
@@ -2547,7 +2550,8 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       setTaskLists(local.taskLists);
       taskListsRef.current = local.taskLists;
       setTaskListLinks(local.taskListLinks);
-      setHabitWorkspace(ensureTrackerAnalytics(normalizeHabitWorkspace(local, user.taskCalendarMode ?? "sacred"), user.taskCalendarMode ?? "sacred"));
+      const localHabits = normalizeHabitWorkspace(local, user.taskCalendarMode ?? "sacred");
+      setHabitWorkspace(ensureTrackerAnalytics(localHabits, user.taskCalendarMode ?? "sacred"));
       setNewProjectCategory(local.categories[0]?.id ?? "");
 
       setSyncStatus("syncing");
@@ -2558,7 +2562,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
         categories: local.categories,
         taskListLinks: local.taskListLinks,
         taskLists: local.taskLists,
-        ...normalizeHabitWorkspace(local, user.taskCalendarMode ?? "sacred"),
+        ...localHabits,
       })
         .then(async (initialWorkspace) => {
           if (!active || loadedUserId !== user.uid) return;
@@ -5457,7 +5461,10 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           : `${moon.direction}. ${moon.phase}, освещённость ${moon.illumination}%. ${lunar.month.description}`)
       : day.description;
 
-    const heroHeading = <h1 id="today-title">
+    const heroHeading = orthodoxJulianHero ? <h1 id="today-title" className="orthodox-date-pair" data-no-translate>
+      <span><small>{orthodoxCalendarLabel(language, true)}</small>{todayJulian}</span>
+      <span><small>{orthodoxCalendarLabel(language, false)}</small>{gregorianDateTitle}</span>
+    </h1> : <h1 id="today-title">
       {activeCalendarMode === "sacred" ? <SingleLineTitle className="hero-day-title-primary" text={heroTitlePrimary}/> : <span className="hero-day-title-primary">{heroTitlePrimary}</span>}
       {heroTitleTranslation ? <span className="hero-day-title-translation" style={{ fontSize: dayTitleTranslationSize }}>{heroTitleTranslation}</span> : null}
     </h1>;
@@ -5476,9 +5483,13 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           {showWeatherPanorama ? <Suspense fallback={null}><SolarLandscapeHero now={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} source={solarLocationSource} basePath={APP_BASE} ownerId={cloudUser?.uid??null} church={isOrthodox}/></Suspense> : null}
           {isSunna ? <span className="sunna-today-panorama" aria-hidden="true"
             style={{ backgroundImage: `url("${APP_BASE}/${gregorianMonthPanoramaArt(today.getMonth(), seasonLocation)}")` }} /> : null}
-          {orthodoxJulianHero && orthodoxToday ? <span className="orthodox-day-art" aria-hidden="true"
-            data-orthodox-art={orthodoxToday.art}
-            style={{ backgroundImage: `url("${APP_BASE}/orthodox/media/${orthodoxToday.art}")` }} /> : null}
+          {orthodoxJulianHero && orthodoxToday ? <div className="orthodox-day-art"
+            style={{ "--orthodox-daily-scene": "url(" + APP_BASE + "/orthodox/media/" + orthodoxToday.illustration + ")" } as CSSProperties}
+            data-orthodox-art={orthodoxToday.art} data-icon-portrait={Boolean(orthodoxAttribution && orthodoxToday.art !== "lavra.jpg")}>
+            {orthodoxAttribution && orthodoxToday.art !== "lavra.jpg"
+              ? <img src={APP_BASE + "/orthodox/media/" + orthodoxToday.art} alt="" decoding="async" />
+              : <span aria-hidden="true" style={{ backgroundImage: "url(" + APP_BASE + "/orthodox/media/" + orthodoxToday.art + ")" }} />}
+          </div> : null}
           <span className="hero-palette-art" aria-hidden="true" />
           <div className="hero-copy">
             {sacredFeaturesEnabled ? <div className="eyebrow-row">
@@ -5514,7 +5525,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             )}
             <small>{activeCalendarMode === "lunar" ? lunarTriadCopy(language)[lunarPatronForDay(moon.day)].name : info.monthIndex === 12 ? "вне времени" : `${day.pyata} пята`}</small>
           </div> : null}
-          {sacredFeaturesEnabled?<DeviceClock timeFormat={activeTimeFormat}/>:orthodoxJulianHero ? heroActions : <div className="hero-civil-clock-weather" data-time-format={activeTimeFormat}><div className="solar-weather-slot"><Suspense fallback={null}><SolarWeatherSummary ownerId={cloudUser?.uid??null} now={today} location={deviceLocation} source={solarLocationSource} language={language} deviceTimeZone={deviceTimeZone} timeFormat={activeTimeFormat} onChooseCity={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(cloudUser?.uid ?? null); setAccountMenuOpen(false); setAccountOpen(true); }}/></Suspense></div>{heroActions}</div>}
+          {sacredFeaturesEnabled?<DeviceClock timeFormat={activeTimeFormat}/>:orthodoxJulianHero ? null : <div className="hero-civil-clock-weather" data-time-format={activeTimeFormat}><div className="solar-weather-slot"><Suspense fallback={null}><SolarWeatherSummary ownerId={cloudUser?.uid??null} sourceInSettings={isOrthodox} now={today} location={deviceLocation} source={solarLocationSource} language={language} deviceTimeZone={deviceTimeZone} timeFormat={activeTimeFormat} onChooseCity={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(cloudUser?.uid ?? null); setAccountMenuOpen(false); setAccountOpen(true); }}/></Suspense></div>{isOrthodox ? null : heroActions}</div>}
           </div>
         </section>
 
@@ -6090,6 +6101,26 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     );
   };
 
+  const renderOrthodoxFeasts = (start: Date, end: Date, origin: "calendar" | "year") => {
+    const feasts = orthodoxMainFeasts(start, end, language);
+    if (!feasts.length) return null;
+    const dateFormat = new Intl.DateTimeFormat(runtimeLocale(), { day: "numeric", month: "long" });
+    return <section className="orthodox-year-feasts" aria-labelledby="orthodox-feasts-title" data-no-translate>
+      <h2 id="orthodox-feasts-title">{orthodoxDesktopCopy[language][5]}</h2>
+      <ul>{feasts.map(({ date, title }) => <li key={inputDate(date) + title}>
+        <button className="secondary-button" type="button" onClick={() => {
+          selectCalendarDate(date);
+          setDayDetailsOrigin(origin);
+          setDayDetailsOpen(true);
+        }}>
+          <OrthodoxMark /><time dateTime={inputDate(date)}>{julianDisplay
+            ? formatOrthodoxJulian(date, runtimeLocale(), { day: "numeric", month: "long" }) : dateFormat.format(date)}</time>
+          <strong>{title}</strong>
+        </button>
+      </li>)}</ul>
+    </section>;
+  };
+
   const renderAlternativeCalendar = (mode: Exclude<CalendarMode, "sacred">) => {
     const lunarDates = mode === "lunar" ? getLunarMonthDates(selectedLunarMonthIndex) : [];
     const hijri = mode === "profane" && sunnaMonthDates.length > 0;
@@ -6110,7 +6141,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       : (language === "en"
           ? `Lunar year ${selectedLunarYear.sacredYear}–${selectedLunarYear.sacredYear + 1} · month ${lunarDefinition.roman} of ${selectedLunarYear.monthCount}`
           : `Лунный год ${selectedLunarYear.sacredYear}–${selectedLunarYear.sacredYear + 1} · ${lunarDefinition.roman} месяц из ${selectedLunarYear.monthCount}`);
-    const monthSubtitle = hijri ? sunnaCalendarLabel(runtimeLocale(), true) : julian ? orthodoxCalendarLabel(language, true) : mode === "profane"
+    const monthSubtitle = isOrthodox ? orthodoxCalendarLabel(language, julian) : hijri ? sunnaCalendarLabel(runtimeLocale(), true) : mode === "profane"
       ? sacredFeaturesEnabled ? `${profaneMonthName(selectedDate)} · ${dates.length} дней` : `${dates.length} дней`
       : `${lunarDefinition.title} · ${formatDateRange(firstDate, lastDate)}`;
     const monthDescription = mode === "profane"
@@ -6225,6 +6256,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             </div>
           )}
         </section>
+        {isOrthodox ? renderOrthodoxFeasts(firstDate, lastDate, "calendar") : null}
       </div>
     );
   };
@@ -6905,16 +6937,16 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       selectCalendarDate(getLunarMonthStart(target.startMonthIndex + Math.min(currentOrdinal, target.monthCount - 1)));
     };
 
+    const showYearPanorama = mode === "profane" && (showWeatherPanorama || isOrthodox);
     const firstYearDay = yearMonths[0]?.dates[0];
     const lastYearDay = yearMonths.at(-1)?.dates.at(-1);
-    const majorChurchDays = isOrthodox && firstYearDay && lastYearDay ? orthodoxMainFeasts(firstYearDay, lastYearDay, language) : [];
     return (
       <div className={`year-view calendar-mode-year mode-${mode}`} data-genesis-preserve="alternative-year-calendar-and-art"
-        style={mode === "profane" && showWeatherPanorama ? {
+        style={showYearPanorama ? {
           "--month-panorama": `url("${APP_BASE}/${gregorianMonthPanoramaArt(selectedDate.getMonth(), seasonLocation)}")`,
         } as CSSProperties : undefined}>
         <header className="projects-header year-header">
-          {mode === "profane" && showWeatherPanorama ? <span className="gregorian-season-art" aria-hidden="true" /> : null}
+          {showYearPanorama ? <span className="gregorian-season-art" aria-hidden="true" /> : null}
           <div>
             <span className="eyebrow">{yearDayCount} {language === "en" ? "days" : "дней"} · {yearMonths.length} {language === "en" ? "months" : "месяцев"}</span>
             <h1>{yearTitle}</h1>
@@ -6922,7 +6954,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           </div>
           <div className="year-switcher">
             <button type="button" disabled={selectedDate.getFullYear() <= 1900} onClick={() => changeYear(-1)} aria-label="Предыдущий год">←</button>
-            <strong>{formatAlternate ? displayYearLabel : mode === "profane" ? profaneYearLabel : `${lunarYear.sacredYear}–${lunarYear.sacredYear + 1}`}</strong>
+            <strong>{isOrthodox ? <span data-no-translate>{orthodoxCalendarLabel(language, julian)} · {julian ? displayYearLabel : profaneYearLabel}</span> : formatAlternate ? displayYearLabel : mode === "profane" ? profaneYearLabel : `${lunarYear.sacredYear}–${lunarYear.sacredYear + 1}`}</strong>
             <button type="button" disabled={selectedDate.getFullYear() >= 2100} onClick={() => changeYear(1)} aria-label="Следующий год">→</button>
           </div>
         </header>
@@ -6937,14 +6969,6 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               </button>
             );
           })}
-        </section> : null}
-        {majorChurchDays.length ? <section className="orthodox-year-feasts" aria-label={orthodoxDesktopCopy[language][5]} data-no-translate>
-          <h2>{orthodoxDesktopCopy[language][5]}</h2>
-          <div>{majorChurchDays.map(({date, title}) => <button className="secondary-button" type="button" key={inputDate(date) + title}
-            onClick={() => openCalendarDate(date, "year")}><OrthodoxMark /><span><strong>{title}</strong><time dateTime={inputDate(date)}>
-              {julian ? formatOrthodoxJulian(date, runtimeLocale(), { day: "numeric", month: "short" })
-                : new Intl.DateTimeFormat(runtimeLocale(), { day: "numeric", month: "short" }).format(date)}
-            </time></span></button>)}</div>
         </section> : null}
         {mode === "profane" && !isOrthodox && !gregorianYearStartsInMarch && !springYearSuggestionDismissed && !formatAlternate ? (
           <aside className="spring-year-suggestion" aria-label={translateText("Начните год весной", language)}>
@@ -7088,6 +7112,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             ) : <p>Клик по дню открывает задачи, сакральное значение, фазу Луны, точное время рассвета и заката для региона устройства.</p>}
           </article> : null}
         </section>
+        {isOrthodox && firstYearDay && lastYearDay ? renderOrthodoxFeasts(firstYearDay, lastYearDay, "year") : null}
       </div>
     );
   };
@@ -7114,7 +7139,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const visibleNavigation = NAVIGATION.filter((item) =>
     (habitWorkspace.habitSettings.enabled || item.id !== "habits") && (item.id === "stoicheion" ? viewIsVisible("stoicheion", visibility) || viewIsVisible("theokyklos", visibility) : item.id === "calendar" ? viewIsVisible("calendar", visibility) || viewIsVisible("year", visibility) : viewIsVisible(item.id, visibility)));
   const physisPosition = visibleNavigation.filter(item => ["today", "projects", "habits"].includes(item.id)).length;
-  const physisNavigation = physisAccess.showEntry ? [...visibleNavigation.slice(0, physisPosition), { id: "physis" as const, label: "Фюзис", symbol: "" }, ...visibleNavigation.slice(physisPosition)] : visibleNavigation;
+  const physisEdition = isOrthodox ? "orthodox" : isSunna ? "sunna" : undefined;
+  const physisTitle = physisEditionName(physisEdition, language, translateText("Фюзис", language));
+  const physisNavigation = physisAccess.showEntry ? [...visibleNavigation.slice(0, physisPosition), { id: "physis" as const, label: physisTitle, symbol: "" }, ...visibleNavigation.slice(physisPosition)] : visibleNavigation;
   const editionNavigation = isSunna
     ? [...physisNavigation, { id: "ibadat" as const, label: sunnaCopy[language].ibadat, symbol: "☾" }]
     : isOrthodox ? [...physisNavigation, { id: "church" as const, label: orthodoxUiCopy[language][0], symbol: "☦" }] : physisNavigation;
@@ -7138,10 +7165,15 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
   const renderHeaderSectionSwitch = () => {
     if (webHabitHeader && ((view === "habits" && habitWorkspace.habitSettings.enabled) || (view === "physis" && physisAvailable && cloudUser))) return <div ref={setHabitHeaderTarget} className="habit-header-slot" />;
-    if (view === "calendar" || view === "year") return <HeaderSectionSwitch label={translateText("Календарь", language)} panelId="calendar-period-panel"
+    if (!isOrthodox && (view === "calendar" || view === "year")) return <HeaderSectionSwitch label={translateText("Календарь", language)} panelId="calendar-period-panel"
       sections={[
         ...(viewIsVisible("calendar", visibility) ? [{id: "calendar-month-tab", label: translateText("Месяц", language), icon: "section-month", active: view === "calendar", onSelect: () => navigateTo("calendar")}] : []),
         ...(viewIsVisible("year", visibility) ? [{id: "calendar-year-tab", label: translateText("Год", language), icon: "section-year", active: view === "year", onSelect: () => navigateTo("year")}] : []),
+      ]} />;
+    if (isOrthodox && view === "church") return <HeaderSectionSwitch label={orthodoxUiCopy[language][0]} panelId="orthodox-worship-panel"
+      sections={[
+        {id: "orthodox-section-icons", label: orthodoxUiCopy[language][5], icon: "image", active: orthodoxWorshipSection === "icons", onSelect: () => setOrthodoxWorshipSection("icons")},
+        {id: "orthodox-section-prayers", label: orthodoxUiCopy[language][4], icon: "book-open", active: orthodoxWorshipSection === "prayers", onSelect: () => setOrthodoxWorshipSection("prayers")},
       ]} />;
     if (view === "projects" && sharedProjectsVisible && personalProjectsVisible
       && ["business", "premium4life", "elite_plus"].includes(effectiveBillingPlan(cloudUser?.featureAccess))
@@ -7155,6 +7187,11 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     ]} />;
     return null;
   };
+
+  const nextOrthodoxPeriod = view === "year" ? "calendar" : "year";
+  const orthodoxPeriodLabel = translateText(nextOrthodoxPeriod === "year" ? "Год" : "Месяц", language);
+  const showOrthodoxPeriod = isOrthodox && (view === "calendar" || view === "year")
+    && viewIsVisible(nextOrthodoxPeriod, visibility);
 
   const renderTopbarActions = () => (
     <div className="topbar-actions">
@@ -7170,6 +7207,11 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               aria-label={orthodoxCalendarAction} data-tooltip={orthodoxCalendarAction}
               onClick={() => setJulianDisplay(!julianDisplay)}>
               <ExperimentalIcon name="calendar" />
+            </button> : null}
+            {showOrthodoxPeriod ? <button type="button" className="icon-button ux-action-button calendar-mode-cycle orthodox-period-toggle" data-no-translate
+              aria-controls="calendar-period-panel" aria-label={orthodoxPeriodLabel} data-tooltip={orthodoxPeriodLabel}
+              onClick={() => navigateTo(nextOrthodoxPeriod)}>
+              <span key={view} className="calendar-mode-cycle-glyph"><ExperimentalIcon name={view === "year" ? "section-year" : "section-month"} /></span>
             </button> : null}
             {sacredFeaturesEnabled ? <CalendarModeCycleButton mode={activeCalendarMode} enabledCalendars={visibility.enabledCalendars}
               order={accountLayout.displayCalendarOrder} language={language} onChange={changeDisplayCalendar}/> : null}
@@ -7289,7 +7331,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       className={`genesis-app mode-${activeCalendarMode}${habitWorkspace.habitSettings.feedback.animations ? "" : " habit-animations-off"}`}
       data-exp-layout="app-shell"
       data-calendar-direction={calendarDirection ?? undefined}
-      data-civil-panorama={showWeatherPanorama || undefined}
+      data-civil-panorama={showWeatherPanorama || isOrthodox || undefined}
       data-sacred-features={sacredFeaturesEnabled}
       data-sidebar-collapsed={sidebarCollapsed}
       data-sidebar-compact={sidebarWidth < 208}
@@ -7361,7 +7403,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               aria-current={(view === item.id || item.id === "calendar" && view === "year" || item.id === "stoicheion" && view === "theokyklos") ? "page" : undefined}
               data-exp-ui="nav-button"
             >
-              {item.id === "church" ? <OrthodoxMark /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}
+              {item.id === "church" ? <OrthodoxMark className="genesis-nav-icon" /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}
               <small>{item.label}</small>
             </button>
           ))}
@@ -7398,7 +7440,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             <button type="button" className="icon-button" onClick={() => sunnaMenu.current?.close()} aria-label={translateText("Закрыть", language)}><ExperimentalIcon name="close" /></button>
           </header>
           <nav>{navigation.map(item => <button key={item.id} type="button" aria-current={view === item.id ? "page" : undefined}
-            onClick={() => { sunnaMenu.current?.close(); activateNavigation(item.id); }}>{item.id === "church" ? <OrthodoxMark /> : <ExperimentalIcon name={item.id === "ibadat" ? "moon" : item.id} />}<span>{item.label}</span></button>)}</nav>
+            onClick={() => { sunnaMenu.current?.close(); activateNavigation(item.id); }}>{item.id === "church" ? <OrthodoxMark className="genesis-nav-icon" /> : <ExperimentalIcon name={item.id === "ibadat" ? "moon" : item.id} />}<span>{item.label}</span></button>)}</nav>
         </dialog> : null}
         <header className="topbar" data-exp-ui="topbar">
           {!compactHeader ? <>{renderHeaderSectionSwitch()}{renderTopbarActions()}</> : null}
@@ -7422,17 +7464,19 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 <Suspense fallback={null}><GoogleConnectNotice language={language} key={cloudUser.uid} compact={view === "projects"} busy={syncStatus === "syncing"} onConnect={() => void handleGoogleConnect()} /></Suspense>
             ) : null}
             <ViewErrorBoundary resetKey={view}>
-              {view === "today" ? renderToday() : null}
+              {view === "today" && (!cloudUser || workspaceReadyOwner === cloudUser.uid) ? renderToday() : null}
               {isSunna && view === "ibadat" ? renderSunnaWorship(true) : null}
-              {isOrthodox && view === "church" ? <Suspense fallback={null}><OrthodoxWorship date={today} language={language} basePath={APP_BASE} full onOpen={() => navigateTo("church")} /></Suspense> : null}
-              {physisAvailable && cloudUser ? <div hidden={view !== "physis"}><Suspense fallback={<DeferredViewFallback label="Открываем Фюзис…" />}><PhysisPage key={cloudUser.uid} owner={cloudUser.uid} language={language} calendarMode={activeCalendarMode} inputCalendarMode={activeTaskCalendarMode} timeZone={deviceTimeZone} weekStart={activeWeekStart} settingsRequest={physisSettingsRequest} webHeaderEnabled={webHabitHeader} webHeaderTarget={view === "physis" ? habitHeaderTarget : null} /></Suspense></div> : view === "physis" ? <PhysisAccessNotice status={physisAccess.status} retry={physisAccess.retry} language={language} /> : null}
+              {isOrthodox && view === "church" ? <Suspense fallback={null}><OrthodoxWorship date={today} language={language} basePath={APP_BASE} section={orthodoxWorshipSection} /></Suspense> : null}
+              {physisAvailable && cloudUser ? <div hidden={view !== "physis"}><Suspense fallback={<DeferredViewFallback label={physisTitle + "…"} />}><PhysisPage key={cloudUser.uid} direction={physisEdition} owner={cloudUser.uid} language={language} calendarMode={activeCalendarMode} inputCalendarMode={activeTaskCalendarMode} timeZone={deviceTimeZone} weekStart={activeWeekStart} settingsRequest={physisSettingsRequest} webHeaderEnabled={webHabitHeader} webHeaderTarget={view === "physis" ? habitHeaderTarget : null} /></Suspense></div> : view === "physis" ? <PhysisAccessNotice status={physisAccess.status} retry={physisAccess.retry} language={language} /> : null}
               {view === "calendar" || view === "year" ? <>
                 {cloudUser && sacredFeaturesEnabled ? <Suspense fallback={null}><CalendarExploreNotice key={cloudUser.uid}
                   userId={cloudUser.uid} pending={cloudUser.calendarExplorationPending === true} language={language}
                   calendars={visibility.enabledCalendars} onSelect={mode => void changeDisplayCalendar(mode)} onAcknowledged={acknowledgeCalendarExploration} /></Suspense> : null}
                 {!experimentalThemeActive ? <div className="view-calendar-toolbar">{renderDisplayCalendarChoice(language === "en" ? "Display calendar" : "Календарь отображения")}</div> : null}
-                <section id="calendar-period-panel" role="tabpanel" aria-labelledby={view === "year" ? "calendar-year-tab" : "calendar-month-tab"}>
-                  {view === "calendar" ? renderCalendar() : renderYear()}
+                <section id="calendar-period-panel" role={isOrthodox ? "region" : "tabpanel"}
+                  aria-label={isOrthodox ? translateText(view === "year" ? "Год" : "Месяц", language) : undefined}
+                  aria-labelledby={isOrthodox ? undefined : view === "year" ? "calendar-year-tab" : "calendar-month-tab"}>
+                  {!cloudUser || workspaceReadyOwner === cloudUser.uid ? (view === "calendar" ? renderCalendar() : renderYear()) : null}
                 </section>
               </> : null}
               {view === "projects" && (sharedProjectsVisible || personalProjectsVisible) ? <>
@@ -7458,6 +7502,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               {view === "habits" && habitWorkspace.habitSettings.enabled ? (
                 <Suspense fallback={<DeferredViewFallback label={language === "en" ? "Opening habit tracker…" : "Открываем трекер привычек…"} />}>
                   <HabitTrackerPage
+                    orthodox={isOrthodox}
                     showGamification={sacredFeaturesAvailable}
                     webHeaderEnabled={webHabitHeader}
                     webHeaderTarget={habitHeaderTarget}
@@ -7569,7 +7614,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       <nav className="mobile-nav" aria-label="Мобильная навигация" data-exp-ui="mobile-nav">
         {navigation.map((item) => (
           <button type="button" key={item.id} data-nav-id={item.id} data-exp-ui="nav-button" className={(view === item.id || item.id === "calendar" && view === "year" || item.id === "stoicheion" && view === "theokyklos") ? "active" : ""} onClick={() => activateNavigation(item.id)} aria-label={item.label}>
-            {item.id === "church" ? <OrthodoxMark /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}<small>{item.label}</small>
+            {item.id === "church" ? <OrthodoxMark className="genesis-nav-icon" /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}<small>{item.label}</small>
           </button>
         ))}
       </nav>
@@ -7588,7 +7633,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             <DialogCloseButton type="button" className="modal-close" onClick={() => setDayDetailsOpen(false)} aria-label="Закрыть сведения о дне" />
             <header className="day-details-hero">
             <div className="day-details-introduction">
-            {isOrthodox ? julianDisplay ? <img className="day-details-art" src={`${APP_BASE}/orthodox/media/${orthodoxChurchDay(selectedDate, language).art}`} alt="" /> : null :
+            {isOrthodox ? <img className="day-details-art" src={`${APP_BASE}/orthodox/media/${orthodoxChurchDay(selectedDate, language).art}`} alt="" /> :
             <img className="day-details-art" data-genesis-preserve="selected-day-art"
               src={activeCalendarMode === "lunar" ? `${APP_BASE}/${lunarPatronArt(selectedMoon.day)}` : activeCalendarMode === "profane" ? weekdayArtUrl(selectedDate.getDay()) : dayArtUrl(monthIndex, selectedDay)}
               alt={activeCalendarMode === "lunar" ? lunarTriadCopy(language)[lunarPatronForDay(selectedMoon.day)].name : activeCalendarMode === "profane" ? selectedWeekdayPatron.guidancePatrons : selectedSacredDay.name} />}
@@ -8206,7 +8251,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     </main>
     {cloudUser && workspaceReadyOwner !== cloudUser.uid ? <div className="private-vault-gate workspace-startup-gate">
       <section className="workspace-recovery-dialog" role="status" aria-live="polite">
-        <h2>{translateText(syncStatus === 'error' ? 'Не удалось загрузить данные' : 'Загрузка…', language)}</h2>
+        <h2>{syncStatus === 'error' ? translateText('Не удалось загрузить данные', language) : workspaceLoadingCopy[language]}</h2>
         {syncStatus === 'error' ? <button type="button" onClick={() => window.dispatchEvent(new Event('focus'))}>{translateText('Повторить', language)}</button> : null}
       </section>
     </div> : null}

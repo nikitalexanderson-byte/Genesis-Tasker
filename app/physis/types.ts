@@ -25,6 +25,7 @@ export type PhysisSettings = {
   customMetrics?: CustomMetricDefinition[];
 };
 export type PhysisFeatureProps = {
+  halalOnly?: boolean;
   referenceCatalog?: ReferenceCatalog;
   store: PhysisStore; settings: PhysisSettings; context: CalendarContext; language: string; weekStart?: 'sunday' | 'monday';
 };

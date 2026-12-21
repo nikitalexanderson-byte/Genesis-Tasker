@@ -1,0 +1,50 @@
+{
+  "ru": [
+    "Православные привычки",
+    "Дни с практикой",
+    "Выполненные практики",
+    "Практика",
+    "Ритм по дням",
+    "График практики по дням"
+  ],
+  "en": [
+    "Orthodox habits",
+    "Days with practice",
+    "Completed practices",
+    "Practice",
+    "Rhythm over time",
+    "Daily practice chart"
+  ],
+  "suggestions": [
+    [
+      "Утренняя молитва",
+      "Morning prayer",
+      "☦"
+    ],
+    [
+      "Вечерняя молитва",
+      "Evening prayer",
+      "☦"
+    ],
+    [
+      "Чтение Евангелия",
+      "Gospel reading",
+      "📖"
+    ],
+    [
+      "Чтение Псалтири",
+      "Reading the Psalter",
+      "📖"
+    ],
+    [
+      "Дело милосердия",
+      "An act of mercy",
+      "🤲"
+    ],
+    [
+      "Благодарность за день",
+      "Give thanks for the day",
+      "🕯️"
+    ]
+  ]
+}

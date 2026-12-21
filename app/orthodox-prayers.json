@@ -12,22 +12,178 @@
   },
   {
     "id": "jesus-prayer",
-    "ru": { "title": "Иисусова молитва", "text": "Господи Иисусе Христе, Сыне Божий, помилуй мя, грешнаго." },
-    "en": { "title": "The Jesus Prayer", "text": "Lord Jesus Christ, Son of God, have mercy on me, a sinner." }
+    "ru": {
+      "title": "Иисусова молитва",
+      "text": "Господи Иисусе Христе, Сыне Божий, помилуй мя, грешнаго."
+    },
+    "en": {
+      "title": "The Jesus Prayer",
+      "text": "Lord Jesus Christ, Son of God, have mercy on me, a sinner."
+    }
   },
   {
     "id": "trisagion",
-    "ru": { "title": "Трисвятое", "text": "Святый Боже, Святый Крепкий, Святый Безсмертный, помилуй нас." },
-    "en": { "title": "The Trisagion", "text": "Holy God, Holy Mighty, Holy Immortal, have mercy on us." }
+    "ru": {
+      "title": "Трисвятое",
+      "text": "Святый Боже, Святый Крепкий, Святый Безсмертный, помилуй нас."
+    },
+    "en": {
+      "title": "The Trisagion",
+      "text": "Holy God, Holy Mighty, Holy Immortal, have mercy on us."
+    }
   },
   {
     "id": "theotokos",
-    "ru": { "title": "Богородице Дево", "text": "Богородице Дево, радуйся, Благодатная Марие, Господь с Тобою. Благословенна Ты в женах, и благословен плод чрева Твоего, яко Спаса родила еси душ наших." },
-    "en": { "title": "Rejoice, O Virgin Theotokos", "text": "Rejoice, O Virgin Theotokos, Mary full of grace, the Lord is with thee. Blessed art thou among women, and blessed is the fruit of thy womb, for thou hast borne the Savior of our souls." }
+    "ru": {
+      "title": "Богородице Дево",
+      "text": "Богородице Дево, радуйся, Благодатная Марие, Господь с Тобою. Благословенна Ты в женах, и благословен плод чрева Твоего, яко Спаса родила еси душ наших."
+    },
+    "en": {
+      "title": "Rejoice, O Virgin Theotokos",
+      "text": "Rejoice, O Virgin Theotokos, Mary full of grace, the Lord is with thee. Blessed art thou among women, and blessed is the fruit of thy womb, for thou hast borne the Savior of our souls."
+    }
   },
   {
     "id": "paschal-troparion",
-    "ru": { "title": "Пасхальный тропарь", "text": "Христос воскресе из мертвых, смертию смерть поправ, и сущим во гробех живот даровав." },
-    "en": { "title": "Paschal Troparion", "text": "Christ is risen from the dead, trampling down death by death, and upon those in the tombs bestowing life." }
+    "ru": {
+      "title": "Пасхальный тропарь",
+      "text": "Христос воскресе из мертвых, смертию смерть поправ, и сущим во гробех живот даровав."
+    },
+    "en": {
+      "title": "Paschal Troparion",
+      "text": "Christ is risen from the dead, trampling down death by death, and upon those in the tombs bestowing life."
+    }
+  },
+  {
+    "id": "heavenly-king",
+    "ru": {
+      "title": "Царю Небесный",
+      "text": "Царю Небесный, Утешителю, Душе истины, Иже везде сый и вся исполняяй, Сокровище благих и жизни Подателю, прииди и вселися в ны, и очисти ны от всякия скверны, и спаси, Блаже, души наша."
+    },
+    "en": {
+      "title": "O Heavenly King",
+      "text": "O Heavenly King, Comforter, Spirit of Truth, who are everywhere present and fill all things, Treasury of blessings and Giver of life, come and dwell in us, cleanse us from every impurity, and save our souls, O Good One."
+    }
+  },
+  {
+    "id": "glory",
+    "ru": {
+      "title": "Малое славословие",
+      "text": "Слава Отцу и Сыну и Святому Духу, и ныне и присно и во веки веков. Аминь."
+    },
+    "en": {
+      "title": "Glory to the Father",
+      "text": "Glory to the Father, and to the Son, and to the Holy Spirit, now and ever and unto ages of ages. Amen."
+    }
+  },
+  {
+    "id": "trinity-prayer",
+    "ru": {
+      "title": "Пресвятая Троице",
+      "text": "Пресвятая Троице, помилуй нас; Господи, очисти грехи наша; Владыко, прости беззакония наша; Святый, посети и исцели немощи наша, имене Твоего ради."
+    },
+    "en": {
+      "title": "Prayer to the Holy Trinity",
+      "text": "Most Holy Trinity, have mercy on us. Lord, cleanse our sins. Master, pardon our transgressions. Holy One, visit and heal our infirmities for Thy name’s sake."
+    }
+  },
+  {
+    "id": "mercy",
+    "ru": {
+      "title": "Господи, помилуй",
+      "text": "Господи, помилуй."
+    },
+    "en": {
+      "title": "Lord, have mercy",
+      "text": "Lord, have mercy."
+    }
+  },
+  {
+    "id": "it-is-truly-meet",
+    "ru": {
+      "title": "Достойно есть",
+      "text": "Достойно есть яко воистину блажити Тя, Богородицу, Присноблаженную и Пренепорочную и Матерь Бога нашего. Честнейшую Херувим и славнейшую без сравнения Серафим, без истления Бога Слова родшую, сущую Богородицу Тя величаем."
+    },
+    "en": {
+      "title": "It Is Truly Meet",
+      "text": "It is truly meet to call thee blessed, O Theotokos, ever blessed and most pure and the Mother of our God. More honorable than the cherubim and beyond compare more glorious than the seraphim, who without corruption gave birth to God the Word, true Theotokos, we magnify thee."
+    }
+  },
+  {
+    "id": "beneath-thy-compassion",
+    "ru": {
+      "title": "Под Твою милость",
+      "text": "Под Твою милость прибегаем, Богородице Дево, молений наших не презри в скорбех, но от бед избави нас, едина Чистая и Благословенная."
+    },
+    "en": {
+      "title": "Beneath Thy Compassion",
+      "text": "Beneath thy compassion we take refuge, O Virgin Theotokos. Do not despise our petitions in distress, but deliver us from danger, O only pure and blessed one."
+    }
+  },
+  {
+    "id": "ephrem",
+    "ru": {
+      "title": "Молитва преподобного Ефрема Сирина",
+      "text": "Господи и Владыко живота моего, дух праздности, уныния, любоначалия и празднословия не даждь ми. Дух же целомудрия, смиренномудрия, терпения и любве даруй ми, рабу Твоему. Ей, Господи Царю, даруй ми зрети моя прегрешения и не осуждати брата моего, яко благословен еси во веки веков. Аминь."
+    },
+    "en": {
+      "title": "Prayer of Saint Ephrem the Syrian",
+      "text": "O Lord and Master of my life, grant me not the spirit of idleness, despondency, lust for power, and idle talk. Give me, Thy servant, the spirit of chastity, humility, patience, and love. Yes, Lord and King, grant me to see my own sins and not to judge my brother, for Thou art blessed unto ages of ages. Amen."
+    }
+  },
+  {
+    "id": "publican",
+    "ru": {
+      "title": "Молитва мытаря",
+      "text": "Боже, милостив буди мне грешному."
+    },
+    "en": {
+      "title": "The Publican’s Prayer",
+      "text": "God, be merciful to me, a sinner."
+    }
+  },
+  {
+    "id": "nunc-dimittis",
+    "ru": {
+      "title": "Ныне отпущаеши",
+      "text": "Ныне отпущаеши раба Твоего, Владыко, по глаголу Твоему, с миром, яко видеста очи мои спасение Твое, еже еси уготовал пред лицем всех людей, свет во откровение языков и славу людей Твоих Израиля."
+    },
+    "en": {
+      "title": "The Song of Simeon",
+      "text": "Now Thou dost let Thy servant depart in peace, O Master, according to Thy word, for my eyes have seen Thy salvation, which Thou hast prepared before the face of all peoples, a light to enlighten the nations and the glory of Thy people Israel."
+    }
+  },
+  {
+    "id": "come-worship",
+    "ru": {
+      "title": "Приидите, поклонимся",
+      "text": "Приидите, поклонимся Цареви нашему Богу. Приидите, поклонимся и припадем Христу, Цареви нашему Богу. Приидите, поклонимся и припадем Самому Христу, Цареви и Богу нашему."
+    },
+    "en": {
+      "title": "Come, Let Us Worship",
+      "text": "Come, let us worship God our King. Come, let us worship and bow down before Christ, our King and God. Come, let us worship and bow down before Christ Himself, our King and our God."
+    }
+  },
+  {
+    "id": "holy-cross",
+    "ru": {
+      "title": "Тропарь Кресту Господню",
+      "text": "Спаси, Господи, люди Твоя, и благослови достояние Твое, победы православным христианом на сопротивныя даруя, и Твое сохраняя Крестом Твоим жительство."
+    },
+    "en": {
+      "title": "Troparion of the Holy Cross",
+      "text": "Save Thy people, O Lord, and bless Thine inheritance. Grant victory to Orthodox Christians over their adversaries, and preserve Thy community by Thy Cross."
+    }
+  },
+  {
+    "id": "blessed-repose",
+    "ru": {
+      "title": "Молитва об усопших",
+      "text": "Со святыми упокой, Христе, души раб Твоих, идеже несть болезнь, ни печаль, ни воздыхание, но жизнь безконечная."
+    },
+    "en": {
+      "title": "Prayer for the Departed",
+      "text": "With the saints give rest, O Christ, to the souls of Thy servants, where there is neither sickness, nor sorrow, nor sighing, but life everlasting."
+    }
   }
 ]

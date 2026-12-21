@@ -1,0 +1,18 @@
+{
+  "ru": {
+    "name": {
+      "orthodox": "Здравница",
+      "sunna": "Афия"
+    },
+    "halal": "Строгий халяльный режим. В рацион и дневник можно добавлять только продукты из проверенного списка. Нехаляльные продукты и продукты с непроверенным составом запрещены.",
+    "foodError": "В Афии доступны только продукты из проверенного халяльного списка."
+  },
+  "en": {
+    "name": {
+      "orthodox": "Zdravnitsa",
+      "sunna": "Afiyah"
+    },
+    "halal": "Strict halal mode. Only foods on the reviewed list can be added to plans and the diary. Non-halal foods and foods with unverified ingredients are excluded.",
+    "foodError": "Afiyah only allows foods on its reviewed halal list."
+  }
+}

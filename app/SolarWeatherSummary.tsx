@@ -12,7 +12,7 @@ import './solar-weather-summary.css';
 export function weatherCopy(language:string) {return copy[language as keyof typeof copy]??copy.en;}
 const finite=(value:number|null|undefined):value is number=>typeof value==='number'&&Number.isFinite(value);
 
-export function SolarWeatherDetails({weather,loadStatus,now,language,deviceTimeZone,timeFormat,onChooseCity,units=DEFAULT_WEATHER_DISPLAY}:{weather:WeatherSnapshotV1|null;loadStatus:WeatherLoadSnapshot['status'];now:Date;language:string;deviceTimeZone:string;timeFormat:TimeFormat;onChooseCity?:()=>void;units?:WeatherDisplay}) {
+export function SolarWeatherDetails({weather,loadStatus,now,language,deviceTimeZone,timeFormat,onChooseCity,sourceInSettings=false,units=DEFAULT_WEATHER_DISPLAY}:{weather:WeatherSnapshotV1|null;loadStatus:WeatherLoadSnapshot['status'];now:Date;language:string;deviceTimeZone:string;timeFormat:TimeFormat;onChooseCity?:()=>void;sourceInSettings?:boolean;units?:WeatherDisplay}) {
   const c=weatherCopy(language),fresh=isWeatherFresh(weather,now.valueOf());
   const sampleTime=weather?.validAt ? Date.parse(weather.validAt) : NaN;
   const validUntil=weather?.validUntil ? Date.parse(weather.validUntil) : NaN;
@@ -47,15 +47,15 @@ export function SolarWeatherDetails({weather,loadStatus,now,language,deviceTimeZ
       <dl>{rows.map(([label,value])=><div key={label} className={label===c.pressure?'solar-weather-pressure':undefined}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
     </div>
     </div>
-    {weather && <small className="solar-weather-attribution"><a href={weather.provider.attributionUrl} target="_blank" rel="noreferrer">{weather.provider.name}</a>
-      {' · '}{c.validAt} <time dateTime={weather.validAt ?? undefined}>{validTime}</time>
+    {weather && <small className="solar-weather-attribution">{sourceInSettings ? null : <><a href={weather.provider.attributionUrl} target="_blank" rel="noreferrer">{weather.provider.name}</a>{' · '}</>}
+      {c.validAt} <time dateTime={weather.validAt ?? undefined}>{validTime}</time>
       {weather.location?.approximate ? ' · '+c.approximate : null}</small>}
   </section>;
 }
 
-export function SolarWeatherSummary({ownerId,now,location,source,language,deviceTimeZone,timeFormat,onChooseCity}:{ownerId:string|null;now:Date;location:DeviceLocation|null;source:AutomaticSolarLocation['source']|null;language:string;deviceTimeZone:string;timeFormat:TimeFormat;onChooseCity?:()=>void}) {
+export function SolarWeatherSummary({ownerId,now,location,source,language,deviceTimeZone,timeFormat,onChooseCity,sourceInSettings}:{ownerId:string|null;now:Date;location:DeviceLocation|null;source:AutomaticSolarLocation['source']|null;language:string;deviceTimeZone:string;timeFormat:TimeFormat;onChooseCity?:()=>void;sourceInSettings?:boolean}) {
   const loaded=useCivilWeather(ownerId,location,source);
   const {units}=useWeatherDisplay(ownerId);
   if(!ownerId)return null;
-  return <SolarWeatherDetails weather={loaded.weather} loadStatus={loaded.status} now={new Date(Math.max(now.valueOf(),loaded.evaluatedAt))} language={language} deviceTimeZone={deviceTimeZone} timeFormat={timeFormat} onChooseCity={onChooseCity} units={units}/>;
+  return <SolarWeatherDetails weather={loaded.weather} loadStatus={loaded.status} now={new Date(Math.max(now.valueOf(),loaded.evaluatedAt))} language={language} deviceTimeZone={deviceTimeZone} timeFormat={timeFormat} onChooseCity={onChooseCity} sourceInSettings={sourceInSettings} units={units}/>;
 }

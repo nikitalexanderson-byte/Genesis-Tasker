@@ -2,103 +2,98 @@
 
 import { useState } from "react";
 import type { Language } from "./i18n";
-import { orthodoxObservance } from "./orthodox-calendar";
 import data from "./orthodox-calendar-data.json";
 import prayers from "./orthodox-prayers.json";
+import prayerLinks from "./orthodox-prayer-links.json";
 import icons from "./orthodox-icons.json";
+import iconReadings from "./orthodox-icon-readings.json";
+import worshipCopy from "./orthodox-worship-copy.json";
 import uiCopy from "./orthodox-ui-copy.json";
 import readerCopy from "./orthodox-reader-copy.json";
 import sources from "../public/orthodox/media/sources.json";
 import "./orthodox-worship.css";
-import { HeaderSectionSwitch } from "./HeaderSectionSwitch";
 
-const sections = ["icons", "prayers", "feasts"] as const;
-type Section = typeof sections[number];
 
-function civilKey(date: Date) {
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()]
-    .map((part, index) => String(part).padStart(index === 0 ? 4 : 2, "0")).join("-");
+
+const iconSources = new Map(sources.map(source => [source.file, source]));
+const prayerBookUrl = "https://azbyka.ru/molitvoslov/";
+const iconLibraryUrl = "https://commons.wikimedia.org/wiki/Category:Icons_of_saints_by_alphabet";
+
+function IconFigure({ icon, basePath, language, eager = false }: {
+  icon: (typeof icons)[number]; basePath: string; language: Language; eager?: boolean;
+}) {
+  const local = language === "ru" ? "ru" : "en";
+  const source = iconSources.get(icon.file);
+  return <figure lang={local}>
+    {/* eslint-disable-next-line @next/next/no-img-element -- Local licensed reproductions use their original aspect ratios. */}
+    <img src={basePath + "/orthodox/media/" + icon.file} alt={icon[local]} loading={eager ? "eager" : "lazy"} decoding="async" />
+    <figcaption>{icon[local]}{source ? <small>
+      <a href={source.url} target="_blank" rel="noreferrer">{readerCopy[language][1]}</a>
+      {" · "}{source.artist}{" · "}
+      {source.licenseUrl ? <a href={source.licenseUrl} target="_blank" rel="noreferrer">{source.license}</a> : source.license}
+    </small> : null}</figcaption>
+  </figure>;
 }
 
-export default function OrthodoxWorship({ date, language, basePath, full = false, onOpen }: {
-  date: Date;
-  language: Language;
-  basePath: string;
-  full?: boolean;
-  onOpen: () => void;
+export default function OrthodoxWorship({ date, language, basePath, section }: {
+  date: Date; language: Language; basePath: string; section: "icons" | "prayers";
 }) {
-  const contentLanguage = language === "ru" ? "ru" : "en";
-  const [church, , , feasts, prayersLabel, iconsLabel] = uiCopy[language];
-  const [saints, sourceLabel, todayLabel, searchLabel] = readerCopy[language];
-  const tabLabels = { feasts, prayers: prayersLabel, icons: iconsLabel };
-  const [section, setSection] = useState<Section>("icons");
-  const [search, setSearch] = useState("");
-  const format = new Intl.DateTimeFormat(language, { day: "numeric", month: "long" });
-  const current = orthodoxObservance(date);
-  const upcoming = full && section === "feasts" ? Array.from({ length: 31 }, (_, index) => {
-    const dateToDisplay = new Date(date.getFullYear(), date.getMonth(), date.getDate() + index, 12);
-    return { date: dateToDisplay, ...orthodoxObservance(dateToDisplay) };
-  }).filter(day => day.events.length || day.fast) : [];
-  const recentPrayer = current.events.some(event => event.id === "pascha") ? prayers.at(-1)! : prayers[0];
-  const iconQuery = search.trim().toLocaleLowerCase(language);
+  const local = language === "ru" ? "ru" : "en";
+  const ru = local === "ru";
+  const [iconToday, iconsEmpty, archiveLabel, prayerSearch, libraryLabel, prayersEmpty] = worshipCopy[local];
+  const [church, , , , prayersLabel, iconsLabel] = uiCopy[language];
+  const [saints, , , iconSearch] = readerCopy[language];
+  const [iconQuery, setIconQuery] = useState("");
+  const [prayerQuery, setPrayerQuery] = useState("");
+  const includes = (value: string, query: string) => value.toLocaleLowerCase(language)
+    .normalize("NFD").replace(/\p{Diacritic}/gu, "").includes(query.trim().toLocaleLowerCase(language).normalize("NFD").replace(/\p{Diacritic}/gu, ""));
+  const matches = icons.filter(icon => includes(icon.ru, iconQuery) || includes(icon.en, iconQuery));
+  const day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000);
+  const featured = icons[((day * 19) % icons.length + icons.length) % icons.length];
+  const [guideRu, guideEn, reference] = iconReadings[featured.guide as keyof typeof iconReadings];
+  const matchingPrayers = prayers.filter(prayer => [prayer.ru, prayer.en].some(copy => includes(copy.title + " " + copy.text, prayerQuery)));
+  const matchingLinks = prayerLinks.map(([title, entries]) => [title, (entries as string[][])
+    .filter(([name]) => includes(name, prayerQuery))] as const).filter(([, entries]) => entries.length);
+  const activeTitle = section === "icons" ? iconsLabel : prayersLabel;
 
-  if (!full) return <section className="orthodox-worship">
-    <h2>{todayLabel}</h2>
-    {current.events.map(event => <p key={event.id} lang={contentLanguage}><strong>{event[contentLanguage]}</strong></p>)}
-    {current.fast ? <p lang={contentLanguage}>{current.fast[contentLanguage]}</p> : null}
-    <div className="orthodox-worship-links">
-      <button className="secondary-button" type="button" onClick={onOpen}>{church}</button>
-      <a href={`${data.calendarSource}/${civilKey(date)}`} target="_blank" rel="noreferrer">{saints}</a>
-    </div>
-  </section>;
-
-  return <section className="orthodox-worship">
+  return <section className="orthodox-worship" id="orthodox-worship-panel" role="tabpanel"
+    aria-labelledby={"orthodox-section-" + section} data-no-translate>
     <header>
-      <h1>{church}</h1>
-      <p lang={contentLanguage}>{data.tradition[contentLanguage]}</p>
+      <p className="eyebrow">{church}</p>
+      <h1>{activeTitle}</h1>
     </header>
-    <HeaderSectionSwitch label={church} sections={sections.map(item => ({
-      id: "orthodox-section-" + item, label: tabLabels[item], icon: item === "icons" ? "image" : item === "prayers" ? "book-open" : "section-month",
-      active: section === item, onSelect: () => setSection(item),
-    }))} />
-    {section === "feasts" ? <>
-      <h2>{feasts}</h2>
-      <ul className="orthodox-observances">
-        {upcoming.map(day => <li key={civilKey(day.date)}>
-          <time dateTime={civilKey(day.date)}>{format.format(day.date)}</time>
-          <div lang={contentLanguage}>
-            {day.events.map(event => <strong key={event.id}>{event[contentLanguage]}</strong>)}
-            {day.fast ? <span>{day.fast[contentLanguage]}</span> : null}
-          </div>
-        </li>)}
-      </ul>
-      <a href={`${data.calendarSource}/${civilKey(date)}`} target="_blank" rel="noreferrer">{saints}</a>
-    </> : null}
-    {section === "prayers" ? <>
-      <h2>{prayersLabel}</h2>
-      {[recentPrayer, ...prayers.filter(prayer => prayer.id !== recentPrayer.id)].map(prayer => (
-        <details key={prayer.id} lang={contentLanguage}>
-          <summary>{prayer[contentLanguage].title}</summary>
-          <p>{prayer[contentLanguage].text}</p>
-        </details>
-      ))}
-    </> : null}
     {section === "icons" ? <>
-      <h2>{iconsLabel}</h2>
-      <label>{searchLabel}<input type="search" value={search} onChange={event => setSearch(event.currentTarget.value)} /></label>
-      <ul className="orthodox-icon-grid">
-        {icons.filter(icon => [icon.ru, icon.en].some(name => name.toLocaleLowerCase(language).includes(iconQuery))).map(icon => {
-          const source = sources.find(item => item.file === icon.file)!;
-          return <li key={icon.file}>
-            <figure>
-              {/* eslint-disable-next-line @next/next/no-img-element -- shared licensed artwork is served by GENESIS. */}
-              <img src={`${basePath}/orthodox/media/${icon.file}`} alt={icon[contentLanguage]} loading="lazy" />
-              <figcaption><span lang={contentLanguage}>{icon[contentLanguage]}</span> <a href={source.url} target="_blank" rel="noreferrer">{sourceLabel}</a></figcaption>
-            </figure>
-          </li>;
-        })}
-      </ul>
-      <a href={data.saintsSource} target="_blank" rel="noreferrer">{saints} · OCA</a>
-    </> : null}
+      <article className="orthodox-featured-icon" data-icon-of-day={featured.file}>
+        <IconFigure icon={featured} basePath={basePath} language={language} eager />
+        <div lang={local}>
+          <h2>{iconToday}</h2>
+          <a href={ru ? "https://azbyka.ru/biblia/?" + reference : "https://www.biblegateway.com/passage/?search=" + encodeURIComponent(reference) + "&version=WEB"} target="_blank" rel="noreferrer">
+            {ru ? guideRu : guideEn}
+          </a>
+        </div>
+      </article>
+      <label>{iconSearch}<input type="search" value={iconQuery} onChange={event => setIconQuery(event.currentTarget.value)} /></label>
+      {matches.length ? <ul className="orthodox-icon-grid">{matches.map(icon => <li key={icon.file}>
+        <IconFigure icon={icon} basePath={basePath} language={language} />
+      </li>)}</ul> : <p role="status" lang={local}>{iconsEmpty}</p>}
+      <nav className="orthodox-worship-links" lang={local}>
+        <a href={iconLibraryUrl} target="_blank" rel="noreferrer">{archiveLabel}</a>
+        <a href={data.saintsSource} target="_blank" rel="noreferrer">{saints} · OCA</a>
+      </nav>
+    </> : <>
+      <label lang={local}>{prayerSearch}<input type="search" value={prayerQuery} onChange={event => setPrayerQuery(event.currentTarget.value)} /></label>
+      {matchingPrayers.map(prayer => <details key={prayer.id} lang={local}>
+        <summary>{prayer[local].title}</summary>
+        <p>{prayer[local].text}</p>
+      </details>)}
+      <section className="orthodox-prayer-library" aria-labelledby="orthodox-library-title">
+        <h2 id="orthodox-library-title" lang={local}>{libraryLabel}</h2>
+        {matchingLinks.map(([title, entries]) => <details key={String(title)} lang="ru" open={prayerQuery.trim() ? true : undefined}>
+          <summary>{String(title)} <small>({entries.length})</small></summary>
+          <ul>{entries.map(([name, path]) => <li key={path}><a href={prayerBookUrl + path} target="_blank" rel="noreferrer">{name}</a></li>)}</ul>
+        </details>)}
+        {!matchingPrayers.length && !matchingLinks.length ? <p role="status" lang={local}>{prayersEmpty}</p> : null}
+      </section>
+    </>}
   </section>;
 }
