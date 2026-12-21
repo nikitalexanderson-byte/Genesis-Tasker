@@ -18,6 +18,7 @@ RewriteCond %{REQUEST_FILENAME} !-f [OR]
 RewriteCond %{REQUEST_URI} \.html$ [NC]
 RewriteRule ^ https://genesiscalendar.com%{REQUEST_URI} [R=302,L,NE]
 RewriteRule ^api(?:/|$) - [L]
+RewriteRule ^orthodox(?:/index\.html|/)?$ /orthodox/app [R=302,L]
 # One website and one operator for all languages. Preserve old document links.
 RewriteCond %{QUERY_STRING} !(^|&)lang=
 RewriteRule ^ru(?:/(?:index\.html)?)?/?$ /?lang=ru [R=302,L,QSA,NE]

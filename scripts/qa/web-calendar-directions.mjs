@@ -98,9 +98,13 @@ try {
   }
   await choices.filter({ hasText: 'Genesis.Orthodox' }).click();
   assert.equal(await google.isEnabled(), true);
-  await picker.getByRole('link', { name: 'Open web preview (in Russian)' }).click();
-  await home.waitForURL('**/orthodox/');
-  await home.getByRole('heading', { name: 'Демо-день', exact: true }).waitFor();
+  await picker.getByRole('link', { name: 'Open calendar' }).click();
+  await home.waitForURL(url => url.pathname === '/orthodox/app' && url.searchParams.get('lang') === 'en');
+  await picker.getByRole('radio', { name: 'Genesis.Orthodox' }).waitFor();
+  assert.equal(await picker.getByRole('radio', { name: 'Genesis.Orthodox' }).isChecked(), true);
+  const oldPrototype = await publicContext.request.get('/orthodox/index.html?lang=ru', { maxRedirects: 0 });
+  assert.equal(oldPrototype.status(), 302);
+  assert.equal(oldPrototype.headers().location, '/orthodox/app?lang=ru');
   await home.goBack();
   await picker.waitFor();
   await choices.filter({ hasText: 'Genesis.Aurora' }).click();
@@ -216,7 +220,8 @@ try {
   assert.equal((await json(await orthodoxContext.request.get(taskPath))).task.id, task.id);
   const orthodoxPage = await orthodoxContext.newPage();
   await orthodoxPage.clock.setFixedTime(new Date('2026-04-12T12:00:00Z'));
-  await orthodoxPage.goto('/orthodox/app?lang=en#calendar');
+  await orthodoxPage.goto('/orthodox/?lang=en#calendar');
+  await orthodoxPage.waitForURL(url => url.pathname === '/orthodox/app' && url.searchParams.get('lang') === 'en' && url.hash === '#calendar');
   await orthodoxPage.locator('[data-calendar-direction="orthodox"][data-sacred-features="false"]').waitFor();
   await orthodoxPage.locator('.workspace-startup-gate').waitFor({ state: 'hidden' });
   const orthodoxToggle = orthodoxPage.locator('.topbar-actions .orthodox-calendar-toggle');
@@ -247,6 +252,15 @@ try {
   await orthodoxPage.locator('.orthodox-worship h1').filter({ hasText: 'Iconostasis' }).waitFor();
   assert.ok(await orthodoxPage.locator('.orthodox-icon-grid img').count() >= 50);
   await orthodoxPage.locator('[data-icon-of-day] a').last().waitFor();
+  const firstIcon = orthodoxPage.locator('.orthodox-icon-grid button').first();
+  const iconDialog = orthodoxPage.locator('.orthodox-icon-dialog');
+  await firstIcon.hover();
+  await orthodoxPage.waitForTimeout(800);
+  assert.equal(await iconDialog.count(), 0);
+  await firstIcon.click();
+  await iconDialog.waitFor();
+  await orthodoxPage.keyboard.press('Escape');
+  await iconDialog.waitFor({ state: 'detached' });
   await orthodoxPage.getByRole('tab', { name: 'Prayer book', exact: true }).click();
   assert.ok(await orthodoxPage.locator('.orthodox-worship details').count() >= 17);
   assert.ok(await orthodoxPage.locator('.orthodox-prayer-library a').count() >= 400);

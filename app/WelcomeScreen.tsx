@@ -15,7 +15,7 @@ import {useWebsiteRegion} from './website-region';
 import {suggestedWebsiteLanguage} from './website-region-policy';
 import pageCopy from './public-page-copy.json';
 import directionCopy from './calendar-direction-copy.json';
-import { CALENDAR_DIRECTION_NAMES, CALENDAR_DIRECTION_OPTIONS, calendarDirectionFromPath, isCalendarDirection, type CalendarDirection, type CalendarOption } from './calendar-direction';
+import { CALENDAR_DIRECTION_NAMES, CALENDAR_DIRECTION_OPTIONS, CALENDAR_DIRECTION_PATHS, calendarDirectionFromPath, isCalendarDirection, type CalendarDirection, type CalendarOption } from './calendar-direction';
 import { CalendarDirectionPicker } from './CalendarDirectionPicker';
 import { LOCAL_SIGN_OUT_KEY, retainedCalendarOwner } from './local-sign-out';
 import directionExitCopy from './calendar-direction-exit-copy.json';
@@ -75,8 +75,8 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
     try { window.sessionStorage.setItem(PUBLIC_CALENDAR_CHOICE, direction); }
     catch { /* The active page still retains the selection. */ }
   }, [showCalendarDirections, direction]);
-  const sunnaLanding = showCalendarDirections && typeof window !== "undefined" &&
-    calendarDirectionFromPath(window.location.pathname, APP_BASE) === "sunna";
+  const routeDirection = typeof window !== "undefined" ? calendarDirectionFromPath(window.location.pathname, APP_BASE) : null;
+  const sunnaLanding = showCalendarDirections && routeDirection === "sunna";
   const directionAvailable = isCalendarDirection(direction);
   const previewOnly = showCalendarDirections && !directionAvailable;
   const upcoming = upcomingDirections[language];
@@ -175,9 +175,9 @@ export function WelcomeScreen({ nativeAndroidApkUrl, busy, error, language, onLa
           descriptions={{ aurora: auroraDescription, sunna: sunnaDescription, tasker: pageCopy[language].title, orthodox: upcoming.orthodox }}
           names={CALENDAR_DIRECTION_NAMES}
           unavailable={directionAvailable ? upcoming.unavailable : `${upcoming[direction]} · ${upcoming.unavailable}`}
-          preview={direction === "orthodox" ? {
-            href: APP_BASE + "/orthodox/",
-            label: upcoming.orthodoxPreview,
+          workspaceLink={direction === "orthodox" && routeDirection !== "orthodox" ? {
+            href: APP_BASE + CALENDAR_DIRECTION_PATHS.orthodox + "?lang=" + language,
+            label: upcoming.orthodoxLink,
           } : undefined}
           direction={direction}
           onChange={setDirection}

@@ -1,4 +1,3 @@
-// The Orthodox demo lives at /orthodox/ while its workspace has a separate entry.
 export const CALENDAR_DIRECTION_PATHS = {
   aurora: "/aurora",
   sunna: "/sunna",

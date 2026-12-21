@@ -34,7 +34,11 @@ export async function startWebServer({ port = 4380, apiPort = 4381, directory = 
     try { candidate = path.resolve(directory, `.${decodeURIComponent(url.pathname)}`); }
     catch { response.writeHead(400); response.end(); return; }
     if (candidate !== directory && !candidate.startsWith(directory + path.sep)) { response.writeHead(403); response.end(); return; }
-    if (url.pathname === '/orthodox/') candidate = path.join(candidate, 'index.html');
+    if (/^\/orthodox(?:\/index\.html|\/)?$/.test(url.pathname)) {
+      response.writeHead(302, { Location: '/orthodox/app' + url.search, 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
     // Match public HTML rewrites in production, including queries without JS.
     const publicDocument = url.pathname.match(/^\/(ru\/)?(login|terms|privacy|refund|support|delete-account)(?:\.html)?\/?$/);
     const publicHome = /^\/(?:ru\/?|(?:ru\/)?index\.html)?$/.test(url.pathname);

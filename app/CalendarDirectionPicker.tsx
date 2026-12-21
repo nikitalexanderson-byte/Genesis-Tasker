@@ -37,12 +37,12 @@ type CalendarDirectionPickerProps = {
   descriptions: Record<CalendarDirection, string>;
   names: Record<CalendarOption, string>;
   unavailable: string;
-  preview?: { href: string; label: string };
+  workspaceLink?: { href: string; label: string };
   direction: CalendarOption;
   onChange: (choice: CalendarOption) => void;
 };
 
-export function CalendarDirectionPicker({ language, label, descriptions, names, unavailable, preview, direction, onChange }: CalendarDirectionPickerProps) {
+export function CalendarDirectionPicker({ language, label, descriptions, names, unavailable, workspaceLink, direction, onChange }: CalendarDirectionPickerProps) {
   const id = useId();
   const strip = useRef<HTMLDivElement>(null);
   const original = useRef<HTMLDivElement>(null);
@@ -106,7 +106,7 @@ export function CalendarDirectionPicker({ language, label, descriptions, names, 
       </button> : null}
     </div>
     <p id="calendar-direction-description" aria-live="polite">
-      {preview ? <a href={preview.href}>{preview.label}</a> : isCalendarDirection(direction) ? descriptions[direction] : unavailable}
+      {workspaceLink ? <a href={workspaceLink.href}>{workspaceLink.label}</a> : isCalendarDirection(direction) ? descriptions[direction] : unavailable}
     </p>
   </fieldset>;
 }

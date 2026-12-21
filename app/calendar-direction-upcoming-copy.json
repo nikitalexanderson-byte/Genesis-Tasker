@@ -4,7 +4,7 @@
     "buddhist": "Буддийский",
     "catholic": "Католический",
     "orthodox": "Православный",
-    "orthodoxPreview": "Открыть веб-прототип",
+    "orthodoxLink": "Открыть календарь",
     "unavailable": "Скоро. Вход пока недоступен."
   },
   "en": {
@@ -12,7 +12,7 @@
     "buddhist": "Buddhist",
     "catholic": "Catholic",
     "orthodox": "Orthodox",
-    "orthodoxPreview": "Open web preview (in Russian)",
+    "orthodoxLink": "Open calendar",
     "unavailable": "Coming soon. Sign-in is unavailable."
   },
   "el": {
@@ -20,7 +20,7 @@
     "buddhist": "Βουδιστικό",
     "catholic": "Καθολικό",
     "orthodox": "Ορθόδοξο",
-    "orthodoxPreview": "Άνοιγμα διαδικτυακού πρωτοτύπου (στα ρωσικά)",
+    "orthodoxLink": "Άνοιγμα ημερολογίου",
     "unavailable": "Σύντομα. Η σύνδεση δεν είναι ακόμη διαθέσιμη."
   },
   "de": {
@@ -28,7 +28,7 @@
     "buddhist": "Buddhistisch",
     "catholic": "Katholisch",
     "orthodox": "Orthodox",
-    "orthodoxPreview": "Web-Prototyp öffnen (auf Russisch)",
+    "orthodoxLink": "Kalender öffnen",
     "unavailable": "Demnächst. Die Anmeldung ist noch nicht verfügbar."
   },
   "fr": {
@@ -36,7 +36,7 @@
     "buddhist": "Bouddhiste",
     "catholic": "Catholique",
     "orthodox": "Orthodoxe",
-    "orthodoxPreview": "Ouvrir le prototype web (en russe)",
+    "orthodoxLink": "Ouvrir le calendrier",
     "unavailable": "Bientôt. La connexion est encore indisponible."
   },
   "es": {
@@ -44,7 +44,7 @@
     "buddhist": "Budista",
     "catholic": "Católico",
     "orthodox": "Ortodoxo",
-    "orthodoxPreview": "Abrir el prototipo web (en ruso)",
+    "orthodoxLink": "Abrir el calendario",
     "unavailable": "Próximamente. El acceso aún no está disponible."
   },
   "it": {
@@ -52,7 +52,7 @@
     "buddhist": "Buddista",
     "catholic": "Cattolico",
     "orthodox": "Ortodosso",
-    "orthodoxPreview": "Apri il prototipo web (in russo)",
+    "orthodoxLink": "Apri il calendario",
     "unavailable": "Prossimamente. L’accesso non è ancora disponibile."
   },
   "pt": {
@@ -60,7 +60,7 @@
     "buddhist": "Budista",
     "catholic": "Católico",
     "orthodox": "Ortodoxo",
-    "orthodoxPreview": "Abrir o protótipo web (em russo)",
+    "orthodoxLink": "Abrir o calendário",
     "unavailable": "Em breve. O acesso ainda não está disponível."
   },
   "pl": {
@@ -68,7 +68,7 @@
     "buddhist": "Buddyjski",
     "catholic": "Katolicki",
     "orthodox": "Prawosławny",
-    "orthodoxPreview": "Otwórz prototyp internetowy (po rosyjsku)",
+    "orthodoxLink": "Otwórz kalendarz",
     "unavailable": "Już wkrótce. Logowanie jest jeszcze niedostępne."
   },
   "sr": {
@@ -76,7 +76,7 @@
     "buddhist": "Будистички",
     "catholic": "Католички",
     "orthodox": "Православни",
-    "orthodoxPreview": "Отвори веб-прототип (на руском)",
+    "orthodoxLink": "Отвори календар",
     "unavailable": "Ускоро. Пријава још није доступна."
   },
   "uk": {
@@ -84,7 +84,7 @@
     "buddhist": "Буддійський",
     "catholic": "Католицький",
     "orthodox": "Православний",
-    "orthodoxPreview": "Відкрити вебпрототип (російською)",
+    "orthodoxLink": "Відкрити календар",
     "unavailable": "Незабаром. Вхід поки недоступний."
   },
   "zh": {
@@ -92,7 +92,7 @@
     "buddhist": "佛教",
     "catholic": "天主教",
     "orthodox": "东正教",
-    "orthodoxPreview": "打开网页原型（俄语）",
+    "orthodoxLink": "打开日历",
     "unavailable": "即将推出，暂不可登录。"
   },
   "tr": {
@@ -100,7 +100,7 @@
     "buddhist": "Budist",
     "catholic": "Katolik",
     "orthodox": "Ortodoks",
-    "orthodoxPreview": "Web prototipini aç (Rusça)",
+    "orthodoxLink": "Takvimi aç",
     "unavailable": "Yakında. Giriş henüz kullanılamıyor."
   },
   "ja": {
@@ -108,7 +108,7 @@
     "buddhist": "仏教",
     "catholic": "カトリック",
     "orthodox": "正教会",
-    "orthodoxPreview": "ウェブ試作版を開く（ロシア語）",
+    "orthodoxLink": "カレンダーを開く",
     "unavailable": "近日公開。現在はログインできません。"
   },
   "he": {
@@ -116,7 +116,7 @@
     "buddhist": "בודהיסטי",
     "catholic": "קתולי",
     "orthodox": "אורתודוקסי",
-    "orthodoxPreview": "פתיחת אב־הטיפוס באינטרנט (ברוסית)",
+    "orthodoxLink": "פתיחת לוח השנה",
     "unavailable": "בקרוב. הכניסה עדיין לא זמינה."
   },
   "ar": {
@@ -124,7 +124,7 @@
     "buddhist": "بوذي",
     "catholic": "كاثوليكي",
     "orthodox": "أرثوذكسي",
-    "orthodoxPreview": "افتح النموذج الأولي على الويب (بالروسية)",
+    "orthodoxLink": "افتح التقويم",
     "unavailable": "قريبًا. تسجيل الدخول غير متاح بعد."
   },
   "ko": {
@@ -132,7 +132,7 @@
     "buddhist": "불교",
     "catholic": "가톨릭",
     "orthodox": "정교회",
-    "orthodoxPreview": "웹 프로토타입 열기 (러시아어)",
+    "orthodoxLink": "캘린더 열기",
     "unavailable": "곧 제공됩니다. 아직 로그인할 수 없습니다."
   },
   "nl": {
@@ -140,7 +140,7 @@
     "buddhist": "Boeddhistisch",
     "catholic": "Katholiek",
     "orthodox": "Orthodox",
-    "orthodoxPreview": "Webprototype openen (in het Russisch)",
+    "orthodoxLink": "Kalender openen",
     "unavailable": "Binnenkort. Aanmelden is nog niet mogelijk."
   }
 }
