@@ -1,0 +1,182 @@
+{
+  "ru": {
+    "gospel": "Евангелие",
+    "lives": "Жития святых",
+    "book": "Книга",
+    "chapter": "Глава",
+    "translation": "Перевод",
+    "findSaint": "Найти святого",
+    "saintsToday": "Жития на сегодня",
+    "saintsEmpty": "Святые не найдены"
+  },
+  "en": {
+    "gospel": "Gospel",
+    "lives": "Lives of the Saints",
+    "book": "Book",
+    "chapter": "Chapter",
+    "translation": "Translation",
+    "findSaint": "Find a saint",
+    "saintsToday": "Saints commemorated today",
+    "saintsEmpty": "No saints found"
+  },
+  "el": {
+    "gospel": "Ευαγγέλιο",
+    "lives": "Βίοι Αγίων",
+    "book": "Βιβλίο",
+    "chapter": "Κεφάλαιο",
+    "translation": "Μετάφραση",
+    "findSaint": "Αναζήτηση αγίου",
+    "saintsToday": "Άγιοι της ημέρας",
+    "saintsEmpty": "Δεν βρέθηκαν άγιοι"
+  },
+  "de": {
+    "gospel": "Evangelium",
+    "lives": "Heiligenleben",
+    "book": "Buch",
+    "chapter": "Kapitel",
+    "translation": "Übersetzung",
+    "findSaint": "Heilige suchen",
+    "saintsToday": "Heiligengedenken heute",
+    "saintsEmpty": "Keine Heiligen gefunden"
+  },
+  "fr": {
+    "gospel": "Évangile",
+    "lives": "Vies des saints",
+    "book": "Livre",
+    "chapter": "Chapitre",
+    "translation": "Traduction",
+    "findSaint": "Rechercher un saint",
+    "saintsToday": "Saints commémorés aujourd’hui",
+    "saintsEmpty": "Aucun saint trouvé"
+  },
+  "es": {
+    "gospel": "Evangelio",
+    "lives": "Vidas de los santos",
+    "book": "Libro",
+    "chapter": "Capítulo",
+    "translation": "Traducción",
+    "findSaint": "Buscar un santo",
+    "saintsToday": "Santos conmemorados hoy",
+    "saintsEmpty": "No se encontraron santos"
+  },
+  "it": {
+    "gospel": "Vangelo",
+    "lives": "Vite dei santi",
+    "book": "Libro",
+    "chapter": "Capitolo",
+    "translation": "Traduzione",
+    "findSaint": "Cerca un santo",
+    "saintsToday": "Santi commemorati oggi",
+    "saintsEmpty": "Nessun santo trovato"
+  },
+  "pt": {
+    "gospel": "Evangelho",
+    "lives": "Vidas dos santos",
+    "book": "Livro",
+    "chapter": "Capítulo",
+    "translation": "Tradução",
+    "findSaint": "Procurar um santo",
+    "saintsToday": "Santos comemorados hoje",
+    "saintsEmpty": "Nenhum santo encontrado"
+  },
+  "pl": {
+    "gospel": "Ewangelia",
+    "lives": "Żywoty świętych",
+    "book": "Księga",
+    "chapter": "Rozdział",
+    "translation": "Przekład",
+    "findSaint": "Znajdź świętego",
+    "saintsToday": "Święci wspominani dzisiaj",
+    "saintsEmpty": "Nie znaleziono świętych"
+  },
+  "sr": {
+    "gospel": "Јеванђеље",
+    "lives": "Житија светих",
+    "book": "Књига",
+    "chapter": "Глава",
+    "translation": "Превод",
+    "findSaint": "Пронађи светитеља",
+    "saintsToday": "Светитељи који се данас помињу",
+    "saintsEmpty": "Нема пронађених светитеља"
+  },
+  "uk": {
+    "gospel": "Євангеліє",
+    "lives": "Житія святих",
+    "book": "Книга",
+    "chapter": "Розділ",
+    "translation": "Переклад",
+    "findSaint": "Знайти святого",
+    "saintsToday": "Святі, яких вшановують сьогодні",
+    "saintsEmpty": "Святих не знайдено"
+  },
+  "zh": {
+    "gospel": "福音书",
+    "lives": "圣徒传",
+    "book": "书卷",
+    "chapter": "章",
+    "translation": "译本",
+    "findSaint": "查找圣徒",
+    "saintsToday": "今日纪念的圣徒",
+    "saintsEmpty": "未找到圣徒"
+  },
+  "tr": {
+    "gospel": "İncil",
+    "lives": "Azizlerin yaşamları",
+    "book": "Kitap",
+    "chapter": "Bölüm",
+    "translation": "Çeviri",
+    "findSaint": "Bir aziz bul",
+    "saintsToday": "Bugün anılan azizler",
+    "saintsEmpty": "Aziz bulunamadı"
+  },
+  "ja": {
+    "gospel": "福音書",
+    "lives": "聖人伝",
+    "book": "書",
+    "chapter": "章",
+    "translation": "翻訳",
+    "findSaint": "聖人を探す",
+    "saintsToday": "今日記念する聖人",
+    "saintsEmpty": "聖人が見つかりませんでした"
+  },
+  "he": {
+    "gospel": "הבשורה",
+    "lives": "חיי הקדושים",
+    "book": "ספר",
+    "chapter": "פרק",
+    "translation": "תרגום",
+    "findSaint": "חיפוש קדוש",
+    "saintsToday": "קדושים המוזכרים היום",
+    "saintsEmpty": "לא נמצאו קדושים"
+  },
+  "ar": {
+    "gospel": "الإنجيل",
+    "lives": "سير القديسين",
+    "book": "السفر",
+    "chapter": "الإصحاح",
+    "translation": "الترجمة",
+    "findSaint": "ابحث عن قديس",
+    "saintsToday": "القديسون المحتفى بهم اليوم",
+    "saintsEmpty": "لم يُعثر على قديسين"
+  },
+  "ko": {
+    "gospel": "복음서",
+    "lives": "성인전",
+    "book": "책",
+    "chapter": "장",
+    "translation": "번역",
+    "findSaint": "성인 찾기",
+    "saintsToday": "오늘 기념하는 성인",
+    "saintsEmpty": "성인을 찾을 수 없습니다"
+  },
+  "nl": {
+    "gospel": "Evangelie",
+    "lives": "Heiligenlevens",
+    "book": "Boek",
+    "chapter": "Hoofdstuk",
+    "translation": "Vertaling",
+    "findSaint": "Zoek een heilige",
+    "saintsToday": "Vandaag herdachte heiligen",
+    "saintsEmpty": "Geen heiligen gevonden"
+  }
+}

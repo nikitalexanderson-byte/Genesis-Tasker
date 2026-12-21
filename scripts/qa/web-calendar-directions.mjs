@@ -250,7 +250,8 @@ try {
   await orthodoxPage.keyboard.press('Escape');
   await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Faith', exact: true }).click();
   await orthodoxPage.locator('.orthodox-worship h1').filter({ hasText: 'Iconostasis' }).waitFor();
-  assert.ok(await orthodoxPage.locator('.orthodox-icon-grid img').count() >= 50);
+  await orthodoxPage.waitForFunction(() => /Results\s+[4-9],\d{3}/.test(document.querySelector('.orthodox-icon-results')?.textContent ?? ''));
+  assert.equal(await orthodoxPage.locator('.orthodox-icon-grid button').count(), 48);
   await orthodoxPage.locator('[data-icon-of-day] a').last().waitFor();
   const firstIcon = orthodoxPage.locator('.orthodox-icon-grid button').first();
   const iconDialog = orthodoxPage.locator('.orthodox-icon-dialog');
@@ -261,9 +262,22 @@ try {
   await iconDialog.waitFor();
   await orthodoxPage.keyboard.press('Escape');
   await iconDialog.waitFor({ state: 'detached' });
+  await orthodoxPage.getByRole('combobox', { name: 'Icon painter' }).selectOption('rublev');
+  assert.ok(await orthodoxPage.locator('.orthodox-icon-grid button').count() > 0);
+  assert.ok(await orthodoxPage.locator('.orthodox-icon-grid button').count() < 48);
+  await orthodoxPage.getByRole('combobox', { name: 'Icon painter' }).selectOption('');
   await orthodoxPage.getByRole('tab', { name: 'Prayer book', exact: true }).click();
   assert.ok(await orthodoxPage.locator('.orthodox-worship details').count() >= 17);
   assert.ok(await orthodoxPage.locator('.orthodox-prayer-library a').count() >= 400);
+  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Gospel', exact: true }).click();
+  await orthodoxPage.getByRole('combobox', { name: 'Book' }).selectOption('3');
+  await orthodoxPage.getByRole('button', { name: 'Chapter 3', exact: true }).click();
+  assert.match(await orthodoxPage.locator('.orthodox-scripture-verses').innerText(), /For God so loved the world/);
+  await orthodoxPage.getByRole('tab', { name: 'Lives of the Saints' }).click();
+  await orthodoxPage.locator('.orthodox-menaion-text').waitFor();
+  await orthodoxPage.getByRole('searchbox', { name: 'Find a saint' }).fill('Nicholas');
+  await orthodoxPage.getByRole('button', { name: 'Saint Nicholas of Myra', exact: true }).click();
+  await orthodoxPage.getByRole('heading', { name: 'Saint Nicholas of Myra' }).waitFor();
   await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Today', exact: true }).click();
   for (const width of [360, 390, 768, 1440]) {
     await orthodoxPage.setViewportSize({width,height:900});

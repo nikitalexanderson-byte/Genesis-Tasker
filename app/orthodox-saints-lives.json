@@ -1,0 +1,362 @@
+[
+  {
+    "id": "mary-egypt",
+    "name": {
+      "ru": "Преподобная Мария Египетская",
+      "en": "Venerable Mary of Egypt"
+    },
+    "day": "04/01",
+    "icon": "icons/egypt.webp",
+    "text": {
+      "ru": "После обращения у храма Воскресения в Иерусалиме Мария ушла за Иордан и многие годы жила в пустыне в молитве и покаянии. Незадолго до смерти она рассказала о своём пути монаху Зосиме. Церковь особо вспоминает её в пятую неделю Великого поста.",
+      "en": "After her conversion at the Church of the Resurrection in Jerusalem, Mary crossed the Jordan and spent many years in prayer and repentance in the wilderness. Near the end of her life she told her story to the monk Zosimas. The Orthodox Church commemorates her particularly on the fifth Sunday of Great Lent."
+    }
+  },
+  {
+    "id": "nicholas",
+    "name": {
+      "ru": "Святитель Николай Чудотворец",
+      "en": "Saint Nicholas of Myra"
+    },
+    "day": "12/06",
+    "icon": "nicholas.jpg",
+    "text": {
+      "ru": "Николай был епископом Мир Ликийских. Церковное предание рассказывает, как он тайно помог семье, оказавшейся в нужде, и заступался за невинно осуждённых. В 1087 году его мощи перенесли в Бари, где они почивают в базилике святителя.",
+      "en": "Nicholas was bishop of Myra in Lycia. Church tradition remembers his discreet help for a family in need and his intercession for people condemned unjustly. In 1087 his relics were transferred to Bari, where they rest in the basilica dedicated to him."
+    }
+  },
+  {
+    "id": "sergius",
+    "name": {
+      "ru": "Преподобный Сергий Радонежский",
+      "en": "Venerable Sergius of Radonezh"
+    },
+    "day": "09/25",
+    "text": {
+      "ru": "Сергий начал монашескую жизнь в лесу близ Радонежа. Вокруг него выросла Троицкая обитель, ставшая впоследствии Троице-Сергиевой лаврой. Его память связана с общежительным монашеством, почитанием Святой Троицы и духовным наставничеством.",
+      "en": "Sergius began his monastic life in the forest near Radonezh. The Trinity monastery that grew around him later became the Trinity Lavra of Saint Sergius. He is remembered for communal monastic life, devotion to the Holy Trinity, and spiritual guidance."
+    }
+  },
+  {
+    "id": "seraphim",
+    "name": {
+      "ru": "Преподобный Серафим Саровский",
+      "en": "Venerable Seraphim of Sarov"
+    },
+    "day": "01/02",
+    "text": {
+      "ru": "Серафим вступил в Саровскую обитель, где прошёл монашеские послушания и жил в уединении. В последние годы к нему приходили люди за советом и утешением. Православная традиция связывает его память с пасхальной радостью и учением о стяжании Святого Духа.",
+      "en": "Seraphim entered the monastery of Sarov, where he carried out monastic duties and lived for a time in solitude. In his later years he received people seeking counsel and comfort. Orthodox tradition remembers his paschal joy and his teaching on acquiring the Holy Spirit."
+    }
+  },
+  {
+    "id": "george",
+    "name": {
+      "ru": "Великомученик Георгий Победоносец",
+      "en": "Great Martyr George"
+    },
+    "day": "04/23",
+    "icon": "icons/george.webp",
+    "text": {
+      "ru": "Церковь чтит Георгия как воина, исповедавшего христианскую веру во время гонений. Позднейшее предание о чуде со змием стало одним из самых узнаваемых сюжетов его иконографии. Образ всадника выражает победу над злом, а в центре жития остаётся мученическое свидетельство о Христе.",
+      "en": "The Church honors George as a soldier who confessed the Christian faith during persecution. The later tradition of the miracle of the dragon became one of his best-known iconographic subjects. The mounted image signifies victory over evil, while his martyrdom remains central to his life."
+    }
+  },
+  {
+    "id": "demetrius",
+    "name": {
+      "ru": "Великомученик Димитрий Солунский",
+      "en": "Great Martyr Demetrius of Thessaloniki"
+    },
+    "day": "10/26",
+    "icon": "icons/demetrius.webp",
+    "text": {
+      "ru": "Димитрий исповедовал христианство в Фессалониках во время гонений. По церковному преданию, он укреплял единоверцев даже в заключении и был убит за свою веру. Город почитает его как небесного покровителя.",
+      "en": "Demetrius confessed Christianity in Thessaloniki during persecution. According to Church tradition, he strengthened other believers even in prison and was killed for his faith. The city venerates him as its heavenly patron."
+    }
+  },
+  {
+    "id": "john-baptist",
+    "name": {
+      "ru": "Святой Иоанн Предтеча",
+      "en": "Saint John the Forerunner"
+    },
+    "day": "01/07",
+    "icon": "icons/baptist.webp",
+    "text": {
+      "ru": "Иоанн проповедовал покаяние у Иордана и крестил Иисуса Христа. Евангелия называют его голосом, приготовляющим путь Господу. Он обличал Ирода и принял смерть в заключении.",
+      "en": "John preached repentance by the Jordan and baptized Jesus Christ. The Gospels call him the voice preparing the Lord’s way. He spoke against Herod and was put to death in prison."
+    }
+  },
+  {
+    "id": "john-theologian",
+    "name": {
+      "ru": "Апостол Иоанн Богослов",
+      "en": "Apostle John the Theologian"
+    },
+    "day": "09/26",
+    "text": {
+      "ru": "Иоанн, сын Зеведеев, был одним из двенадцати апостолов. Церковное предание связывает его служение с Эфесом и Патмосом, а его имя — с четвёртым Евангелием, посланиями и Откровением. В православной традиции его особенно почитают как апостола любви.",
+      "en": "John, the son of Zebedee, was one of the Twelve Apostles. Church tradition links his ministry to Ephesus and Patmos and associates him with the fourth Gospel, epistles and Revelation. Orthodox tradition especially remembers him as the Apostle of Love."
+    }
+  },
+  {
+    "id": "peter",
+    "name": {
+      "ru": "Первоверховный апостол Пётр",
+      "en": "Chief Apostle Peter"
+    },
+    "day": "06/29",
+    "text": {
+      "ru": "Симон Пётр был рыбаком и одним из ближайших учеников Христа. После отречения он раскаялся, а после Воскресения получил поручение пасти Христово стадо. В Деяниях апостолов он выступает как проповедник и деятель Иерусалимской общины.",
+      "en": "Simon Peter was a fisherman and one of Christ’s closest disciples. After his denial he repented, and after the Resurrection he was charged with tending Christ’s flock. Acts depicts him preaching and serving the Jerusalem community."
+    }
+  },
+  {
+    "id": "paul",
+    "name": {
+      "ru": "Первоверховный апостол Павел",
+      "en": "Chief Apostle Paul"
+    },
+    "day": "06/29",
+    "text": {
+      "ru": "Савл преследовал христиан, пока по дороге в Дамаск не пережил обращение. Под именем Павла он проповедовал в городах Восточного Средиземноморья и писал послания общинам. Церковное предание связывает его мученическую смерть с Римом.",
+      "en": "Saul persecuted Christians until his conversion on the road to Damascus. As Paul, he preached in cities of the eastern Mediterranean and wrote letters to Christian communities. Church tradition associates his martyrdom with Rome."
+    }
+  },
+  {
+    "id": "andrew",
+    "name": {
+      "ru": "Апостол Андрей Первозванный",
+      "en": "Apostle Andrew the First-Called"
+    },
+    "day": "11/30",
+    "text": {
+      "ru": "Андрей, брат Симона Петра, последовал за Христом после свидетельства Иоанна Предтечи. За раннее призвание его называют Первозванным. Церковное предание относит его проповедь к землям вокруг Чёрного моря и связывает его мученичество с Патрами.",
+      "en": "Andrew, the brother of Simon Peter, followed Christ after John the Forerunner’s testimony. His early calling gave him the title First-Called. Church tradition connects his preaching to lands around the Black Sea and his martyrdom to Patras."
+    }
+  },
+  {
+    "id": "stephen",
+    "name": {
+      "ru": "Первомученик и архидиакон Стефан",
+      "en": "First Martyr and Archdeacon Stephen"
+    },
+    "day": "12/27",
+    "icon": "icons/stephen.webp",
+    "text": {
+      "ru": "Стефан был одним из семи служителей, избранных в Иерусалимской общине. Книга Деяний передаёт его свидетельство перед судом и рассказывает, что перед смертью он молился за тех, кто бросал в него камни.",
+      "en": "Stephen was one of the seven ministers chosen by the Jerusalem community. Acts records his testimony before the council and recounts that, as he died, he prayed for those who were stoning him."
+    }
+  },
+  {
+    "id": "basil",
+    "name": {
+      "ru": "Святитель Василий Великий",
+      "en": "Saint Basil the Great"
+    },
+    "day": "01/01",
+    "text": {
+      "ru": "Василий служил епископом Кесарии Каппадокийской. Он защищал веру Никейского собора, писал о монашеской жизни и основал учреждения для помощи больным и бедным. Православное богослужение сохраняет литургию, носящую его имя.",
+      "en": "Basil served as bishop of Caesarea in Cappadocia. He defended the faith of Nicaea, wrote on monastic life, and founded institutions to care for the sick and poor. Orthodox worship preserves the liturgy that bears his name."
+    }
+  },
+  {
+    "id": "john-chrysostom",
+    "name": {
+      "ru": "Святитель Иоанн Златоуст",
+      "en": "Saint John Chrysostom"
+    },
+    "day": "11/13",
+    "text": {
+      "ru": "Иоанн проповедовал в Антиохии, а позднее стал архиепископом Константинополя. Его проповеди особенно известны толкованиями Писания и призывом заботиться о бедных. После конфликта с императорским двором он умер в изгнании.",
+      "en": "John preached in Antioch and later became archbishop of Constantinople. His sermons are especially known for their exposition of Scripture and concern for the poor. After conflict with the imperial court he died in exile."
+    }
+  },
+  {
+    "id": "gregory",
+    "name": {
+      "ru": "Святитель Григорий Богослов",
+      "en": "Saint Gregory the Theologian"
+    },
+    "day": "01/25",
+    "text": {
+      "ru": "Григорий из Назианза был одним из Каппадокийских отцов и некоторое время возглавлял Константинопольскую церковь. Его богословские слова о Святой Троице вошли в наследие Православной церкви. Поздние годы он посвятил молитве и литературным трудам.",
+      "en": "Gregory of Nazianzus was one of the Cappadocian Fathers and for a time led the Church of Constantinople. His theological orations on the Trinity became part of the Orthodox Church’s inheritance. He devoted his later years to prayer and writing."
+    }
+  },
+  {
+    "id": "mary-magdalene",
+    "name": {
+      "ru": "Равноапостольная Мария Магдалина",
+      "en": "Equal-to-the-Apostles Mary Magdalene"
+    },
+    "day": "07/22",
+    "text": {
+      "ru": "Мария Магдалина следовала за Христом и, по Евангелиям, была среди свидетельниц Его смерти и погребения. Она пришла ко гробу и принесла ученикам весть о Воскресении. Поэтому Церковь чтит её как одну из жён-мироносиц и равноапостольную.",
+      "en": "Mary Magdalene followed Christ and, in the Gospels, witnessed his death and burial. She went to the tomb and brought the disciples the news of the Resurrection. The Church honors her among the myrrh-bearing women and as Equal-to-the-Apostles."
+    }
+  },
+  {
+    "id": "barbara",
+    "name": {
+      "ru": "Великомученица Варвара",
+      "en": "Great Martyr Barbara"
+    },
+    "day": "12/04",
+    "icon": "icons/barbara.webp",
+    "text": {
+      "ru": "Житие рассказывает, что Варвара исповедала Христа вопреки запрету своей семьи и отказалась отречься от веры. В церковной памяти её подвиг связан со стойкостью перед гонениями. На многих иконах она держит крест мученицы.",
+      "en": "Her life recounts how Barbara confessed Christ despite her family’s opposition and refused to renounce her faith. The Church remembers her steadfastness in persecution. Many icons show her carrying the martyr’s cross."
+    }
+  },
+  {
+    "id": "catherine",
+    "name": {
+      "ru": "Великомученица Екатерина Александрийская",
+      "en": "Great Martyr Catherine of Alexandria"
+    },
+    "day": "11/24",
+    "text": {
+      "ru": "Житие представляет Екатерину образованной христианкой из Александрии, которая открыто свидетельствовала о своей вере. Её почитание особенно связано с Синайской обителью, носящей её имя. Среди узнаваемых атрибутов в иконографии — книга и орудие мучения.",
+      "en": "Her life presents Catherine as an educated Christian from Alexandria who openly confessed her faith. Her veneration is especially associated with the Sinai monastery that bears her name. A book and an instrument of martyrdom are familiar attributes in her iconography."
+    }
+  },
+  {
+    "id": "vladimir",
+    "name": {
+      "ru": "Равноапостольный князь Владимир",
+      "en": "Equal-to-the-Apostles Prince Vladimir"
+    },
+    "day": "07/15",
+    "icon": "icons/vladimir.webp",
+    "text": {
+      "ru": "С правлением Владимира Святославича связано Крещение Руси. После принятия христианства князь поддерживал церковное устройство и строительство храмов. За роль в распространении христианства церковная традиция называет его равноапостольным.",
+      "en": "The Baptism of Rus’ is associated with the reign of Vladimir Sviatoslavich. After accepting Christianity he supported church organization and construction. Church tradition honors him as Equal-to-the-Apostles for his role in spreading the Christian faith."
+    }
+  },
+  {
+    "id": "olga",
+    "name": {
+      "ru": "Равноапостольная княгиня Ольга",
+      "en": "Equal-to-the-Apostles Princess Olga"
+    },
+    "day": "07/11",
+    "text": {
+      "ru": "Ольга управляла Русью после смерти князя Игоря. Она приняла христианство до общего крещения страны и известна под христианским именем Елена. Её внук Владимир позднее содействовал Крещению Руси.",
+      "en": "Olga governed Rus’ after Prince Igor’s death. She accepted Christianity before the country’s general baptism and took the Christian name Helen. Her grandson Vladimir later promoted the Baptism of Rus’."
+    }
+  },
+  {
+    "id": "boris-gleb",
+    "name": {
+      "ru": "Благоверные князья Борис и Глеб",
+      "en": "Passion-Bearers Boris and Gleb"
+    },
+    "day": "07/24",
+    "icon": "icons/boris-gleb.webp",
+    "text": {
+      "ru": "Борис и Глеб, сыновья Владимира, погибли во время борьбы за княжескую власть. Согласно житию, они отказались отвечать на угрозу междоусобной войной. Церковь чтит братьев как страстотерпцев.",
+      "en": "Boris and Gleb, sons of Vladimir, died during a struggle for princely power. Their life recounts that they refused to answer the threat with civil war. The Church venerates the brothers as passion-bearers."
+    }
+  },
+  {
+    "id": "anthony",
+    "name": {
+      "ru": "Преподобный Антоний Печерский",
+      "en": "Venerable Anthony of the Kyiv Caves"
+    },
+    "day": "07/10",
+    "icon": "icons/anthony-caves.webp",
+    "text": {
+      "ru": "Антоний познакомился с монашеской традицией Афона и затем поселился в пещере близ Киева. Его уединение привлекло учеников, из общины которых вырос Киевский Печерский монастырь. Его чтят одним из основателей Печерской обители.",
+      "en": "Anthony learned the monastic tradition of Mount Athos and later settled in a cave near Kyiv. Disciples gathered around him, forming the community that became the Kyiv Caves Monastery. He is venerated as one of its founders."
+    }
+  },
+  {
+    "id": "theodosius",
+    "name": {
+      "ru": "Преподобный Феодосий Печерский",
+      "en": "Venerable Theodosius of the Kyiv Caves"
+    },
+    "day": "05/03",
+    "icon": "icons/theodosius-caves.webp",
+    "text": {
+      "ru": "Феодосий стал игуменом Киевской Печерской обители и устроил в ней общежительную монашескую жизнь. Житие подчёркивает его заботу о бедных и внимание к общему труду братии. Вместе с Антонием его почитают как одного из основателей Печерского монастыря.",
+      "en": "Theodosius became abbot of the Kyiv Caves and shaped its communal monastic life. His biography emphasizes his care for the poor and attention to the shared work of the brothers. He is venerated with Anthony as one of the monastery’s founders."
+    }
+  },
+  {
+    "id": "elijah",
+    "name": {
+      "ru": "Пророк Илия",
+      "en": "Prophet Elijah"
+    },
+    "day": "07/20",
+    "icon": "icons/elijah.webp",
+    "text": {
+      "ru": "Илия жил в Израильском царстве во времена Ахава и выступал против поклонения Ваалу. Третья книга Царств рассказывает о его молитве на Кармиле и о встрече с Богом на Хориве. Четвёртая книга Царств описывает его вознесение в огненной колеснице.",
+      "en": "Elijah lived in the kingdom of Israel in the time of Ahab and opposed the worship of Baal. First Kings recounts his prayer on Carmel and his encounter with God at Horeb. Second Kings describes his ascent amid a chariot of fire."
+    }
+  },
+  {
+    "id": "xenia",
+    "name": {
+      "ru": "Блаженная Ксения Петербургская",
+      "en": "Blessed Xenia of Saint Petersburg"
+    },
+    "day": "01/24",
+    "text": {
+      "ru": "После смерти мужа Ксения избрала путь юродства Христа ради и раздала своё имущество. Петербургское предание связывает её с молитвой за людей и тайной помощью при строительстве церкви на Смоленском кладбище. Над местом её погребения стоит часовня.",
+      "en": "After her husband’s death, Xenia chose the life of a holy fool for Christ and gave away her possessions. Saint Petersburg tradition connects her with prayer for others and hidden help with building a church at Smolensk Cemetery. A chapel stands over her burial place."
+    }
+  },
+  {
+    "id": "nectarios",
+    "name": {
+      "ru": "Святитель Нектарий Эгинский",
+      "en": "Saint Nectarios of Aegina"
+    },
+    "day": "11/09",
+    "text": {
+      "ru": "Нектарий служил в Александрийском патриархате, а после отъезда из Египта преподавал в Греции. На Эгине он основал женский монастырь Святой Троицы. Его память связана с пастырскими трудами, духовными сочинениями и монастырской жизнью.",
+      "en": "Nectarios served in the Patriarchate of Alexandria and taught in Greece after leaving Egypt. On Aegina he founded the Holy Trinity convent. He is remembered for pastoral work, spiritual writing and monastic life."
+    }
+  },
+  {
+    "id": "herman",
+    "name": {
+      "ru": "Преподобный Герман Аляскинский",
+      "en": "Venerable Herman of Alaska"
+    },
+    "day": "12/13",
+    "text": {
+      "ru": "Герман входил в состав православной миссии, прибывшей на Аляску в конце XVIII века. Позднее он поселился на Еловом острове, где помогал местным жителям, защищал их и заботился о детях. Его чтят одним из первых прославленных православных святых Северной Америки.",
+      "en": "Herman was part of the Orthodox mission that reached Alaska in the late eighteenth century. He later lived on Spruce Island, helping and defending local people and caring for children. He is honored as one of the first glorified Orthodox saints of North America."
+    }
+  },
+  {
+    "id": "sava",
+    "name": {
+      "ru": "Святитель Савва Сербский",
+      "en": "Saint Sava of Serbia"
+    },
+    "day": "01/14",
+    "text": {
+      "ru": "Савва, сын сербского правителя Стефана Немани, принял монашество на Афоне и участвовал в устроении Хиландара. Он стал первым архиепископом самостоятельной Сербской церкви. Его служение соединяло монашескую традицию, просвещение и церковное устройство.",
+      "en": "Sava, a son of the Serbian ruler Stefan Nemanja, became a monk on Mount Athos and helped establish Hilandar. He became the first archbishop of the autocephalous Serbian Church. His ministry joined monastic life, education and church organization."
+    }
+  },
+  {
+    "id": "nino",
+    "name": {
+      "ru": "Равноапостольная Нина, просветительница Грузии",
+      "en": "Equal-to-the-Apostles Nina, Enlightener of Georgia"
+    },
+    "day": "01/14",
+    "text": {
+      "ru": "Церковное предание связывает миссию Нины с обращением к христианству царя Мириана и царицы Наны. Её служение стало частью истории распространения христианства в Иверии. Крест из виноградной лозы служит узнаваемым символом её почитания.",
+      "en": "Church tradition connects Nina’s mission with the conversion of King Mirian and Queen Nana. Her ministry became part of the history of Christianity’s spread in Iberia. A grapevine cross is a familiar sign of her veneration."
+    }
+  }
+]

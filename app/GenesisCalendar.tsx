@@ -17,6 +17,7 @@ const TodayAdvice = lazy(() => import("./TodayAdvice").then(module => ({ default
 const DreamJournalToday = lazy(() => import('./DreamJournal').then(module => ({default:module.DreamJournalToday})));
 const SunnaWorship = lazy(() => import("./SunnaWorship"));
 const OrthodoxWorship = lazy(() => import("./OrthodoxWorship"));
+const OrthodoxScripture = lazy(() => import("./OrthodoxScripture"));
 const SolarLandscapeHero = lazy(() => import('./SolarLandscapeHero'));
 const SolarWeatherSummary = lazy(() => import('./SolarLandscapeHero').then(module=>({default:module.SolarWeatherSummary})));
 import './solar-landscape-hero.css';
@@ -187,6 +188,7 @@ import orthodoxDesktopCopy from "./orthodox-desktop-copy.json";
 import orthodoxReaderCopy from "./orthodox-reader-copy.json";
 import orthodoxArtSources from "../public/orthodox/media/sources.json";
 import orthodoxUiCopy from "./orthodox-ui-copy.json";
+import orthodoxScriptureCopy from "./orthodox-scripture-copy.json";
 import workspaceLoadingCopy from "./workspace-loading-copy.json";
 import { physisEditionName } from "./physis/edition";
 import { readSunnaMadhhab, storeSunnaMadhhab, type SunnaMadhhab } from "./sunna-settings";
@@ -357,7 +359,7 @@ const TheokyklosView = lazy(() => import("./TheokyklosView").then((module) => ({
 const WEB_THEME_AVAILABLE = true;
 
 
-type ViewName = "today" | "calendar" | "projects" | "year" | "all-tasks" | "habits" | "stoicheion" | "theokyklos" | "admin" | "physis" | "partners" | "ibadat" | "church";
+type ViewName = "today" | "calendar" | "projects" | "year" | "all-tasks" | "habits" | "stoicheion" | "theokyklos" | "admin" | "physis" | "partners" | "ibadat" | "church" | "gospel";
 
 const WebVoiceControl = lazy(() => import("./WebVoiceControl").then((module) => ({ default: module.WebVoiceControl })));
 
@@ -645,7 +647,7 @@ const SOLAR_EVENT_COPY: Record<NonNullable<ReturnType<typeof getSolarEvent>>["id
   },
 };
 
-const VIEW_NAMES = new Set<ViewName>(["today", "calendar", "projects", "year", "all-tasks", "habits", "stoicheion", "theokyklos", "admin", "physis", "partners", "ibadat", "church"]);
+const VIEW_NAMES = new Set<ViewName>(["today", "calendar", "projects", "year", "all-tasks", "habits", "stoicheion", "theokyklos", "admin", "physis", "partners", "ibadat", "church", "gospel"]);
 const HABIT_REMINDER_LOOKAHEAD_DAYS = 20_000;
 
 function nextHabitReminderDate(habit: Habit, fromDate: string, calendarMode: CalendarMode) {
@@ -1255,6 +1257,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const directionExitPending = useRef(false);
   const [calendarDirection, setCalendarDirection] = useState<CalendarDirection | null>(null);
   const [orthodoxWorshipSection, setOrthodoxWorshipSection] = useState<"icons" | "prayers">("icons");
+  const [orthodoxScriptureSection, setOrthodoxScriptureSection] = useState<"gospel" | "lives">("gospel");
   const [hijriDisplay, setHijriDisplay] = useState(false);
   const [julianDisplay, setJulianDisplay] = useState(false);
   const [orthodoxReading, setOrthodoxReading] = useState<{ owner: string; mode: OrthodoxReadingMode } | null>(null);
@@ -2130,7 +2133,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
 
   const navigateTo = (nextView: ViewName, replace = false, sharedDestination?: SharedTaskDestination, revealInvitedWorkspace = false) => {
     if (nextView === "all-tasks") nextView = "projects";
-    if ((nextView === "ibadat" && !isSunna) || (nextView === "church" && !isOrthodox) ||
+    if ((nextView === "ibadat" && !isSunna) || ((nextView === "church" || nextView === "gospel") && !isOrthodox) ||
       (!viewIsVisible(nextView, visibility) && !revealInvitedWorkspace)) nextView = "today";
     setOpenDayTaskPopover("");
     setAccountMenuOpen(false);
@@ -2241,7 +2244,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     };
   }, [authResolved, publicPageVisible]);
   useEffect(() => {
-    if (!cloudUser || ((view !== "ibadat" || isSunna) && (view !== "church" || isOrthodox) &&
+    if (!cloudUser || ((view !== "ibadat" || isSunna) && ((view !== "church" && view !== "gospel") || isOrthodox) &&
       viewIsVisible(view, storedVisibility)) || invitedWorkspaceOpen) return;
     const frame = window.requestAnimationFrame(() => {
       setView("today");
@@ -4646,7 +4649,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const executeWebVoiceCommand = async (command: string): Promise<string> => {
     const { runWebVoiceCommand } = await import("./web-voice-executor");
     return runWebVoiceCommand(command, {
-      language, calendarMode: activeTaskCalendarMode, currentView: view === "physis" || view === "ibadat" || view === "church" || view === 'partners' ? "today" : view,
+      language, calendarMode: activeTaskCalendarMode, currentView: view === "physis" || view === "ibadat" || view === "church" || view === "gospel" || view === 'partners' ? "today" : view,
       today: todayDateValue, timeZone: deviceTimeZone,
       persistentWorkspace: Boolean(cloudUser) || !isGoogleSyncConfigured,
       divinationDisabled: Boolean(cloudUser?.stoicheionDivinationDisabled),
@@ -7143,9 +7146,13 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
   const physisEdition = isOrthodox ? "orthodox" : isSunna ? "sunna" : undefined;
   const physisTitle = physisEditionName(physisEdition, language, translateText("Фюзис", language));
   const physisNavigation = physisAccess.showEntry ? [...visibleNavigation.slice(0, physisPosition), { id: "physis" as const, label: physisTitle, symbol: "" }, ...visibleNavigation.slice(physisPosition)] : visibleNavigation;
+  const scriptureLabels = orthodoxScriptureCopy[language];
   const editionNavigation = isSunna
     ? [...physisNavigation, { id: "ibadat" as const, label: sunnaCopy[language].ibadat, symbol: "☾" }]
-    : isOrthodox ? [...physisNavigation, { id: "church" as const, label: orthodoxUiCopy[language][0], symbol: "☦" }] : physisNavigation;
+    : isOrthodox ? [...physisNavigation,
+      { id: "church" as const, label: orthodoxUiCopy[language][0], symbol: "☦" },
+      { id: "gospel" as const, label: scriptureLabels.gospel, symbol: "" },
+    ] : physisNavigation;
   const navigation = cloudUser?.isAdmin
     ? [...editionNavigation, { id: "admin" as const, label: "Админ", symbol: "Σ" }]
     : editionNavigation;
@@ -7175,6 +7182,11 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       sections={[
         {id: "orthodox-section-icons", label: orthodoxUiCopy[language][5], icon: "image", active: orthodoxWorshipSection === "icons", onSelect: () => setOrthodoxWorshipSection("icons")},
         {id: "orthodox-section-prayers", label: orthodoxUiCopy[language][4], icon: "book-open", active: orthodoxWorshipSection === "prayers", onSelect: () => setOrthodoxWorshipSection("prayers")},
+      ]} />;
+    if (isOrthodox && view === "gospel") return <HeaderSectionSwitch label={scriptureLabels.gospel} panelId="orthodox-scripture-panel"
+      sections={[
+        {id: "orthodox-scripture-gospel", label: scriptureLabels.gospel, icon: "book-open", active: orthodoxScriptureSection === "gospel", onSelect: () => setOrthodoxScriptureSection("gospel")},
+        {id: "orthodox-scripture-lives", label: scriptureLabels.lives, icon: "team", active: orthodoxScriptureSection === "lives", onSelect: () => setOrthodoxScriptureSection("lives")},
       ]} />;
     if (view === "projects" && sharedProjectsVisible && personalProjectsVisible
       && ["business", "premium4life", "elite_plus"].includes(effectiveBillingPlan(cloudUser?.featureAccess))
@@ -7404,7 +7416,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               aria-current={(view === item.id || item.id === "calendar" && view === "year" || item.id === "stoicheion" && view === "theokyklos") ? "page" : undefined}
               data-exp-ui="nav-button"
             >
-              {item.id === "church" ? <OrthodoxMark className="genesis-nav-icon" /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}
+              {item.id === "church" ? <OrthodoxMark className="genesis-nav-icon" /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : item.id === "gospel" ? <ExperimentalIcon name="book-open" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}
               <small>{item.label}</small>
             </button>
           ))}
@@ -7468,6 +7480,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
               {view === "today" ? renderToday() : null}
               {isSunna && view === "ibadat" ? renderSunnaWorship(true) : null}
               {isOrthodox && view === "church" ? <Suspense fallback={null}><OrthodoxWorship date={today} language={language} basePath={APP_BASE} section={orthodoxWorshipSection} /></Suspense> : null}
+              {isOrthodox && view === "gospel" ? <Suspense fallback={null}><OrthodoxScripture date={today} language={language} basePath={APP_BASE} section={orthodoxScriptureSection} /></Suspense> : null}
               {physisAvailable && cloudUser ? <div hidden={view !== "physis"}><Suspense fallback={<DeferredViewFallback label={physisTitle + "…"} />}><PhysisPage key={cloudUser.uid} direction={physisEdition} owner={cloudUser.uid} language={language} calendarMode={activeCalendarMode} inputCalendarMode={activeTaskCalendarMode} timeZone={deviceTimeZone} weekStart={activeWeekStart} settingsRequest={physisSettingsRequest} webHeaderEnabled={webHabitHeader} webHeaderTarget={view === "physis" ? habitHeaderTarget : null} /></Suspense></div> : view === "physis" ? <PhysisAccessNotice status={physisAccess.status} retry={physisAccess.retry} language={language} /> : null}
               {view === "calendar" || view === "year" ? <>
                 {cloudUser && sacredFeaturesEnabled ? <Suspense fallback={null}><CalendarExploreNotice key={cloudUser.uid}
@@ -7615,7 +7628,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
       <nav className="mobile-nav" aria-label="Мобильная навигация" data-exp-ui="mobile-nav">
         {navigation.map((item) => (
           <button type="button" key={item.id} data-nav-id={item.id} data-exp-ui="nav-button" className={(view === item.id || item.id === "calendar" && view === "year" || item.id === "stoicheion" && view === "theokyklos") ? "active" : ""} onClick={() => activateNavigation(item.id)} aria-label={item.label}>
-            {item.id === "church" ? <OrthodoxMark className="genesis-nav-icon" /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}<small>{item.label}</small>
+            {item.id === "church" ? <OrthodoxMark className="genesis-nav-icon" /> : item.id === "ibadat" ? <ExperimentalIcon name="moon" className="genesis-nav-icon" /> : item.id === "gospel" ? <ExperimentalIcon name="book-open" className="genesis-nav-icon" /> : experimentalThemeActive ? <ExperimentalIcon name={item.id} className="genesis-nav-icon" /> : <NavigationIcon name={item.id} />}<small>{item.label}</small>
           </button>
         ))}
       </nav>

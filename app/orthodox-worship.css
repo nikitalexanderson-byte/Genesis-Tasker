@@ -19,8 +19,26 @@
 .orthodox-observances > li { display: grid; grid-template-columns: minmax(74px, .24fr) 1fr; gap: 8px; padding-block: 10px; }
 .orthodox-observances > li :is(strong, span) { display: block; }
 .orthodox-worship input { display: block; min-block-size: 44px; margin-block-start: 4px; max-inline-size: 100%; }
-.orthodox-icon-search { inline-size: min(100%, 340px); }
-.orthodox-icon-search input { inline-size: 100%; }
+.orthodox-icon-library { display: grid; gap: 16px; }
+.orthodox-icon-library[hidden] { display: none; }
+.orthodox-icon-filters {
+  display: grid; align-items: end; gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+}
+.orthodox-icon-filters > label { display: grid; gap: 4px; min-inline-size: 0; }
+.orthodox-icon-filters :is(input, select) {
+  box-sizing: border-box; inline-size: 100%; min-inline-size: 0; min-block-size: 44px;
+  padding: 8px 10px; margin: 0; border: 1px solid var(--line); border-radius: var(--ui-radius);
+  color: var(--ink); background: var(--paper); font: inherit;
+}
+.orthodox-icon-results { color: var(--ink-soft); scroll-margin-block-start: 100px; }
+.orthodox-icon-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+.orthodox-icon-pager > button { min-block-size: 44px; }
+.orthodox-icon-image-error { display: grid; align-self: stretch; place-items: center; padding: 12px; color: var(--ink-soft); text-align: center; }
+.orthodox-icon-facts { margin-block: 12px; display: grid; gap: 6px; }
+.orthodox-icon-facts > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 10px; }
+.orthodox-icon-facts dt { color: var(--ink-soft); }
+.orthodox-icon-facts dd { margin: 0; }
 .orthodox-icon-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(176px, (100% - 12px) / 2), 1fr));

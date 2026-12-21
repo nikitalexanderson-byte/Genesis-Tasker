@@ -1,0 +1,54 @@
+.orthodox-scripture { inline-size: min(100%, 1240px); margin-inline: auto; }
+.orthodox-scripture-layout {
+  display: grid; grid-template-columns: minmax(210px, .75fr) minmax(0, 2fr);
+  align-items: start; gap: clamp(14px, 3vw, 36px);
+}
+.orthodox-scripture-controls, .orthodox-scripture-reading {
+  min-inline-size: 0; display: grid; align-content: start; gap: 16px;
+  padding: clamp(12px, 2.5vw, 28px); border: 1px solid var(--line); border-radius: var(--ui-surface-radius);
+  background: var(--paper); color: var(--ink);
+}
+.orthodox-scripture-controls label { display: grid; gap: 6px; }
+.orthodox-scripture-controls :is(input, select) {
+  box-sizing: border-box; inline-size: 100%; min-inline-size: 0; min-block-size: 44px;
+  padding: 8px; border: 1px solid var(--line); border-radius: var(--ui-radius);
+  background: var(--surface); color: var(--ink); margin: 0;
+}
+.orthodox-scripture-chapters {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 6px;
+}
+.orthodox-scripture-chapters > button { padding: 4px; }
+.orthodox-scripture :is(.orthodox-scripture-chapters, .orthodox-scripture-pages, .orthodox-saints-index) button { min-block-size: 44px; }
+.orthodox-scripture :is(.orthodox-scripture-chapters, .orthodox-saints-index) button[aria-current="true"] {
+  background: var(--ui-accent); color: var(--ui-on-accent); border-color: var(--ui-accent);
+}
+.orthodox-scripture-heading {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+}
+.orthodox-scripture-reading h2 { font-size: clamp(21px, 2.4vw, 30px); line-height: 1.25; scroll-margin-block-start: 100px; }
+.orthodox-scripture-verses {
+  margin: 0; padding: 0; list-style: none; display: grid; gap: .55em;
+  max-inline-size: 70ch; font: 400 clamp(15px, 1.45vw, 19px)/1.62 var(--font-heading);
+}
+.orthodox-scripture-verses li { display: grid; grid-template-columns: 2ch minmax(0, 1fr); gap: 10px; }
+.orthodox-scripture-verses sup { align-self: start; color: var(--ink-soft); font: 600 12px/1.8 var(--font-ui); }
+.orthodox-scripture-pages { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.orthodox-scripture-source { display: inline-flex; align-items: center; min-block-size: 44px; }
+.orthodox-saints-index {
+  display: grid; gap: 4px; padding: 0; list-style: none;
+  max-block-size: min(52dvh, 500px); overflow: auto; scrollbar-gutter: stable;
+}
+.orthodox-saints-index button { inline-size: 100%; text-align: start; white-space: normal; }
+.orthodox-saint-reading p { max-inline-size: 66ch; font-size: clamp(15px, 1.4vw, 18px); line-height: 1.65; }
+.orthodox-saint-reading img { inline-size: auto; max-inline-size: 100%; block-size: auto; max-block-size: 230px; }
+.orthodox-menaion-date {
+  display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 8px; min-inline-size: 0;
+  margin: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--ui-radius);
+}
+.orthodox-menaion-text { display: grid; gap: .9em; max-inline-size: 70ch; line-height: 1.65; }
+.orthodox-menaion-text h3 { margin: .4em 0 0; scroll-margin-block-start: 100px; }
+.orthodox-menaion-text small { color: var(--ink-soft); }
+@media (max-width: 700px) {
+  .orthodox-scripture-layout { grid-template-columns: minmax(0, 1fr); }
+  .orthodox-saints-index { max-block-size: 170px; }
+}
