@@ -243,7 +243,7 @@ try {
   await orthodoxPage.getByRole('combobox', {name:'Daily reading'}).selectOption('psalter');
   await orthodoxPage.locator('[data-orthodox-reading="psalter"]').waitFor({state:'attached'});
   await orthodoxPage.keyboard.press('Escape');
-  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Devotion', exact: true }).click();
+  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Faith', exact: true }).click();
   await orthodoxPage.locator('.orthodox-worship h1').filter({ hasText: 'Iconostasis' }).waitFor();
   assert.ok(await orthodoxPage.locator('.orthodox-icon-grid img').count() >= 50);
   await orthodoxPage.locator('[data-icon-of-day] a').last().waitFor();
