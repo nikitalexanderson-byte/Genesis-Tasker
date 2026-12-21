@@ -1,0 +1,88 @@
+.orthodox-worship {
+  display: grid;
+  gap: 14px;
+  padding: clamp(16px, 3vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: var(--ui-surface-radius);
+  background: var(--surface);
+  color: var(--ink);
+}
+.orthodox-worship :is(h1, h2, p, ul, figure) { margin: 0; }
+.orthodox-worship-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.orthodox-worship-links button { min-block-size: 44px; }
+.orthodox-worship-links button[aria-pressed="true"] { border-color: var(--ui-accent); }
+.orthodox-worship a { text-decoration: underline; text-underline-offset: .17em; }
+.orthodox-worship :is(details, .orthodox-observances > li) { border-block-start: 1px solid var(--line); }
+.orthodox-worship summary { min-block-size: 44px; padding-block: 10px; cursor: pointer; }
+.orthodox-worship details p { padding-block-end: 14px; line-height: 1.65; }
+.orthodox-observances, .orthodox-icon-grid { list-style: none; padding: 0; }
+.orthodox-observances > li { display: grid; grid-template-columns: minmax(74px, .24fr) 1fr; gap: 8px; padding-block: 10px; }
+.orthodox-observances > li :is(strong, span) { display: block; }
+.orthodox-worship input { display: block; min-block-size: 44px; margin-block-start: 4px; max-inline-size: 100%; }
+.orthodox-icon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 16px; }
+.orthodox-icon-grid img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: contain; background: var(--paper); }
+.orthodox-icon-grid figcaption { margin-block-start: 6px; }
+
+.orthodox-mark { flex: 0 0 auto; color: var(--ui-accent, currentColor); }
+.calendar-direction-picker .orthodox-mark { color: currentColor; }
+.tasker-brand-mark { width: 36px; height: 36px; grid-row: 1 / 3; object-fit: contain; }
+.genesis-app[data-calendar-direction="orthodox"] :is(.brand-mark, .app-brand-header) strong { letter-spacing: 0; }
+html[data-genesis-theme^="standart"] .genesis-app[data-calendar-direction="orthodox"] .brand-mark strong {
+  font-size: clamp(11px, calc(var(--sidebar-current-width, 240px) / 14), 17px);
+}
+html[data-genesis-theme="standart"] .genesis-app[data-calendar-direction="orthodox"] .brand-mark > .orthodox-mark { color: var(--exp-sidebar-text); }
+.solar-orthodox-church {
+  position: absolute; inset-inline-end: 14%; bottom: 37%; height: 45%; max-width: 39%;
+  object-fit: contain; object-position: bottom; filter: brightness(var(--solar-terrain-brightness)) saturate(var(--solar-terrain-saturation));
+}
+html[data-genesis-theme] .genesis-app .today-view .hero-card[data-orthodox-hero] {
+  min-block-size: clamp(240px, 30vw, 405px); align-content: space-between;
+}
+.orthodox-day-art { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.orthodox-day-art[data-orthodox-art$=".jpg"]:not([data-orthodox-art="lavra.jpg"]) {
+  background-size: auto 105%; background-repeat: no-repeat; background-position: 76% 18%;
+  background-color: #402f27;
+}
+.orthodox-day-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #102126 5%, #102126a6 44%, #10212600 77%); }
+html[data-genesis-theme] .genesis-app .today-view .hero-card .orthodox-hero-observance {
+  grid-column: 1 / -1; grid-row: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  width: fit-content; max-width: 100%; padding: 6px 10px; border-radius: 8px; background: var(--surface);
+}
+.orthodox-hero-observance .eyebrow { color: var(--ink-soft); }
+.orthodox-hero-observance a { display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; text-decoration: underline; }
+.orthodox-hero-observance .event-badge { display: inline-flex; gap: 6px; align-items: center; font-weight: 650; color: var(--ink); background: var(--paper); }
+.orthodox-hero-observance .orthodox-mark, .orthodox-day-details .orthodox-mark { width: 18px; height: 18px; }
+html[data-genesis-theme] .genesis-app .today-view .hero-card[data-orthodox-hero="julian"] .orthodox-hero-observance {
+  grid-column: 1; grid-row: 2; justify-self: start;
+}
+html[data-genesis-theme] .genesis-app .today-view .hero-card[data-orthodox-hero="julian"] .hero-actions {
+  grid-column: 1; grid-row: 3; justify-content: start; z-index: 2;
+}
+.orthodox-reading {
+  min-block-size: 198px; box-sizing: border-box; display: grid; align-content: center; gap: 12px;
+  padding: clamp(18px, 3vw, 34px); border: 1px solid var(--line); border-radius: var(--ui-surface-radius);
+  background-color: #13282d; background-size: cover; background-position: center; color: #fff5e3;
+}
+.orthodox-reading :is(p, figure, blockquote) { margin: 0; }
+.orthodox-reading .eyebrow { color: #f1c98b; }
+.orthodox-reading blockquote { max-inline-size: 33ch; font: 600 clamp(20px, 3.2vw, 31px)/1.3 var(--font-heading); }
+.orthodox-reading figcaption { margin-top: 8px; font-size: 13px; color: #e9d8bd; }
+.orthodox-day-details, .orthodox-year-feasts {
+  display: grid; gap: 8px; margin-block: 10px; padding: 14px; border: 1px solid var(--line);
+  border-radius: var(--ui-surface-radius); background: var(--surface); color: var(--ink);
+}
+.orthodox-day-details :is(h3, p), .orthodox-year-feasts h2 { margin: 0; }
+.orthodox-day-details h3 { display: flex; align-items: center; gap: 8px; }
+.orthodox-day-details a { justify-self: start; min-block-size: 44px; display: inline-flex; align-items: center; text-decoration: underline; }
+.orthodox-year-feasts > div { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 8px; }
+.orthodox-year-feasts button { display: inline-flex; text-align: start; white-space: normal; gap: 8px; flex: 0 0 175px; min-height: 60px; }
+.orthodox-year-feasts button :is(strong, time) { display: block; }
+.orthodox-year-feasts button .orthodox-mark { width: 24px; height: 24px; }
+.calendar-mode-day[data-orthodox-fast] .orthodox-day-note { color: var(--ink-soft); }
+.calendar-mode-day[data-orthodox-feast] .orthodox-day-note { font-weight: 750; color: var(--ui-accent); }
+.orthodox-day-note { overflow-wrap: normal; word-break: normal; }
+[data-calendar-direction="orthodox"] .day-details-hero .day-details-art { display: block; object-fit: cover; }
+@media (max-width: 767px) {
+  .solar-orthodox-church { max-width: 42%; height: 38%; bottom: 39%; inset-inline-end: 8%; }
+  .orthodox-reading { background-position: 55% center; }
+}

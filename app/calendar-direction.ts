@@ -1,16 +1,16 @@
-// Only signed-in editions resolve to a session mode. Orthodox has a public preview.
+// The Orthodox demo lives at /orthodox/ while its workspace has a separate entry.
 export const CALENDAR_DIRECTION_PATHS = {
   aurora: "/aurora",
   sunna: "/sunna",
   tasker: "/tasker",
-  orthodox: "/orthodox",
+  orthodox: "/orthodox/app",
   tao: "/tao",
   buddhist: "/buddhist",
   catholic: "/catholic",
 } as const;
 
-export type CalendarDirection = "aurora" | "sunna" | "tasker";
-export const CALENDAR_DIRECTION_OPTIONS = ["tasker", "aurora", "sunna", "tao", "buddhist", "catholic", "orthodox"] as const;
+export type CalendarDirection = "aurora" | "sunna" | "tasker" | "orthodox";
+export const CALENDAR_DIRECTION_OPTIONS = ["tasker", "aurora", "orthodox", "sunna", "tao", "buddhist", "catholic"] as const;
 export type CalendarOption = typeof CALENDAR_DIRECTION_OPTIONS[number];
 
 export const CALENDAR_DIRECTION_NAMES = {
@@ -20,11 +20,11 @@ export const CALENDAR_DIRECTION_NAMES = {
   tao: "Genesis.Taoism",
   buddhist: "Genesis.Bodhi",
   catholic: "Genesis.Catholic",
-  orthodox: "Genesis.Othodox",
+  orthodox: "Genesis.Orthodox",
 } satisfies Record<CalendarOption, string>;
 
 export function isCalendarDirection(value: unknown): value is CalendarDirection {
-  return value === "aurora" || value === "sunna" || value === "tasker";
+  return value === "aurora" || value === "sunna" || value === "tasker" || value === "orthodox";
 }
 
 export function calendarDirectionFromPath(pathname: string, base = ""): CalendarDirection | null {
@@ -33,6 +33,7 @@ export function calendarDirectionFromPath(pathname: string, base = ""): Calendar
   if (relative === prefix + CALENDAR_DIRECTION_PATHS.aurora) return "aurora";
   if (relative === prefix + CALENDAR_DIRECTION_PATHS.sunna) return "sunna";
   if (relative === prefix + CALENDAR_DIRECTION_PATHS.tasker) return "tasker";
+  if (relative === prefix + CALENDAR_DIRECTION_PATHS.orthodox) return "orthodox";
   return null;
 }
 

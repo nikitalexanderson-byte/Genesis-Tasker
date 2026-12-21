@@ -507,7 +507,8 @@ try {
         if (!session_regenerate_id(true)) {
             throw new GenesisNativeAuthException(503, 'NATIVE_AUTH_TEMPORARILY_UNAVAILABLE');
         }
-        $nativeDirection = ($challenge['calendar_direction'] ?? null) === 'sunna' ? 'sunna' : 'aurora';
+        $requestedDirection = $challenge['calendar_direction'] ?? null;
+        $nativeDirection = in_array($requestedDirection, ['sunna', 'orthodox'], true) ? $requestedDirection : 'aurora';
         genesisRecordCalendarDirection($_SESSION, (string)$user['id'], $nativeDirection);
         genesisEstablishGoogleSession($user, (string)$profile['sub'], $profile, 'native');
         unset($_SESSION['oauth_request']);

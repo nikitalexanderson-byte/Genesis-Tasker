@@ -9,6 +9,7 @@ import nightStars from './solar-night-stars.json';
 import SolarWaterSurface from './SolarWaterSurface';
 import {solarWaterState} from './solar-water';
 import {useSolarSceneClock} from './use-solar-scene-clock';
+import {orthodoxChurchPlate} from './orthodox-daily';
 export {SolarWeatherSummary} from './SolarWeatherSummary';
 
 function useSolarWater(artKey:string|null,weather:WeatherSnapshotV1|null,instant:number,horizon:number|undefined) {
@@ -16,8 +17,8 @@ function useSolarWater(artKey:string|null,weather:WeatherSnapshotV1|null,instant
 }
 
 /** The Today clock supplies the current instant and refreshes on focus/visibility. */
-export default function SolarLandscapeHero({now,location,deviceTimeZone,source,basePath='',ownerId=null,weather}:{
-  now:Date;location:DeviceLocation|null;deviceTimeZone:string;source:AutomaticSolarLocation['source']|null;basePath?:string;ownerId?:string|null;weather?:WeatherSnapshotV1|null;
+export default function SolarLandscapeHero({now,location,deviceTimeZone,source,basePath='',ownerId=null,weather,church=false}:{
+  now:Date;location:DeviceLocation|null;deviceTimeZone:string;source:AutomaticSolarLocation['source']|null;basePath?:string;ownerId?:string|null;weather?:WeatherSnapshotV1|null;church?:boolean;
 }) {
   const loaded=useCivilWeather(ownerId,location,source);
   const [visible,setVisible]=useState(true);
@@ -101,6 +102,8 @@ export default function SolarLandscapeHero({now,location,deviceTimeZone,source,b
         if(scene.snowCover&&path)setUnavailableArt(paths=>new Set([...paths,path]));else setFailedArt(url);
       }}/>
       {water?<SolarWaterSurface url={url!} water={water} displayWidth={crop?.width??0} paused={!visible}/>:null}
+      {/* eslint-disable-next-line @next/next/no-img-element -- Local optimized transparent terrain overlay. */}
+      {church ? <img className="solar-orthodox-church" src={basePath + "/" + orthodoxChurchPlate(scene.artKey)} alt="" decoding="async" draggable={false}/> : null}
       <span className="solar-landscape-ground-light"/>
       <span className="solar-landscape-ground-shade"/>
     </>:null}

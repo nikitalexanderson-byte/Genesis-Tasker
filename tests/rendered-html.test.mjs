@@ -3322,7 +3322,8 @@ test("keeps the requested calendar and privacy features wired", async () => {
   assert.match(styles, /--weekday-selected-bg: #24583d/);
   assert.match(styles, /\.calendar-mode-calendar\.mode-profane\s*\{[\s\S]*linear-gradient\(145deg, #061619, #0a2528 56%, #07171b\)/);
   assert.match(calendar, /adjacent-month-label/);
-  assert.match(calendar, /const adjacentMonthName = !isAdjacentMonth \? "" : hijri\s*\? formatSunnaHijri\(date, runtimeLocale\(\), \{ month: "long" \}\)\s*:\s*new Intl\.DateTimeFormat\(runtimeLocale\(\), \{ month: "long" \}\)\.format\(date\)/);
+  assert.match(calendar, /const formatAlternate = displayCalendar === "hijri" \? formatSunnaHijri : displayCalendar === "julian" \? formatOrthodoxJulian : null/);
+  assert.match(calendar, /const adjacentMonthName = !isAdjacentMonth \? "" : formatAlternate\s*\? formatAlternate\(date, runtimeLocale\(\), \{ month: "long" \}\)\s*:\s*new Intl\.DateTimeFormat\(runtimeLocale\(\), \{ month: "long" \}\)\.format\(date\)/);
   assert.match(calendar, /return position === "previous" \? 0\.24 \+ \(progress \* 0\.3\) : 0\.54 - \(progress \* 0\.3\)/);
   assert.match(styles, /\.calendar-mode-calendar\.mode-profane \.calendar-mode-day\.adjacent-month\s*\{[\s\S]*opacity: var\(--adjacent-month-opacity, \.4\);[\s\S]*pointer-events: none/);
   assert.match(styles, /\.calendar-mode-day\.adjacent-month \.adjacent-month-label\s*\{[\s\S]*bottom: 43px;[\s\S]*text-transform: uppercase/);

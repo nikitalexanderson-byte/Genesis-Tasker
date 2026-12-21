@@ -39,8 +39,8 @@ try {
     const picker = home.locator('.welcome-nav .calendar-direction-picker');
     await picker.waitFor();
     assert.equal(await picker.getByRole('radio').count(), 7);
-    assert.deepEqual(await picker.getByRole('radio').evaluateAll(radios => radios.slice(0, 3).map(radio => radio.value)), ['tasker', 'aurora', 'sunna']);
-    assert.equal(await picker.locator('.calendar-direction-cycle').first().locator('label[data-available="true"]').count(), 3);
+    assert.deepEqual(await picker.getByRole('radio').evaluateAll(radios => radios.map(radio => radio.value)), ['tasker', 'aurora', 'orthodox', 'sunna', 'tao', 'buddhist', 'catholic']);
+    assert.equal(await picker.locator('.calendar-direction-cycle').first().locator('label[data-available="true"]').count(), 4);
     assert.equal(await home.locator('button.google-login-primary').count(), 1);
     assert.equal(await picker.getByRole('radio', { name: 'Genesis.Aurora' }).isChecked(), true);
     assert.equal(await home.locator('html').getAttribute('lang'), language);
@@ -79,6 +79,16 @@ try {
   await picker.waitFor();
   const google = home.locator('button.google-login-primary');
   const choices = picker.locator('.calendar-direction-cycle').first().locator('label');
+  const previewDirectories = {tasker:'tasker', aurora:'free', orthodox:'orthodox', sunna:'sunna', tao:'tao', buddhist:'buddhist', catholic:'catholic'};
+  const previewNames = {tasker:'GENESIS TASKER', aurora:'GENESIS. AURORA', orthodox:'GENESIS. ORTHODOX', sunna:'GENESIS. SUNNA', tao:'GENESIS. TAOISM', buddhist:'GENESIS. BODHI', catholic:'GENESIS. CATHOLIC'};
+  for (const [direction, directory] of Object.entries(previewDirectories)) {
+    await choices.filter({ has: home.locator('input[value="' + direction + '"]') }).click();
+    assert.match(await home.locator('#features h2').last().innerText(), new RegExp(previewNames[direction].replace('.', '\\.'), 'u'));
+    const images = await home.locator('#features .public-previews img').evaluateAll(nodes => nodes.map(node => node.getAttribute('src')));
+    assert.ok(images.length >= 2 && images.every(source => source.startsWith('/product-preview/' + directory + '/')), direction);
+    assert.equal(await home.locator('#pricing .public-plan').getByText(/Gno Meter/i).count() > 0, direction === 'aurora');
+    assert.ok((await publicContext.request.get(images[0])).ok(), images[0]);
+  }
   await choices.filter({ hasText: 'Genesis.Aurora' }).click();
   assert.equal(await picker.locator('.calendar-direction-wheel, .calendar-direction-arrow').count(), 0);
   for (const future of ['Genesis.Taoism', 'Genesis.Bodhi', 'Genesis.Catholic']) {
@@ -86,8 +96,8 @@ try {
     assert.equal(await google.isDisabled(), true);
     assert.match(await picker.locator('#calendar-direction-description').innerText(), /Coming soon/);
   }
-  await choices.filter({ hasText: 'Genesis.Othodox' }).click();
-  assert.equal(await google.isDisabled(), true);
+  await choices.filter({ hasText: 'Genesis.Orthodox' }).click();
+  assert.equal(await google.isEnabled(), true);
   await picker.getByRole('link', { name: 'Open web preview (in Russian)' }).click();
   await home.waitForURL('**/orthodox/');
   await home.getByRole('heading', { name: 'Демо-день', exact: true }).waitFor();
@@ -97,6 +107,8 @@ try {
   assert.equal(await picker.getAttribute('data-direction'), 'aurora');
   assert.equal(await google.isEnabled(), true);
   await picker.getByRole('radio', { name: 'Genesis.Aurora' }).press('ArrowRight');
+  assert.equal(await picker.getByRole('radio', { name: 'Genesis.Orthodox' }).isChecked(), true);
+  await picker.getByRole('radio', { name: 'Genesis.Orthodox' }).press('ArrowRight');
   assert.equal(await picker.getByRole('radio', { name: 'Genesis.Sunna' }).isChecked(), true);
   await home.locator('.welcome-nav').getByRole('link', { name: 'Sign In', exact: true }).click();
   assert.equal(new URL(home.url()).hash, '#sign-in');
@@ -108,7 +120,7 @@ try {
   await home.route('**/api/auth/google/start?**', route => route.fulfill({ status: 204 }));
   await home.locator('button.google-login-primary').click();
   assert.equal(new URL((await loginRequest).url()).searchParams.get('calendar_direction'), 'sunna');
-  console.log('Landing: seven buttons, three sign-in options, 18 locales, RTL, four widths and keyboard.');
+  console.log('Landing: seven buttons, four sign-in options, 18 locales, RTL, four widths and keyboard.');
   await home.goto('/tasker?lang=en#sign-in');
   await picker.waitFor();
   assert.ok(await picker.getByRole('radio', { name: 'Genesis Tasker' }).isChecked());
@@ -157,11 +169,14 @@ try {
   const auroraContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const sunnaContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const taskerContext = await browser.newContext({ baseURL, locale: 'en-US' });
+  const orthodoxContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const outsiderContext = await browser.newContext({ baseURL, locale: 'en-US' });
   const aurora = await signIn(auroraContext, 'aurora');
   let sunna = await signIn(sunnaContext, 'sunna');
   const outsider = await signIn(outsiderContext, 'aurora', 'outsider');
   const tasker = await signIn(taskerContext, 'tasker');
+  const orthodox = await signIn(orthodoxContext, 'orthodox');
+  assert.equal(orthodox.user.uid, aurora.user.uid);
   assert.equal(tasker.user.uid, aurora.user.uid);
   assert.equal(aurora.user.uid, sunna.user.uid);
   assert.notEqual(aurora.user.uid, outsider.user.uid);
@@ -198,6 +213,56 @@ try {
   assert.equal(updated.id, task.id);
   assert.equal(updated.title, 'Updated from Aurora');
   assert.equal((await json(await taskerContext.request.get(taskPath))).task.id, task.id);
+  assert.equal((await json(await orthodoxContext.request.get(taskPath))).task.id, task.id);
+  const orthodoxPage = await orthodoxContext.newPage();
+  await orthodoxPage.clock.setFixedTime(new Date('2026-04-12T12:00:00Z'));
+  await orthodoxPage.goto('/orthodox/app?lang=en#calendar');
+  await orthodoxPage.locator('[data-calendar-direction="orthodox"][data-sacred-features="false"]').waitFor();
+  await orthodoxPage.locator('.workspace-startup-gate').waitFor({ state: 'hidden' });
+  const orthodoxToggle = orthodoxPage.locator('.topbar-actions .orthodox-calendar-toggle');
+  assert.equal(await orthodoxToggle.getAttribute('data-calendar-mode'), 'gregorian');
+  const civilToday = orthodoxPage.locator('.calendar-mode-day.today');
+  const civilKey = await civilToday.getAttribute('data-calendar-date');
+  const gregorianDay = await civilToday.locator('.calendar-mode-primary strong').innerText();
+  await orthodoxToggle.click();
+  assert.equal(await orthodoxToggle.getAttribute('data-calendar-mode'), 'julian');
+  assert.equal(await civilToday.getAttribute('data-calendar-date'), civilKey);
+  assert.notEqual(await civilToday.locator('.calendar-mode-primary strong').innerText(), gregorianDay);
+  assert.equal(await civilToday.getAttribute('data-orthodox-feast'), 'true');
+  await civilToday.locator('.calendar-day-open').click();
+  assert.match(await orthodoxPage.locator('.orthodox-day-details').innerText(), /Holy Pascha/);
+  await orthodoxPage.keyboard.press('Escape');
+  await orthodoxPage.locator('.day-details-modal').waitFor({state:'hidden'});
+  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Today', exact: true }).click();
+  await orthodoxPage.locator('[data-orthodox-hero="julian"] [data-orthodox-art="christ.jpg"]').waitFor();
+  assert.equal(await orthodoxPage.locator('.solar-landscape-hero').count(), 0);
+  await orthodoxToggle.click();
+  await orthodoxPage.locator('[data-orthodox-hero="gregorian"] .solar-orthodox-church').waitFor();
+  await orthodoxPage.locator('.account-open').click();
+  await orthodoxPage.locator('[data-settings-tab="region"]').click();
+  await orthodoxPage.getByRole('combobox', {name:'Daily reading'}).selectOption('psalter');
+  await orthodoxPage.locator('[data-orthodox-reading="psalter"]').waitFor({state:'attached'});
+  await orthodoxPage.keyboard.press('Escape');
+  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Church', exact: true }).click();
+  await orthodoxPage.locator('.orthodox-worship h1').filter({ hasText: 'Church' }).waitFor();
+  await orthodoxPage.getByRole('button', { name: 'Iconostasis', exact: true }).click();
+  assert.equal(await orthodoxPage.locator('.orthodox-icon-grid img').count(), 4);
+  await orthodoxPage.getByRole('button', { name: 'Prayer book', exact: true }).click();
+  assert.match(await orthodoxPage.locator('.orthodox-worship summary').first().innerText(), /Paschal/);
+  await orthodoxPage.locator('.main-nav').getByRole('button', { name: 'Today', exact: true }).click();
+  for (const width of [360, 390, 768, 1440]) {
+    await orthodoxPage.setViewportSize({width,height:900});
+    for (const theme of ['standart', 'standart-dark']) {
+      if (await orthodoxPage.locator('html').getAttribute('data-genesis-theme') !== theme) {
+        await orthodoxPage.locator('.theme-mode-toggle').filter({visible:true}).click();
+      }
+      await orthodoxPage.locator('html[data-genesis-theme="' + theme + '"]').waitFor({state:'attached'});
+      const panel = await orthodoxPage.locator('.orthodox-reading').boundingBox();
+      assert.ok(panel && panel.x >= -1 && panel.x + panel.width <= width + 1, theme + ' ' + width);
+    }
+  }
+  console.log('Orthodox desktop: Pascha on the same civil day, two panoramas, reading settings, icons, prayer book and both schemes.');
+  await orthodoxContext.close();
   const taskerPage = await taskerContext.newPage();
   await taskerPage.goto('/tasker?lang=en#stoicheion');
   await taskerPage.locator('[data-calendar-direction="tasker"][data-sacred-features="false"]').waitFor();

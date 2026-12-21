@@ -1,0 +1,150 @@
+{
+  "commemorations": {
+    "1-2": [
+      "Преподобный Серафим Саровский",
+      "Saint Seraphim of Sarov"
+    ],
+    "1-30": [
+      "Собор трёх святителей",
+      "The Three Holy Hierarchs"
+    ],
+    "3-9": [
+      "Сорок Севастийских мучеников",
+      "Forty Martyrs of Sebaste"
+    ],
+    "4-23": [
+      "Великомученик Георгий Победоносец",
+      "Great Martyr George"
+    ],
+    "5-9": [
+      "Перенесение мощей святителя Николая",
+      "Translation of the Relics of Saint Nicholas"
+    ],
+    "6-24": [
+      "Рождество Иоанна Предтечи",
+      "Nativity of Saint John the Baptist"
+    ],
+    "7-15": [
+      "Равноапостольный князь Владимир",
+      "Saint Vladimir, Equal to the Apostles"
+    ],
+    "7-20": [
+      "Пророк Илия",
+      "Prophet Elijah"
+    ],
+    "8-16": [
+      "Перенесение Нерукотворного Образа Спасителя",
+      "Translation of the Image of Christ Not Made by Hands"
+    ],
+    "11-8": [
+      "Собор Архистратига Михаила",
+      "Synaxis of the Archangel Michael"
+    ],
+    "11-30": [
+      "Апостол Андрей Первозванный",
+      "Apostle Andrew the First-Called"
+    ],
+    "12-4": [
+      "Великомученица Варвара",
+      "Great Martyr Barbara"
+    ]
+  },
+  "readings": {
+    "gospel": [
+      {
+        "ru": [
+          "Вы — свет мира. Не может укрыться город, стоящий на верху горы.",
+          "Евангелие от Матфея 5:14"
+        ],
+        "en": [
+          "You are the light of the world. A city located on a hill can’t be hidden.",
+          "Matthew 5:14"
+        ]
+      },
+      {
+        "ru": [
+          "Так да светит свет ваш пред людьми, чтобы они видели ваши добрые дела и прославляли Отца вашего Небесного.",
+          "Евангелие от Матфея 5:16"
+        ],
+        "en": [
+          "Let your light shine before men, that they may see your good works and glorify your Father who is in heaven.",
+          "Matthew 5:16"
+        ]
+      },
+      {
+        "ru": [
+          "Я свет миру; кто последует за Мною, тот не будет ходить во тьме, но будет иметь свет жизни.",
+          "Евангелие от Иоанна 8:12"
+        ],
+        "en": [
+          "I am the light of the world. He who follows me will not walk in the darkness, but will have the light of life.",
+          "John 8:12"
+        ]
+      }
+    ],
+    "fathers": [
+      {
+        "ru": [
+          "Стяжи дух мирен, и тогда тысячи душ спасутся около тебя.",
+          "Преподобный Серафим Саровский"
+        ],
+        "en": [
+          "Acquire a peaceful spirit, and thousands around you will be saved.",
+          "Saint Seraphim of Sarov"
+        ]
+      },
+      {
+        "ru": [
+          "Нет ничего лучше мира, которым упраздняется всякая брань небесных и земных.",
+          "Священномученик Игнатий Богоносец · Послание к Ефесянам, 13"
+        ],
+        "en": [
+          "There is nothing better than peace, in which all warfare in heaven and earth is done away.",
+          "Saint Ignatius of Antioch · Letter to the Ephesians, 13"
+        ]
+      },
+      {
+        "ru": [
+          "Примирись сам с собою, и примирятся с тобою небо и земля.",
+          "Преподобный Исаак Сирин · Слова подвижнические"
+        ],
+        "en": [
+          "Make peace with yourself, and heaven and earth will make peace with you.",
+          "Saint Isaac of Nineveh · Ascetical Homilies"
+        ]
+      }
+    ],
+    "psalter": [
+      {
+        "ru": [
+          "Он покоит меня на злачных пажитях и водит меня к водам тихим.",
+          "Псалом 22:2"
+        ],
+        "en": [
+          "He makes me lie down in green pastures. He leads me beside still waters.",
+          "Psalm 22:2 (23:2)"
+        ]
+      },
+      {
+        "ru": [
+          "Речные потоки веселят град Божий, святое жилище Всевышнего.",
+          "Псалом 45:5"
+        ],
+        "en": [
+          "There is a river, the streams of which make the city of God glad, the holy place of the tents of the Most High.",
+          "Psalm 45:5 (46:4)"
+        ]
+      },
+      {
+        "ru": [
+          "Ты посещаешь землю и утоляешь жажду её, обильно обогащаешь её; поток Божий полон воды.",
+          "Псалом 64:10"
+        ],
+        "en": [
+          "You visit the earth and water it. You greatly enrich it. The river of God is full of water.",
+          "Psalm 64:10 (65:9)"
+        ]
+      }
+    ]
+  }
+}

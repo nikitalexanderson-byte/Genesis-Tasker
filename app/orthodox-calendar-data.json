@@ -1,0 +1,42 @@
+{
+  "tradition": {
+    "ru": "Русская православная традиция · юлианские неподвижные даты",
+    "en": "Russian Orthodox tradition · Julian fixed dates"
+  },
+  "calendarSource": "https://azbyka.ru/days",
+  "saintsSource": "https://www.oca.org/saints/lives",
+  "fixed": [
+    { "id": "nativity", "month": 12, "day": 25, "ru": "Рождество Христово", "en": "Nativity of Christ" },
+    { "id": "theophany", "month": 1, "day": 6, "ru": "Богоявление. Крещение Господне", "en": "Theophany" },
+    { "id": "meeting", "month": 2, "day": 2, "ru": "Сретение Господне", "en": "Meeting of the Lord" },
+    { "id": "annunciation", "month": 3, "day": 25, "ru": "Благовещение Пресвятой Богородицы", "en": "Annunciation" },
+    { "id": "peter-paul", "month": 6, "day": 29, "ru": "Святые апостолы Пётр и Павел", "en": "Holy Apostles Peter and Paul" },
+    { "id": "transfiguration", "month": 8, "day": 6, "ru": "Преображение Господне", "en": "Transfiguration" },
+    { "id": "dormition", "month": 8, "day": 15, "ru": "Успение Пресвятой Богородицы", "en": "Dormition of the Theotokos" },
+    { "id": "beheading", "month": 8, "day": 29, "ru": "Усекновение главы Иоанна Предтечи", "en": "Beheading of Saint John the Baptist" },
+    { "id": "theotokos-nativity", "month": 9, "day": 8, "ru": "Рождество Пресвятой Богородицы", "en": "Nativity of the Theotokos" },
+    { "id": "cross", "month": 9, "day": 14, "ru": "Воздвижение Креста Господня", "en": "Exaltation of the Holy Cross" },
+    { "id": "protection", "month": 10, "day": 1, "ru": "Покров Пресвятой Богородицы", "en": "Protection of the Theotokos" },
+    { "id": "temple", "month": 11, "day": 21, "ru": "Введение во храм Пресвятой Богородицы", "en": "Entrance of the Theotokos into the Temple" },
+    { "id": "nicholas", "month": 12, "day": 6, "ru": "Святитель Николай Чудотворец", "en": "Saint Nicholas the Wonderworker" }
+  ],
+  "movable": [
+    { "id": "lazarus", "offset": -8, "ru": "Лазарева суббота", "en": "Lazarus Saturday" },
+    { "id": "palms", "offset": -7, "ru": "Вход Господень в Иерусалим", "en": "Palm Sunday" },
+    { "id": "great-friday", "offset": -2, "ru": "Великая пятница", "en": "Great and Holy Friday" },
+    { "id": "pascha", "offset": 0, "ru": "Пасха Христова", "en": "Holy Pascha" },
+    { "id": "radonitsa", "offset": 9, "ru": "Радоница", "en": "Radonitsa" },
+    { "id": "ascension", "offset": 39, "ru": "Вознесение Господне", "en": "Ascension" },
+    { "id": "pentecost", "offset": 49, "ru": "Святая Троица. Пятидесятница", "en": "Pentecost" },
+    { "id": "all-saints", "offset": 56, "ru": "Неделя всех святых", "en": "All Saints Sunday" }
+  ],
+  "fasts": {
+    "lent": { "ru": "Великий пост и Страстная седмица", "en": "Great Lent and Holy Week" },
+    "apostles": { "ru": "Петров пост", "en": "Apostles’ Fast" },
+    "dormition": { "ru": "Успенский пост", "en": "Dormition Fast" },
+    "nativity": { "ru": "Рождественский пост", "en": "Nativity Fast" },
+    "cheesefare": { "ru": "Сырная седмица", "en": "Cheesefare Week" },
+    "oneDay": { "ru": "Однодневный пост", "en": "One-day fast" },
+    "weekly": { "ru": "Еженедельный пост", "en": "Weekly fast" }
+  }
+}

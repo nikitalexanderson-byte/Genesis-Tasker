@@ -1021,12 +1021,13 @@ function genesisAndroidClientHeader(): ?array
 function genesisAndroidAppEdition(string $userId): ?string
 {
     $edition = $_SERVER['HTTP_X_GENESIS_APP_EDITION'] ?? null;
-    if (in_array($edition, ['aurora', 'sunna', 'tasker'], true)) return $edition;
+    if (in_array($edition, ['aurora', 'sunna', 'tasker', 'orthodox'], true)) return $edition;
     if (($_SESSION['auth_identity']['channel'] ?? null) !== 'native' ||
         ($_SESSION['user_id'] ?? null) !== $userId) return null;
     $selection = $_SESSION['web_calendar_direction'] ?? null;
-    return ($selection['user_id'] ?? null) === $userId && ($selection['direction'] ?? null) === 'sunna'
-        ? 'sunna' : 'aurora';
+    $direction = $selection['direction'] ?? null;
+    return ($selection['user_id'] ?? null) === $userId && in_array($direction, ['sunna', 'orthodox'], true)
+        ? $direction : 'aurora';
 }
 
 function genesisReportAndroidClient(string $userId, ?string $serverSyncStatus = null,

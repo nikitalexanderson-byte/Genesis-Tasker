@@ -2,9 +2,9 @@
 /* eslint-disable @next/next/no-img-element -- Static screenshots stay lazy and preserve their full frame. */
 import {useEffect,useRef,useState} from 'react';
 import {publicGalleryCopy,publicGalleryItems} from './public-gallery';
-import type {CalendarDirection} from './calendar-direction';
+import type {CalendarOption} from './calendar-direction';
 
-export function PublicGallery({language,title,direction="aurora"}:{language:string;title:string;direction?:CalendarDirection}) {
+export function PublicGallery({language,title,direction="aurora"}:{language:string;title:string;direction?:CalendarOption}) {
   const copy=publicGalleryCopy(language),items=publicGalleryItems(language,direction);
   const track=useRef<HTMLDivElement>(null);
   const [playing,setPlaying]=useState(()=>typeof matchMedia!=='undefined'&&!matchMedia('(prefers-reduced-motion: reduce)').matches);

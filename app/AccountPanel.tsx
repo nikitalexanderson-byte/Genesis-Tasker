@@ -42,6 +42,8 @@ import type { HabitFeedbackSettings } from "./habit-feedback";
 import { useDialogAccessibility } from "./use-dialog-accessibility";
 import { MoonReminderSettings } from "./MoonReminderSettings";
 import { SolarPlaceSettings } from "./SolarPlaceSettings";
+import { OrthodoxReadingSettings } from "./OrthodoxDaily";
+import type { OrthodoxReadingPreference } from "./orthodox-daily";
 import { WeatherDisplaySettings } from "./WeatherDisplaySettings";
 import { SETTINGS_SECTIONS, SettingsSectionIcon, type SettingsSectionId } from "./SettingsSectionIcon";
 import { uiVisibility, visibleCalendarMode, visibleCalendarModes, type UiVisibility } from "./ui-visibility";
@@ -99,6 +101,7 @@ type AccountPanelProps = {
   sunna?: boolean;
   tasker?: boolean;
   sunnaPrayerSettings?: { school: SunnaMadhhab; onChange: (school: SunnaMadhhab) => void };
+  orthodoxReadingPreference?: OrthodoxReadingPreference;
   onOpenPartners?: () => void;
   onOpenPhysis?: () => void;
   user: GenesisUser;
@@ -167,7 +170,7 @@ function createHabitResetChallenge(): HabitResetChallenge {
   };
 }
 
-export function AccountPanel({ user, sunna = false, tasker = false, sunnaPrayerSettings, savedLanguage, onOpenPartners, onOpenPhysis, guideSharedProjects = false, guideSolarPlace = false, onClose, onSignOut, onDirectionExit, onReconnectGoogle, onConnectAdditionalGoogle, onLanguageChange, onUserChange, themeState, onThemeChange, habitTrackingEnabled, onHabitTrackingChange, habitNotificationSettings, notificationPermission, onHabitNotificationSettingsChange, habitFeedbackSettings, onHabitFeedbackSettingsChange, onRequestHabitNotifications, hiddenHabitTemplateCount, onRestoreHabitTemplates, onResetHabitTracking, onExportCalendar, calendarExportAvailable, categories }: AccountPanelProps) {
+export function AccountPanel({ user, sunna = false, tasker = false, sunnaPrayerSettings, orthodoxReadingPreference, savedLanguage, onOpenPartners, onOpenPhysis, guideSharedProjects = false, guideSolarPlace = false, onClose, onSignOut, onDirectionExit, onReconnectGoogle, onConnectAdditionalGoogle, onLanguageChange, onUserChange, themeState, onThemeChange, habitTrackingEnabled, onHabitTrackingChange, habitNotificationSettings, notificationPermission, onHabitNotificationSettingsChange, habitFeedbackSettings, onHabitFeedbackSettingsChange, onRequestHabitNotifications, hiddenHabitTemplateCount, onRestoreHabitTemplates, onResetHabitTracking, onExportCalendar, calendarExportAvailable, categories }: AccountPanelProps) {
   const [sharedNotificationSettingsOpen,setSharedNotificationSettingsOpen]=useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1135,6 +1138,7 @@ export function AccountPanel({ user, sunna = false, tasker = false, sunnaPrayerS
 
         <div data-settings-group="region">
           <SolarPlaceSettings language={user.language} focusCity={guideSolarPlace} />
+          {orthodoxReadingPreference ? <OrthodoxReadingSettings language={user.language} preference={orthodoxReadingPreference} /> : null}
           {sunnaPrayerSettings ? <section className="account-preferences sunna-prayer-settings" aria-labelledby="sunna-prayer-settings-title" data-no-translate>
             <h3 id="sunna-prayer-settings-title">{sunnaCopy[user.language].prayer}</h3>
             <label className="sunna-school-choice">

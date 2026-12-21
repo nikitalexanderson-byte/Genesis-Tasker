@@ -1,0 +1,20 @@
+{
+  "ru": ["Календарь святых", "Источник", "Церковный день", "Найти икону"],
+  "en": ["Calendar of saints", "Source", "Liturgical day", "Find an icon"],
+  "el": ["Εορτολόγιο αγίων", "Πηγή", "Λειτουργική ημέρα", "Αναζήτηση εικόνας"],
+  "de": ["Heiligenkalender", "Quelle", "Liturgischer Tag", "Ikone suchen"],
+  "fr": ["Calendrier des saints", "Source", "Jour liturgique", "Rechercher une icône"],
+  "es": ["Calendario de santos", "Fuente", "Día litúrgico", "Buscar un icono"],
+  "it": ["Calendario dei santi", "Fonte", "Giorno liturgico", "Cerca un’icona"],
+  "pt": ["Calendário dos santos", "Fonte", "Dia litúrgico", "Procurar um ícone"],
+  "pl": ["Kalendarz świętych", "Źródło", "Dzień liturgiczny", "Znajdź ikonę"],
+  "sr": ["Календар светаца", "Извор", "Богослужбени дан", "Пронађи икону"],
+  "uk": ["Календар святих", "Джерело", "Богослужбовий день", "Знайти ікону"],
+  "zh": ["圣人纪念历", "来源", "礼仪日", "查找圣像"],
+  "tr": ["Azizler takvimi", "Kaynak", "Litürjik gün", "İkona bul"],
+  "ja": ["聖人暦", "出典", "典礼日", "イコンを探す"],
+  "he": ["לוח הקדושים", "מקור", "יום ליטורגי", "חיפוש איקונה"],
+  "ar": ["تقويم القديسين", "المصدر", "اليوم الليتورجي", "ابحث عن أيقونة"],
+  "ko": ["성인 달력", "출처", "전례일", "성화 찾기"],
+  "nl": ["Heiligenkalender", "Bron", "Liturgische dag", "Zoek een icoon"]
+}

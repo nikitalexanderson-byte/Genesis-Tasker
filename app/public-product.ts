@@ -7,7 +7,7 @@ import paymentCopy from './public-payment-copy.json';
 import paddleLegal from './paddle-legal-copy.json';
 import type {PublicCurrency} from './public-currency';
 import {publicGalleryItems} from './public-gallery';
-import type {CalendarOption} from './calendar-direction';
+import {CALENDAR_DIRECTION_NAMES, type CalendarOption} from './calendar-direction';
 import {publicPagePath,currentPublicEdition,type PublicPage,type PublicEdition} from './public-route';
 import type {RegionLanguage} from './region-language';
 import {REFUND_CONTACTS,refundContactLabel,SERVICE_CONTACT} from './public-service';
@@ -37,22 +37,27 @@ export function publicPricingCardsHtml(language:string,currency:PublicCurrency,b
     return `<article class="public-plan"><h3>${['Standard','Premium','Business','Elite'][index]}</h3>
       <p class="public-price">${money(lifetime ? lifetimePrice : prices['1'])}<span> ${currency} / ${escape(lifetime ? c.once : c.month)}</span></p>
       ${lifetime ? `<p>${escape(c.lifetime)}</p>` : `<p class="public-yearly">${money(prices['12'])} ${currency} / ${escape(c.year)}</p>`}
-      <ul>${[c.projects.replace('{n}', String(limits['personal-projects'])), c.habits.replace('{n}', String(limits.habits)), c.mindmaps.replace('{n}', String(limits.mindmaps)), c.diary.replace('{n}', String(limits.diary)), ...(index > 0 && direction !== "sunna" && direction !== "tasker" ? [c.gno] : []), ...(index > 1 ? [c.team] : [])].map(text => `<li>${escape(text)}</li>`).join('')}</ul>
+      <ul>${[c.projects.replace('{n}', String(limits['personal-projects'])), c.habits.replace('{n}', String(limits.habits)), c.mindmaps.replace('{n}', String(limits.mindmaps)), c.diary.replace('{n}', String(limits.diary)), ...(index > 0 && direction === "aurora" ? [c.gno] : []), ...(index > 1 ? [c.team] : [])].map(text => `<li>${escape(text)}</li>`).join('')}</ul>
       <a class="public-action" href="${publicLink(language,'login',base,edition)}#sign-in">${escape(c.getStarted)}</a></article>`;
   }).join('');
+}
+
+export function publicGalleryTitle(language:string,direction:CalendarOption,edition:PublicEdition=currentPublicEdition()):string {
+  const brand = CALENDAR_DIRECTION_NAMES[direction].toUpperCase().replace('.', '. ');
+  return publicProductCopy(language,edition).previews.replace('GENESIS', brand);
 }
 
 export function publicFeatureIntroHtml(language:string,edition:PublicEdition=currentPublicEdition(),direction:CalendarOption="aurora"):string {
   const c=publicProductCopy(language,edition),escape=escapePublicText;
   return `<h2 id="public-features-title">${escape(c.benefits)}</h2>
     <div class="public-features">${c.featureTitles.map((title, index) => direction === 'tasker' && index === 1 ? '' : `<article><h3>${escape(title)}</h3><p>${escape(c.featureBodies[index])}</p></article>`).join('')}</div>
-    <h2>${escape(c.previews)}</h2>`;
+    <h2>${escape(publicGalleryTitle(language,direction,edition))}</h2>`;
 }
 
 export function publicFeaturesHtml(language:string,edition:PublicEdition=currentPublicEdition()):string {
   const c=publicProductCopy(language,edition),escape=escapePublicText;
   return `<section class="public-section" id="features" aria-labelledby="public-features-title">${publicFeatureIntroHtml(language,edition)}
-    <div class="public-previews" tabindex="0" role="region" aria-label="${escape(c.previews)}">${publicGalleryItems(language).map((item,index)=>`<figure><a href="${item.src}" target="_blank" rel="noreferrer"><img src="${item.src}" alt="${escape(item.caption)}" width="1440" height="1000" loading="lazy"></a><figcaption><span aria-hidden="true">${String(index+1).padStart(2,'0')} / 20</span>${escape(item.caption)}</figcaption></figure>`).join('')}</div>
+    <div class="public-previews" tabindex="0" role="region" aria-label="${escape(publicGalleryTitle(language,'aurora',edition))}">${publicGalleryItems(language).map((item,index)=>`<figure><a href="${item.src}" target="_blank" rel="noreferrer"><img src="${item.src}" alt="${escape(item.caption)}" width="1440" height="1000" loading="lazy"></a><figcaption><span aria-hidden="true">${String(index+1).padStart(2,'0')} / 20</span>${escape(item.caption)}</figcaption></figure>`).join('')}</div>
     <p class="public-caption">${escape(c.sampleData)}</p></section>`;
 }
 

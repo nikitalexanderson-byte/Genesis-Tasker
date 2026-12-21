@@ -10,7 +10,7 @@ function genesisSunnaAvailable(array $config): bool
 
 function genesisCalendarDirectionEnabled(string $direction, bool $sunnaEnabled): bool
 {
-    return in_array($direction, ['aurora', 'tasker'], true) || ($direction === 'sunna' && $sunnaEnabled);
+    return in_array($direction, ['aurora', 'tasker', 'orthodox'], true) || ($direction === 'sunna' && $sunnaEnabled);
 }
 
 /** Older authenticated sessions use Aurora without changing their stored state. */
@@ -19,7 +19,7 @@ function genesisSessionCalendarDirection(array $session, ?string $userId): ?stri
     if ($userId === null) return null;
     $selection = $session['web_calendar_direction'] ?? null;
     $direction = $selection['direction'] ?? null;
-    return ($selection['user_id'] ?? null) === $userId && in_array($direction, ['sunna', 'tasker'], true)
+    return ($selection['user_id'] ?? null) === $userId && in_array($direction, ['sunna', 'tasker', 'orthodox'], true)
         ? $direction : 'aurora';
 }
 
@@ -39,7 +39,7 @@ function genesisHasExplicitCalendarDirection(array $session, ?string $userId): b
 /** Called only after a successful login-purpose Google exchange. */
 function genesisRecordCalendarDirection(array &$session, string $userId, ?string $direction): void
 {
-    if (in_array($direction, ['aurora', 'sunna', 'tasker'], true)) {
+    if (in_array($direction, ['aurora', 'sunna', 'tasker', 'orthodox'], true)) {
         $session['web_calendar_direction'] = ['user_id' => $userId, 'direction' => $direction];
     } elseif (!genesisHasExplicitCalendarDirection($session, $userId)) {
         unset($session['web_calendar_direction']);
@@ -50,5 +50,5 @@ function genesisRecordCalendarDirection(array &$session, string $userId, ?string
 function genesisCalendarDirectionReturn(string $returnTo, string $direction): string
 {
     $suffix = strcspn($returnTo, '?#');
-    return '/' . $direction . substr($returnTo, $suffix);
+    return ($direction === 'orthodox' ? '/orthodox/app' : '/' . $direction) . substr($returnTo, $suffix);
 }

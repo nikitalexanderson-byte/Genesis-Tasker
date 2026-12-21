@@ -1,0 +1,33 @@
+[
+  {
+    "id": "lords-prayer",
+    "ru": {
+      "title": "Отче наш",
+      "text": "Отче наш, Иже еси на небесех! Да святится имя Твое, да приидет Царствие Твое, да будет воля Твоя, яко на небеси и на земли. Хлеб наш насущный даждь нам днесь; и остави нам долги наша, якоже и мы оставляем должником нашим; и не введи нас во искушение, но избави нас от лукаваго."
+    },
+    "en": {
+      "title": "The Lord’s Prayer",
+      "text": "Our Father, who art in heaven, hallowed be Thy name. Thy kingdom come. Thy will be done on earth as it is in heaven. Give us this day our daily bread, and forgive us our trespasses as we forgive those who trespass against us. And lead us not into temptation, but deliver us from evil."
+    }
+  },
+  {
+    "id": "jesus-prayer",
+    "ru": { "title": "Иисусова молитва", "text": "Господи Иисусе Христе, Сыне Божий, помилуй мя, грешнаго." },
+    "en": { "title": "The Jesus Prayer", "text": "Lord Jesus Christ, Son of God, have mercy on me, a sinner." }
+  },
+  {
+    "id": "trisagion",
+    "ru": { "title": "Трисвятое", "text": "Святый Боже, Святый Крепкий, Святый Безсмертный, помилуй нас." },
+    "en": { "title": "The Trisagion", "text": "Holy God, Holy Mighty, Holy Immortal, have mercy on us." }
+  },
+  {
+    "id": "theotokos",
+    "ru": { "title": "Богородице Дево", "text": "Богородице Дево, радуйся, Благодатная Марие, Господь с Тобою. Благословенна Ты в женах, и благословен плод чрева Твоего, яко Спаса родила еси душ наших." },
+    "en": { "title": "Rejoice, O Virgin Theotokos", "text": "Rejoice, O Virgin Theotokos, Mary full of grace, the Lord is with thee. Blessed art thou among women, and blessed is the fruit of thy womb, for thou hast borne the Savior of our souls." }
+  },
+  {
+    "id": "paschal-troparion",
+    "ru": { "title": "Пасхальный тропарь", "text": "Христос воскресе из мертвых, смертию смерть поправ, и сущим во гробех живот даровав." },
+    "en": { "title": "Paschal Troparion", "text": "Christ is risen from the dead, trampling down death by death, and upon those in the tombs bestowing life." }
+  }
+]
