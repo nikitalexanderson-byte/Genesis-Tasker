@@ -1,6 +1,7 @@
 "use client";
 
 import orthodoxHabits from "./orthodox-habit-copy.json";
+import { orthodoxHabitWorkspace } from "./orthodox-habit-workspace";
 
 import { DreamJournal } from "./DreamJournal";
 import { createPortal } from "react-dom";
@@ -886,13 +887,6 @@ function HabitQualityControl({habit,value,confirmed,canRecord,isEnglish,language
     <input type="range" disabled={busy} min={habit.qualityScale==="ten" ? 1 : -5} max={habit.qualityScale==="ten" ? 10 : 5} step="1" value={draft} onChange={event=>setDraft(Number(event.target.value))} aria-label={isEnglish ? `Quality of ${habitDisplayText(habit, language).title}` : `Качество выполнения «${habitDisplayText(habit, language).title}»`}/>
     <div><span>{habit.qualityScale==="ten" ? "1" : "−5"}</span>{habit.qualityScale==="bipolar" ? <i>0</i> : null}<span>{habit.qualityScale==="ten" ? "10" : "+5"}</span></div>
   </label><button type="button" className="primary-button" disabled={busy} onClick={apply}>{isEnglish ? "Apply" : "Применить"}</button>{error ? <p role="alert">{translateText("Не удалось сохранить запись. Проверьте значение и повторите.",language)}</p> : null}</div>;
-}
-
-function orthodoxHabitWorkspace(workspace: HabitWorkspace) {
-  const hidden = new Set(workspace.habits.filter(habit => habit.sacredPracticeId || habit.sacredSectorId || habit.stoicheionRestoration).map(habit => habit.id));
-  if (!hidden.size) return workspace;
-  return { ...workspace, habits: workspace.habits.filter(habit => !hidden.has(habit.id)),
-    habitCompletions: workspace.habitCompletions.filter(entry => !hidden.has(entry.habitId)), dailyGoalRecords: [] };
 }
 
 export function HabitDailyPanel({ orthodox = false, workspace, date, language, timeFormat, calendarMode, onChange, onSave, onTimerCommand, onOpenHabits, onOpenHistory, onCreateHabit, compact = false, showGoalSettings = false, showGamification = true, experimentalThemeActive = false }: DailyPanelProps) {

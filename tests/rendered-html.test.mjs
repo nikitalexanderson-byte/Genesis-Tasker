@@ -681,7 +681,8 @@ test("ships the modular encrypted tracker across dashboard, calendars and accoun
   assert.doesNotMatch(tracker, /habits-hero-laurels"><span/);
   assert.doesNotMatch(tracker, /habits-hero-streak"><span/);
   const trackerPage = tracker.slice(tracker.indexOf("export function HabitTrackerPage"));
-  assert.match(trackerPage, /const hasHabits = workspace\.habits\.length > 0;/);
+  assert.match(trackerPage, /const habitView = orthodox \? orthodoxHabitWorkspace\(workspace\) : workspace;/);
+  assert.match(trackerPage, /const hasHabits = habitView\.habits\.length > 0;/);
   assert.match(trackerPage, /const dailyPanel = <HabitDailyPanel/);
   assert.ok(trackerPage.indexOf('{hasHabits ? <HabitSectionBlock') < trackerPage.indexOf('className="habit-range-toolbar"'));
   assert.ok(trackerPage.indexOf("<SacredHabitLibrary") > trackerPage.indexOf("<HabitStatistics"));

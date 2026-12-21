@@ -114,3 +114,19 @@ test("Sunna nutrition rejects mixed batches before saving and preserves shared r
   assert.deepEqual(batches, [[apple]]);
   assert.equal(original.records.length, 3);
 });
+
+test("the Orthodox tracker omits Aurora sacred habits without changing the saved workspace", () => {
+  const { orthodoxHabitWorkspace } = calendarModule("app/orthodox-habit-workspace.ts");
+  const source = {
+    habits: [{ id: "ordinary" }, { id: "practice", sacredPracticeId: "aurora" }, { id: "restoration", stoicheionRestoration: true }],
+    habitCompletions: [{ habitId: "ordinary" }, { habitId: "practice" }],
+    dailyGoalRecords: [{ date: "2026-12-21" }],
+  };
+  const display = orthodoxHabitWorkspace(source);
+  assert.deepEqual(display.habits.map(item => item.id), ["ordinary"]);
+  assert.deepEqual(display.habitCompletions.map(item => item.habitId), ["ordinary"]);
+  assert.deepEqual(display.dailyGoalRecords, []);
+  assert.equal(source.habits.length, 3);
+  assert.equal(source.habitCompletions.length, 2);
+  assert.equal(source.dailyGoalRecords.length, 1);
+});
