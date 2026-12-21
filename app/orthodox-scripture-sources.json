@@ -1,0 +1,13 @@
+{
+  "synodal": {
+    "label": "Синодальный перевод",
+    "language": "ru",
+    "titles": ["Матфей", "Марк", "Лука", "Иоанн"]
+  },
+  "asv": {
+    "label": "American Standard Version",
+    "language": "en",
+    "titles": ["Matthew", "Mark", "Luke", "John"]
+  },
+  "menaion": "https://ru.wikisource.org/wiki/Жития_святых_по_изложению_свт._Димитрия_Ростовского"
+}

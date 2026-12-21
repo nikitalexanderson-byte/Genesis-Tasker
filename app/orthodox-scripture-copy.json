@@ -7,7 +7,11 @@
     "translation": "Перевод",
     "findSaint": "Найти святого",
     "saintsToday": "Жития на сегодня",
-    "saintsEmpty": "Святые не найдены"
+    "saintsEmpty": "Святые не найдены",
+    "menaion": "Четьи-Минеи Димитрия Ростовского",
+    "wikisource": "Викитека",
+    "menaionButton": "Четьи-Минеи",
+    "menaionUnavailable": "Полный текст доступен в Викитеке."
   },
   "en": {
     "gospel": "Gospel",
@@ -17,7 +21,11 @@
     "translation": "Translation",
     "findSaint": "Find a saint",
     "saintsToday": "Saints commemorated today",
-    "saintsEmpty": "No saints found"
+    "saintsEmpty": "No saints found",
+    "menaion": "Lives by Demetrius of Rostov",
+    "wikisource": "Wikisource",
+    "menaionButton": "Lives from the Menaion",
+    "menaionUnavailable": "Read the full text in Wikisource."
   },
   "el": {
     "gospel": "Ευαγγέλιο",
@@ -27,7 +35,11 @@
     "translation": "Μετάφραση",
     "findSaint": "Αναζήτηση αγίου",
     "saintsToday": "Άγιοι της ημέρας",
-    "saintsEmpty": "Δεν βρέθηκαν άγιοι"
+    "saintsEmpty": "Δεν βρέθηκαν άγιοι",
+    "menaion": "Βίοι του Δημητρίου του Ροστόφ",
+    "wikisource": "Βικιθήκη",
+    "menaionButton": "Μηναίο",
+    "menaionUnavailable": "Διαβάστε το πλήρες κείμενο στη Βικιθήκη."
   },
   "de": {
     "gospel": "Evangelium",
@@ -37,7 +49,11 @@
     "translation": "Übersetzung",
     "findSaint": "Heilige suchen",
     "saintsToday": "Heiligengedenken heute",
-    "saintsEmpty": "Keine Heiligen gefunden"
+    "saintsEmpty": "Keine Heiligen gefunden",
+    "menaion": "Heiligenleben von Dimitri von Rostow",
+    "wikisource": "Wikisource",
+    "menaionButton": "Heiligenleben aus dem Menäon",
+    "menaionUnavailable": "Der vollständige Text steht in Wikisource."
   },
   "fr": {
     "gospel": "Évangile",
@@ -47,7 +63,11 @@
     "translation": "Traduction",
     "findSaint": "Rechercher un saint",
     "saintsToday": "Saints commémorés aujourd’hui",
-    "saintsEmpty": "Aucun saint trouvé"
+    "saintsEmpty": "Aucun saint trouvé",
+    "menaion": "Vies des saints de Dimitri de Rostov",
+    "wikisource": "Wikisource",
+    "menaionButton": "Vies du Ménée",
+    "menaionUnavailable": "Le texte intégral est disponible dans Wikisource."
   },
   "es": {
     "gospel": "Evangelio",
@@ -57,7 +77,11 @@
     "translation": "Traducción",
     "findSaint": "Buscar un santo",
     "saintsToday": "Santos conmemorados hoy",
-    "saintsEmpty": "No se encontraron santos"
+    "saintsEmpty": "No se encontraron santos",
+    "menaion": "Vidas de los santos de Demetrio de Rostov",
+    "wikisource": "Wikisource",
+    "menaionButton": "Vidas del Meneo",
+    "menaionUnavailable": "El texto completo está disponible en Wikisource."
   },
   "it": {
     "gospel": "Vangelo",
@@ -67,7 +91,11 @@
     "translation": "Traduzione",
     "findSaint": "Cerca un santo",
     "saintsToday": "Santi commemorati oggi",
-    "saintsEmpty": "Nessun santo trovato"
+    "saintsEmpty": "Nessun santo trovato",
+    "menaion": "Vite dei santi di Demetrio di Rostov",
+    "wikisource": "Wikisource",
+    "menaionButton": "Vite dal Meneo",
+    "menaionUnavailable": "Il testo completo è disponibile su Wikisource."
   },
   "pt": {
     "gospel": "Evangelho",
@@ -77,7 +105,11 @@
     "translation": "Tradução",
     "findSaint": "Procurar um santo",
     "saintsToday": "Santos comemorados hoje",
-    "saintsEmpty": "Nenhum santo encontrado"
+    "saintsEmpty": "Nenhum santo encontrado",
+    "menaion": "Vidas dos santos de Demétrio de Rostov",
+    "wikisource": "Wikisource",
+    "menaionButton": "Vidas do Menéu",
+    "menaionUnavailable": "O texto integral está disponível na Wikisource."
   },
   "pl": {
     "gospel": "Ewangelia",
@@ -87,7 +119,11 @@
     "translation": "Przekład",
     "findSaint": "Znajdź świętego",
     "saintsToday": "Święci wspominani dzisiaj",
-    "saintsEmpty": "Nie znaleziono świętych"
+    "saintsEmpty": "Nie znaleziono świętych",
+    "menaion": "Żywoty świętych Dymitra z Rostowa",
+    "wikisource": "Wikiźródła",
+    "menaionButton": "Żywoty z menajonu",
+    "menaionUnavailable": "Pełny tekst znajduje się w Wikiźródłach."
   },
   "sr": {
     "gospel": "Јеванђеље",
@@ -97,7 +133,11 @@
     "translation": "Превод",
     "findSaint": "Пронађи светитеља",
     "saintsToday": "Светитељи који се данас помињу",
-    "saintsEmpty": "Нема пронађених светитеља"
+    "saintsEmpty": "Нема пронађених светитеља",
+    "menaion": "Житија светих Димитрија Ростовског",
+    "wikisource": "Викизворник",
+    "menaionButton": "Четиј минеј",
+    "menaionUnavailable": "Цео текст је доступан у Викизворнику."
   },
   "uk": {
     "gospel": "Євангеліє",
@@ -107,7 +147,11 @@
     "translation": "Переклад",
     "findSaint": "Знайти святого",
     "saintsToday": "Святі, яких вшановують сьогодні",
-    "saintsEmpty": "Святих не знайдено"
+    "saintsEmpty": "Святих не знайдено",
+    "menaion": "Четьї-Мінеї Димитрія Ростовського",
+    "wikisource": "Вікіджерела",
+    "menaionButton": "Четьї-Мінеї",
+    "menaionUnavailable": "Повний текст доступний у Вікіджерелах."
   },
   "zh": {
     "gospel": "福音书",
@@ -117,7 +161,11 @@
     "translation": "译本",
     "findSaint": "查找圣徒",
     "saintsToday": "今日纪念的圣徒",
-    "saintsEmpty": "未找到圣徒"
+    "saintsEmpty": "未找到圣徒",
+    "menaion": "罗斯托夫的德米特里所著圣徒传",
+    "wikisource": "维基文库",
+    "menaionButton": "月课经圣徒传",
+    "menaionUnavailable": "完整文本可在维基文库阅读。"
   },
   "tr": {
     "gospel": "İncil",
@@ -127,7 +175,11 @@
     "translation": "Çeviri",
     "findSaint": "Bir aziz bul",
     "saintsToday": "Bugün anılan azizler",
-    "saintsEmpty": "Aziz bulunamadı"
+    "saintsEmpty": "Aziz bulunamadı",
+    "menaion": "Rostovlu Dimitri’nin Azizler Yaşamları",
+    "wikisource": "Vikikaynak",
+    "menaionButton": "Menaion’daki yaşam öyküleri",
+    "menaionUnavailable": "Tam metni Vikikaynak’ta okuyun."
   },
   "ja": {
     "gospel": "福音書",
@@ -137,7 +189,11 @@
     "translation": "翻訳",
     "findSaint": "聖人を探す",
     "saintsToday": "今日記念する聖人",
-    "saintsEmpty": "聖人が見つかりませんでした"
+    "saintsEmpty": "聖人が見つかりませんでした",
+    "menaion": "ロストフのディミトリイによる聖人伝",
+    "wikisource": "ウィキソース",
+    "menaionButton": "月課経の聖人伝",
+    "menaionUnavailable": "全文はウィキソースで読めます。"
   },
   "he": {
     "gospel": "הבשורה",
@@ -147,7 +203,11 @@
     "translation": "תרגום",
     "findSaint": "חיפוש קדוש",
     "saintsToday": "קדושים המוזכרים היום",
-    "saintsEmpty": "לא נמצאו קדושים"
+    "saintsEmpty": "לא נמצאו קדושים",
+    "menaion": "חיי הקדושים מאת דימיטרי מרוסטוב",
+    "wikisource": "ויקיטקסט",
+    "menaionButton": "חיי הקדושים מתוך המנאיון",
+    "menaionUnavailable": "הטקסט המלא זמין בוויקיטקסט."
   },
   "ar": {
     "gospel": "الإنجيل",
@@ -157,7 +217,11 @@
     "translation": "الترجمة",
     "findSaint": "ابحث عن قديس",
     "saintsToday": "القديسون المحتفى بهم اليوم",
-    "saintsEmpty": "لم يُعثر على قديسين"
+    "saintsEmpty": "لم يُعثر على قديسين",
+    "menaion": "سير القديسين لديمتريوس روستوف",
+    "wikisource": "ويكي مصدر",
+    "menaionButton": "سير القديسين من الميناون",
+    "menaionUnavailable": "النص الكامل متاح في ويكي مصدر."
   },
   "ko": {
     "gospel": "복음서",
@@ -167,7 +231,11 @@
     "translation": "번역",
     "findSaint": "성인 찾기",
     "saintsToday": "오늘 기념하는 성인",
-    "saintsEmpty": "성인을 찾을 수 없습니다"
+    "saintsEmpty": "성인을 찾을 수 없습니다",
+    "menaion": "로스토프의 디미트리 성인전",
+    "wikisource": "위키문헌",
+    "menaionButton": "월과경 성인전",
+    "menaionUnavailable": "전문은 위키문헌에서 읽을 수 있습니다."
   },
   "nl": {
     "gospel": "Evangelie",
@@ -177,6 +245,10 @@
     "translation": "Vertaling",
     "findSaint": "Zoek een heilige",
     "saintsToday": "Vandaag herdachte heiligen",
-    "saintsEmpty": "Geen heiligen gevonden"
+    "saintsEmpty": "Geen heiligen gevonden",
+    "menaion": "Heiligenlevens van Dimitri van Rostov",
+    "wikisource": "Wikisource",
+    "menaionButton": "Heiligenlevens uit het Menaion",
+    "menaionUnavailable": "De volledige tekst staat op Wikisource."
   }
 }

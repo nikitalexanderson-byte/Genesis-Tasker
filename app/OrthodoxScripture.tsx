@@ -5,23 +5,20 @@ import { translateText, type Language } from "./i18n";
 import { iconMatches, normalizeIconSearch } from "./orthodox-icon-library";
 import { orthodoxJulianDate } from "./orthodox-calendar";
 import copyByLanguage from "./orthodox-scripture-copy.json";
+import editions from "./orthodox-scripture-sources.json";
 import libraryCopy from "./orthodox-icon-library-copy.json";
 import readerCopy from "./orthodox-reader-copy.json";
+import orthodoxCopy from "./orthodox-ui-copy.json";
 import lives from "./orthodox-saints-lives.json";
 import menaionIndex from "./orthodox-lives-index.json";
 import "./orthodox-scripture.css";
 
 type Edition = "synodal" | "asv";
 type Gospel = { name: string; chapters: [number, string][][] };
-const editions: Record<Edition, { label: string; language: "ru" | "en"; titles: string[] }> = {
-  synodal: { label: "Синодальный перевод", language: "ru", titles: ["Матфей", "Марк", "Лука", "Иоанн"] },
-  asv: { label: "American Standard Version", language: "en", titles: ["Matthew", "Mark", "Luke", "John"] },
-};
 const chapterCounts = [28, 16, 24, 21];
 const lifeIndex = (menaionIndex as [string,number,string][]).map(([day, block, title]) =>
   ({day, block, title, search:normalizeIconSearch(title)}));
 const churchLivesUrl = "https://www.oca.org/saints/lives/";
-const menaionSource = "https://ru.wikisource.org/wiki/Жития_святых_по_изложению_свт._Димитрия_Ростовского";
 type MenaionDay = { date: string; source: string; edition: string; blocks: ["p" | "h", string][] };
 
 function MenaionReading({ day, basePath, language, target }: {
@@ -29,7 +26,7 @@ function MenaionReading({ day, basePath, language, target }: {
 }) {
   const [reading, setReading] = useState<MenaionDay | null>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const ru = language === "ru";
+  const copy = copyByLanguage[language];
   useEffect(() => {
     const request = new AbortController();
     fetch(basePath + "/orthodox/lives/v1/" + day + ".json", { signal: request.signal })
@@ -47,15 +44,13 @@ function MenaionReading({ day, basePath, language, target }: {
   }, [reading, target]);
   return <article className="orthodox-scripture-reading orthodox-menaion">
     <header className="orthodox-scripture-heading">
-      <h2>{ru ? "Четьи-Минеи Димитрия Ростовского" : "Lives by Demetrius of Rostov"}</h2>
-      <a href={reading?.source ?? menaionSource} target="_blank" rel="noreferrer">{readerCopy[language][1]} · {ru ? "Викитека" : "Wikisource"}</a>
+      <h2>{copy.menaion}</h2>
+      <a href={reading?.source ?? editions.menaion} target="_blank" rel="noreferrer">{readerCopy[language][1]} · {copy.wikisource}</a>
     </header>
     {reading ? <div className="orthodox-menaion-text" lang="ru" dir="ltr">
       {reading.blocks.map(([kind, text], index) => kind === "h" ? <h3 key={index} id={"orthodox-menaion-" + index}>{text}</h3> : <p key={index}>{text}</p>)}
       {reading.edition ? <small>{reading.edition}</small> : null}
-    </div> : <p role="status">{unavailable ?
-      (ru ? "Откройте текст в Викитеке по ссылке на источник." : "Use the source link to read the text in Wikisource.") :
-      translateText("Загрузка…", language)}</p>}
+    </div> : <p role="status">{unavailable ? copy.menaionUnavailable : translateText("Загрузка…", language)}</p>}
   </article>;
 }
 
@@ -156,7 +151,7 @@ export default function OrthodoxScripture({ section, language, date, basePath }:
       <div className="orthodox-scripture-controls">
         <a className="orthodox-scripture-source" href={churchLivesUrl + datePath(date)} target="_blank" rel="noreferrer">{copy.saintsToday}</a>
         <fieldset className="orthodox-menaion-date">
-          <legend>{translateText("Юлианский календарь", language)}</legend>
+          <legend>{orthodoxCopy[language][2]}</legend>
           <label>{translateText("Месяц", language)}
             <select value={readingDate.month} onChange={event => {
               const month = Number(event.currentTarget.value);
@@ -179,7 +174,7 @@ export default function OrthodoxScripture({ section, language, date, basePath }:
           </label>
         </fieldset>
         {saint ? <button type="button" className="secondary-button" onClick={() => setSaintId(null)}>
-          {local === "ru" ? "Четьи-Минеи" : "Lives from the Menaion"}
+          {copy.menaionButton}
         </button> : null}
         <label>{copy.findSaint}<input type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} /></label>
         {saintResults.length || historicalResults.length ? <ul className="orthodox-saints-index">
