@@ -5525,7 +5525,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             )}
             <small>{activeCalendarMode === "lunar" ? lunarTriadCopy(language)[lunarPatronForDay(moon.day)].name : info.monthIndex === 12 ? "вне времени" : `${day.pyata} пята`}</small>
           </div> : null}
-          {sacredFeaturesEnabled?<DeviceClock timeFormat={activeTimeFormat}/>:orthodoxJulianHero ? null : <div className="hero-civil-clock-weather" data-time-format={activeTimeFormat}><div className="solar-weather-slot"><Suspense fallback={null}><SolarWeatherSummary ownerId={cloudUser?.uid??null} sourceInSettings={isOrthodox} now={today} location={deviceLocation} source={solarLocationSource} language={language} deviceTimeZone={deviceTimeZone} timeFormat={activeTimeFormat} onChooseCity={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(cloudUser?.uid ?? null); setAccountMenuOpen(false); setAccountOpen(true); }}/></Suspense></div>{isOrthodox ? null : heroActions}</div>}
+          {sacredFeaturesEnabled?<DeviceClock timeFormat={activeTimeFormat}/>:orthodoxJulianHero ? null : <div className="hero-civil-clock-weather" data-time-format={activeTimeFormat}><div className="solar-weather-slot"><Suspense fallback={null}><SolarWeatherSummary ownerId={cloudUser?.uid??null} now={today} sourceInSettings={isOrthodox} location={deviceLocation} source={solarLocationSource} language={language} deviceTimeZone={deviceTimeZone} timeFormat={activeTimeFormat} onChooseCity={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(cloudUser?.uid ?? null); setAccountMenuOpen(false); setAccountOpen(true); }}/></Suspense></div>{isOrthodox ? null : heroActions}</div>}
           </div>
         </section>
 
@@ -5602,6 +5602,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
         <TodayBlock id="habits">{habitWorkspace.habitSettings.enabled && showToday("habits") ? (
           <Suspense fallback={<DeferredHabitFallback label={language === "en" ? "Opening daily trackers…" : "Открываем трекеры дня…"} />}>
             <HabitDailyPanel
+              orthodox={isOrthodox}
               showGamification={sacredFeaturesAvailable}
               workspace={habitWorkspace}
               date={todayDateValue}
@@ -7710,6 +7711,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             {habitWorkspace.habitSettings.enabled ? (
               <Suspense fallback={<DeferredHabitFallback label={language === "en" ? "Opening daily trackers…" : "Открываем трекеры дня…"} />}>
                 <HabitDailyPanel
+                  orthodox={isOrthodox}
                   showGamification={sacredFeaturesAvailable}
                   workspace={habitWorkspace}
                   date={selectedDateValue}

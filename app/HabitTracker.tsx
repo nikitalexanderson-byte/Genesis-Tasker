@@ -170,6 +170,7 @@ import { practiceCopy } from "./habit-practice-copy";
 import { HabitPracticeNotice } from "./HabitPracticeNotice";
 
 type DailyPanelProps = {
+  orthodox?: boolean;
   workspace: HabitWorkspace;
   date: string;
   language: Language;
@@ -887,12 +888,20 @@ function HabitQualityControl({habit,value,confirmed,canRecord,isEnglish,language
   </label><button type="button" className="primary-button" disabled={busy} onClick={apply}>{isEnglish ? "Apply" : "Применить"}</button>{error ? <p role="alert">{translateText("Не удалось сохранить запись. Проверьте значение и повторите.",language)}</p> : null}</div>;
 }
 
-export function HabitDailyPanel({ workspace, date, language, timeFormat, calendarMode, onChange, onSave, onTimerCommand, onOpenHabits, onOpenHistory, onCreateHabit, compact = false, showGoalSettings = false, showGamification = true, experimentalThemeActive = false }: DailyPanelProps) {
+function orthodoxHabitWorkspace(workspace: HabitWorkspace) {
+  const hidden = new Set(workspace.habits.filter(habit => habit.sacredPracticeId || habit.sacredSectorId || habit.stoicheionRestoration).map(habit => habit.id));
+  if (!hidden.size) return workspace;
+  return { ...workspace, habits: workspace.habits.filter(habit => !hidden.has(habit.id)),
+    habitCompletions: workspace.habitCompletions.filter(entry => !hidden.has(entry.habitId)), dailyGoalRecords: [] };
+}
+
+export function HabitDailyPanel({ orthodox = false, workspace, date, language, timeFormat, calendarMode, onChange, onSave, onTimerCommand, onOpenHabits, onOpenHistory, onCreateHabit, compact = false, showGoalSettings = false, showGamification = true, experimentalThemeActive = false }: DailyPanelProps) {
   const isEnglish = language === "en";
   const [qualityDrafts,setQualityDrafts]=useState<Record<string,boolean>>({});
   const [timerHabit, setTimerHabit] = useState<string | null>(null);
   const today = habitDateKey(new Date());
-  const dueHabits = workspace.habits
+  const habitView = orthodox ? orthodoxHabitWorkspace(workspace) : workspace;
+  const dueHabits = habitView.habits
     .filter((habit) => isHabitScheduledForDate(habit, date, calendarMode, workspace.habitCompletions) || habit.active && date >= habit.createdDate && Boolean(habitRuleForDate(habit, date).periodGoal))
     .sort((left, right) => Number(right.isKeyHabit) - Number(left.isKeyHabit) || right.priority - left.priority || left.title.localeCompare(right.title));
   const ritualGroups = groupHabitsByRitual(dueHabits, isEnglish);
@@ -902,8 +911,8 @@ export function HabitDailyPanel({ workspace, date, language, timeFormat, calenda
   const dayPoints = workspace.habitCompletions.filter((entry) => entry.date === date).reduce((sum, entry) => sum + Math.max(0, entry.score), 0)
     + workspace.sleepEntries.filter((entry) => entry.date === date).reduce((sum, entry) => sum + entry.score, 0)
     + workspace.addictionEntries.filter((entry) => entry.date === date).reduce((sum, entry) => sum + entry.score, 0);
-  const hasTrackers = workspace.habits.length || workspace.sleepPlans.length || workspace.addictionTrackers.length;
-  const goalRecord = dailyGoalForDate(workspace, date, calendarMode, today);
+  const hasTrackers = habitView.habits.length || workspace.sleepPlans.length || workspace.addictionTrackers.length;
+  const goalRecord = dailyGoalForDate(habitView, date, calendarMode, today);
   const goalPercent = goalRecord.scheduledCount ? Math.round(goalRecord.completedCount / goalRecord.scheduledCount * 100) : 0;
   const awardedLaurels = workspace.rewardTransactions
     .filter((transaction) => transaction.sourceId === date && ["daily-goal", "perfect-day"].includes(transaction.reason))
@@ -917,7 +926,7 @@ export function HabitDailyPanel({ workspace, date, language, timeFormat, calenda
           <span className="eyebrow">{isEnglish ? "Daily rhythm" : "Ежедневный ритм"}</span>
           <h2 id={`habit-daily-title-${date}`}>{isEnglish ? "Personal trackers" : "Личные трекеры"}</h2>
         </div>
-        {workspace.habits.length ? (
+        {habitView.habits.length ? (
           <div
             className={`daily-goal-ring state-${goalRecord.status}`}
             style={{ "--goal-progress": `${goalPercent}%` } as CSSProperties}
@@ -933,7 +942,7 @@ export function HabitDailyPanel({ workspace, date, language, timeFormat, calenda
         ) : null}
       </header>
 
-      {workspace.habits.length ? (
+      {habitView.habits.length ? (
         <div className={`daily-goal-guidance state-${goalRecord.status}`}>
           <div><span>{isEnglish ? "Daily goal" : "Дневная цель"}</span><strong>{dailyGoalModeLabel(goalRecord.mode, isEnglish)} · {goalRecord.targetCount}/{goalRecord.scheduledCount}</strong></div>
           <p>{!goalRecord.scheduledCount && dueHabits.some(habit => habit.practiceGoal) ? practiceCopy(language).openWindow : dailyGoalGuidance(goalRecord, isEnglish)}</p>
@@ -1555,11 +1564,12 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
   const canBuySpark = sparkCount < HESTIA_SPARK_MAX && workspace.userProgress.laurelsBalance >= HESTIA_SPARK_COST;
   const latestProtectedDate = [...workspace.dailyGoalRecords].reverse().find((record) => record.status === "protected")?.date ?? null;
   const openNewHabit = () => setEditingHabit({ ...defaultHabit(habitDateKey(new Date()), calendarMode), ...(orthodox ? { scoringMode: "none" as const } : {}) });
-  const hasHabits = workspace.habits.length > 0;
+  const habitView = orthodox ? orthodoxHabitWorkspace(workspace) : workspace;
+  const hasHabits = habitView.habits.length > 0;
   const activeTemplateIds = new Set(workspace.habits.flatMap((habit) => habit.sourceTemplateId ? [habit.sourceTemplateId] : []));
   const visibleStarterTemplates = STARTER_HABIT_TEMPLATES.filter((template) => !activeTemplateIds.has(template.id));
   const starterCollapsed = workspace.habitSettings.collapsedSections.includes("starter-habits");
-  const dailyPanel = <HabitDailyPanel workspace={workspace} date={date} language={language} timeFormat={timeFormat} calendarMode={calendarMode} onChange={onChange} onSave={onSave} onTimerCommand={onTimerCommand} onCreateHabit={openNewHabit} showGamification={showGamification} experimentalThemeActive={experimentalThemeActive} showGoalSettings />;
+  const dailyPanel = <HabitDailyPanel orthodox={orthodox} workspace={workspace} date={date} language={language} timeFormat={timeFormat} calendarMode={calendarMode} onChange={onChange} onSave={onSave} onTimerCommand={onTimerCommand} onCreateHabit={openNewHabit} showGamification={showGamification} experimentalThemeActive={experimentalThemeActive} showGoalSettings />;
 
   const saveHabit = async (candidate: Habit) => {
     if (habitSavePending.current) return;
@@ -1690,9 +1700,9 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         </div>
       </header>
       <div className="habit-workspace-frame">
-      {workspace.habits.some(habit=>habitRuleFrontier(habit).length>1) ? <section className="habit-rule-notice" aria-label={translateText("Конфликт правил",language)}>
+      {habitView.habits.some(habit=>habitRuleFrontier(habit).length>1) ? <section className="habit-rule-notice" aria-label={translateText("Конфликт правил",language)}>
         <strong>{translateText("Конфликт правил",language)}</strong><p>{translateText("Правила изменены на нескольких устройствах. Выберите действующий вариант.",language)}</p>
-        {workspace.habits.filter(habit=>habitRuleFrontier(habit).length>1).map(habit=><div key={habit.id}><span data-no-translate>{habitDisplayText(habit, language).title}</span>
+        {habitView.habits.filter(habit=>habitRuleFrontier(habit).length>1).map(habit=><div key={habit.id}><span data-no-translate>{habitDisplayText(habit, language).title}</span>
           <button type="button" className="secondary-button" onClick={()=>{setHabitSaveError("");setEditingHabit(habit);}}>{translateText("Открыть историю",language)}</button></div>)}
       </section> : null}
       {(() => { const tabs = <div ref={experimentalHabitTabsRef} className={webHeaderEnabled ? "header-section-switch habit-header-tabs" : "experimental-habit-tabs"} role="tablist" tabIndex={-1} aria-label={webHeaderEnabled ? webCopy.title : isEnglish ? "Habit workspace" : "Рабочая зона привычек"} onKeyDown={(event) => {
@@ -1733,11 +1743,11 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
       {hasHabits ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Daily trackers" : "Трекеры дня"} language={language} {...sectionProps("daily-trackers")}>{dailyPanel}</HabitSectionBlock> : null}
       {hasHabits && showGamification && workspace.habitSettings.feedback.questsEnabled ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Trials" : "Испытания"} language={language} {...sectionProps("quests")}><HabitQuestPanel workspace={workspace} date={date} language={language} /></HabitSectionBlock> : null}
       {hasHabits && gamificationVisible ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-today" label={isEnglish ? "Streak rewards" : "Награды за серию"} language={language} {...sectionProps("streak-rewards")}><StreakRewardLadder workspace={workspace} language={language} /></HabitSectionBlock> : null}
-      {hasHabits ? <AdaptiveDifficultyPanel workspace={workspace} date={creationDate} language={language} calendarMode={calendarMode} {...sectionProps("adaptive-suggestions")} onEdit={setEditingHabit} onPause={(habit) => { onChange(changeHabitAvailability(workspace, habit, false)); setMessage(isEnglish ? "Habit paused. Its history and settings were preserved." : "Привычка поставлена на паузу. История и настройки сохранены."); }} /> : null}
+      {hasHabits ? <AdaptiveDifficultyPanel workspace={habitView} date={creationDate} language={language} calendarMode={calendarMode} {...sectionProps("adaptive-suggestions")} onEdit={setEditingHabit} onPause={(habit) => { onChange(changeHabitAvailability(workspace, habit, false)); setMessage(isEnglish ? "Habit paused. Its history and settings were preserved." : "Привычка поставлена на паузу. История и настройки сохранены."); }} /> : null}
       {message ? <p className="habit-status-message" role="status">{message}</p> : null}
 
       <HabitSectionBlock className="experimental-habit-section experimental-habit-section-library" label={isEnglish ? "Regular habits" : "Обычные привычки"} language={language} {...sectionProps("regular-habits")}>
-        <HabitLifecycleLibrary key={deleteRequest?.token ?? "library"} requestedDelete={deleteRequest?.habitId} workspace={workspace} language={language} onAdd={openNewHabit} onEdit={setEditingHabit}
+        <HabitLifecycleLibrary key={deleteRequest?.token ?? "library"} requestedDelete={deleteRequest?.habitId} workspace={habitView} language={language} onAdd={openNewHabit} onEdit={setEditingHabit}
           onKey={habit => onChange(setKeyHabit(workspace, habit.isKeyHabit ? null : habit.id))} onCommand={onLifecycleCommand}
           details={habit => <>{habitRitualLabel(habit, isEnglish)} · {scoringFormula(habit.scoringMode, isEnglish)} · {formatCalendarDateValue(habit.createdDate, calendarMode, true)} · {habit.scoringMode === "none" ? "—" : "≤" + MAX_HABIT_XP_PER_COMPLETION}</>} />
       </HabitSectionBlock>
@@ -1775,7 +1785,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
 
       {gamificationVisible ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-progress" label={isEnglish ? "Achievements" : "Достижения"} language={language} {...sectionProps("achievements")}><AchievementPanel workspace={workspace} language={language} calendarMode={calendarMode} /></HabitSectionBlock> : null}
       <HabitSectionBlock className="experimental-habit-section experimental-habit-section-progress" label={isEnglish ? "My habit statistics" : "Статистика моих привычек"} language={language} {...sectionProps("statistics")}>
-      <HabitStatistics orthodox={orthodox} showGamification={showGamification} reportContext={reportContext} workspace={workspace} date={date} language={language} calendarMode={calendarMode} timeFormat={timeFormat} scope={restoreScope} onOpenHistory={openSourceHistory} onDayDecision={onDayDecision} rangeToolbar={<section className="habit-range-toolbar">
+      <HabitStatistics orthodox={orthodox} showGamification={showGamification} reportContext={reportContext} workspace={habitView} date={date} language={language} calendarMode={calendarMode} timeFormat={timeFormat} scope={restoreScope} onOpenHistory={openSourceHistory} onDayDecision={onDayDecision} rangeToolbar={<section className="habit-range-toolbar">
         <span>{isEnglish ? "Analytics period" : "Период аналитики"}</span>
         <div>{(["week", "days-30", "month", "quarter", "year", "custom"] as const).map((period) => <button type="button" className={workspace.habitSettings.reportRange === period ? "active" : ""} onClick={() => onChange({ ...workspace, habitSettings: { ...workspace.habitSettings, reportRange: period } })} key={period}>{period === "week" ? (isEnglish ? "7 days" : "7 дней") : period === "days-30" ? (isEnglish ? "30 days" : "30 дней") : period === "month" ? (isEnglish ? "Month" : "Месяц") : period === "quarter" ? (isEnglish ? "Quarter" : "Квартал") : period === "year" ? (isEnglish ? "Year" : "Год") : (isEnglish ? "Custom" : "Свой")}</button>)}</div>
         {workspace.habitSettings.reportRange === "custom" ? <div className="habit-range-custom" role="group" aria-label={isEnglish ? "Custom analytics period" : "Пользовательский период аналитики"}>
@@ -1785,7 +1795,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         </div> : <small>{formatCalendarDateValue(range.start, calendarMode)} — {formatCalendarDateValue(range.end, calendarMode)}</small>}
       </section>} />
       <HabitDataExport workspace={workspace} language={language} timeFormat={timeFormat} timeZone={reportContext?.timeZone} restoreScope={restoreScope} onRestore={onRestoreHabits} onPreview={onPreviewHabitRestore} />
-      {onHistoryCommand?<HabitHistoryPanel key={historyRequest?.token??"history"} requestedDate={historyRequest?.date} requestedHabitId={historyRequest?.habitId} workspace={workspace} language={language} calendarMode={calendarMode} timeFormat={timeFormat} reportContext={reportContext} onCommand={onHistoryCommand} onDirtyChange={value=>{historyDirty.current=value;}}/>:null}
+      {onHistoryCommand?<HabitHistoryPanel key={historyRequest?.token??"history"} requestedDate={historyRequest?.date} requestedHabitId={historyRequest?.habitId} workspace={habitView} language={language} calendarMode={calendarMode} timeFormat={timeFormat} reportContext={reportContext} onCommand={onHistoryCommand} onDirtyChange={value=>{historyDirty.current=value;}}/>:null}
       </HabitSectionBlock>
       {sacredFeaturesEnabled ? <HabitSectionBlock className="experimental-habit-section experimental-habit-section-library" label={isEnglish ? "Sacred habits" : "Сакральные привычки"} language={language} {...sectionProps("sacred-habits")}><SacredHabitLibrary
           workspace={workspace}
