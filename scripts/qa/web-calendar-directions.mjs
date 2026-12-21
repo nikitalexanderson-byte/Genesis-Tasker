@@ -253,7 +253,7 @@ try {
   const archive = await json(await orthodoxContext.request.get('/orthodox/library/v1/index.json'));
   const publishedIcons = new Map(archive.map(icon => [icon.id, icon]));
   assert.equal(publishedIcons.size, archive.length);
-  for (const id of [6338594, 16605740, 25075863, 26285223, 25804947]) {
+  for (const id of [6338594, 16605740, 25075863, 26285223, 25804947, 86772181]) {
     assert.equal(publishedIcons.has(id), false, 'Exhibition photo or detail is still indexed: ' + id);
   }
   assert.ok(publishedIcons.has(67773299), 'The complete Novgorod icon should remain searchable');
