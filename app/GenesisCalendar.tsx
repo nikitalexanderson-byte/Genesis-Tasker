@@ -7465,7 +7465,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
                 <Suspense fallback={null}><GoogleConnectNotice language={language} key={cloudUser.uid} compact={view === "projects"} busy={syncStatus === "syncing"} onConnect={() => void handleGoogleConnect()} /></Suspense>
             ) : null}
             <ViewErrorBoundary resetKey={view}>
-              {view === "today" && (!cloudUser || workspaceReadyOwner === cloudUser.uid) ? renderToday() : null}
+              {view === "today" ? renderToday() : null}
               {isSunna && view === "ibadat" ? renderSunnaWorship(true) : null}
               {isOrthodox && view === "church" ? <Suspense fallback={null}><OrthodoxWorship date={today} language={language} basePath={APP_BASE} section={orthodoxWorshipSection} /></Suspense> : null}
               {physisAvailable && cloudUser ? <div hidden={view !== "physis"}><Suspense fallback={<DeferredViewFallback label={physisTitle + "…"} />}><PhysisPage key={cloudUser.uid} direction={physisEdition} owner={cloudUser.uid} language={language} calendarMode={activeCalendarMode} inputCalendarMode={activeTaskCalendarMode} timeZone={deviceTimeZone} weekStart={activeWeekStart} settingsRequest={physisSettingsRequest} webHeaderEnabled={webHabitHeader} webHeaderTarget={view === "physis" ? habitHeaderTarget : null} /></Suspense></div> : view === "physis" ? <PhysisAccessNotice status={physisAccess.status} retry={physisAccess.retry} language={language} /> : null}

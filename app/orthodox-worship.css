@@ -148,6 +148,7 @@ html[data-genesis-theme][data-genesis-palette] .genesis-app:is([data-calendar-di
   --physis-edition-art: url('/orthodox/media/physis.webp');
   background: linear-gradient(90deg, #091924f2, #0d24345c 55%, #0d243415), var(--physis-edition-art) right 34% / cover no-repeat;
 }
+html[data-genesis-theme][data-genesis-palette] .genesis-app[data-calendar-direction="orthodox"] .physis-hero { background-position: right 10%; }
 html[data-genesis-theme][data-genesis-palette] .genesis-app[data-calendar-direction="sunna"] .physis-hero { --physis-edition-art: url('/sunna-art/physis.webp'); }
 html[data-genesis-theme][data-genesis-palette] .genesis-app:is([data-calendar-direction="orthodox"], [data-calendar-direction="sunna"]) .physis-hero::before { content: none; }
 html[data-genesis-theme][data-genesis-palette] .genesis-app:is([data-calendar-direction="orthodox"], [data-calendar-direction="sunna"]) .physis-hero::after { background: none; }
