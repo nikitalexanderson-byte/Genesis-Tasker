@@ -328,5 +328,167 @@
     "ru": "Успение Пресвятой Богородицы",
     "en": "Dormition of the Theotokos",
     "guide": "theotokos"
+  },
+  {
+    "file": "icons/suzdal-deesis.webp",
+    "ru": "Суздальский деисус",
+    "en": "Suzdal Deesis",
+    "guide": "intercession"
+  },
+  {
+    "file": "icons/rostov-mandylion.webp",
+    "ru": "Ростовский Спас Нерукотворный",
+    "en": "Holy Mandylion from Rostov",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/boris-gleb-horseback.webp",
+    "ru": "Борис и Глеб на конях",
+    "en": "Boris and Gleb on Horseback",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/nicholas-yaroslavl.webp",
+    "ru": "Святитель Николай, Ярославль",
+    "en": "Saint Nicholas of Myra, Yaroslavl icon",
+    "guide": "nicholas"
+  },
+  {
+    "file": "icons/george-novgorod.webp",
+    "ru": "Георгий Победоносец, новгородский образ XIV века",
+    "en": "Saint George, fourteenth-century Novgorod icon",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/intercession-suzdal.webp",
+    "ru": "Покров Богородицы из Суздаля",
+    "en": "Intercession of the Mother of God from Suzdal",
+    "guide": "intercession"
+  },
+  {
+    "file": "icons/synaxis-theotokos.webp",
+    "ru": "Собор Пресвятой Богородицы",
+    "en": "Synaxis of the Mother of God",
+    "guide": "nativity"
+  },
+  {
+    "file": "icons/savior-apostles.webp",
+    "ru": "Спас с апостолами",
+    "en": "The Savior with the Apostles",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/peter-leontius-theodosius.webp",
+    "ru": "Святители Пётр и Леонтий, преподобный Феодосий",
+    "en": "Saints Peter, Leontius and Theodosius",
+    "guide": "shepherd"
+  },
+  {
+    "file": "icons/peters-denial.webp",
+    "ru": "Отречение апостола Петра",
+    "en": "The Denial of Saint Peter",
+    "guide": "repentance"
+  },
+  {
+    "file": "icons/theotokos-yaroslavl.webp",
+    "ru": "Ярославская икона Божией Матери",
+    "en": "Yaroslavl Mother of God",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/george-kostroma.webp",
+    "ru": "Георгий Победоносец с житием, Кострома",
+    "en": "Saint George with scenes from his life, Kostroma",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/twelve-apostles.webp",
+    "ru": "Собор двенадцати апостолов",
+    "en": "Synaxis of the Twelve Apostles",
+    "guide": "ascension"
+  },
+  {
+    "file": "icons/daniel-tretyakov.webp",
+    "ru": "Пророк Даниил, образ из Третьяковской галереи",
+    "en": "Prophet Daniel, Tretyakov Gallery icon",
+    "guide": "wisdom"
+  },
+  {
+    "file": "icons/niketas-icon.webp",
+    "ru": "Святой Никита, икона XVI века",
+    "en": "Saint Niketas, sixteenth-century icon",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/niketas-warrior.webp",
+    "ru": "Мученик Никита Воин",
+    "en": "Martyr Niketas the Warrior",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/niketas-stylite.webp",
+    "ru": "Преподобный Никита Столпник",
+    "en": "Saint Niketas the Stylite",
+    "guide": "ascetic"
+  },
+  {
+    "file": "icons/intercession-riza.webp",
+    "ru": "Покров Богородицы в окладе",
+    "en": "Intercession of the Mother of God with a metal cover",
+    "guide": "intercession"
+  },
+  {
+    "file": "icons/vladimir-boris-gleb.webp",
+    "ru": "Князь Владимир с Борисом и Глебом",
+    "en": "Prince Vladimir with Boris and Gleb",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/vladimir-boris-gleb-vita.webp",
+    "ru": "Владимир, Борис и Глеб с житием",
+    "en": "Vladimir, Boris and Gleb with narrative scenes",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/spas-rostov.webp",
+    "ru": "Спас в силах, ростовская школа",
+    "en": "Christ in Majesty, Rostov school",
+    "guide": "christ"
+  },
+  {
+    "file": "icons/dormition-vita.webp",
+    "ru": "Успение с житием Иоакима, Анны и Богородицы",
+    "en": "Dormition with the Lives of Joachim, Anna and Mary",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/john-desert.webp",
+    "ru": "Иоанн Предтеча — Ангел пустыни",
+    "en": "John the Forerunner, Angel of the Desert",
+    "guide": "baptist"
+  },
+  {
+    "file": "icons/florus-laurus.webp",
+    "ru": "Чудо о Флоре и Лавре",
+    "en": "Miracle of Saints Florus and Laurus",
+    "guide": "sainthood"
+  },
+  {
+    "file": "icons/pimenov.webp",
+    "ru": "Пименовская икона Божией Матери",
+    "en": "Pimen Mother of God",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/great-panagia.webp",
+    "ru": "Богоматерь Великая Панагия, Ярославская Оранта",
+    "en": "Great Panagia, the Yaroslavl Orans",
+    "guide": "theotokos"
+  },
+  {
+    "file": "icons/emmanuel-archangels.webp",
+    "ru": "Спас Эммануил с архангелами",
+    "en": "Christ Emmanuel with Archangels",
+    "guide": "angel"
   }
 ]

@@ -1753,7 +1753,7 @@ export function HabitTrackerPage({ user = null, workspace, date, language, timeF
         </section></HabitSectionBlock>
       )}
 
-      {orthodox ? <section className="habit-template-library experimental-habit-section experimental-habit-section-library" aria-labelledby="orthodox-practices-title" data-no-translate>
+      {orthodox ? <section className="orthodox-practices habit-template-library experimental-habit-section experimental-habit-section-library" aria-labelledby="orthodox-practices-title" data-no-translate>
         <h2 id="orthodox-practices-title">{orthodoxHabits[language === "ru" ? "ru" : "en"][0]}</h2>
         <div className="habit-template-grid">
           {orthodoxHabits.suggestions.map(([ru, en, emoji]) => {

@@ -25,6 +25,15 @@ function readingArtworkPath(dayIndex: number): string {
   return "readings/" + String(index).padStart(3, "0") + ".webp";
 }
 
+const wideReadingArtwork: Readonly<Record<string, string>> = {
+  "readings/034.webp": "reading-034-wide.webp",
+  "readings/343.webp": "reading-343-wide.webp",
+};
+
+export function orthodoxWideReadingArt(file: string): string | undefined {
+  return wideReadingArtwork[file];
+}
+
 const majorIds = new Set(["pascha", "nativity", "theophany", "meeting", "annunciation", "palms", "ascension", "pentecost",
   "transfiguration", "dormition", "theotokos-nativity", "cross", "temple", "protection"]);
 

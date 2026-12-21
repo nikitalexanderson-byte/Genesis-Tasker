@@ -181,7 +181,7 @@ import { useDeviceClock } from "./device-clock";
 import { SunnaMark } from "./SunnaMark";
 import { OrthodoxMark } from "./OrthodoxMark";
 import { formatOrthodoxJulian, orthodoxCalendarLabel, orthodoxJulianDate, orthodoxJulianMonth } from "./orthodox-calendar";
-import { orthodoxChurchDay, orthodoxMainFeasts, orthodoxReadingMode, type OrthodoxReadingMode } from "./orthodox-daily";
+import { orthodoxChurchDay, orthodoxMainFeasts, orthodoxReadingMode, orthodoxWideReadingArt, type OrthodoxReadingMode } from "./orthodox-daily";
 import { OrthodoxDayDetails, OrthodoxReading } from "./OrthodoxDaily";
 import orthodoxDesktopCopy from "./orthodox-desktop-copy.json";
 import orthodoxReaderCopy from "./orthodox-reader-copy.json";
@@ -5434,6 +5434,8 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     const orthodoxToday = isOrthodox ? orthodoxChurchDay(today, language) : null;
     const orthodoxJulianHero = isOrthodox && julianDisplay;
     const orthodoxAttribution = orthodoxJulianHero && orthodoxToday ? orthodoxArtSources.find(source => source.file === orthodoxToday.art) : null;
+    const orthodoxPortrait = Boolean(orthodoxAttribution && orthodoxToday?.art !== "lavra.jpg");
+    const orthodoxWideScene = orthodoxToday && orthodoxWideReadingArt(orthodoxToday.art);
     const religiousDate = todayHijri || todayJulian;
     const showReligiousDate = isOrthodox ? julianDisplay : hijriDisplay;
     const heroTitlePrimary = religiousDate && showReligiousDate ? religiousDate : activeCalendarMode === "lunar"
@@ -5483,12 +5485,10 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           {showWeatherPanorama ? <Suspense fallback={null}><SolarLandscapeHero now={today} location={deviceLocation} deviceTimeZone={deviceTimeZone} source={solarLocationSource} basePath={APP_BASE} ownerId={cloudUser?.uid??null} church={isOrthodox}/></Suspense> : null}
           {isSunna ? <span className="sunna-today-panorama" aria-hidden="true"
             style={{ backgroundImage: `url("${APP_BASE}/${gregorianMonthPanoramaArt(today.getMonth(), seasonLocation)}")` }} /> : null}
-          {orthodoxJulianHero && orthodoxToday ? <div className="orthodox-day-art"
-            style={{ "--orthodox-daily-scene": "url(" + APP_BASE + "/orthodox/media/" + orthodoxToday.illustration + ")" } as CSSProperties}
-            data-orthodox-art={orthodoxToday.art} data-icon-portrait={Boolean(orthodoxAttribution && orthodoxToday.art !== "lavra.jpg")}>
-            {orthodoxAttribution && orthodoxToday.art !== "lavra.jpg"
-              ? <img src={APP_BASE + "/orthodox/media/" + orthodoxToday.art} alt="" decoding="async" />
-              : <span aria-hidden="true" style={{ backgroundImage: "url(" + APP_BASE + "/orthodox/media/" + orthodoxToday.art + ")" }} />}
+          {orthodoxJulianHero && orthodoxToday ? <div className="orthodox-day-art" aria-hidden="true"
+            data-orthodox-art={orthodoxToday.art} data-icon-portrait={orthodoxPortrait} data-wide-scene={Boolean(orthodoxWideScene)}
+            style={orthodoxWideScene ? { "--orthodox-hero-scene": `url("${APP_BASE}/orthodox/media/${orthodoxWideScene}")` } as CSSProperties : undefined}>
+            {orthodoxPortrait ? <img src={APP_BASE + "/orthodox/media/" + orthodoxToday.art} alt="" decoding="async" /> : null}
           </div> : null}
           <span className="hero-palette-art" aria-hidden="true" />
           <div className="hero-copy">

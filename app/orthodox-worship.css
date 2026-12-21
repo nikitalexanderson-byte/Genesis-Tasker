@@ -19,9 +19,49 @@
 .orthodox-observances > li { display: grid; grid-template-columns: minmax(74px, .24fr) 1fr; gap: 8px; padding-block: 10px; }
 .orthodox-observances > li :is(strong, span) { display: block; }
 .orthodox-worship input { display: block; min-block-size: 44px; margin-block-start: 4px; max-inline-size: 100%; }
-.orthodox-icon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 16px; }
-.orthodox-icon-grid img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: contain; background: var(--paper); }
-.orthodox-icon-grid figcaption { margin-block-start: 6px; }
+.orthodox-icon-search { inline-size: min(100%, 340px); }
+.orthodox-icon-search input { inline-size: 100%; }
+.orthodox-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(176px, (100% - 12px) / 2), 1fr));
+  gap: clamp(12px, 1.4vw, 20px);
+}
+.orthodox-worship .orthodox-icon-open {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  align-content: stretch;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-surface-radius);
+  padding: 0;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+}
+.orthodox-worship .orthodox-icon-open:is(:hover, :focus-visible) {
+  border-color: var(--ui-accent);
+  background: var(--exp-hover, var(--surface));
+}
+.orthodox-icon-open:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 3px; }
+.orthodox-icon-art {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-inline-size: 0;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 7%, var(--paper));
+}
+.orthodox-icon-grid .orthodox-icon-art { aspect-ratio: 5 / 6; padding: 10px; }
+.orthodox-icon-art img {
+  display: block; inline-size: 100%; block-size: 100%;
+  min-inline-size: 0; min-block-size: 0; object-fit: scale-down;
+}
+.orthodox-icon-name { padding: 10px 12px; line-height: 1.35; }
 
 .orthodox-mark { flex: 0 0 auto; color: var(--ui-accent, currentColor); }
 .calendar-direction-picker .orthodox-mark, .orthodox-mark.genesis-nav-icon { color: inherit; }
@@ -45,17 +85,33 @@ html[data-genesis-theme="standart"] .genesis-app[data-calendar-direction="orthod
 html[data-genesis-theme] .genesis-app .today-view .hero-card[data-orthodox-hero] {
   min-block-size: clamp(250px, 30vw, 405px); align-content: space-between;
 }
-.orthodox-day-art, .orthodox-day-art > span { position: absolute; inset: 0; background-size: cover; background-position: center; }
-.orthodox-day-art[data-icon-portrait="true"] {
-  background-image: linear-gradient(90deg, #102126ed, #10212630 70%), url('/orthodox/media/icon-niche.webp'), var(--orthodox-daily-scene);
-  background-blend-mode: normal, soft-light, normal;
-  background-position: 69% 55%;
+.orthodox-day-art {
+  position: absolute; inset: 0; overflow: hidden; isolation: isolate;
+  background: #15252c;
+}
+.orthodox-day-art::before {
+  content: ""; position: absolute; z-index: -1; inset-block: 0; inset-inline-end: 0;
+  inline-size: min(100%, 1360px);
+  background: var(--orthodox-hero-scene, url("/orthodox/media/reading-fathers.webp")) center 48% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000 62%);
+}
+[dir="rtl"] .orthodox-day-art::before { mask-image: linear-gradient(270deg, transparent, #000 62%); }
+.orthodox-day-art[data-wide-scene="true"]::before { inline-size: 100%; background-position: 70% 27%; }
+.orthodox-day-art[data-icon-portrait="true"]::before {
+  background-image: url("/orthodox/media/icon-niche.webp");
+  background-position: right 55%;
 }
 .orthodox-day-art > img {
-  position: absolute; top: 55%; left: 69%; transform: translate(-50%, -50%);
-  width: 30%; height: 70%; object-fit: contain; filter: drop-shadow(0 6px 12px #100905ae);
+  position: absolute; inset-block: 0; inset-inline-end: 14%; margin-block: auto;
+  display: block; inline-size: 30%; block-size: 73%; object-fit: scale-down;
+  filter: drop-shadow(0 6px 12px #100905ae);
 }
-.orthodox-day-art > span::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #102126d9 5%, #10212669 62%, #10212620); }
+@media (max-width: 760px) {
+  .orthodox-day-art > img { inset-inline-end: 5%; inline-size: 32%; block-size: 54%; }
+}
+@media (max-width: 480px) {
+  .orthodox-day-art > img { inset-block-start: auto; inset-block-end: 7%; block-size: auto; }
+}
 .orthodox-date-pair { display: grid; gap: .55em; }
 .orthodox-date-pair > span { display: grid; gap: 2px; }
 .orthodox-date-pair small { font-size: .53em; font-weight: 650; }
@@ -83,10 +139,23 @@ html[data-genesis-theme] .genesis-app .today-view .hero-card[data-orthodox-hero=
   grid-column: 1; grid-row: 3; justify-self: start;
 }
 .orthodox-reading {
-  min-block-size: 198px; box-sizing: border-box; display: grid; align-content: center; gap: 12px;
+  position: relative; isolation: isolate; overflow: hidden;
+  min-block-size: clamp(198px, 14vw, 290px); box-sizing: border-box; display: grid; align-items: center;
   padding: clamp(18px, 3vw, 34px); border: 1px solid var(--line); border-radius: var(--ui-surface-radius);
-  background-color: #13282d; background-size: cover; background-position: center; color: #fff5e3;
+  background: #15252c; color: #fff5e3;
 }
+.orthodox-reading::before {
+  content: ""; position: absolute; z-index: -1; inset-block: 0; inset-inline-end: 0;
+  inline-size: min(100%, 1280px);
+  background: var(--orthodox-reading-scene) center 52% / cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #0008 46%, #000 80%);
+}
+.orthodox-reading[data-wide-scene="true"]::before {
+  inline-size: 100%; background-position: 68% 16%;
+  mask-image: linear-gradient(90deg, #0007 6%, #000 67%);
+}
+[dir="rtl"] .orthodox-reading::before { mask-image: linear-gradient(270deg, transparent, #0009 48%, #000 84%); }
+.orthodox-reading-copy { display: grid; justify-items: start; gap: 12px; text-shadow: 0 1px 5px #071218; }
 .orthodox-reading :is(p, figure, blockquote) { margin: 0; }
 .orthodox-reading .eyebrow { color: #f1c98b; }
 .orthodox-reading blockquote { max-inline-size: 33ch; font: 600 clamp(20px, 3.2vw, 31px)/1.3 var(--font-heading); }
@@ -111,21 +180,85 @@ html[data-genesis-theme] .genesis-app .today-view .hero-card[data-orthodox-hero=
 .calendar-mode-day[data-orthodox-fast] .orthodox-day-note { color: var(--ink-soft); }
 .calendar-mode-day[data-orthodox-feast] .orthodox-day-note { font-weight: 750; color: var(--ui-accent); }
 .orthodox-day-note { overflow-wrap: normal; word-break: normal; }
-html[data-genesis-theme] .genesis-app[data-calendar-direction="orthodox"] .day-details-hero .day-details-art { display: block; object-fit: cover; }
+html[data-genesis-theme] .genesis-app[data-calendar-direction="orthodox"] .day-details-hero .day-details-art {
+  display: block; object-fit: scale-down; object-position: 76% center;
+  background: #252321 url("/orthodox/media/icon-niche.webp") 69% 55% / cover no-repeat;
+}
 html[data-genesis-theme] .genesis-app[data-calendar-direction="orthodox"] .day-details-hero .day-details-art:not([src*="/readings/"]) {
   object-fit: contain; object-position: 76% center; background: #312920 url('/orthodox/media/icon-niche.webp') 69% 55% / cover;
 }
-@media (max-width: 767px) {
-  .orthodox-reading { background-position: 55% center; }
+@media (max-width: 570px) {
+  .orthodox-reading::before, .orthodox-reading[data-wide-scene="true"]::before, [dir="rtl"] .orthodox-reading::before {
+    mask-image: linear-gradient(180deg, #0005, #0006);
+    background-position: 64% center;
+  }
 }
 
 
 .orthodox-featured-icon {
-  display: grid; grid-template-columns: minmax(110px, 220px) 1fr; gap: clamp(12px, 4vw, 32px); align-items: center;
-  padding: clamp(12px, 3vw, 28px); background: var(--paper); border: 1px solid var(--line); border-radius: var(--ui-surface-radius);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(16px, 3.2vw, 52px); align-items: stretch;
+  padding: clamp(12px, 2vw, 28px); background: var(--paper); border: 1px solid var(--line); border-radius: var(--ui-surface-radius);
 }
-.orthodox-featured-icon img { display: block; width: 100%; max-height: 300px; object-fit: contain; }
-.orthodox-worship figcaption small { display: block; font-size: .75rem; color: var(--ink-soft); }
+.orthodox-featured-icon .orthodox-icon-open { grid-template-rows: 1fr; }
+.orthodox-featured-icon .orthodox-icon-art {
+  block-size: clamp(252px, 28vw, 370px);
+  padding: clamp(14px, 2vw, 30px);
+  background: radial-gradient(ellipse at 50% 40%, #6b5137, #392d27 58%, #222426);
+}
+.orthodox-featured-copy {
+  display: grid; align-content: center; justify-items: start; gap: 12px;
+  justify-self: center; inline-size: min(100%, 50ch); padding: 12px;
+}
+.orthodox-featured-copy h2 { font-size: clamp(22px, 2.45vw, 38px); line-height: 1.18; }
+.orthodox-featured-copy > p:not(.eyebrow) { color: var(--ink-soft); line-height: 1.6; }
+.orthodox-icon-reading { display: inline-flex; align-items: center; min-block-size: 44px; }
+.orthodox-icon-dialog {
+  position: fixed; inset: 0; margin: auto;
+  box-sizing: border-box; inline-size: min(880px, calc(100% - 24px)); max-block-size: calc(100dvh - 24px);
+  overflow: auto; overscroll-behavior: contain;
+  padding: 0; border: 1px solid var(--line); border-radius: var(--ui-surface-radius);
+  background: var(--surface); color: var(--ink); box-shadow: 0 18px 70px #0006;
+}
+.orthodox-icon-dialog::backdrop { background: #07101cc4; }
+.orthodox-icon-dialog > article { padding: clamp(14px, 3vw, 28px); }
+.orthodox-icon-dialog header {
+  display: flex; align-items: start; justify-content: space-between; gap: 12px;
+  margin-block-end: 16px;
+}
+.orthodox-icon-dialog header h2 { margin: 0; font-size: clamp(22px, 3vw, 32px); line-height: 1.2; }
+.orthodox-icon-details {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); align-items: start;
+  gap: clamp(16px, 3vw, 30px);
+}
+.orthodox-icon-details img {
+  display: block; margin-inline: auto; max-inline-size: 100%; max-block-size: 55dvh;
+  inline-size: auto; block-size: auto; border-radius: 4px;
+}
+.orthodox-icon-details p { margin: 0; line-height: 1.65; }
+.orthodox-icon-credit { display: block; margin-block-start: 8px; color: var(--ink-soft); line-height: 1.5; }
+@media (max-width: 600px) {
+  .orthodox-featured-icon, .orthodox-icon-details { grid-template-columns: minmax(0, 1fr); }
+  .orthodox-featured-copy { justify-self: start; padding: 0 4px; }
+  .orthodox-icon-details img { max-block-size: 37dvh; }
+}
+.genesis-app .habit-workspace-panel > .orthodox-practices {
+  flex: 1 1 100%;
+  align-self: stretch;
+  container: orthodox-practices / inline-size;
+}
+.orthodox-practices .habit-template-grid { grid-template-columns: minmax(0, 1fr); }
+.orthodox-practices .habit-template-grid > article { align-items: start; }
+.orthodox-practices .habit-template-grid footer > button { min-block-size: 44px; }
+@container orthodox-practices (min-width: 420px) {
+  .orthodox-practices .habit-template-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container orthodox-practices (min-width: 690px) {
+  .orthodox-practices .habit-template-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container orthodox-practices (min-width: 1260px) {
+  .orthodox-practices .habit-template-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
 .orthodox-prayer-library { display: grid; gap: 8px; }
 .orthodox-prayer-library ul { display: grid; gap: 8px; padding: 0 0 12px 1.6em; }
 html[data-genesis-theme] .genesis-app[data-calendar-direction="orthodox"] :is(.calendar-mode-view > .calendar-header, .calendar-mode-year > .year-header) {

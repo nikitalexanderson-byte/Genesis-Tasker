@@ -1,5 +1,6 @@
+import type { CSSProperties } from "react";
 import { OrthodoxMark } from "./OrthodoxMark";
-import { ORTHODOX_READING_MODES, orthodoxChurchDay, orthodoxReadingArt, orthodoxReadingMode, type OrthodoxReadingMode, type OrthodoxReadingPreference } from "./orthodox-daily";
+import { ORTHODOX_READING_MODES, orthodoxChurchDay, orthodoxReadingArt, orthodoxReadingMode, orthodoxWideReadingArt, type OrthodoxReadingMode, type OrthodoxReadingPreference } from "./orthodox-daily";
 import copy from "./orthodox-desktop-copy.json";
 import { orthodoxJulianDate } from "./orthodox-calendar";
 import orthodoxContent from "./orthodox-desktop-content.json";
@@ -25,17 +26,17 @@ export function OrthodoxReading({ date, language, mode, basePath }: { date: Date
   const { month, day } = orthodoxJulianDate(date);
   const readings = orthodoxContent.readings[mode];
   const [quote, attribution] = readings[((month - 1) * 31 + day - 1) % readings.length][contentLanguage];
-  const artwork = orthodoxReadingArt(date, mode);
-  return <section className="orthodox-reading" aria-label={labels[0]} data-orthodox-reading={mode} data-no-translate
-    style={{ backgroundImage: [
-      "linear-gradient(90deg, #112026f0, #112026ad 55%, #11202625)",
-      "url(" + basePath + "/orthodox/media/" + artwork + ")",
-    ].join(", ") }}>
-    <p className="eyebrow">{labels[0]} · {labels[ORTHODOX_READING_MODES.indexOf(mode) + 1]}</p>
-    <figure lang={contentLanguage}>
-      <blockquote>{quote}</blockquote>
-      <figcaption>{attribution}</figcaption>
-    </figure>
+  const wideArtwork = orthodoxWideReadingArt(orthodoxReadingArt(date, mode));
+  const media = basePath + "/orthodox/media/";
+  return <section className="orthodox-reading" aria-label={labels[0]} data-orthodox-reading={mode} data-wide-scene={Boolean(wideArtwork)} data-no-translate
+    style={{ "--orthodox-reading-scene": `url("${media}${wideArtwork ?? `reading-${mode}.webp`}")` } as CSSProperties}>
+    <div className="orthodox-reading-copy">
+      <p className="eyebrow">{labels[0]} · {labels[ORTHODOX_READING_MODES.indexOf(mode) + 1]}</p>
+      <figure lang={contentLanguage}>
+        <blockquote>{quote}</blockquote>
+        <figcaption>{attribution}</figcaption>
+      </figure>
+    </div>
   </section>;
 }
 
