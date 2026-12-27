@@ -973,9 +973,12 @@ class E2eeScopeClientTest {
         reject("SYNTHETIC_DISK_FULL") { client.revokePersonalDevice(review, target) {} }
         assertEquals(0, fixture.rotationCount)
         fixture.storage.beforeCommit = null
-        fixture.beforeRotation = { throw ru.genesis.calendar.auth.AuthApiError("E2EE_MANIFEST_MISMATCH") }
-        reject("E2EE_MANIFEST_MISMATCH") { client.revokePersonalDevice(review, target) {} }
-        assertEquals(0, fixture.rotationCount)
+        for (refusal in listOf("E2EE_MANIFEST_MISMATCH", "E2EE_DIRECTORY_CONFLICT",
+            "E2EE_CHECKPOINT_MISMATCH", "E2EE_STALE_EPOCH")) {
+            fixture.beforeRotation = { throw ru.genesis.calendar.auth.AuthApiError(refusal) }
+            reject(refusal) { client.revokePersonalDevice(review, target) {} }
+            assertEquals(0, fixture.rotationCount)
+        }
         fixture.beforeRotation = null
         fixture.reopen().revokePersonalDevice(review, target) {}
         assertEquals(1, fixture.rotationCount)
@@ -994,6 +997,14 @@ class E2eeScopeClientTest {
         assertEquals(review.checkpoint, reopened.hydrateOffline().checkpoint)
         assertEquals(true, reopened.refresh().devices[target]?.revoked)
         assertEquals(1, fixture.rotationCount)
+    }
+
+    @Test fun personalRevocationRequiresSpaceForOneEventAndEveryRemainingRecipient() {
+        E2eeDirectory.requirePersonalRevocationCapacity(2047, 255)
+        E2eeDirectory.requirePersonalRevocationCapacity(2047, 256)
+        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2047, 257) }
+        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2048, 255) }
+        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2049, 255) }
     }
     @Test fun retainedSharedTrustUploadIsReadOnlyAndUsesTheNormalDomainRegistry() {
         val f=Fixture();val client=f.client();client.refresh()

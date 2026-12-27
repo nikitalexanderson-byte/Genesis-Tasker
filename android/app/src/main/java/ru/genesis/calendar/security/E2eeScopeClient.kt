@@ -643,6 +643,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             "E2EE_DEVICE_REVIEW_STALE"
         }
         check(targetId != device.deviceId && devices.any { it.deviceId == targetId }) { "E2EE_DEVICE_REVOKE_TARGET" }
+        E2eeDirectory.requirePersonalRevocationCapacity(directory.checkpoint.revision, devices.size - 1)
         val manifest = readContentHeads("active-heads", true, guard)
         val heads = manifest.getJSONArray("objects")
         verifyPersonalRotationEnvelopes(directory, heads, guard)
@@ -698,8 +699,10 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         } catch (error: java.util.concurrent.CancellationException) {
             throw error
         } catch (error: Exception) {
-            if (error is AuthApiError && error.code == "E2EE_MANIFEST_MISMATCH") {
-                // This response is returned before the server applies a rotation.
+            if (error is AuthApiError && error.code in setOf("E2EE_MANIFEST_MISMATCH",
+                    "E2EE_DIRECTORY_CONFLICT", "E2EE_CHECKPOINT_MISMATCH", "E2EE_STALE_EPOCH")) {
+                // These responses are returned after the operation receipt lookup
+                // and before the server applies a rotation.
                 personalRevocation.settle(pending)
                 throw error
             }

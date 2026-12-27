@@ -12,6 +12,15 @@ import java.security.spec.X509EncodedKeySpec
  * Does not grant trust to server-supplied booleans, devices arrays or fresh account login.
  */
 object E2eeDirectory {
+    private const val MAX_EVENTS = 2048
+    private const val MAX_ROTATION_RECIPIENTS = 256
+
+    internal fun requirePersonalRevocationCapacity(revision: Long, remainingDevices: Int) {
+        check(revision in 1L until MAX_EVENTS.toLong() && remainingDevices in 1..MAX_ROTATION_RECIPIENTS) {
+            "E2EE_REVOCATION_CAPACITY"
+        }
+    }
+
     data class Checkpoint(val revision: Long, val hash: String)
     data class SealedHeads(val cryptoEpoch:Long,val hash:String,val count:Int)
     class HistoricalRoot(val cryptoEpoch:Long,val keyId:String,val capsule:JSONObject)
@@ -70,7 +79,7 @@ object E2eeDirectory {
     fun verify(ownerId: String, scopeId: String, pinnedAuthority: JSONObject, sourceEvents: JSONArray, previous: Checkpoint? = null,
         onVerified:((Verified)->Unit)?=null): Verified {
         E2eeKeys.technical(ownerId);E2eeKeys.technical(scopeId);E2eeKeys.exact(pinnedAuthority,setOf("signingKey","receivingKey"))
-        trust(sourceEvents.length() in 1..2048)
+        trust(sourceEvents.length() in 1..MAX_EVENTS)
         val events=JSONArray(sourceEvents.toString());val pin=JSONObject(pinnedAuthority.toString());val authority=signingKey(pin.getString("signingKey"))
         var directory: Verified?=null;var checkedPrevious=previous==null
         val epochs=mutableMapOf<Long,String>()
