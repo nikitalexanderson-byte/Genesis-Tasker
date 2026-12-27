@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="genesis-page" content="android-downloads">
+  <meta name="description" content="Скачать официальные Android-приложения Genesis.Aurora, Genesis Tasker, Genesis.Sunna и Genesis.Orthodox.">
+  <title>Скачать GENESIS для Android</title>
+  <link rel="icon" href="/icons/icon-round-v2.png">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --background: #f5f4ed;
+      --surface: #fffefa;
+      --text: #192b25;
+      --muted: #465950;
+      --accent: #205542;
+      --on-accent: #fff;
+      --border: #cdd7cb;
+      font-family: system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #14211d;
+        --surface: #1d2d27;
+        --text: #f0f3eb;
+        --muted: #becfc4;
+        --accent: #a7dfbd;
+        --on-accent: #15271d;
+        --border: #3b5549;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); color: var(--text); line-height: 1.55; }
+    main { width: min(100% - 2rem, 56rem); margin: 0 auto; padding: 1.5rem 0 3rem; }
+    header { margin: 1.25rem 0; }
+    h1 { font-size: clamp(1.75rem, 6vw, 2.85rem); line-height: 1.12; margin: .5rem 0; }
+    h2 { font-size: 1.2rem; margin: 0; }
+    p { margin: .45rem 0; color: var(--muted); }
+    a { color: var(--accent); }
+    a:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+    .back { display: inline-flex; min-height: 44px; align-items: center; }
+    .editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: .875rem; }
+    .edition { background: var(--surface); border: 1px solid var(--border); border-radius: 1rem; padding: 1.15rem; display: flex; flex-direction: column; align-items: flex-start; }
+    .edition > p { flex: 1; }
+    .download { background: var(--accent); color: var(--on-accent); min-height: 44px; padding: .5rem .85rem; margin-top: .55rem; border-radius: .6rem; font-weight: 650; display: inline-flex; align-items: center; text-decoration: none; }
+    .help { margin-top: 1.5rem; }
+    ol { padding-left: 1.3rem; }
+    li + li { margin-top: .3rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="/?lang=ru">← GENESIS</a>
+    <header>
+      <h1>Скачать GENESIS для Android</h1>
+      <p>Выберите приложение. Для всех редакций нужен Android 8.0 или новее.</p>
+    </header>
+    <div class="editions">
+      <article class="edition">
+        <h2>Genesis.Aurora</h2>
+        <p>Задачи, проекты, привычки, григорианский, лунный и сакральный календари.</p>
+        <a class="download" href="/api/android/download" aria-label="Скачать APK Genesis.Aurora">Скачать APK</a>
+      </article>
+      <article class="edition">
+        <h2>Genesis Tasker</h2>
+        <p>Задачи, проекты и привычки с григорианским календарём.</p>
+        <a class="download" href="/downloads/GENESIS-Tasker-Android-1.0.0.apk" aria-label="Скачать APK Genesis Tasker">Скачать APK</a>
+      </article>
+      <article class="edition">
+        <h2>Genesis.Sunna</h2>
+        <p>Календарь хиджры, время молитв, кибла и чтение Корана.</p>
+        <a class="download" href="/downloads/GENESIS-Sunna-Android-1.0.1.apk" aria-label="Скачать APK Genesis.Sunna">Скачать APK</a>
+      </article>
+      <article class="edition">
+        <h2>Genesis.Orthodox</h2>
+        <p>Православные праздники и посты, молитвослов и иконы.</p>
+        <a class="download" href="/downloads/GENESIS-Orthodox-Android-1.0.0.apk" aria-label="Скачать APK Genesis.Orthodox">Скачать APK</a>
+      </article>
+    </div>
+    <section class="help">
+      <h2>Как установить</h2>
+      <ol>
+        <li>Откройте скачанный APK на телефоне.</li>
+        <li>Если Android попросит разрешение, разрешите установку для браузера, из которого открыли файл.</li>
+        <li>Нажмите «Установить». После установки разрешение можно отключить в настройках Android.</li>
+      </ol>
+      <p>Для обновлений пользуйтесь тем же источником, из которого установили приложение.</p>
+    </section>
+  </main>
+</body>
+</html>

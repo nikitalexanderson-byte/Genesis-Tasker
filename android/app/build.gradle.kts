@@ -172,6 +172,17 @@ android {
     sourceSets.getByName("test").resources.directories.add(rootProject.file("../tests/fixtures").absolutePath)
 }
 
+// The website APK uses its own next version after the already-published Sunna 1.0.0.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        if (sunnaEdition) variant.outputs.forEach { output ->
+            output.versionCode.set(162)
+            output.versionName.set("1.0.1")
+        }
+    }
+}
+
+
 // Original byte copies in generated assets; no tracked duplicate or image conversion.
 abstract class GenesisAssetsTask : Sync() {
     @get:OutputDirectory abstract val assetsDirectory: DirectoryProperty
