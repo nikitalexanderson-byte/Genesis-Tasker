@@ -224,10 +224,11 @@ internal fun CivilTodayHero(location: SolarLocation, calendar: GenesisCalendar, 
     val today = clockNow.atZone(calendar.zoneId).toLocalDate()
     val weather = rememberCivilWeather(weatherController, location)
     val weatherPolicy = rememberCivilWeatherVisualPolicy()
-    val weatherEffects = civilWeatherEffects(weather.snapshot, clockNow, weatherPolicy)
+    val landscapeWeather = weather.snapshot.takeIf { ru.genesis.calendar.BuildConfig.GENESIS_APP_EDITION in setOf("aurora", "tasker") }
+    val weatherEffects = civilWeatherEffects(landscapeWeather, clockNow, weatherPolicy)
     val position = remember(now, location) { solarPosition(now, location) }
     val basePath = solarLandscapeArtPath(today.monthValue - 1, regionZone)
-    val snowTerrain = snowTerrainLevel(weather.snapshot, clockNow, weatherPolicy)
+    val snowTerrain = snowTerrainLevel(landscapeWeather, clockNow, weatherPolicy)
     val selection = rememberCivilLandscapePlate(basePath, snowTerrain)
     val path = selection.path
     val plate = selection.plate

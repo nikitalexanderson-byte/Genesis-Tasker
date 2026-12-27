@@ -85,8 +85,9 @@ internal fun menuSwipeSequence(includeSubmenus: Boolean, habitsEnabled: Boolean,
     sharedProjectsEnabled: Boolean = false, hiddenMenuItems: Set<String> = emptySet(),
     hiddenSubmenus: Set<String> = emptySet(),
     settingsSubmenuEnabled: Boolean = true,
-    sacredFeaturesEnabled: Boolean = true, sunnaEdition: Boolean = false): List<SwipeDestination> {
-    val pages = listOf("Сегодня", "Проекты", "Календарь", "Привычки", if (sunnaEdition) "Ибадат" else "Сакральное", "Настройки")
+    sacredFeaturesEnabled: Boolean = true, sunnaEdition: Boolean = false, orthodoxEdition: Boolean = false): List<SwipeDestination> {
+    val spiritualPage = when { orthodoxEdition -> "Церковь"; sunnaEdition -> "Ибадат"; else -> "Сакральное" }
+    val pages = listOf("Сегодня", "Проекты", "Календарь", "Привычки", spiritualPage, "Настройки")
         .filter { (habitsEnabled || it != "Привычки") && menuVisibilityId(it) !in hiddenMenuItems &&
             (it != "Сакральное" || (sacredFeaturesEnabled && !("stoicheion" in hiddenMenuItems && "theokyklos" in hiddenMenuItems))) }
     if (!includeSubmenus) return pages.map { SwipeDestination(it) }
@@ -116,7 +117,7 @@ internal fun menuSwipeSequence(includeSubmenus: Boolean, habitsEnabled: Boolean,
 
 internal fun menuVisibilityId(page: String): String = when (page) {
     "Задачи" -> "tasks"; "Проекты" -> "projects"; "Календарь" -> "calendar"
-    "Привычки" -> "habits"; "Сакральное" -> "sacred"
+    "Привычки" -> "habits"; "Сакральное" -> "sacred"; "Церковь" -> "church"
     "Дневник" -> "diary"; "Сообщения" -> "messages"
     else -> ""
 }

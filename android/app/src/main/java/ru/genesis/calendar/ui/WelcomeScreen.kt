@@ -269,5 +269,5 @@ internal fun balancedLanguageColumns(count: Int, availableColumns: Int): Int =
 private fun openWebsite(context: Context, language: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
         Uri.parse(ru.genesis.calendar.auth.AUTH_ORIGIN +
-            if (BuildConfig.SUNNA_EDITION) "/sunna" else publicPagePath(language))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            if (BuildConfig.GENESIS_APP_EDITION == "aurora") publicPagePath(language) else BuildConfig.GENESIS_EDITION_ENTRY)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
 }

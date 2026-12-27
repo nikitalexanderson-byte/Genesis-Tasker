@@ -17,7 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.*
 
-internal enum class GenesisPageIcon { TODAY, TASKS, TASK_LISTS, PROJECTS, PROJECTS_SHARED, MINDMAPS, DIARY, MESSAGES, CALENDAR, MONTH, YEAR, HABITS, SACRED, ORACLE, STOICHEION, THEOKYKLOS, SETTINGS, TRACKERS, SUNNA,
+internal enum class GenesisPageIcon { TODAY, TASKS, TASK_LISTS, PROJECTS, PROJECTS_SHARED, MINDMAPS, DIARY, MESSAGES, CALENDAR, MONTH, YEAR, HABITS, SACRED, ORACLE, STOICHEION, THEOKYKLOS, SETTINGS, TRACKERS, SUNNA, ORTHODOX,
     SETTINGS_APPEARANCE, SETTINGS_SECURITY, SETTINGS_HABITS, SETTINGS_REMINDERS, SETTINGS_SHARED, SETTINGS_REGION, SETTINGS_ACCOUNT, SETTINGS_LINKS, FUTURE_MODELING }
 
 internal fun genesisPageIcon(title: String): GenesisPageIcon = when (title.trim()) {
@@ -33,6 +33,7 @@ internal fun genesisPageIcon(title: String): GenesisPageIcon = when (title.trim(
     "Привычки", "Habits" -> GenesisPageIcon.HABITS
     "Сакральное", "Sacred" -> GenesisPageIcon.SACRED
     "Ибадат", "Ibadat" -> GenesisPageIcon.SUNNA
+    "Церковь", "Church" -> GenesisPageIcon.ORTHODOX
     "Оракул", "Oracle" -> GenesisPageIcon.ORACLE
     "Стойхейон", "Stoicheion" -> GenesisPageIcon.STOICHEION
     "Теокиклос", "Theokyklos" -> GenesisPageIcon.THEOKYKLOS
