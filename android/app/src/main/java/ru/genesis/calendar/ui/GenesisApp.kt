@@ -1306,7 +1306,7 @@ internal fun GenesisBrandLogo(modifier: Modifier = Modifier) {
 @Composable
 fun OriginalImage(path: String, description: String?, modifier: Modifier=Modifier, dimInDarkTheme: Boolean = true,
     darkThemeBrightness: Float = 1f, lightThemeBrightness: Float = 1f, artworkTint: Color? = null,
-    alignment: Alignment = Alignment.Center) {
+    alignment: Alignment = Alignment.Center, contentScale: ContentScale = ContentScale.Crop) {
     val context=LocalContext.current
     var imageWidth by remember(path) { mutableIntStateOf(0) }
     var imageHeight by remember(path) { mutableIntStateOf(0) }
@@ -1330,7 +1330,7 @@ fun OriginalImage(path: String, description: String?, modifier: Modifier=Modifie
         imageWidth = it.width; imageHeight = it.height
     }) {
         bitmap?.let { image -> Image(image.asImageBitmap(),localizedDescription,
-            Modifier.fillMaxSize(),contentScale=ContentScale.Crop, alignment=alignment,
+            Modifier.fillMaxSize(), contentScale=contentScale, alignment=alignment,
             colorFilter = if (brightness != 1f)
                 androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply {
                     setToScale(brightness, brightness, brightness, 1f)
@@ -1338,7 +1338,7 @@ fun OriginalImage(path: String, description: String?, modifier: Modifier=Modifie
             if (artworkTint != null) Image(image.asImageBitmap(), null,
                 Modifier.fillMaxSize().graphicsLayer {
                     blendMode = androidx.compose.ui.graphics.BlendMode.Color
-                }, contentScale = ContentScale.Crop, alignment=alignment,
+                }, contentScale = contentScale, alignment = alignment,
                 colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(todayHeroArtworkMask(artworkTint)))
         }
     }

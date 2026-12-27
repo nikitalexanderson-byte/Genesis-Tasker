@@ -10,6 +10,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import ru.genesis.calendar.BuildConfig
+import ru.genesis.calendar.EditionStoreCapture
 import ru.genesis.calendar.PagerTestActivity
 
 class OrthodoxWorshipTest {
@@ -25,9 +26,15 @@ class OrthodoxWorshipTest {
             }
         }
         compose.onNodeWithText("Пасха Христова").assertExists()
+        compose.waitForIdle()
+        EditionStoreCapture.save("pascha")
         compose.onNodeWithText("Молитвослов").performClick()
         compose.onNodeWithText("Пасхальный тропарь").assertExists()
+        compose.waitForIdle()
+        EditionStoreCapture.save("prayers")
         compose.onNodeWithText("Иконостас").performClick()
         compose.onNodeWithText("Христос Пантократор").assertExists()
+        compose.waitForIdle()
+        EditionStoreCapture.save("icons")
     }
 }

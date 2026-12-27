@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Card
@@ -22,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -145,7 +147,9 @@ private fun churchDay(date: LocalDate, content: JSONObject, language: String): C
                         val label = image.getString(contentLanguage)
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OriginalImage("orthodox/media/$file", label, Modifier.fillMaxWidth().padding(8.dp))
+                                OriginalImage("orthodox/media/$file", label,
+                                    Modifier.fillMaxWidth().height(288.dp).padding(8.dp),
+                                    contentScale = ContentScale.Fit)
                                 UntranslatedText(label, style = MaterialTheme.typography.titleSmall)
                                 sources[file]?.let { source ->
                                     TextButton(onClick = { uri.openUri(source.getString("url")) }) { UntranslatedText("Wikimedia Commons") }
