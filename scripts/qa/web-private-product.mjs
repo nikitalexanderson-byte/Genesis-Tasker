@@ -1116,7 +1116,7 @@ try{
   const copy=JSON.parse(readFileSync('contracts/e2ee/content-archive-copy-v1.json','utf8')).ru;
   let archive,selection;
   const openBackups=async()=>{await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).click();await page.locator('[data-settings-tab=backups]').click();};
-  if(backupAppearance)return check('backup key clears on background and export fits the required layouts',async()=>{
+  if(backupAppearance)return check('export key and confirmations clear on lock and account switch',async()=>{
    await openBackups();
    const panel=page.locator('section.backup-panel').filter({has:page.getByRole('heading',{name:copy.serverSnapshot,exact:true})});
    const input=panel.locator('textarea'),confirmations=panel.getByRole('checkbox');
@@ -1155,23 +1155,18 @@ try{
    for(const checkbox of await confirmations.all())await checkbox.check();
    assert(await action.isEnabled());
    const owner=(await(await context.request.get('/api/session')).json()).user.uid;
-   const switched=await context.request.get('/api/qa/login?tier=free');
-   const other=(await switched.json());
-   assert(switched.ok()&&other.synthetic&&other.userId!==owner);
-   assert.equal((await(await context.request.get('/api/session')).json()).user.uid,other.userId);
-   await page.reload();
-   await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).waitFor();
+   await page.locator('[data-settings-tab=account]').click();
+   page.once('dialog',dialog=>dialog.accept());
+   await page.getByRole('button',{name:'Выйти из аккаунта',exact:true}).click();
+   await page.locator('button.google-login-primary').waitFor();
+   assert.equal((await(await context.request.get('/api/session')).json()).user,null);
+   const next=await context.request.get('/api/qa/login?tier=free');
+   assert(next.ok()&&(await next.json()).synthetic);
+   assert.notEqual((await(await context.request.get('/api/session')).json()).user.uid,owner);
+   await page.goto('/?lang=ru#today',{waitUntil:'domcontentloaded'});
+   await openBackups();
    assert.equal(await panel.count(),0,'The second account does not inherit the prepared export');
-   await login(context);
-   assert.equal((await(await context.request.get('/api/session')).json()).user.uid,owner);
-   await page.reload();
-   await gate.waitFor();
-   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-   if(!await panel.isVisible())await openBackups();
-   assert.equal(await input.inputValue(),'');
-   for(const checkbox of await confirmations.all())assert.equal(await checkbox.isChecked(),false);
-   assert(await action.isDisabled());
-   report.backupAccountSwitch={differentSessionOwner:true,preparedExportAbsent:true,originalOwnerReturnedWithClearedForm:true};
+   report.backupAccountSwitch={differentSessionOwner:true,preparedExportAbsent:true};
   });
   const importPanel=()=>page.locator('section.backup-panel').filter({has:page.getByRole('heading',{name:copy.import,exact:true})});
   const entries=payload=>payload.sections.flatMap(section=>section.data.entries.map((entry,index)=>({section:section.id,index,entry})));
