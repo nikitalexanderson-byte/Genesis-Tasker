@@ -52,14 +52,21 @@ function genesisPrivateGoogleCopyPayload(array $input):array
         $result['start']=['dateTime'=>$start->format(DateTimeInterface::RFC3339),'timeZone'=>$copy['timeZone']];$result['end']=['dateTime'=>$end->format(DateTimeInterface::RFC3339),'timeZone'=>$copy['timeZone']];
     }return $result;
 }
-function genesisPrivateGoogleCopy(string $owner,array $raw,?callable $transport=null):array
+function genesisPrivateGoogleCopy(string $owner,array $raw,?callable $transport=null,bool $reconcileOnly=false):array
 {
     $transport??=genesisPrivateGoogleCopyApi(...);
     $input=genesisPrivateGoogleCopyInput($raw);$personal=genesisE2eeUserState($owner);if(!$personal||$personal['state']!=='active')throw new DomainException('E2EE_NOT_ACTIVE');
+    if($reconcileOnly&&$input['provider']!=='google-tasks')throw new InvalidArgumentException('E2EE_EXTERNAL_COPY_INVALID');
     $payload=genesisPrivateGoogleCopyPayload($input);$account=genesisGoogleAccountForUser($owner,$input['accountId']);if(!$account)throw new DomainException('E2EE_ACCOUNT_CHANGED');
     $required=$input['provider']==='google-calendar'?GENESIS_GOOGLE_CALENDAR_SCOPE:GENESIS_GOOGLE_TASKS_SCOPE;if(!genesisGoogleScopeGranted($account,$required))throw new DomainException('E2EE_EXTERNAL_COPY_GOOGLE_PERMISSION');
     $hash=hash('sha256',genesisE2eeCanonical($input));$db=genesisDb();genesisBeginWriteTransaction($db);$first=false;
     try{$q=$db->prepare('SELECT * FROM private_external_copies WHERE user_id=? AND operation_id=?');$q->execute([$owner,$input['operationId']]);$saved=$q->fetch();$q->closeCursor();
+        if(!$saved&&$reconcileOnly){
+            $db->commit();
+            // A provider POST always follows a durable record. A manual check
+            // must never claim the right to create a copy for a missing record.
+            return ['operationId'=>$input['operationId'],'provider'=>$input['provider'],'state'=>'uncertain','externalId'=>null];
+        }
         if(!$saved){$count=$db->prepare('SELECT COUNT(*) FROM private_external_copies WHERE user_id=?');$count->execute([$owner]);if((int)$count->fetchColumn()>=10000)throw new GenesisResourceLimitException(413,'E2EE_EXTERNAL_COPY_LIMIT');$count->closeCursor();
             $now=genesisNow();$db->prepare('INSERT INTO private_external_copies VALUES(?,?,?,?,?,?,?,?,?)')->execute([$owner,$input['operationId'],$input['provider'],$input['accountId'],$hash,'attempted',null,$now,$now]);$first=true;
         }elseif(!hash_equals($saved['payload_hash'],$hash))throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');

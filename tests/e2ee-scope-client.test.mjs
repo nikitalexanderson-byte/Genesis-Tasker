@@ -6,7 +6,8 @@ import {E2eeScopeClient} from '../app/e2ee/scope-client.ts';
 import {E2eeReadRateError} from '../app/e2ee/read-rate-retry.ts';
 import {E2eeEditorQueue} from '../app/e2ee/editor-queue.ts';
 import {createRecoveryKit,freshSecret,generateDeviceKeys,sealRoot,publicDeviceKeys} from '../app/e2ee/keys.ts';
-import {deviceAccessProofBytes} from '../app/e2ee/device-access-contract.ts';
+import {deviceAccessFingerprint,deviceAccessProofBytes} from '../app/e2ee/device-access-contract.ts';
+import {E2eeDeviceAccess} from '../app/e2ee/device-access.ts';
 import {E2EE_SUITE,encodeE2eeBytes,importE2eeRoot,sealE2eeEnvelope} from '../app/e2ee/envelope.ts';
 import {signE2eeCommand,verifyE2eeCommand,e2eeCommandHash} from '../app/e2ee/commands.ts';
 import {envelopePayloadHash,objectManifestHash,sealE2eeFile} from '../app/e2ee/files.ts';
@@ -333,6 +334,39 @@ async function fixture(options={}){
   };
   return {make,reopen,storage,keyStorage,server,transport,rotate,raw,keys,rootContext,get device(){return device;}};
 }
+
+test('shared device approval requires a fresh review of its device, role and history checkpoint',async()=>{
+  const f=await fixture({kind:'project'});
+  try{
+    const client=f.make(),initial=await client.refresh(),candidate=await generateDeviceKeys();
+    const target={scopeId:initial.scopeId,ownerId:initial.ownerId,resourceId:initial.resourceId,kind:initial.kind,authority:initial.recoveryKit.authority};
+    const challenge={id:'reviewed-device-request',scopeId:target.scopeId,userId:'project-participant',role:'reader',sessionHash:'c'.repeat(64),
+      deviceId:'reviewed-new-device',...await publicDeviceKeys(candidate),nonce:'d'.repeat(64),expiresAt:Math.floor(Date.now()/1000)+600};
+    const makeRequest=async requested=>({format:'genesis-device-access-request-v1',target,challenge:requested,
+      selfProof:encodeE2eeBytes(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},candidate.signing.privateKey,deviceAccessProofBytes(requested))))});
+    const request=await makeRequest(challenge),fingerprint=await deviceAccessFingerprint(request);
+    const access=new E2eeDeviceAccess({ownerId:f.device.ownerId,device:f.device,mode:'online',requireOpen:()=>f.device.requireOpen()},{
+      target:async()=>target,client:async()=>client,
+    });
+    await assert.rejects(access.approve(request,fingerprint),/E2EE_DEVICE_ACCESS_PLAN_CHANGED/);
+    const first=await access.review(request);
+    assert.deepEqual({...first.checkpoint},{...initial.checkpoint});
+    await f.rotate();
+    await assert.rejects(access.approve(request,first.fingerprint,first.checkpoint),/E2EE_DEVICE_ACCESS_PLAN_CHANGED/);
+    assert.deepEqual(await access.pending(),[]);
+
+    const next=await access.review(request);
+    const altered=await makeRequest({...challenge,role:'writer'});
+    await assert.rejects(access.approve(altered,next.fingerprint,next.checkpoint),/E2EE_DEVICE_FINGERPRINT_REQUIRED/);
+    const approval=await access.approve(next.request,next.fingerprint,next.checkpoint);
+    assert.equal(approval.approval.command.expectedRevision,next.checkpoint.revision);
+    assert.equal(approval.approval.command.checkpointHash,next.checkpoint.hash);
+    assert.equal(approval.approval.command.payload.challenge.deviceId,challenge.deviceId);
+    assert.equal(approval.approval.command.payload.challenge.role,'reader');
+    assert.equal(approval.approval.command.payload.historyCapsules.length,1);
+    assert.deepEqual(await access.approve(next.request,next.fingerprint,next.checkpoint),approval);
+  }finally{f.device.lock();}
+});
 
 async function personalConflictFixture(workspace,tasks=[]){
   const f=await fixture(),objectId='personal-product-live-v1',ownerId=f.device.ownerId;
