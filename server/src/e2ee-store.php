@@ -235,7 +235,8 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
         $active = in_array($scope['state'], ['active','retirement'], true);
         $directoryLimit = match ($c['action']) {
             'enroll' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS - ($active ? 1 : 2),
-            'migration-commit', 'rotate', 'rotate-membership' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS,
+            'migration-commit' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS - 1,
+            'rotate', 'rotate-membership' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS,
             default => null,
         };
         if ($directoryLimit !== null && (int)$scope['directory_revision'] >= $directoryLimit) {

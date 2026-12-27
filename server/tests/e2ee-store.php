@@ -150,7 +150,19 @@ $manifest=genesisE2eeManifest($db,genesisE2eeScope($owner,$scopeId));$verifiedCh
 $verify=storeCommand('migration-verify',['migrationId'=>'migration-one','fence'=>1]+$manifest+['verifiedCheckpoint'=>$verifiedCheckpoint]);
 storeCheck(genesisE2eeExecute($owner,$verify,$session)['state']==='verified');
 storeReject(fn()=>genesisE2eeExecute($owner,storePut('late-write',0,$lease),$session),'E2EE_MIGRATION_SEALED');
-$commit=storeCommand('migration-commit',['migrationId'=>'migration-one','fence'=>1,'manifestHash'=>$manifest['manifestHash'],'verifiedCheckpoint'=>$verifiedCheckpoint,'generation'=>1,'objectCount'=>$manifest['objectCount']]);
+$commitPayload=['migrationId'=>'migration-one','fence'=>1,'manifestHash'=>$manifest['manifestHash'],'verifiedCheckpoint'=>$verifiedCheckpoint,'generation'=>1,'objectCount'=>$manifest['objectCount']];
+// Model a verified legacy scope that has already consumed its cutover slot.
+$beforeCapacityProbe=genesisE2eeScope($owner,$scopeId);
+$setTestRevision=$db->prepare('UPDATE e2ee_scopes SET directory_revision=? WHERE scope_id=?');
+$setTestRevision->execute([2047,$scopeId]);
+try {
+    $atCapacity=genesisE2eeScope($owner,$scopeId);
+    storeReject(fn()=>genesisE2eeExecute($owner,storeCommand('migration-commit',$commitPayload),$session),'E2EE_DIRECTORY_CAPACITY');
+    storeCheck(genesisE2eeScope($owner,$scopeId)===$atCapacity);
+} finally {
+    $setTestRevision->execute([(int)$beforeCapacityProbe['directory_revision'],$scopeId]);
+}
+$commit=storeCommand('migration-commit',$commitPayload);
 storeCheck(genesisE2eeExecute($owner,$commit,$session)['state']==='active');
 storeCheck(genesisE2eeExecute($owner,$commit,$session)['state']==='active');
 // Actual signed reads: empty-object/list ambiguity must never bypass the codec.
