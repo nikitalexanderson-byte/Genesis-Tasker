@@ -10,12 +10,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.res.painterResource
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,6 +35,7 @@ internal object GenesisBrandIcon {
     @DrawableRes fun drawable(value: String, dark: Boolean): Int = when (BuildConfig.GENESIS_APP_EDITION) {
         "sunna" -> R.drawable.genesis_sunna_mark
         "orthodox" -> R.drawable.genesis_orthodox_mark
+        "tasker" -> R.drawable.genesis_tasker_mark
         else -> when (palette(value) to dark) {
         "blue" to false -> R.drawable.genesis_brand_blue_light
         "blue" to true -> R.drawable.genesis_brand_blue_dark
@@ -85,12 +82,5 @@ internal object GenesisBrandIcon {
 @Composable internal fun GenesisIdentityImage(modifier: Modifier = Modifier) {
     val palette = LocalDarkPalette.current
     val dark = LocalEveningTheme.current
-    if (BuildConfig.SUNNA_EDITION || BuildConfig.ORTHODOX_EDITION) {
-        val scheme = if (dark) eveningPalette(palette) else daylightPalette(palette)
-        Image(painterResource(if (BuildConfig.ORTHODOX_EDITION) R.drawable.genesis_orthodox_symbol else R.drawable.genesis_sunna_symbol), genesisEditionName,
-            modifier.clip(CircleShape).background(scheme.surfaceVariant),
-            colorFilter = ColorFilter.tint(scheme.primary))
-    } else {
-        Image(painterResource(GenesisBrandIcon.drawable(palette, dark)), genesisEditionName, modifier)
-    }
+    Image(painterResource(GenesisBrandIcon.drawable(palette, dark)), genesisEditionName, modifier)
 }

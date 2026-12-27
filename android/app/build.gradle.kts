@@ -112,6 +112,7 @@ android {
             manifestPlaceholders[icon] = when (genesisEdition) {
                 "sunna" -> "@drawable/genesis_sunna_mark"
                 "orthodox" -> "@drawable/genesis_orthodox_mark"
+                "tasker" -> "@drawable/genesis_tasker_mark"
                 else -> "@mipmap/$icon"
             }
         }
