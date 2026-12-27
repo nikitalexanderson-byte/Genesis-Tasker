@@ -1151,6 +1151,27 @@ try{
     await page.setViewportSize(previousViewport);
     await page.evaluate(value=>document.documentElement.setAttribute('data-genesis-theme',value),previousTheme);
    }
+   await panel.getByRole('button',{name:'Создать ключ',exact:true}).click();
+   for(const checkbox of await confirmations.all())await checkbox.check();
+   assert(await action.isEnabled());
+   const owner=(await(await context.request.get('/api/session')).json()).user.uid;
+   const switched=await context.request.get('/api/qa/login?tier=free');
+   const other=(await switched.json());
+   assert(switched.ok()&&other.synthetic&&other.userId!==owner);
+   assert.equal((await(await context.request.get('/api/session')).json()).user.uid,other.userId);
+   await page.reload();
+   await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).waitFor();
+   assert.equal(await panel.count(),0,'The second account does not inherit the prepared export');
+   await login(context);
+   assert.equal((await(await context.request.get('/api/session')).json()).user.uid,owner);
+   await page.reload();
+   await gate.waitFor();
+   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
+   if(!await panel.isVisible())await openBackups();
+   assert.equal(await input.inputValue(),'');
+   for(const checkbox of await confirmations.all())assert.equal(await checkbox.isChecked(),false);
+   assert(await action.isDisabled());
+   report.backupAccountSwitch={differentSessionOwner:true,preparedExportAbsent:true,originalOwnerReturnedWithClearedForm:true};
   });
   const importPanel=()=>page.locator('section.backup-panel').filter({has:page.getByRole('heading',{name:copy.import,exact:true})});
   const entries=payload=>payload.sections.flatMap(section=>section.data.entries.map((entry,index)=>({section:section.id,index,entry})));
