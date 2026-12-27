@@ -29,9 +29,9 @@ function document(account:WebPrivateAccount,id:string){assertTechnical(id);retur
 export async function prepareGoogleCopy(account:WebPrivateAccount,provider:GoogleCopyPayload['provider'],accountId:string,copy:GoogleCopyContent){
  account.requireOpen();if(account.mode!=='online')throw new Error('E2EE_ONLINE_REQUIRED');const payload=validateGoogleCopyPayload({operationId:crypto.randomUUID(),provider,accountId,copy:structuredClone(copy)}),job:GoogleCopyJob={protocol:1,ownerId:account.ownerId,payload,state:'prepared',externalId:null,createdAt:new Date().toISOString()};await document(account,payload.operationId).save(job,null);account.requireOpen();return job;
 }
-export async function sendGoogleCopy(account:WebPrivateAccount,job:GoogleCopyJob,confirmed:boolean){
+export async function sendGoogleCopy(account:WebPrivateAccount,job:GoogleCopyJob,confirmed:boolean,reconcileOnly:boolean){
  account.requireOpen();const store=document(account,job.payload.operationId),saved=await store.load();account.requireOpen();if(!saved||JSON.stringify(saved.value)!==JSON.stringify(job))throw new Error('E2EE_EXTERNAL_COPY_CHANGED');if(job.state==='complete')return job;
- const consent=await approveExternalCopy(account,job.payload.provider,`google-copy:${job.payload.accountId}`,job.payload,{confirmed,noticeVersion:EXTERNAL_COPY_NOTICE_VERSION}),receipt=await requestPrivateGoogleCopy(account.ownerId,job.payload,consent);account.requireOpen();
+ const consent=await approveExternalCopy(account,job.payload.provider,`google-copy:${job.payload.accountId}`,job.payload,{confirmed,noticeVersion:EXTERNAL_COPY_NOTICE_VERSION}),receipt=await requestPrivateGoogleCopy(account.ownerId,job.payload,consent,reconcileOnly);account.requireOpen();
  exactKeys(receipt,['operationId','provider','state','externalId']);if(receipt.operationId!==job.payload.operationId||receipt.provider!==job.payload.provider||!['complete','uncertain'].includes(receipt.state)||receipt.externalId!==null&&typeof receipt.externalId!=='string')throw new Error('E2EE_INVALID_RECEIPT');
  const next:GoogleCopyJob={...job,state:receipt.state,externalId:receipt.externalId};await store.save(next,saved.serial);account.requireOpen();return next;
 }

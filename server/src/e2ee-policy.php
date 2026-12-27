@@ -511,7 +511,7 @@ function genesisE2eeEnforceLegacyRoute(string $method,string $path,?string $user
     if(str_starts_with($path,'private-drive/v1/'))return;
     if($path==='private-services/physis-catalog'&&in_array($method,['GET','PUT'],true))return;
     if($path==='private-services/assistant/plan'&&$method==='POST')return;
-    if($path==='private-services/google/copy'&&$method==='POST')return;
+    if(in_array($path,['private-services/google/copy','private-services/google/copy/reconcile'],true)&&$method==='POST')return;
     if($path==='private-services/task-link-preview'&&$method==='POST')return;
     // The existing messenger has a separate ciphertext protocol and history.
     // Keep both read and write routes, including its scoped conversation creation.

@@ -393,8 +393,9 @@ try {
         }
         genesisJson(genesisCreateAssistantPlan(genesisReadJson()));
     }
-    if($method==='POST'&&$path==='private-services/google/copy'){
-        $userId=genesisRequireUserId();genesisRequireCsrf();require_once __DIR__.'/../../src/private-google-copy.php';genesisJson(genesisPrivateGoogleCopy($userId,genesisReadJson()));
+    if($method==='POST'&&in_array($path,['private-services/google/copy','private-services/google/copy/reconcile'],true)){
+        $userId=genesisRequireUserId();genesisRequireCsrf();require_once __DIR__.'/../../src/private-google-copy.php';
+        genesisJson(genesisPrivateGoogleCopy($userId,genesisReadJson(),reconcileOnly:$path==='private-services/google/copy/reconcile'));
     }
     if ($method === 'POST' && $path === 'private-services/task-link-preview') {
         $userId = genesisSharedRequestUserId($method);

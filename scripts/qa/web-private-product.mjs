@@ -51,7 +51,8 @@ const membershipJourney=membershipRetryJourney||process.env.GENESIS_QA_FOLLOWUP_
 const membershipCopy=JSON.parse(readFileSync('contracts/e2ee/membership-review-copy-v2.json','utf8')).ru;
 const sharedFilesJourney=['content','files'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const localeJourney=['locales','shared-locales'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
-const backupJourney=localWorkJourney||['backup','content'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
+const backupAppearance=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='backup-appearance';
+const backupJourney=localWorkJourney||backupAppearance||['backup','content'].includes(process.env.GENESIS_QA_FOLLOWUP_SCOPE);
 const legacyStorageJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='legacy-storage';
 const sharedCopy=JSON.parse(readFileSync('contracts/e2ee/shared-security-copy-v1.json','utf8')).ru;
 const sharedMigration=JSON.parse(readFileSync('contracts/e2ee/shared-migration-copy-v1.json','utf8')).ru;
@@ -128,6 +129,13 @@ async function checkLinkPreview(protectedAccount) {
  } finally {await page.unroute(endpoint);}
 }
 await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+const googleCopyJourney=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='google-copy';
+const syntheticGoogleAccount='qa-google-copy-account';
+if(googleCopyJourney)await context.route('**/api/session',async route=>{
+ const response=await route.fetch(),body=await response.json();
+ if(body.user?.email?.endsWith('@example.invalid'))body.user.googleAccounts=[{id:syntheticGoogleAccount,email:'copy@example.invalid',displayName:'Synthetic copy destination',photoURL:null,isPrimary:true,calendarConnected:false,googleTasksImportReady:true}];
+ await route.fulfill({response,json:body});
+});
 async function confirmThroughForm(dialog){
  const pattern='**/api/auth/google/start?*';
  const confirm=dialog.getByRole('button',{name:migration.reauth,exact:true});
@@ -815,6 +823,51 @@ try{
   await page.reload();const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
   await page.getByRole('button',{name:`Вернуть задачу «${canary}»`,exact:true}).waitFor();
  });
+ if(googleCopyJourney)await check('saved Google Tasks copy only checks delivery after response loss and reload',async()=>{
+  const copy=JSON.parse(readFileSync(new URL('../../contracts/e2ee/google-copy-copy-v1.json',import.meta.url),'utf8')).ru;
+  const operations={send:[],reconcile:[]};
+  await page.route('**/api/private-services/google/copy',async route=>{
+   const operation=route.request().postDataJSON();assert.equal(operation.accountId,syntheticGoogleAccount);assert.equal(operation.provider,'google-tasks');
+   operations.send.push(operation.operationId);await route.abort('failed');
+  });
+  await page.route('**/api/private-services/google/copy/reconcile',async route=>{
+   const operation=route.request().postDataJSON();assert.equal(operation.accountId,syntheticGoogleAccount);assert.equal(operation.provider,'google-tasks');
+   operations.reconcile.push(operation.operationId);
+   await route.fulfill({json:{operationId:operation.operationId,provider:'google-tasks',state:'complete',externalId:'synthetic-google-task'}});
+  });
+  const openCopy=async()=>{
+   await page.getByRole('button',{name:`Редактировать задачу «${canary}»`,exact:true}).click();
+   const panel=page.locator('.private-google-copy');
+   await panel.locator('summary').click();
+   await panel.getByRole('combobox').filter({has:page.getByRole('option',{name:'copy@example.invalid'})}).selectOption(syntheticGoogleAccount);
+   return panel;
+  };
+  let panel=await openCopy();
+  await panel.getByRole('checkbox').check();
+  await panel.getByRole('button',{name:copy.send,exact:true}).click();
+  await panel.getByRole('alert').waitFor();
+  assert.equal(operations.send.length,1);
+
+  await page.reload();
+  const gate=page.locator('.private-vault-dialog');await recoveryInput(gate);
+  await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
+  panel=await openCopy();
+  await panel.getByRole('button',{name:copy.pending,exact:true}).click();
+  await panel.getByRole('button',{name:new RegExp('^'+copy.review+':')}).click();
+  const checkDelivery=panel.getByRole('button',{name:copy.checkDelivery,exact:true});
+  assert.equal(await checkDelivery.isDisabled(),true);
+  await panel.getByRole('checkbox').check();await checkDelivery.click();
+  await panel.getByRole('status').filter({hasText:copy.complete}).waitFor();
+  assert.deepEqual(operations.reconcile,operations.send);
+
+  await panel.getByRole('button',{name:copy.newCopy,exact:true}).click();
+  const newSend=panel.getByRole('button',{name:copy.send,exact:true});
+  assert.equal(await newSend.isDisabled(),true);
+  await panel.getByRole('checkbox').check();await newSend.click();
+  await panel.getByRole('alert').waitFor();
+  assert.equal(operations.send.length,2);
+  assert.notEqual(operations.send[1],operations.send[0]);
+ });
  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='calendar-direction-exit')await check('a direction exit retains the completed protected task and requires the same vault unlock',async()=>{
   const initial=(await(await context.request.get('/api/session')).json()).user;
   await page.locator('button.account-open').click();
@@ -1063,6 +1116,42 @@ try{
   const copy=JSON.parse(readFileSync('contracts/e2ee/content-archive-copy-v1.json','utf8')).ru;
   let archive,selection;
   const openBackups=async()=>{await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).click();await page.locator('[data-settings-tab=backups]').click();};
+  if(backupAppearance)return check('backup key clears on background and export fits the required layouts',async()=>{
+   await openBackups();
+   const panel=page.locator('section.backup-panel').filter({has:page.getByRole('heading',{name:copy.serverSnapshot,exact:true})});
+   const input=panel.locator('textarea'),confirmations=panel.getByRole('checkbox');
+   const action=panel.getByRole('button',{name:copy.serverSnapshot,exact:true});
+   await panel.getByRole('button',{name:'Создать ключ',exact:true}).click();
+   assert(await input.inputValue());
+   for(const checkbox of await confirmations.all())await checkbox.check();
+   assert(await action.isEnabled());
+   await page.evaluate(()=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    try{document.dispatchEvent(new Event('visibilitychange'));}finally{delete document.visibilityState;}
+   });
+   const gate=page.locator('.private-vault-dialog');
+   await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
+   if(!await panel.isVisible())await openBackups();
+   assert.equal(await input.inputValue(),'');
+   for(const checkbox of await confirmations.all())assert.equal(await checkbox.isChecked(),false);
+   assert(await action.isDisabled());
+   const previousTheme=await page.locator('html').getAttribute('data-genesis-theme');
+   const previousViewport=page.viewportSize();
+   try{
+    for(const theme of ['standart','standart-dark']){
+     await page.evaluate(value=>document.documentElement.setAttribute('data-genesis-theme',value),theme);
+     for(const width of [360,390,768,1440]){
+      await page.setViewportSize({width,height:1000});await page.evaluate(()=>document.fonts.ready);
+      const bounds=await panel.evaluate(element=>({width:element.clientWidth,scroll:element.scrollWidth,viewport:document.documentElement.clientWidth,document:document.documentElement.scrollWidth}));
+      assert(bounds.scroll<=bounds.width+1&&bounds.document<=bounds.viewport+1,theme+' '+width+' horizontal overflow');
+      await panel.screenshot({path:`${output}/backup-${theme}-${width}.png`,animations:'disabled'});
+     }
+    }
+   }finally{
+    await page.setViewportSize(previousViewport);
+    await page.evaluate(value=>document.documentElement.setAttribute('data-genesis-theme',value),previousTheme);
+   }
+  });
   const importPanel=()=>page.locator('section.backup-panel').filter({has:page.getByRole('heading',{name:copy.import,exact:true})});
   const entries=payload=>payload.sections.flatMap(section=>section.data.entries.map((entry,index)=>({section:section.id,index,entry})));
   await check('real device snapshot download decrypts independently and contains the edited private task',async()=>{

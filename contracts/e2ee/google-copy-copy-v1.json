@@ -1,5 +1,7 @@
 {
  "en": {
+    "checkDelivery": "Check delivery",
+    "newCopy": "Prepare a new copy",
   "title": "External Google copy",
   "send": "Send this copy",
   "pending": "Saved copies",
@@ -9,6 +11,8 @@
   "review": "Review the saved copy"
  },
  "ru": {
+    "checkDelivery": "Проверить отправку",
+    "newCopy": "Подготовить новую копию",
   "title": "Внешняя копия Google",
   "send": "Отправить эту копию",
   "pending": "Сохранённые копии",
@@ -18,6 +22,8 @@
   "review": "Просмотреть сохранённую копию"
  },
  "de": {
+    "checkDelivery": "Übertragung prüfen",
+    "newCopy": "Neue Kopie vorbereiten",
   "title": "Externe Google-Kopie",
   "send": "Diese Kopie senden",
   "pending": "Gespeicherte Kopien",
@@ -27,6 +33,8 @@
   "review": "Gespeicherte Kopie prüfen"
  },
  "el": {
+    "checkDelivery": "Έλεγχος αποστολής",
+    "newCopy": "Προετοιμασία νέου αντιγράφου",
   "title": "Εξωτερικό αντίγραφο Google",
   "send": "Αποστολή αυτού του αντιγράφου",
   "pending": "Αποθηκευμένα αντίγραφα",
@@ -36,6 +44,8 @@
   "review": "Έλεγχος αποθηκευμένου αντιγράφου"
  },
  "es": {
+    "checkDelivery": "Comprobar el envío",
+    "newCopy": "Preparar una copia nueva",
   "title": "Copia externa de Google",
   "send": "Enviar esta copia",
   "pending": "Copias guardadas",
@@ -45,6 +55,8 @@
   "review": "Revisar la copia guardada"
  },
  "fr": {
+    "checkDelivery": "Vérifier l’envoi",
+    "newCopy": "Préparer une nouvelle copie",
   "title": "Copie externe Google",
   "send": "Envoyer cette copie",
   "pending": "Copies conservées",
@@ -54,6 +66,8 @@
   "review": "Examiner la copie conservée"
  },
  "it": {
+    "checkDelivery": "Verifica l’invio",
+    "newCopy": "Prepara una nuova copia",
   "title": "Copia esterna Google",
   "send": "Invia questa copia",
   "pending": "Copie salvate",
@@ -63,6 +77,8 @@
   "review": "Esamina la copia salvata"
  },
  "ja": {
+    "checkDelivery": "送信結果を確認",
+    "newCopy": "新しいコピーを準備",
   "title": "Googleへの外部コピー",
   "send": "このコピーを送信",
   "pending": "保存済みのコピー",
@@ -72,6 +88,8 @@
   "review": "保存済みのコピーを確認"
  },
  "pl": {
+    "checkDelivery": "Sprawdź wysłanie",
+    "newCopy": "Przygotuj nową kopię",
   "title": "Zewnętrzna kopia Google",
   "send": "Wyślij tę kopię",
   "pending": "Zapisane kopie",
@@ -81,6 +99,8 @@
   "review": "Przejrzyj zapisaną kopię"
  },
  "pt": {
+    "checkDelivery": "Verificar o envio",
+    "newCopy": "Preparar nova cópia",
   "title": "Cópia externa do Google",
   "send": "Enviar esta cópia",
   "pending": "Cópias guardadas",
@@ -90,6 +110,8 @@
   "review": "Rever a cópia guardada"
  },
  "sr": {
+    "checkDelivery": "Провери слање",
+    "newCopy": "Припреми нову копију",
   "title": "Спољна Google копија",
   "send": "Пошаљи ову копију",
   "pending": "Сачуване копије",
@@ -99,6 +121,8 @@
   "review": "Прегледај сачувану копију"
  },
  "tr": {
+    "checkDelivery": "Gönderimi kontrol et",
+    "newCopy": "Yeni kopya hazırla",
   "title": "Harici Google kopyası",
   "send": "Bu kopyayı gönder",
   "pending": "Saklanan kopyalar",
@@ -108,6 +132,8 @@
   "review": "Saklanan kopyayı incele"
  },
  "uk": {
+    "checkDelivery": "Перевірити надсилання",
+    "newCopy": "Підготувати нову копію",
   "title": "Зовнішня копія Google",
   "send": "Надіслати цю копію",
   "pending": "Збережені копії",
@@ -117,6 +143,8 @@
   "review": "Переглянути збережену копію"
  },
  "zh": {
+    "checkDelivery": "核对发送结果",
+    "newCopy": "准备新副本",
   "title": "Google 外部副本",
   "send": "发送此副本",
   "pending": "已保存的副本",
@@ -126,6 +154,8 @@
   "review": "查看已保存的副本"
  },
   "he": {
+    "checkDelivery": "בדיקת המסירה",
+    "newCopy": "הכנת עותק חדש",
     "title": "עותק Google חיצוני",
     "send": "לשלוח עותק זה",
     "pending": "עותקים שנשמרו",
@@ -135,6 +165,8 @@
     "review": "בדוק את העתק השמור"
   },
   "ar": {
+    "checkDelivery": "التحقق من الإرسال",
+    "newCopy": "إعداد نسخة جديدة",
     "title": "الخارجي Google نسخة",
     "send": "إرسال هذه النسخة",
     "pending": "النسخ المحفظة",
@@ -144,6 +176,8 @@
     "review": "استعراض النسخة المحفوظة"
   },
   "ko": {
+    "checkDelivery": "전송 확인",
+    "newCopy": "새 사본 준비",
     "title": "외부 Google 사본",
     "send": "이 복사본 보내기",
     "pending": "저장된 사본",
@@ -153,6 +187,8 @@
     "review": "저장된 사본 검토하기"
   },
   "nl": {
+    "checkDelivery": "Verzending controleren",
+    "newCopy": "Nieuwe kopie voorbereiden",
     "title": "Externe Google kopie",
     "send": "Verstuur deze kopie",
     "pending": "Opgeslagen kopieën",

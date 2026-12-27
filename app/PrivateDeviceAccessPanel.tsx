@@ -1,9 +1,7 @@
 'use client';
 import {useEffect,useRef,useState} from 'react';
 import {requirePrivateAccount,subscribePrivateAccount,type PrivateScopeSummary} from './e2ee/product-session';
-import {currentPrivatePersonalDeviceTarget,pendingCurrentPrivateDeviceAccess,createCurrentPrivateDeviceAccess,loadCurrentPrivateDeviceAccess,approveCurrentPrivateDeviceAccess,submitCurrentPrivateDeviceAccess} from './cloud-sync';
-import {verifyDeviceAccessRequest,deviceAccessFingerprint,type DeviceAccessRequest} from './e2ee/device-access-contract';
-import {parseLegacyMigrationJson} from './e2ee/legacy-json';
+import {currentPrivatePersonalDeviceTarget,pendingCurrentPrivateDeviceAccess,createCurrentPrivateDeviceAccess,loadCurrentPrivateDeviceAccess,reviewCurrentPrivateDeviceAccess,approveCurrentPrivateDeviceAccess,submitCurrentPrivateDeviceAccess} from './cloud-sync';
 import copy from '../contracts/e2ee/device-access-copy-v1.json';
 import personalCopy from '../contracts/e2ee/personal-device-entry-copy-v1.json';
 import sharedCopy from '../contracts/e2ee/shared-security-copy-v1.json';
@@ -13,15 +11,20 @@ export function PrivateDeviceAccessPanel({ownerId,language}:{ownerId:string;lang
  const [exportedTarget,setExportedTarget]=useState<Awaited<ReturnType<typeof currentPrivatePersonalDeviceTarget>>|null>(null);
  const [scopes,setScopes]=useState<PrivateScopeSummary[]>([]),[selected,setSelected]=useState(''),[pending,setPending]=useState<Awaited<ReturnType<typeof pendingCurrentPrivateDeviceAccess>>>([]);
  const [view,setView]=useState<Awaited<ReturnType<typeof loadCurrentPrivateDeviceAccess>>|null>(null),[incoming,setIncoming]=useState(''),[approval,setApproval]=useState('');
- const [preview,setPreview]=useState<{request:DeviceAccessRequest;fingerprint:string}|null>(null),[compared,setCompared]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
+ const [preview,setPreview]=useState<Awaited<ReturnType<typeof reviewCurrentPrivateDeviceAccess>>|null>(null),[compared,setCompared]=useState(''),[historyConfirmed,setHistoryConfirmed]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const epoch=useRef(0);
- useEffect(()=>{const clear=()=>{epoch.current++;setExportedTarget(null);setView(null);setIncoming('');setApproval('');setPreview(null);setCompared('');setBusy(false);setMessage('');};
+ useEffect(()=>{const clear=()=>{epoch.current++;setExportedTarget(null);setView(null);setIncoming('');setApproval('');setPreview(null);setCompared('');setHistoryConfirmed(false);setBusy(false);setMessage('');};
   const changed=()=>{if(document.visibilityState!=='visible')clear();},unsubscribe=subscribePrivateAccount(()=>{clear();setScopes([]);setPending([]);setSelected('');});
   document.addEventListener('visibilitychange',changed);return()=>{epoch.current++;unsubscribe();document.removeEventListener('visibilitychange',changed);};
  },[ownerId]);
  const run=async(work:(current:()=>void)=>Promise<void>)=>{if(busy)return;const token=++epoch.current;setBusy(true);setMessage('');
   try{const account=requirePrivateAccount(ownerId),current=()=>{account.requireOpen();if(epoch.current!==token||requirePrivateAccount(ownerId)!==account||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};
-   current();await work(current);current();}catch(reason){if(epoch.current===token)setMessage(reason instanceof Error&&reason.message==='E2EE_CHALLENGE_EXPIRED'?text.expired:common.error);}finally{if(epoch.current===token)setBusy(false);}
+   current();await work(current);current();}catch(reason){if(epoch.current===token){
+    const code=reason instanceof Error?reason.message:'';
+    if(['E2EE_DEVICE_ACCESS_PLAN_CHANGED','E2EE_DIRECTORY_CONFLICT','E2EE_AUTHORITY_CHANGED'].includes(code)){
+     setPreview(null);setCompared('');setHistoryConfirmed(false);setMessage(text.planChanged);
+    }else setMessage(code==='E2EE_CHALLENGE_EXPIRED'?text.expired:common.error);
+   }}finally{if(epoch.current===token)setBusy(false);}
  };
  return <section className="account-preferences" data-no-translate><h4>{text.title}</h4><p>{text.notice}</p>
   <button type="button" disabled={busy} onClick={()=>void run(async current=>{const value=await currentPrivatePersonalDeviceTarget();current();setExportedTarget(value);})}>{(personalCopy[language as keyof typeof personalCopy]??personalCopy.en).targetExport}</button>
@@ -35,11 +38,12 @@ export function PrivateDeviceAccessPanel({ownerId,language}:{ownerId:string;lang
    {view.state.mode==='request'&&!view.state.complete?<><label className="workspace-recovery-field"><span>{text.approval}</span><textarea rows={5} value={approval} maxLength={128*1024} disabled={busy||Boolean(view.state.approval)} onChange={event=>setApproval(event.target.value)} /></label>
     <button type="button" disabled={busy||!view.state.approval&&!approval.trim()} onClick={()=>void run(async current=>{const result=await submitCurrentPrivateDeviceAccess(view.state.id,approval);current();setView(result);setApproval('');setMessage(text.saved);setPending(await pendingCurrentPrivateDeviceAccess());current();})}>{text.submit}</button></>:null}
   </>:null}
-  <label className="workspace-recovery-field"><span>{text.incoming}</span><textarea rows={5} value={incoming} maxLength={128*1024} disabled={busy} onChange={event=>{setIncoming(event.target.value);setPreview(null);setCompared('');}} /></label>
-  <button type="button" disabled={busy||!incoming.trim()} onClick={()=>void run(async current=>{const request=await verifyDeviceAccessRequest(parseLegacyMigrationJson(incoming,'E2EE_DEVICE_ACCESS_INVALID',128*1024));current();const fingerprint=await deviceAccessFingerprint(request);current();setPreview({request,fingerprint});setCompared('');})}>{common.load}</button>
+  <label className="workspace-recovery-field"><span>{text.incoming}</span><textarea rows={5} value={incoming} maxLength={128*1024} disabled={busy} onChange={event=>{setIncoming(event.target.value);setPreview(null);setCompared('');setHistoryConfirmed(false);}} /></label>
+  <button type="button" disabled={busy||!incoming.trim()} onClick={()=>void run(async current=>{setPreview(null);setCompared('');setHistoryConfirmed(false);const review=await reviewCurrentPrivateDeviceAccess(incoming,current);current();setPreview(review);})}>{common.load}</button>
   {preview?<><p>{preview.request.target.scopeId}<br/>{preview.request.challenge.userId}<br/>{preview.request.challenge.deviceId}<br/>{text.roles[preview.request.challenge.role]}</p>
    <code className="private-shared-fingerprint">{preview.fingerprint}</code><label className="workspace-recovery-field"><span>{text.compare}</span><input value={compared} disabled={busy} maxLength={64} autoComplete="off" spellCheck={false} onChange={event=>setCompared(event.target.value.trim())}/></label>
-   <button type="button" disabled={busy||compared!==preview.fingerprint} onClick={()=>void run(async current=>{const result=await approveCurrentPrivateDeviceAccess(JSON.stringify(preview.request),compared);current();setView(result);setCompared('');setPending(await pendingCurrentPrivateDeviceAccess());current();})}>{text.approve}</button>
+   {preview.checkpoint?<label className="backup-check"><input type="checkbox" checked={historyConfirmed} disabled={busy} onChange={event=>setHistoryConfirmed(event.target.checked)}/>{text.confirmSharedHistory}</label>:null}
+   <button type="button" disabled={busy||compared!==preview.fingerprint||Boolean(preview.checkpoint&&!historyConfirmed)} onClick={()=>void run(async current=>{const result=await approveCurrentPrivateDeviceAccess(JSON.stringify(preview.request),compared,preview.checkpoint??undefined,current);current();setView(result);setCompared('');setHistoryConfirmed(false);setPending(await pendingCurrentPrivateDeviceAccess());current();})}>{text.approve}</button>
   </>:null}
   {message?<p role="status">{message}</p>:null}
  </section>;

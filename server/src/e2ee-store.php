@@ -176,6 +176,7 @@ const GENESIS_E2EE_ROTATION_MAX_RECIPIENTS = 256;
 function genesisE2eeCheckpointEvent(PDO $db, array &$scope, array $packet): void
 {
     $next = (int)$scope['directory_revision'] + 1;
+    if ($next > GENESIS_E2EE_DIRECTORY_MAX_EVENTS) throw new GenesisResourceLimitException(413, 'E2EE_DIRECTORY_CAPACITY');
     $hash = rtrim(strtr(base64_encode(hash('sha256', $scope['checkpoint_hash'] . "\0" . genesisE2eeCommandHash($packet['command']), true)), '+/', '-_'), '=');
     $db->prepare('INSERT INTO e2ee_events VALUES(?,?,?,?,?)')->execute([$scope['scope_id'],$next,$scope['checkpoint_hash'],$hash,genesisE2eeJson($packet)]);
     $db->prepare('UPDATE e2ee_scopes SET directory_revision=?,checkpoint_hash=?,updated_at=? WHERE scope_id=?')
@@ -229,11 +230,12 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
         if ($c['securityEpoch'] !== (int)$scope['security_epoch']) throw new DomainException('E2EE_STALE_EPOCH');
         if ($c['expectedRevision'] !== (int)$scope['directory_revision']) throw new DomainException('E2EE_DIRECTORY_CONFLICT');
         if (!hash_equals($scope['checkpoint_hash'],$c['checkpointHash'])) throw new DomainException('E2EE_CHECKPOINT_MISMATCH');
-        // Both existing clients verify at most 2048 events. Keep the final
-        // position available for a protective rotation, including member removal.
+        // Both existing clients verify at most 2048 events. New enrollments
+        // leave a protective rotation available, and room for cutover when needed.
+        $active = in_array($scope['state'], ['active','retirement'], true);
         $directoryLimit = match ($c['action']) {
-            'enroll', 'migration-commit' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS - 1,
-            'rotate', 'rotate-membership' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS,
+            'enroll' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS - ($active ? 1 : 2),
+            'migration-commit', 'rotate', 'rotate-membership' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS,
             default => null,
         };
         if ($directoryLimit !== null && (int)$scope['directory_revision'] >= $directoryLimit) {

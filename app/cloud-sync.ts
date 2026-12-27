@@ -3936,10 +3936,11 @@ export async function requestTaskLinkMetadata(href: string, owner: string, expli
   return result.preview;
 }
 
-export async function requestPrivateGoogleCopy(owner:string,input:import('./e2ee/google-copy-product').GoogleCopyPayload,consent:import('./e2ee/external-copy').ExternalCopyConsent){
+export async function requestPrivateGoogleCopy(owner:string,input:import('./e2ee/google-copy-product').GoogleCopyPayload,consent:import('./e2ee/external-copy').ExternalCopyConsent,reconcileOnly=false){
   if(confirmedTransportOwnerId!==owner||!usesPrivateProductStorage(owner))throw new Error('E2EE_ACCOUNT_CHANGED');const account=requirePrivateAccount(owner),{consumeExternalCopy,EXTERNAL_COPY_NOTICE_VERSION}=await import('./e2ee/external-copy');
   const snapshot=await consumeExternalCopy(account,consent,input.provider,`google-copy:${input.accountId}`,input);account.requireOpen();
-  const result=await api<import('./e2ee/google-copy-product').GoogleCopyReceipt>('/private-services/google/copy',{method:'POST',body:JSON.stringify({...snapshot,consentVersion:EXTERNAL_COPY_NOTICE_VERSION})});account.requireOpen();if(requirePrivateAccount(owner)!==account)throw new Error('E2EE_ACCOUNT_CHANGED');return result;
+  const path=reconcileOnly?'/private-services/google/copy/reconcile':'/private-services/google/copy';
+  const result=await api<import('./e2ee/google-copy-product').GoogleCopyReceipt>(path,{method:'POST',body:JSON.stringify({...snapshot,consentVersion:EXTERNAL_COPY_NOTICE_VERSION})});account.requireOpen();if(requirePrivateAccount(owner)!==account)throw new Error('E2EE_ACCOUNT_CHANGED');return result;
 }
 export type AssistantPlanInput={
   command: string;
@@ -4231,9 +4232,9 @@ async function privateProjectCreationSession(guard:()=>void=()=>{}){
  const {E2eePrivateProjectCreation}=await import('./e2ee/private-project-create');current();
  return{owner,account,current,creation:new E2eePrivateProjectCreation(account,privateScopeSetupHttpTransport(),current)};
 }
-async function privateDeviceAccessSession(){
+async function privateDeviceAccessSession(guard:()=>void=()=>{}){
  const session=captureAccountSessionGuard(),owner=confirmedTransportOwnerId;if(!owner)throw new Error('E2EE_ACCOUNT_BINDING_REQUIRED');const account=requirePrivateAccount(owner);
- const current=()=>{session();account.requireOpen();if(confirmedTransportOwnerId!==owner||requirePrivateAccount(owner)!==account||typeof document==='undefined'||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};current();
+ const current=()=>{guard();session();account.requireOpen();if(confirmedTransportOwnerId!==owner||requirePrivateAccount(owner)!==account||typeof document==='undefined'||document.visibilityState!=='visible')throw new Error('E2EE_ACCOUNT_CHANGED');};current();
  const {E2eeDeviceAccess}=await import('./e2ee/device-access'),{E2eeSharedTrust}=await import('./e2ee/shared-trust'),{validateDeviceAccessTarget}=await import('./e2ee/device-access-contract');current();
  const trust=new E2eeSharedTrust(owner),target=async(scopeId:string)=>{
   current();const personal=account.personal().directory;if(scopeId===personal.scopeId)return validateDeviceAccessTarget({scopeId,ownerId:owner,kind:'personal',resourceId:owner,authority:account.device.authorityPin});
@@ -4790,9 +4791,13 @@ async function privateDeviceAccessView(state:import('./e2ee/device-access').Devi
 export async function pendingCurrentPrivateDeviceAccess(){const {access,current}=await privateDeviceAccessSession();const rows=await access.pending();current();return rows.map(row=>({id:row.id,mode:row.mode,scopeId:row.target.scopeId,complete:row.complete}));}
 export async function createCurrentPrivateDeviceAccess(scopeId:string){const {access,current}=await privateDeviceAccessSession();const id=await access.create(scopeId);current();const state=await access.request(id);current();return privateDeviceAccessView(state,current);}
 export async function loadCurrentPrivateDeviceAccess(id:string){const {access,current}=await privateDeviceAccessSession();let state=await access.inspect(id);current();if(state.mode==='request'&&!state.request){state=await access.request(id);current();}return privateDeviceAccessView(state,current);}
-export async function approveCurrentPrivateDeviceAccess(input:string,comparedFingerprint:string){
- const {access,current}=await privateDeviceAccessSession(),{parseLegacyMigrationJson}=await import('./e2ee/legacy-json'),{validateDeviceAccessRequest}=await import('./e2ee/device-access-contract');current();
- const state=await access.approve(validateDeviceAccessRequest(parseLegacyMigrationJson(input,'E2EE_DEVICE_ACCESS_INVALID',128*1024)),comparedFingerprint);current();return privateDeviceAccessView(state,current);
+export async function reviewCurrentPrivateDeviceAccess(input:string,guard:()=>void=()=>{}){
+ const {access,current}=await privateDeviceAccessSession(guard),{parseLegacyMigrationJson}=await import('./e2ee/legacy-json'),{validateDeviceAccessRequest}=await import('./e2ee/device-access-contract');current();
+ const review=await access.review(validateDeviceAccessRequest(parseLegacyMigrationJson(input,'E2EE_DEVICE_ACCESS_INVALID',128*1024)));current();return review;
+}
+export async function approveCurrentPrivateDeviceAccess(input:string,comparedFingerprint:string,reviewedCheckpoint?:import('./e2ee/directory').DirectoryCheckpoint,guard:()=>void=()=>{}){
+ const {access,current}=await privateDeviceAccessSession(guard),{parseLegacyMigrationJson}=await import('./e2ee/legacy-json'),{validateDeviceAccessRequest}=await import('./e2ee/device-access-contract');current();
+ const state=await access.approve(validateDeviceAccessRequest(parseLegacyMigrationJson(input,'E2EE_DEVICE_ACCESS_INVALID',128*1024)),comparedFingerprint,reviewedCheckpoint);current();return privateDeviceAccessView(state,current);
 }
 export async function submitCurrentPrivateDeviceAccess(id:string,input:string){
  const {access,current}=await privateDeviceAccessSession();if(input.trim()){

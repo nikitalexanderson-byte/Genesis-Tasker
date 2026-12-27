@@ -2,7 +2,7 @@ import {E2eeDeviceDocument} from './device-document.ts';
 import {commandBytes,e2eeCommandHash,snapshotE2eeValue,type SignedE2eeCommand} from './commands.ts';
 import {assertTechnical,exactKeys,publicDeviceKeys,HPKE_SUITE} from './keys.ts';
 import {decodeE2eeBytes,encodeE2eeBytes} from './envelope.ts';
-import {verifyDeviceDirectory} from './directory.ts';
+import {verifyDeviceDirectory,type DirectoryCheckpoint} from './directory.ts';
 import {samePrivateJson as same} from './product-json.ts';
 import {validateDeviceAccessTarget,validateDeviceAccessChallenge,validateDeviceAccessRequest,verifyDeviceAccessRequest,deviceAccessFingerprint,deviceAccessProofBytes,type DeviceAccessTarget,type DeviceAccessRequest} from './device-access-contract.ts';
 import type {WebPrivateAccount} from './product-session.ts';
@@ -59,13 +59,28 @@ export class E2eeDeviceAccess{
   this.#current();const request=await verifyDeviceAccessRequest({format:'genesis-device-access-request-v1',target,challenge,selfProof});this.#current();
   await store.save({...before.value,request},before.serial);this.#current();return this.inspect(id);
  });}
- approve(input:DeviceAccessRequest,comparedFingerprint:string){const held=validateDeviceAccessRequest(input);return this.#run(async()=>{
+ review(input:DeviceAccessRequest){const held=validateDeviceAccessRequest(input);return this.#run(async()=>{
+  const request=await verifyDeviceAccessRequest(held),fingerprint=await deviceAccessFingerprint(request);this.#current();
+  if(request.target.kind==='personal')return {request,fingerprint,checkpoint:null};
+  const target=validateDeviceAccessTarget(await this.ports.target(request.target.scopeId));this.#current();
+  if(!same(target,request.target))throw new Error('E2EE_AUTHORITY_CHANGED');
+  const client=await this.ports.client(target);this.#current();const directory=await client.refresh();this.#current();
+  return {request,fingerprint,checkpoint:snapshotE2eeValue(directory.checkpoint)};
+ });}
+ approve(input:DeviceAccessRequest,comparedFingerprint:string,reviewedCheckpoint?:DirectoryCheckpoint){const held=validateDeviceAccessRequest(input),expected=reviewedCheckpoint&&snapshotE2eeValue(reviewedCheckpoint);return this.#run(async()=>{
   await verifyDeviceAccessRequest(held);this.#current();const fingerprint=await deviceAccessFingerprint(held);this.#current();if(fingerprint!==comparedFingerprint)throw new Error('E2EE_DEVICE_FINGERPRINT_REQUIRED');
-  const id='grant:'+fingerprint,store=this.#store(id),before=await store.load();this.#current();
-  if(before){if(before.value.mode!=='grant'||!same(before.value.request,held)||before.value.reviewedFingerprint!==fingerprint)invalid();if(before.value.approval)return before.value;}
-  else await store.save({format:'genesis-device-access-v1',ownerId:this.account.ownerId,id,mode:'grant',target:held.target,request:held,reviewedFingerprint:fingerprint,approval:null,complete:false},null);
-  this.#current();const target=validateDeviceAccessTarget(await this.ports.target(held.target.scopeId));this.#current();if(!same(target,held.target))throw new Error('E2EE_AUTHORITY_CHANGED');
-  const client=await this.ports.client(target);this.#current();await client.refresh();this.#current();const approval=await client.prepareDeviceAccess(held,fingerprint);this.#current();
+  const shared=held.target.kind!=='personal';
+  if(shared&&!expected)throw new Error('E2EE_DEVICE_ACCESS_PLAN_CHANGED');
+  const id='grant:'+fingerprint+(shared?':'+expected?.hash:''),store=this.#store(id),before=await store.load();this.#current();
+  if(before&&(before.value.mode!=='grant'||!same(before.value.request,held)||before.value.reviewedFingerprint!==fingerprint))invalid();
+  if(!shared&&before?.value.approval)return before.value;
+  const target=validateDeviceAccessTarget(await this.ports.target(held.target.scopeId));this.#current();if(!same(target,held.target))throw new Error('E2EE_AUTHORITY_CHANGED');
+  const client=await this.ports.client(target);this.#current();const directory=await client.refresh();this.#current();
+  if(shared&&!same(directory.checkpoint,expected))throw new Error('E2EE_DEVICE_ACCESS_PLAN_CHANGED');
+  if(before?.value.approval)return before.value;
+  if(!before)await store.save({format:'genesis-device-access-v1',ownerId:this.account.ownerId,id,mode:'grant',target:held.target,request:held,reviewedFingerprint:fingerprint,approval:null,complete:false},null);
+  this.#current();const approval=await client.prepareDeviceAccess(held,fingerprint);this.#current();
+  if(shared&&(!expected||approval.command.expectedRevision!==expected.revision||approval.command.checkpointHash!==expected.hash))throw new Error('E2EE_DEVICE_ACCESS_PLAN_CHANGED');
   const saved=await store.load();this.#current();if(!saved||!same(saved.value.request,held)||saved.value.approval!==null)throw new Error('E2EE_LOCAL_CONFLICT');
   await store.save({...saved.value,approval,complete:true},saved.serial);this.#current();return this.inspect(id);
  });}
