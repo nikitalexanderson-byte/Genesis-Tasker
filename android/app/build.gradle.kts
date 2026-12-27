@@ -324,6 +324,13 @@ val genesisAuroraAssets = tasks.register<GenesisAuroraAssetsTask>("genesisAurora
     inputs.file(rootProject.file("../pnpm-lock.yaml"))
 }
 androidComponents.onVariants { variant ->
+    // Sunna's website channel advances independently of its Google Play bundle.
+    if (sunnaEdition && variant.buildType == "release") {
+        variant.outputs.forEach { output ->
+            output.versionCode.set(162)
+            output.versionName.set("1.0.1")
+        }
+    }
     variant.sources.assets?.addGeneratedSourceDirectory(genesisAssets, GenesisAssetsTask::assetsDirectory)
     variant.sources.assets?.addGeneratedSourceDirectory(genesisAuroraAssets, GenesisAuroraAssetsTask::assetsDirectory)
 }
