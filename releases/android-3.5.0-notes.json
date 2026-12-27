@@ -1,0 +1,74 @@
+{
+  "en": [
+    "If saving a decrypted file is interrupted, Android warns that an incomplete unencrypted copy may remain at the destination.",
+    "A successful backup of server data keeps one final snapshot on this device and preserves earlier backups."
+  ],
+  "ru": [
+    "Если сохранение расшифрованного файла прервалось, Android предупреждает, что в выбранном месте могла остаться неполная незашифрованная копия.",
+    "При успешном резервном копировании данных с сервера на устройстве сохраняется один итоговый снимок. Прежние копии сохраняются."
+  ],
+  "el": [
+    "Αν διακοπεί η αποθήκευση ενός αποκρυπτογραφημένου αρχείου, το Android προειδοποιεί ότι ενδέχεται να έχει μείνει ελλιπές, μη κρυπτογραφημένο αντίγραφο στον προορισμό.",
+    "Μετά από επιτυχή δημιουργία αντιγράφου ασφαλείας των δεδομένων του διακομιστή, η συσκευή αποθηκεύει ένα τελικό στιγμιότυπο και διατηρεί τα προηγούμενα αντίγραφα."
+  ],
+  "de": [
+    "Wird das Speichern einer entschlüsselten Datei unterbrochen, warnt Android davor, dass am Zielort möglicherweise eine unvollständige, unverschlüsselte Kopie verbleibt.",
+    "Bei einer erfolgreichen Sicherung der Serverdaten speichert das Gerät eine abschließende Momentaufnahme und behält frühere Sicherungen."
+  ],
+  "fr": [
+    "Si l’enregistrement d’un fichier déchiffré est interrompu, Android signale qu’une copie incomplète et non chiffrée peut subsister à l’emplacement choisi.",
+    "Après une sauvegarde réussie des données du serveur, l’appareil enregistre un seul instantané final et conserve les sauvegardes précédentes."
+  ],
+  "es": [
+    "Si se interrumpe el guardado de un archivo descifrado, Android avisa de que en el destino podría quedar una copia incompleta sin cifrar.",
+    "Al completar una copia de seguridad de los datos del servidor, el dispositivo guarda una sola instantánea final y conserva las copias anteriores."
+  ],
+  "it": [
+    "Se il salvataggio di un file decifrato si interrompe, Android avvisa che nella destinazione potrebbe rimanere una copia incompleta non cifrata.",
+    "Quando il backup dei dati del server riesce, il dispositivo salva una sola istantanea finale e conserva i backup precedenti."
+  ],
+  "pt": [
+    "Se a gravação de um ficheiro desencriptado for interrompida, o Android avisa que pode ficar uma cópia incompleta e não encriptada no destino.",
+    "Quando a cópia de segurança dos dados do servidor é concluída, o dispositivo guarda um único instantâneo final e mantém as cópias anteriores."
+  ],
+  "pl": [
+    "Jeśli zapis odszyfrowanego pliku zostanie przerwany, Android ostrzeże, że w miejscu docelowym mogła pozostać niepełna, niezaszyfrowana kopia.",
+    "Po pomyślnym utworzeniu kopii zapasowej danych z serwera urządzenie zapisuje jedną końcową migawkę i zachowuje wcześniejsze kopie."
+  ],
+  "sr": [
+    "Ако се чување дешифроване датотеке прекине, Android упозорава да је на одредишту можда остала непотпуна, нешифрована копија.",
+    "После успешног прављења резервне копије података са сервера, уређај чува један коначни снимак и задржава претходне копије."
+  ],
+  "uk": [
+    "Якщо збереження розшифрованого файлу перервано, Android попереджає, що у вибраному місці могла залишитися неповна незашифрована копія.",
+    "Після успішного резервного копіювання даних із сервера пристрій зберігає один підсумковий знімок і зберігає попередні копії."
+  ],
+  "zh": [
+    "如果保存已解密文件时中断，Android 会提示目标位置可能留有不完整的未加密副本。",
+    "成功备份服务器数据后，设备只保存一份最终快照，并保留之前的备份。"
+  ],
+  "tr": [
+    "Şifresi çözülmüş bir dosya kaydedilirken işlem kesilirse Android, hedef konumda eksik ve şifrelenmemiş bir kopya kalmış olabileceğini bildirir.",
+    "Sunucu verileri başarıyla yedeklendiğinde cihaz tek bir son anlık görüntü kaydeder ve önceki yedekleri korur."
+  ],
+  "ja": [
+    "復号したファイルの保存が中断されると、保存先に暗号化されていない不完全なコピーが残っている可能性を Android が通知します。",
+    "サーバーデータのバックアップが正常に完了すると、端末には最終スナップショットが1つ保存され、以前のバックアップも保持されます。"
+  ],
+  "he": [
+    "אם שמירת קובץ שפוענח נקטעת, Android מזהיר שייתכן שנותר ביעד עותק חלקי ולא מוצפן.",
+    "לאחר גיבוי מוצלח של נתוני השרת, המכשיר שומר תמונת מצב סופית אחת ומשאיר את הגיבויים הקודמים."
+  ],
+  "ar": [
+    "إذا انقطع حفظ ملف فُك تشفيره، يحذّر Android من احتمال بقاء نسخة ناقصة وغير مشفّرة في الوجهة.",
+    "عند اكتمال النسخ الاحتياطي لبيانات الخادم، يحفظ الجهاز لقطة نهائية واحدة ويحتفظ بالنسخ الاحتياطية السابقة."
+  ],
+  "ko": [
+    "복호화한 파일을 저장하는 중에 작업이 중단되면 Android가 저장 위치에 암호화되지 않은 불완전한 사본이 남아 있을 수 있다고 알려 줍니다.",
+    "서버 데이터 백업이 완료되면 기기에 최종 스냅샷 하나를 저장하고 이전 백업을 유지합니다."
+  ],
+  "nl": [
+    "Als het opslaan van een ontsleuteld bestand wordt onderbroken, waarschuwt Android dat er op de gekozen locatie mogelijk een onvolledige, onversleutelde kopie is achtergebleven.",
+    "Na een geslaagde back-up van servergegevens bewaart het apparaat één definitieve momentopname en behoudt het eerdere back-ups."
+  ]
+}
