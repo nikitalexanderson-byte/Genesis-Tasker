@@ -60,7 +60,7 @@ internal class E2eeContentArchive(private val account:E2eeProductAccount){
     }
     private fun current(){account.requireOpen()}
     private fun document(id:String)=E2eeDeviceDocument(account.device,id,::validate,::current)
-    fun capture():JSONObject{
+    private fun collectLocal():JSONObject{
         current();val scopes=account.contentScopes();val entries=mutableListOf<JSONObject>();var usage=0L
         fun append(entry:JSONObject){usage+=entry.toString().toByteArray(Charsets.UTF_8).size;check(usage<=MAX-65536&&entries.size<100000){"BACKUP_TOO_LARGE"};entries+=entry}
         for(key in account.device.vault.listLocal("draft","editor:")){
@@ -101,9 +101,16 @@ internal class E2eeContentArchive(private val account:E2eeProductAccount){
         }
         val at=Instant.now().toString();val sections=JSONArray();for(module in modules){val selected=entries.filter{group(it)==module};if(selected.isEmpty())continue
             sections.put(JSONObject().put("id",module).put("source","device").put("completeness","partial").put("capturedAt",at).put("revision",JSONObject.NULL).put("count",selected.size).put("pending",selected.count{it.getBoolean("pending")}).put("notices",JSONArray(listOf("CONTENT_ONLY_HISTORY_NOT_EXECUTABLE","LOCAL_OPENED_CONTENT_ONLY"))).put("data",JSONObject().put("format","genesis-content-only-v1").put("execution","history-only").put("entries",JSONArray(selected))))}
-        val payload=validate(JSONObject().put("schema",1).put("backupId",UUID.randomUUID().toString()).put("source","device_snapshot").put("ownerId",account.ownerId).put("createdAt",at).put("client","android").put("sections",sections).put("billingEvidence",JSONObject.NULL))
-        val safety=document("content-archive-safety:${payload.getString("backupId")}");safety.save(payload,null);current();check(E2eeProductJson.same(safety.load()?.value,payload)){"E2EE_BACKUP_UNVERIFIED"};return payload
+        return validate(JSONObject().put("schema",1).put("backupId",UUID.randomUUID().toString()).put("source","device_snapshot").put("ownerId",account.ownerId).put("createdAt",at).put("client","android").put("sections",sections).put("billingEvidence",JSONObject.NULL))
     }
+    private fun retainCaptured(payload:JSONObject):JSONObject{
+        val safety=document("content-archive-safety:${payload.getString("backupId")}")
+        safety.save(payload,null)
+        current()
+        check(E2eeProductJson.same(safety.load()?.value,payload)){"E2EE_BACKUP_UNVERIFIED"}
+        return payload
+    }
+    fun capture():JSONObject=retainCaptured(collectLocal())
     fun retain(input:JSONObject):JSONObject{
         current();val payload=validate(input);current();val store=document("content-archive-import:${payload.getString("backupId")}");val old=store.load()
         if(old!=null){check(E2eeProductJson.same(old.value,payload)){"E2EE_IDEMPOTENCY_CONFLICT"};return payload}
@@ -115,7 +122,7 @@ internal class E2eeContentArchive(private val account:E2eeProductAccount){
         current();check(!account.offline){"E2EE_ONLINE_REQUIRED"};val summaries=rows(account.scopeSummaries());val scopes=account.contentScopes();current()
         check(summaries.none{row->row.getString("state")=="active"&&scopes.none{it.directory.scopeId==row.getString("scopeId")}}
             &&scopes.none{scope->summaries.none{it.getString("scopeId")==scope.directory.scopeId&&it.getString("kind")==scope.directory.kind&&it.getString("resourceId")==scope.directory.resourceId}}){"E2EE_BACKUP_SCOPE_UNLOCK_REQUIRED"}
-        val payload=capture();val sections=payload.getJSONArray("sections");var usage=payload.toString().toByteArray(Charsets.UTF_8).size.toLong();val manifests=mutableMapOf<String,String>()
+        val payload=collectLocal();val sections=payload.getJSONArray("sections");var usage=payload.toString().toByteArray(Charsets.UTF_8).size.toLong();val manifests=mutableMapOf<String,String>()
         for(scope in scopes){scope.client.refresh();current();val catalogue=scope.client.contentHeads();current();manifests[scope.directory.scopeId]=catalogue.getString("manifestHash")
             val coordinates=JSONObject().put("scopeId",scope.directory.scopeId).put("ownerId",scope.directory.ownerId).put("kind",scope.directory.kind).put("resourceId",scope.directory.resourceId)
             for(head in rows(catalogue.getJSONArray("objects"))){val domain=head.getString("domain");val id=head.getString("objectId")
@@ -139,7 +146,7 @@ internal class E2eeContentArchive(private val account:E2eeProductAccount){
         for(scope in scopes){val after=scope.client.contentHeads();current();check(after.getString("manifestHash")==manifests[scope.directory.scopeId]){"E2EE_BACKUP_CAPTURE_CHANGED"}}
         payload.put("backupId",UUID.randomUUID().toString()).put("source","server_snapshot")
         for(section in rows(sections))section.put("completeness","available").put("notices",JSONArray(listOf("CONTENT_ONLY_HISTORY_NOT_EXECUTABLE","REMOTE_CURRENT_AND_THIS_DEVICE_HISTORY")))
-        val verified=validate(payload);val store=document("content-archive-safety:${verified.getString("backupId")}");store.save(verified,null);current();check(E2eeProductJson.same(store.load()?.value,verified)){"E2EE_BACKUP_UNVERIFIED"};return verified
+        return retainCaptured(validate(payload))
     }
     override fun toString()="E2eeContentArchive([redacted])"
 }

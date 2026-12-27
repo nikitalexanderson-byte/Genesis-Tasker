@@ -34,7 +34,7 @@ export async function openContentArchiveValue(input:ContentArchiveValue,current:
  * can enter this portable archive. Key bundles, directory pins, source-opening
  * material, enrollment/membership packets and service outboxes are excluded.
  * Imported entries have NO writer, session, grant or retry capability. */
-export async function captureLocalContentArchive(account:WebPrivateAccount):Promise<BackupPayload>{
+async function collectLocalContentArchive(account:WebPrivateAccount):Promise<BackupPayload>{
  account.requireOpen();const scopes=account.contentScopes(),entries:ContentArchiveEntry[]=[];let used=0;
  const append=(entry:ContentArchiveEntry)=>{used+=encoder.encode(JSON.stringify(entry)).length;if(used>BACKUP_MAX_PLAIN-65536||entries.length>=100000)throw new Error('BACKUP_TOO_LARGE');entries.push(entry);};
  const keys=await account.device.vault.listLocal('draft','editor:');account.requireOpen();
@@ -86,8 +86,15 @@ export async function captureLocalContentArchive(account:WebPrivateAccount):Prom
   payload.sections.push({id,source:'device',completeness:'partial',capturedAt:at,revision:null,count:rows.length,pending:rows.filter(row=>row.pending).length,notices:['CONTENT_ONLY_HISTORY_NOT_EXECUTABLE','LOCAL_OPENED_CONTENT_ONLY'],data:{format:'genesis-content-only-v1',execution:'history-only',entries:rows} satisfies ContentArchiveSection});
  }
  const size=encoder.encode(JSON.stringify(payload)).length;if(size>BACKUP_MAX_PLAIN)throw new Error('BACKUP_TOO_LARGE');account.requireOpen();
- // A read-back verified local safety copy precedes the portable file operation.
+ return payload;
+}
+
+/** Retain the final snapshot once, before handing it to the exporter. */
+async function retainCapturedContentArchive(account:WebPrivateAccount,payload:BackupPayload){
  const safety=new E2eeDeviceDocument(account.device,`content-archive-safety:${payload.backupId}`,validateBackupPayload,()=>account.requireOpen());await safety.save(payload,null);account.requireOpen();const persisted=await safety.load();if(!persisted||JSON.stringify(persisted.value)!==JSON.stringify(payload))throw new Error('E2EE_BACKUP_UNVERIFIED');return payload;
+}
+export async function captureLocalContentArchive(account:WebPrivateAccount){
+ return retainCapturedContentArchive(account,await collectLocalContentArchive(account));
 }
 export async function validateContentArchivePayload(input:unknown){
  const payload=validateBackupPayload(structuredClone(input));if(Object.hasOwn(payload,'serverEvidence'))throw new Error('BACKUP_INVALID');if(encoder.encode(JSON.stringify(payload)).length>BACKUP_MAX_PLAIN)throw new Error('BACKUP_TOO_LARGE');let total=0;const identities=new Set<string>();
@@ -142,7 +149,7 @@ export async function captureRemoteContentArchive(account:WebPrivateAccount):Pro
  account.requireOpen();if(account.mode!=='online')throw new Error('E2EE_ONLINE_REQUIRED');
  const summaries=await account.scopeSummaries(),scopes=account.contentScopes();account.requireOpen();
  if(summaries.some(row=>row.state==='active'&&!scopes.some(open=>open.scopeId===row.scopeId))||scopes.some(open=>!summaries.some(row=>row.scopeId===open.scopeId&&row.kind===open.kind&&row.resourceId===open.resourceId)))throw new Error('E2EE_BACKUP_SCOPE_UNLOCK_REQUIRED');
- const payload=await captureLocalContentArchive(account),heads=new Map<string,string>();let used=encoder.encode(JSON.stringify(payload)).length;
+ const payload=await collectLocalContentArchive(account),heads=new Map<string,string>();let used=encoder.encode(JSON.stringify(payload)).length;
  for(const scope of scopes){await scope.client.refresh();account.requireOpen();const catalogue=await scope.client.contentHeads();account.requireOpen();heads.set(scope.scopeId,catalogue.manifestHash);
   const {client,...coordinates}=scope;
   for(const row of catalogue.objects){
@@ -166,6 +173,5 @@ export async function captureRemoteContentArchive(account:WebPrivateAccount):Pro
  }
  for(const scope of scopes){const after=await scope.client.contentHeads();account.requireOpen();if(after.manifestHash!==heads.get(scope.scopeId))throw new Error('E2EE_BACKUP_CAPTURE_CHANGED');}
  payload.backupId=crypto.randomUUID();payload.source='server_snapshot';for(const section of payload.sections){section.completeness='available';section.notices=['CONTENT_ONLY_HISTORY_NOT_EXECUTABLE','REMOTE_CURRENT_AND_THIS_DEVICE_HISTORY'];}
- const verified=await validateContentArchivePayload(payload);account.requireOpen();const store=new E2eeDeviceDocument(account.device,`content-archive-safety:${verified.backupId}`,validateBackupPayload,()=>account.requireOpen());await store.save(verified,null);account.requireOpen();
- if(JSON.stringify((await store.load())?.value)!==JSON.stringify(verified))throw new Error('E2EE_BACKUP_UNVERIFIED');return verified;
+ const verified=await validateContentArchivePayload(payload);account.requireOpen();return retainCapturedContentArchive(account,verified);
 }

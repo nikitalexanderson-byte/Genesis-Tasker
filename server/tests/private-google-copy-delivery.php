@@ -1,0 +1,65 @@
+<?php
+declare(strict_types=1);
+
+if (getenv('GENESIS_FULL_QA') !== 'isolated' || !defined('GENESIS_LOCAL_TEST_CONFIG')) {
+    throw new RuntimeException('An isolated fixture is required.');
+}
+require_once dirname(__DIR__).'/src/bootstrap.php';
+require_once dirname(__DIR__).'/src/repository.php';
+require_once dirname(__DIR__).'/src/google.php';
+require_once dirname(__DIR__).'/src/e2ee-commands.php';
+require_once dirname(__DIR__).'/src/e2ee-policy.php';
+require_once dirname(__DIR__).'/src/private-google-copy.php';
+
+function copyExpect(bool $condition, string $message): void
+{
+    if (!$condition) throw new RuntimeException($message);
+}
+
+$db = genesisDb();
+$owner = 'synthetic-tasks-owner';
+$now = genesisNow();
+$db->prepare('INSERT INTO users (id,google_sub,email,granted_scopes,created_at,updated_at) VALUES (?,?,?,?,?,?)')
+    ->execute([$owner,$owner,'tasks@example.invalid',GENESIS_GOOGLE_TASKS_SCOPE,$now,$now]);
+$db->prepare("INSERT INTO e2ee_scopes (scope_id,owner_id,kind,resource_id,state,directory_revision,crypto_epoch,security_epoch,key_id,generation,recovery_signing_key,recovery_receiving_key,recovery_kit,recovery_capsule,checkpoint_hash,created_at,updated_at) VALUES (?,?,'personal',?,'active',1,1,1,'fixture',1,'fixture','fixture','fixture','fixture','fixture',?,?)")
+    ->execute(['personal:'.$owner,$owner,$owner,$now,$now]);
+
+function copyInput(string $operationId, string $owner): array
+{
+    return ['operationId'=>$operationId,'provider'=>'google-tasks','accountId'=>$owner,'consentVersion'=>'external-copy-336-v1',
+        'copy'=>['title'=>'Synthetic task','description'=>'Synthetic private body','dueDate'=>null,'startDate'=>null,
+            'startTime'=>null,'endTime'=>null,'timeZone'=>'UTC','completedAt'=>null]];
+}
+
+$input = copyInput('aaaaaaaa-0000-4000-8000-000000000001',$owner);
+$calls = [];
+$providerTask = null;
+$transport = static function(string $actor,string $account,string $provider,string $method,string $path,?array $body=null) use(&$calls,&$providerTask,$db,$owner,$input): array {
+    $calls[] = $method;
+    if ($method==='POST') {
+        $receipt = $db->prepare('SELECT state,external_id FROM private_external_copies WHERE user_id=? AND operation_id=?');
+        $receipt->execute([$owner,$input['operationId']]);
+        copyExpect(!$db->inTransaction() && $receipt->fetch()===['state'=>'attempted','external_id'=>null],'Attempt must be durable before POST.');
+        copyExpect($actor===$owner && $account===$owner && $provider==='google-tasks' && $path==='/lists/@default/tasks','Provider binding changed.');
+        $providerTask = ['id'=>'synthetic-google-id','notes'=>$body['notes']];
+        throw new RuntimeException('Synthetic response lost after provider commit.');
+    }
+    return str_contains($path,'&pageToken=next-page') ? ['items'=>[$providerTask]] : ['items'=>[],'nextPageToken'=>'next-page'];
+};
+$lost = genesisPrivateGoogleCopy($owner,$input,$transport);
+copyExpect($lost['state']==='uncertain' && $lost['externalId']===null && $calls===['POST'],'Lost acknowledgement must remain uncertain.');
+$recovered = genesisPrivateGoogleCopy($owner,$input,$transport);
+copyExpect($recovered['state']==='complete' && $recovered['externalId']==='synthetic-google-id' && $calls===['POST','GET','GET'],'Reconciliation must find the marker without a second POST.');
+copyExpect(genesisPrivateGoogleCopy($owner,$input,$transport)===$recovered && $calls===['POST','GET','GET'],'A complete receipt should not call Google again.');
+
+$stopped = copyInput('aaaaaaaa-0000-4000-8000-000000000002',$owner);
+$db->prepare('INSERT INTO private_external_copies VALUES(?,?,?,?,?,?,?,?,?)')
+    ->execute([$owner,$stopped['operationId'],'google-tasks',$owner,hash('sha256',genesisE2eeCanonical($stopped)),'attempted',null,$now,$now]);
+$reconciled = [];
+$result = genesisPrivateGoogleCopy($owner,$stopped,static function(string $actor,string $account,string $provider,string $method)use(&$reconciled):array {
+    $reconciled[] = $method;
+    return ['items'=>[]];
+});
+copyExpect($result['state']==='uncertain' && $result['externalId']===null && $reconciled===['GET'],'A crash before dispatch must leave only manual reconciliation.');
+
+echo "PASS Google Tasks loss after POST, retry by marker and stop before POST.\n";

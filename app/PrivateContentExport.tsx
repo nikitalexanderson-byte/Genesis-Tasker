@@ -23,9 +23,13 @@ export function PrivateContentExport({owner,language,capture,label,deliver,deliv
    account.requireOpen();
    if(payload.ownerId!==owner||payload.billingEvidence!==null)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
    const file=await sealBackup(payload,key.trim());account.requireOpen();if(token!==generation.current||requirePrivateAccount(owner)!==account||!transfer.check())throw new Error('E2EE_ACCOUNT_CHANGED');
-   if(deliver){await deliver(file,payload);account.requireOpen();if(token!==generation.current||requirePrivateAccount(owner)!==account)throw new Error('E2EE_ACCOUNT_CHANGED');setKey('');setSaved(false);return;}
-   url=URL.createObjectURL(new Blob([file],{type:'application/octet-stream'}));const link=document.createElement('a');link.href=url;link.download=`genesis-${payload.backupId}.genesisbackup`;link.click();
-   const retained=url;setTimeout(()=>URL.revokeObjectURL(retained),1000);url=undefined;
+   if(deliver){
+    await deliver(file,payload);account.requireOpen();if(token!==generation.current||requirePrivateAccount(owner)!==account)throw new Error('E2EE_ACCOUNT_CHANGED');
+   }else{
+    url=URL.createObjectURL(new Blob([file],{type:'application/octet-stream'}));const link=document.createElement('a');link.href=url;link.download=`genesis-${payload.backupId}.genesisbackup`;link.click();
+    const retained=url;setTimeout(()=>URL.revokeObjectURL(retained),1000);url=undefined;
+   }
+   setKey('');setSaved(false);setConsent(false);
   }catch(reason){if(token===generation.current){const code=reason instanceof Error?reason.message:'';setError(['E2EE_SOURCE_HISTORY_CHANGED','E2EE_BACKUP_CAPTURE_CHANGED'].includes(code)?'changed':'failed');}}finally{if(url)URL.revokeObjectURL(url);running.current=false;setBusy(false);}
  };
  if(!ready)return null;
