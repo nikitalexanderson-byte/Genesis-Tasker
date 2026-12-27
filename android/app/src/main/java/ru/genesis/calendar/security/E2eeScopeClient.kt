@@ -2,6 +2,7 @@ package ru.genesis.calendar.security
 
 import org.json.JSONArray
 import org.json.JSONObject
+import ru.genesis.calendar.auth.AuthApiError
 import java.security.MessageDigest
 import java.security.KeyFactory
 import java.security.spec.X509EncodedKeySpec
@@ -38,6 +39,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         override fun toString() = "E2eeScopeClient.Opened([redacted])"
     }
     private val pin = JSONObject(authorityPin.toString())
+    private val personalRevocation = E2eePersonalRevocation(device, scopeId)
     private var directory: E2eeDirectory.Verified? = null
     private var history = mutableMapOf<String, E2eeDirectory.Verified>()
     private var roots = mutableMapOf<String, SecretKey>()
@@ -100,18 +102,30 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         device.requireOpen();check(current()===value){"E2EE_DIRECTORY_CONFLICT"}
     }
 
-    @Synchronized fun refresh(): E2eeDirectory.Verified {
+    @Synchronized fun refresh(): E2eeDirectory.Verified = refresh {}
+
+    private fun refresh(retainEvents: (JSONArray) -> Unit): E2eeDirectory.Verified {
         refreshed = false
         device.requireOpen()
         val response = transport.directory(scopeId)
         device.requireOpen()
+        val events = response.getJSONArray("events")
+        val pending = personalRevocation.pending()
+        if (pending != null) {
+            check(events.length().toLong() >= pending.checkpoint.revision) { "E2EE_REVOCATION_PENDING" }
+        }
         val frames = mutableMapOf<String, E2eeDirectory.Verified>();val revisions=mutableMapOf<Long,E2eeDirectory.Verified>()
-        val verified = device.rememberDirectory(scopeId, pin, response.getJSONArray("events"), ownerId) { frames[epochKey(it)] = it;revisions[it.checkpoint.revision]=it }
+        val verified = device.rememberDirectory(scopeId, pin, events, ownerId) {
+            pending?.verify(it)
+            frames[epochKey(it)] = it;revisions[it.checkpoint.revision]=it
+        }
         installDirectory(verified, frames)
         directoryFrames=revisions;refreshed = true
         try { loadSealedHeads(true) } catch (error: Exception) { refreshed = false; throw error }
+        if (pending != null) personalRevocation.settle(pending)
+        retainEvents(events)
         // Do not hand a mutable authorization roster to product code.
-        return E2eeDirectory.verify(ownerId, scopeId, pin, response.getJSONArray("events"), verified.checkpoint)
+        return E2eeDirectory.verify(ownerId, scopeId, pin, events, verified.checkpoint)
     }
     @Synchronized fun hydrateOffline(): E2eeDirectory.Verified {
         refreshed = false; device.requireOpen()
@@ -140,6 +154,12 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             .put("deviceId", device.deviceId).put("action", action).put("expectedRevision", value.checkpoint.revision)
             .put("checkpointHash", value.checkpoint.hash).put("securityEpoch", value.securityEpoch)
             .put("operationId", operationId).put("payload", payload), device.keys().signing.private)
+    }
+
+    private fun sendWrite(packet: JSONObject): JSONObject {
+        device.requireOpen()
+        personalRevocation.requireSettled()
+        return transport.command(packet)
     }
     private fun readPacket(action: String, payload: JSONObject): JSONObject {
         check(refreshed) { "E2EE_REFRESH_REQUIRED" }
@@ -280,9 +300,9 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
                 } else {
                     pending = packet("put", command.getJSONObject("payload"), command.getString("operationId"))
                     job.put("pending", pending); serial = saveJob(key, job, serial)
-                    device.requireOpen(); transport.command(pending)
+                    sendWrite(pending)
                 }
-            } else { device.requireOpen(); transport.command(pending) }
+            } else { sendWrite(pending) }
             serial = acknowledge(key, job, serial, result)
         }
         return job.getLong("expected") + 1
@@ -351,7 +371,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
                     job.put("cancelling", packet("cancel-put", command.getJSONObject("payload"), command.getString("operationId"))); serial = saveJob(key, job, serial)
                 }
             }
-            if (result == null) { device.requireOpen(); result = transport.command(job.getJSONObject("cancelling")) }
+            if (result == null) result = sendWrite(job.getJSONObject("cancelling"))
             device.requireOpen(); val receipt = result.getJSONObject("operationReceipt")
             check(receipt.get("payloadHash") == E2eeCommands.hash(job.getJSONObject("pending").getJSONObject("command"))) { "E2EE_INVALID_RECEIPT" }
             job.put("cancelling", JSONObject.NULL)
@@ -544,7 +564,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             if(signed==null){signed=packet("aurora-result",payload);val bytes=signed.toString().toByteArray(Charsets.UTF_8)
                 try{device.vault.write((previous?.let{listOf(UnlockedE2eeVault.Write("local-snapshot","$key:attempt:${it.serial}",it.bytes,null))}?:emptyList())+
                     UnlockedE2eeVault.Write("outbox",key,bytes,previous?.serial))}finally{bytes.fill(0)}}
-            device.requireOpen();val receipt=transport.command(requireNotNull(signed));device.requireOpen();check(receipt.get("id")==resultId&&receipt.get("ready")==true){"AURORA_RESULT_MISMATCH"}
+            val receipt=sendWrite(requireNotNull(signed));device.requireOpen();check(receipt.get("id")==resultId&&receipt.get("ready")==true){"AURORA_RESULT_MISMATCH"}
         }finally{previous?.bytes?.fill(0)}
     }
     @Synchronized fun executeService(action:String,payload:JSONObject,intentId:String):JSONObject{
@@ -559,7 +579,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
                 if(!reusable){val bytes=signed.toString().toByteArray(Charsets.UTF_8);try{val writes=mutableListOf<UnlockedE2eeVault.Write>()
                     if(prior!=null)writes+=UnlockedE2eeVault.Write("local-snapshot","$key:attempt:${prior.serial}",prior.bytes,null)
                     writes+=UnlockedE2eeVault.Write("outbox",key,bytes,prior?.serial);device.vault.write(writes)}finally{bytes.fill(0)}}
-                device.requireOpen();return transport.command(signed).also{device.requireOpen()}
+                return sendWrite(signed).also{device.requireOpen()}
             }catch(error:Exception){if(attempt!=0||error.message !in setOf("E2EE_STALE_EPOCH","E2EE_DIRECTORY_CONFLICT","E2EE_CHECKPOINT_MISMATCH"))throw error}
             finally{prior?.bytes?.fill(0)}
             refresh();device.requireOpen()
@@ -614,7 +634,8 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         guard: () -> Unit,
     ) {
         guard()
-        refresh()
+        lateinit var events: JSONArray
+        refresh { events = it }
         val directory = personalDirectoryForRotation()
         val devices = directory.devices.values.filter { !it.revoked }
         check(review.scopeId == scopeId && review.currentDevice == device.deviceId &&
@@ -622,6 +643,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             "E2EE_DEVICE_REVIEW_STALE"
         }
         check(targetId != device.deviceId && devices.any { it.deviceId == targetId }) { "E2EE_DEVICE_REVOKE_TARGET" }
+        E2eeDirectory.requirePersonalRevocationCapacity(directory.checkpoint.revision, devices.size - 1)
         val manifest = readContentHeads("active-heads", true, guard)
         val heads = manifest.getJSONArray("objects")
         verifyPersonalRotationEnvelopes(directory, heads, guard)
@@ -656,16 +678,36 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         assertKnownHeads(heads)
         guard()
         check(current() === directory) { "E2EE_DIRECTORY_CONFLICT" }
-        // The server invalidates the account's sessions on commit. Do not retry
-        // a possibly delivered command or keep the old directory writable.
+        val command = signed.getJSONObject("command")
+        val next = E2eeDirectory.Checkpoint(directory.checkpoint.revision + 1,
+            hash(directory.checkpoint.hash + "\u0000" + E2eeCommands.hash(command)))
+        val pending = personalRevocation.begin(command.getString("operationId"), targetId, next, guard)
+        // The server invalidates the account's sessions on commit. Leave the
+        // durable fence in place whenever the outcome cannot be established.
         refreshed = false
-        val receipt = transport.command(signed)
-        val next = hash(directory.checkpoint.hash + "\u0000" + E2eeCommands.hash(signed.getJSONObject("command")))
-        check(receipt.getLong("directoryRevision") == directory.checkpoint.revision + 1 &&
-            receipt.getString("checkpointHash") == next &&
-            receipt.getLong("cryptoEpoch") == epoch &&
-            receipt.getLong("securityEpoch") == directory.securityEpoch + 1 &&
-            receipt.get("signInRequired") == true) { "E2EE_INVALID_RECEIPT" }
+        try {
+            val receipt = transport.command(signed)
+            check(receipt.getLong("directoryRevision") == next.revision &&
+                receipt.getString("checkpointHash") == next.hash &&
+                receipt.getLong("cryptoEpoch") == epoch &&
+                receipt.getLong("securityEpoch") == directory.securityEpoch + 1 &&
+                receipt.get("signInRequired") == true) { "E2EE_INVALID_RECEIPT" }
+            events.put(signed)
+            val confirmed = device.rememberDirectory(scopeId, pin, events, ownerId, pending::verify)
+            check(confirmed.checkpoint == next) { "E2EE_INVALID_RECEIPT" }
+            personalRevocation.settle(pending)
+        } catch (error: java.util.concurrent.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (error is AuthApiError && error.code in setOf("E2EE_MANIFEST_MISMATCH",
+                    "E2EE_DIRECTORY_CONFLICT", "E2EE_CHECKPOINT_MISMATCH", "E2EE_STALE_EPOCH")) {
+                // These responses are returned after the operation receipt lookup
+                // and before the server applies a rotation.
+                personalRevocation.settle(pending)
+                throw error
+            }
+            throw IllegalStateException("E2EE_REVOCATION_PENDING", error)
+        }
     }
     @Synchronized fun readStoicheionState():JSONObject=readPacket("stoicheion-state",JSONObject().put("protocol",1))
     @Synchronized fun readBootstrapState(afterPart:Int=-1):JSONObject{check(afterPart in -1..4095){"E2EE_INVALID_LIMIT"};return readPacket("product-bootstrap-state",JSONObject().put("afterPart",if(afterPart == -1)JSONObject.NULL else afterPart))}

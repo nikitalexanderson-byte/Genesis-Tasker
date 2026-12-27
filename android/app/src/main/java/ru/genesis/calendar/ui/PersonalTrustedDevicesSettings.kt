@@ -118,6 +118,7 @@ internal fun PersonalTrustedDevicesPanel(
                     val key = when (code) {
                         "E2EE_DEVICE_REVIEW_STALE", "E2EE_DIRECTORY_CONFLICT", "E2EE_MANIFEST_MISMATCH" -> "changed"
                         "E2EE_PENDING_SAVE_REQUIRED" -> "pending"
+                        "E2EE_REVOCATION_PENDING" -> "revocationUnconfirmed"
                         else -> failure
                     }
                     notice = copy.getString(key)

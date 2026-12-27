@@ -1,56 +1,74 @@
 {
   "en": [
-    "The original illustrations for the sacred, lunar, and Gregorian calendars are back on Today when sacred features are enabled."
+    "The original illustrations for the sacred, lunar, and Gregorian calendars are back on Today when sacred features are enabled.",
+    "Android now saves a pending trusted-device revocation before sending it. If the result is uncertain, personal sync waits for verified device history."
   ],
   "ru": [
-    "При включённых сакральных функциях на экране «Сегодня» восстановлены исходные иллюстрации сакрального, лунного и григорианского календарей."
+    "При включённых сакральных функциях на экране «Сегодня» восстановлены исходные иллюстрации сакрального, лунного и григорианского календарей.",
+    "Android сохраняет незавершённый отзыв доступа до отправки запроса. При неопределённом результате личная синхронизация ждёт проверки истории устройств."
   ],
   "el": [
-    "Όταν είναι ενεργές οι ιερές λειτουργίες, η οθόνη «Σήμερα» εμφανίζει ξανά τις αρχικές εικονογραφήσεις του ιερού, του σεληνιακού και του Γρηγοριανού ημερολογίου."
+    "Όταν είναι ενεργές οι ιερές λειτουργίες, η οθόνη «Σήμερα» εμφανίζει ξανά τις αρχικές εικονογραφήσεις του ιερού, του σεληνιακού και του Γρηγοριανού ημερολογίου.",
+    "Το Android αποθηκεύει την εκκρεμή ανάκληση πριν τη στείλει. Αν το αποτέλεσμα είναι αβέβαιο, ο προσωπικός συγχρονισμός περιμένει την επαλήθευση του ιστορικού συσκευών."
   ],
   "de": [
-    "Bei aktivierten sakralen Funktionen zeigt „Heute“ wieder die ursprünglichen Illustrationen des sakralen, des Mond- und des gregorianischen Kalenders."
+    "Bei aktivierten sakralen Funktionen zeigt „Heute“ wieder die ursprünglichen Illustrationen des sakralen, des Mond- und des gregorianischen Kalenders.",
+    "Android speichert den ausstehenden Widerruf vor dem Senden. Bei unklarem Ergebnis wartet die persönliche Synchronisierung auf den geprüften Geräteverlauf."
   ],
   "fr": [
-    "Lorsque les fonctions sacrées sont activées, l’écran Aujourd’hui affiche de nouveau les illustrations d’origine des calendriers sacré, lunaire et grégorien."
+    "Lorsque les fonctions sacrées sont activées, l’écran Aujourd’hui affiche de nouveau les illustrations d’origine des calendriers sacré, lunaire et grégorien.",
+    "Android enregistre la révocation en attente avant de l’envoyer. Si le résultat est incertain, la synchronisation personnelle attend la vérification de l’historique des appareils."
   ],
   "es": [
-    "Con las funciones sagradas activadas, la pantalla Hoy vuelve a mostrar las ilustraciones originales de los calendarios sagrado, lunar y gregoriano."
+    "Con las funciones sagradas activadas, la pantalla Hoy vuelve a mostrar las ilustraciones originales de los calendarios sagrado, lunar y gregoriano.",
+    "Android guarda la revocación pendiente antes de enviarla. Si el resultado es incierto, la sincronización personal espera a que se verifique el historial de dispositivos."
   ],
   "it": [
-    "Quando le funzioni sacre sono attive, la schermata Oggi mostra di nuovo le illustrazioni originali dei calendari sacro, lunare e gregoriano."
+    "Quando le funzioni sacre sono attive, la schermata Oggi mostra di nuovo le illustrazioni originali dei calendari sacro, lunare e gregoriano.",
+    "Android salva la revoca in sospeso prima di inviarla. Se l’esito è incerto, la sincronizzazione personale attende la verifica della cronologia dei dispositivi."
   ],
   "pt": [
-    "Com as funções sagradas ativas, o ecrã Hoje volta a mostrar as ilustrações originais dos calendários sagrado, lunar e gregoriano."
+    "Com as funções sagradas ativas, o ecrã Hoje volta a mostrar as ilustrações originais dos calendários sagrado, lunar e gregoriano.",
+    "O Android salva a revogação pendente antes de enviá-la. Se o resultado for incerto, a sincronização pessoal aguarda a verificação do histórico dos dispositivos."
   ],
   "pl": [
-    "Po włączeniu funkcji sakralnych ekran „Dzisiaj” znów pokazuje oryginalne ilustracje kalendarza sakralnego, księżycowego i gregoriańskiego."
+    "Po włączeniu funkcji sakralnych ekran „Dzisiaj” znów pokazuje oryginalne ilustracje kalendarza sakralnego, księżycowego i gregoriańskiego.",
+    "Android zapisuje oczekujące cofnięcie dostępu przed wysłaniem. Przy niepewnym wyniku synchronizacja osobista czeka na weryfikację historii urządzeń."
   ],
   "sr": [
-    "Када су сакралне функције укључене, екран „Данас“ поново приказује изворне илустрације сакралног, лунарног и грегоријанског календара."
+    "Када су сакралне функције укључене, екран „Данас“ поново приказује изворне илустрације сакралног, лунарног и грегоријанског календара.",
+    "Android чува захтев за опозив пре слања. Ако је исход неизвестан, лична синхронизација чека проверу историје уређаја."
   ],
   "uk": [
-    "Коли сакральні функції ввімкнено, на екрані «Сьогодні» знову показуються оригінальні ілюстрації сакрального, місячного та григоріанського календарів."
+    "Коли сакральні функції ввімкнено, на екрані «Сьогодні» знову показуються оригінальні ілюстрації сакрального, місячного та григоріанського календарів.",
+    "Android зберігає незавершене відкликання перед надсиланням запиту. Якщо результат невизначений, особиста синхронізація чекає на перевірку історії пристроїв."
   ],
   "zh": [
-    "启用神圣功能后，“今天”页面会再次显示神圣历、阴历和公历的原版插图。"
+    "启用神圣功能后，“今天”页面会再次显示神圣历、阴历和公历的原版插图。",
+    "Android 会在发送前保存待确认的设备撤销操作。如果结果不确定，个人同步会等待设备历史验证完成。"
   ],
   "tr": [
-    "Kutsal işlevler açıkken Bugün ekranı kutsal takvimin, ay takviminin ve Gregoryen takvimin özgün görsellerini yeniden gösteriyor."
+    "Kutsal işlevler açıkken Bugün ekranı kutsal takvimin, ay takviminin ve Gregoryen takvimin özgün görsellerini yeniden gösteriyor.",
+    "Android, bekleyen erişim iptalini göndermeden önce kaydeder. Sonuç belirsizse kişisel eşitleme, cihaz geçmişi doğrulanana kadar bekler."
   ],
   "ja": [
-    "神聖機能が有効なとき、「今日」画面に神聖暦、太陰暦、グレゴリオ暦の元のイラストが再び表示されます。"
+    "神聖機能が有効なとき、「今日」画面に神聖暦、太陰暦、グレゴリオ暦の元のイラストが再び表示されます。",
+    "Android は送信前に保留中のアクセス取り消しを保存します。結果が不明な場合、個人データの同期は端末履歴の確認まで待機します。"
   ],
   "he": [
-    "כאשר התכונות המקודשות מופעלות, מסך ״היום״ מציג שוב את האיורים המקוריים של הלוח המקודש, הלוח הירחי והלוח הגרגוריאני."
+    "כאשר התכונות המקודשות מופעלות, מסך ״היום״ מציג שוב את האיורים המקוריים של הלוח המקודש, הלוח הירחי והלוח הגרגוריאני.",
+    "Android שומר את בקשת הביטול הממתינה לפני שליחתה. אם התוצאה אינה ודאית, הסנכרון האישי ממתין לאימות היסטוריית המכשירים."
   ],
   "ar": [
-    "عند تفعيل الوظائف المقدسة، تعرض شاشة «اليوم» مجددًا الرسوم الأصلية للتقاويم المقدس والقمري والميلادي."
+    "عند تفعيل الوظائف المقدسة، تعرض شاشة «اليوم» مجددًا الرسوم الأصلية للتقاويم المقدس والقمري والميلادي.",
+    "يحفظ Android طلب إلغاء الوصول قبل إرساله. إذا كانت النتيجة غير مؤكدة، تنتظر المزامنة الشخصية التحقق من سجل الأجهزة."
   ],
   "ko": [
-    "성스러운 기능을 켜면 오늘 화면에 성력, 음력, 그레고리력의 기존 삽화가 다시 표시됩니다."
+    "성스러운 기능을 켜면 오늘 화면에 성력, 음력, 그레고리력의 기존 삽화가 다시 표시됩니다.",
+    "Android는 접근 권한 해제 요청을 전송하기 전에 저장합니다. 결과가 확실하지 않으면 기기 기록을 확인할 때까지 개인 동기화가 대기합니다."
   ],
   "nl": [
-    "Als de sacrale functies zijn ingeschakeld, toont Vandaag weer de oorspronkelijke illustraties van de sacrale kalender, de maankalender en de gregoriaanse kalender."
+    "Als de sacrale functies zijn ingeschakeld, toont Vandaag weer de oorspronkelijke illustraties van de sacrale kalender, de maankalender en de gregoriaanse kalender.",
+    "Android bewaart een openstaande intrekking voordat deze wordt verzonden. Bij een onzekere uitkomst wacht persoonlijke synchronisatie op verificatie van de apparaatgeschiedenis."
   ]
 }

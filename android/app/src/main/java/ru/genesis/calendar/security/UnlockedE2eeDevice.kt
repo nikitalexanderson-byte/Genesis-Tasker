@@ -59,7 +59,11 @@ class UnlockedE2eeDevice private constructor(override val ownerId:String,private
             val old=previous?.let{JSONObject(it.bytes.toString(Charsets.UTF_8))}
             if(old!=null)check(old.getString("ownerId")==scopeOwner&&E2eeCommands.canonical(old.getJSONObject("pin")).contentEquals(E2eeCommands.canonical(retainedPin))){"E2EE_AUTHORITY_CHANGED"}
             val checkpoint=old?.getJSONObject("checkpoint")?.let{E2eeDirectory.Checkpoint(it.getLong("revision"),it.getString("hash"))}
-            val directory=E2eeDirectory.verify(scopeOwner,scopeId,retainedPin,retainedEvents,checkpoint,onVerified)
+            val pending=E2eePersonalRevocation(this,scopeId).pending()
+            val directory=E2eeDirectory.verify(scopeOwner,scopeId,retainedPin,retainedEvents,checkpoint) {
+                pending?.verify(it)
+                onVerified?.invoke(it)
+            }
             val bytes=JSONObject().put("ownerId",scopeOwner).put("pin",retainedPin).put("events",retainedEvents)
                 .put("checkpoint",JSONObject().put("revision",directory.checkpoint.revision).put("hash",directory.checkpoint.hash)).toString().toByteArray()
             try{
