@@ -232,6 +232,10 @@ class E2eeScopeClientTest {
         var lastPut: JSONObject? = null
         var online = true; var network = 0
         var onCommandResult: ((JSONObject) -> Unit)? = null
+        var beforeRotation: (() -> Unit)? = null
+        var afterRotation: ((JSONObject) -> JSONObject)? = null
+        var rotationCount = 0
+        var servedEvents: JSONArray? = null
         lateinit var verified: E2eeDirectory.Verified
         init {
             val keys = E2eeKeys.publicKeys(device.keys())
@@ -269,6 +273,28 @@ class E2eeScopeClientTest {
         }
         fun client() = E2eeScopeClient(device, owner, scope, recovery.kit.getJSONObject("authority"), this)
         fun reopen(): E2eeScopeClient { device = device.reopen(); return client() }
+        private fun contentManifest() = JSONArray(objects.values.map { envelope ->
+            val context = envelope.context.toJson()
+            JSONObject().put("domain", context.get("domain")).put("objectId", context.get("objectId"))
+                .put("revision", context.get("revision")).put("payloadHash", E2eeEnvelope.payloadHash(envelope))
+        })
+        fun enrollPersonalDevice(target: String) {
+            val keys = E2eeKeys.generateDeviceKeys()
+            val publicKeys = E2eeKeys.publicKeys(keys)
+            val challenge = JSONObject(publicKeys.toString()).put("id", "revocation-challenge")
+                .put("scopeId", scope).put("userId", owner).put("role", "owner")
+                .put("sessionHash", "a".repeat(64)).put("nonce", "b".repeat(64))
+                .put("deviceId", target).put("expiresAt", 2_000_000_000)
+            val proof = E2eeDeviceAccessContract.proof(challenge)
+            val signature = Signature.getInstance("SHA256withECDSA").run {
+                initSign(keys.signing.private)
+                update(proof)
+                E2eeEnvelope.encode(E2eeEnvelope.derToP1363(sign()))
+            }
+            append("enroll", JSONObject().put("challenge", challenge).put("selfProof", signature)
+                .put("historyCapsules", JSONArray()).put("capsule", E2eeKeys.sealRoot(root,
+                    publicKeys.getString("receivingKey"), E2eeKeys.RootRecipient(owner, scope, 1, "root-one", target))))
+        }
         fun rotate(membershipHash:String?=null, padding:Int=0): ByteArray {
             retired = JSONArray(objects.values.map { e -> e.context.toJson().let { JSONObject().put("domain", it.get("domain")).put("objectId", it.get("objectId"))
                 .put("revision", it.get("revision")).put("payloadHash", E2eeEnvelope.payloadHash(e)) } })
@@ -286,7 +312,11 @@ class E2eeScopeClientTest {
             append(if(membershipHash==null)"rotate" else "rotate-membership",payload)
             return next
         }
-        override fun directory(scopeId: String): JSONObject { network++; check(online) { "SYNTHETIC_OFFLINE" }; return JSONObject().put("events", JSONArray(events.toString())) }
+        override fun directory(scopeId: String): JSONObject {
+            network++
+            check(online) { "SYNTHETIC_OFFLINE" }
+            return JSONObject().put("events", JSONArray((servedEvents ?: events).toString()))
+        }
         override fun command(packet: JSONObject): JSONObject {
             network++; check(online) { "SYNTHETIC_OFFLINE" }
             val command = E2eeCommands.verify(packet, device.keys().signing.public); val identity = E2eeCommands.hash(command)
@@ -294,6 +324,17 @@ class E2eeScopeClientTest {
             check(command.getLong("expectedRevision") == verified.checkpoint.revision && command.get("checkpointHash") == verified.checkpoint.hash
                 && command.getLong("securityEpoch") == verified.securityEpoch)
             val payload = command.getJSONObject("payload")
+            if (command.getString("action") == "rotate") {
+                beforeRotation?.invoke()
+                retired = contentManifest()
+                events.put(JSONObject(packet.toString()))
+                verify()
+                rotationCount++
+                val receipt = JSONObject().put("directoryRevision", verified.checkpoint.revision)
+                    .put("checkpointHash", verified.checkpoint.hash).put("cryptoEpoch", verified.cryptoEpoch)
+                    .put("securityEpoch", verified.securityEpoch).put("signInRequired", true)
+                return afterRotation?.invoke(receipt) ?: receipt
+            }
             if (command.getString("action") == "cancel-put") {
                 val original = payload.getJSONObject("original").getJSONObject("command"); val hash = E2eeCommands.hash(original)
                 val old = receipts.getOrPut(original.getString("operationId")) { JSONObject().put("payloadHash", hash).put("result", JSONObject().put("cancelled", true)) }
@@ -318,6 +359,11 @@ class E2eeScopeClientTest {
             val payload = command.getJSONObject("payload")
             val result = JSONObject().put("checkpointHash", command.get("checkpointHash")).put("directoryRevision", command.get("expectedRevision"))
             return when (command.getString("action")) {
+                "active-heads" -> {
+                    val rows = contentManifest()
+                    result.put("objects", rows).put("manifestHash", E2eeFiles.objectManifestHash(rows))
+                        .put("objectCount", rows.length())
+                }
                 "receipt" -> result.put("receipt", receipts[payload.getString("operationId")] ?: JSONObject.NULL)
                 "sealed-heads" -> {
                     val rows=if(payload.getLong("cryptoEpoch")==0L) initial else retired
@@ -862,6 +908,93 @@ class E2eeScopeClientTest {
         }finally{f.f.device.vault.lock()}
     }
     private fun reject(message: String, action: () -> Unit) { try { action() } catch (error: Exception) { assertEquals(message, error.message); return }; fail("Forbidden operation accepted") }
+
+    @Test fun personalRevocationPersistsReceiptBeforeReturning() {
+        val fixture = Fixture()
+        val target = "revoked-device"
+        fixture.enrollPersonalDevice(target)
+        val client = fixture.client()
+        val review = client.reviewPersonalDevices()
+        val original = JSONArray(fixture.events.toString())
+        client.revokePersonalDevice(review, target) {}
+        assertEquals(fixture.verified.checkpoint, fixture.device.savedDirectory(fixture.scope)?.checkpoint)
+        assertEquals(1, fixture.rotationCount)
+        fixture.servedEvents = original
+        val reopened = fixture.reopen()
+        assertEquals(true, reopened.hydrateOffline().devices[target]?.revoked)
+        assertTrue(runCatching { reopened.refresh() }.isFailure)
+        fixture.servedEvents = null
+        reopened.refresh()
+        reopened.prepare("diary", "new-note", "{}".toByteArray(), 0)
+        assertEquals(1L, reopened.flush("diary", "new-note"))
+        assertEquals(1, fixture.rotationCount)
+    }
+
+    @Test fun personalRevocationFencesWritesAcrossRestartUntilSignedHistoryConfirmsIt() {
+        val fixture = Fixture()
+        val target = "revoked-device"
+        fixture.enrollPersonalDevice(target)
+        val client = fixture.client()
+        val review = client.reviewPersonalDevices()
+        val original = JSONArray(fixture.events.toString())
+        val sameScope = fixture.client().also { it.refresh() }
+        fixture.afterRotation = { error("SYNTHETIC_CONNECTION_LOST") }
+        reject("E2EE_REVOCATION_PENDING") { client.revokePersonalDevice(review, target) {} }
+        // A scope client refreshed before the operation must also respect the fence.
+        reject("E2EE_REVOCATION_PENDING") { sameScope.executeService("product-commit", JSONObject(), "attempt") }
+        val reopened = fixture.reopen()
+        fixture.online = false
+        reopened.hydrateOffline()
+        reject("SYNTHETIC_OFFLINE") { reopened.refresh() }
+        fixture.online = true
+        fixture.servedEvents = original
+        reject("E2EE_REVOCATION_PENDING") { reopened.refresh() }
+        reject("E2EE_REVOCATION_PENDING") { reopened.revokePersonalDevice(review, target) {} }
+        fixture.servedEvents = null
+        assertEquals(true, reopened.refresh().devices[target]?.revoked)
+        reopened.prepare("diary", "new-note", "{}".toByteArray(), 0)
+        assertEquals(1L, reopened.flush("diary", "new-note"))
+        assertEquals(1, fixture.rotationCount)
+        val writes = fixture.writes
+        assertTrue(writes > 0)
+        assertEquals(1L, reopened.flush("diary", "new-note"))
+        assertEquals(writes, fixture.writes)
+    }
+
+    @Test fun personalRevocationDoesNotSendWithoutDurableStateAndCanRetryDefinitiveRefusal() {
+        val fixture = Fixture()
+        val target = "revoked-device"
+        fixture.enrollPersonalDevice(target)
+        val client = fixture.client()
+        val review = client.reviewPersonalDevices()
+        fixture.storage.beforeCommit = { batch ->
+            if (batch.any { it.key.contains("personal-revoke:") }) error("SYNTHETIC_DISK_FULL")
+        }
+        reject("SYNTHETIC_DISK_FULL") { client.revokePersonalDevice(review, target) {} }
+        assertEquals(0, fixture.rotationCount)
+        fixture.storage.beforeCommit = null
+        fixture.beforeRotation = { throw ru.genesis.calendar.auth.AuthApiError("E2EE_MANIFEST_MISMATCH") }
+        reject("E2EE_MANIFEST_MISMATCH") { client.revokePersonalDevice(review, target) {} }
+        assertEquals(0, fixture.rotationCount)
+        fixture.beforeRotation = null
+        fixture.reopen().revokePersonalDevice(review, target) {}
+        assertEquals(1, fixture.rotationCount)
+    }
+
+    @Test fun personalRevocationRecoversAfterLocalFailureFollowingReceipt() {
+        val fixture = Fixture()
+        val target = "revoked-device"
+        fixture.enrollPersonalDevice(target)
+        val client = fixture.client()
+        val review = client.reviewPersonalDevices()
+        fixture.afterRotation = { receipt -> fixture.storage.full = true; receipt }
+        reject("E2EE_REVOCATION_PENDING") { client.revokePersonalDevice(review, target) {} }
+        fixture.storage.full = false
+        val reopened = fixture.reopen()
+        assertEquals(review.checkpoint, reopened.hydrateOffline().checkpoint)
+        assertEquals(true, reopened.refresh().devices[target]?.revoked)
+        assertEquals(1, fixture.rotationCount)
+    }
     @Test fun retainedSharedTrustUploadIsReadOnlyAndUsesTheNormalDomainRegistry() {
         val f=Fixture();val client=f.client();client.refresh()
         val bytes=JSONObject().put("protocol",1).put("ownerId",f.owner).put("document",JSONObject().put("scopes",JSONArray())).put("base",JSONObject().put("scopes",JSONArray())).toString().toByteArray()

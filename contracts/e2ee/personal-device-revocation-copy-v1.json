@@ -12,7 +12,8 @@
     "loadError": "Could not load trusted devices.",
     "submitError": "Could not confirm revocation. Sign in again if prompted and check the device list.",
     "online": "Connect to the internet to manage trusted devices.",
-    "working": "Checking…"
+    "working": "Checking…",
+    "revocationUnconfirmed": "Revocation is still unconfirmed. Personal sync is paused. Sign in again and check the device list."
   },
   "ru": {
     "title": "Доверенные устройства",
@@ -27,7 +28,8 @@
     "loadError": "Не удалось загрузить список доверенных устройств.",
     "submitError": "Не удалось подтвердить отзыв. Если приложение запросит вход, войдите снова и проверьте список устройств.",
     "online": "Для управления доверенными устройствами подключитесь к интернету.",
-    "working": "Проверяем…"
+    "working": "Проверяем…",
+    "revocationUnconfirmed": "Отзыв пока не подтверждён. Личная синхронизация приостановлена. Войдите снова и проверьте список устройств."
   },
   "el": {
     "title": "Έμπιστες συσκευές",
@@ -42,7 +44,8 @@
     "loadError": "Δεν ήταν δυνατή η φόρτωση της λίστας.",
     "submitError": "Δεν επιβεβαιώθηκε η ανάκληση. Αν σας ζητηθεί, συνδεθείτε ξανά και ελέγξτε τη λίστα.",
     "online": "Συνδεθείτε στο διαδίκτυο για να διαχειριστείτε τις έμπιστες συσκευές.",
-    "working": "Έλεγχος…"
+    "working": "Έλεγχος…",
+    "revocationUnconfirmed": "Η ανάκληση δεν έχει ακόμη επιβεβαιωθεί. Ο προσωπικός συγχρονισμός έχει τεθεί σε παύση. Συνδεθείτε ξανά και ελέγξτε τη λίστα συσκευών."
   },
   "de": {
     "title": "Vertrauenswürdige Geräte",
@@ -57,7 +60,8 @@
     "loadError": "Die Geräteliste konnte nicht geladen werden.",
     "submitError": "Der Widerruf konnte nicht bestätigt werden. Melden Sie sich bei Aufforderung erneut an und prüfen Sie die Liste.",
     "online": "Verbinden Sie sich zur Geräteverwaltung mit dem Internet.",
-    "working": "Wird geprüft…"
+    "working": "Wird geprüft…",
+    "revocationUnconfirmed": "Der Widerruf ist noch nicht bestätigt. Die persönliche Synchronisierung ist pausiert. Melden Sie sich erneut an und prüfen Sie die Geräteliste."
   },
   "fr": {
     "title": "Appareils de confiance",
@@ -72,7 +76,8 @@
     "loadError": "Impossible de charger la liste des appareils.",
     "submitError": "La révocation n’a pas pu être confirmée. Reconnectez-vous si nécessaire et vérifiez la liste.",
     "online": "Connectez-vous à Internet pour gérer les appareils de confiance.",
-    "working": "Vérification…"
+    "working": "Vérification…",
+    "revocationUnconfirmed": "La révocation reste à confirmer. La synchronisation personnelle est suspendue. Reconnectez-vous et vérifiez la liste des appareils."
   },
   "es": {
     "title": "Dispositivos de confianza",
@@ -87,7 +92,8 @@
     "loadError": "No se pudo cargar la lista de dispositivos.",
     "submitError": "No se pudo confirmar la revocación. Si se te solicita, inicia sesión y comprueba la lista.",
     "online": "Conéctate a Internet para gestionar los dispositivos de confianza.",
-    "working": "Comprobando…"
+    "working": "Comprobando…",
+    "revocationUnconfirmed": "La revocación sigue sin confirmarse. La sincronización personal está en pausa. Vuelve a iniciar sesión y revisa la lista de dispositivos."
   },
   "it": {
     "title": "Dispositivi attendibili",
@@ -102,7 +108,8 @@
     "loadError": "Impossibile caricare l’elenco dei dispositivi.",
     "submitError": "Impossibile confermare la revoca. Se richiesto, accedi di nuovo e controlla l’elenco.",
     "online": "Connettiti a Internet per gestire i dispositivi attendibili.",
-    "working": "Verifica in corso…"
+    "working": "Verifica in corso…",
+    "revocationUnconfirmed": "La revoca non è ancora confermata. La sincronizzazione personale è in pausa. Accedi di nuovo e controlla l’elenco dei dispositivi."
   },
   "pt": {
     "title": "Dispositivos de confiança",
@@ -117,7 +124,8 @@
     "loadError": "Não foi possível carregar a lista de dispositivos.",
     "submitError": "Não foi possível confirmar a revogação. Entre novamente se solicitado e verifique a lista.",
     "online": "Conecte-se à Internet para gerenciar os dispositivos de confiança.",
-    "working": "Verificando…"
+    "working": "Verificando…",
+    "revocationUnconfirmed": "A revogação ainda não foi confirmada. A sincronização pessoal está em pausa. Inicie sessão novamente e confira a lista de dispositivos."
   },
   "pl": {
     "title": "Zaufane urządzenia",
@@ -132,7 +140,8 @@
     "loadError": "Nie udało się wczytać listy urządzeń.",
     "submitError": "Nie udało się potwierdzić odebrania dostępu. Zaloguj się ponownie, jeśli pojawi się taka prośba, i sprawdź listę.",
     "online": "Połącz się z internetem, aby zarządzać zaufanymi urządzeniami.",
-    "working": "Sprawdzanie…"
+    "working": "Sprawdzanie…",
+    "revocationUnconfirmed": "Cofnięcie dostępu nie zostało jeszcze potwierdzone. Synchronizacja osobista jest wstrzymana. Zaloguj się ponownie i sprawdź listę urządzeń."
   },
   "sr": {
     "title": "Поуздани уређаји",
@@ -147,7 +156,8 @@
     "loadError": "Учитавање листе уређаја није успело.",
     "submitError": "Опозив није потврђен. Ако се то затражи, пријавите се поново и проверите листу.",
     "online": "Повежите се на интернет да бисте управљали поузданим уређајима.",
-    "working": "Провера…"
+    "working": "Провера…",
+    "revocationUnconfirmed": "Опозив приступа још није потврђен. Лична синхронизација је паузирана. Пријавите се поново и проверите листу уређаја."
   },
   "uk": {
     "title": "Довірені пристрої",
@@ -162,7 +172,8 @@
     "loadError": "Не вдалося завантажити список пристроїв.",
     "submitError": "Не вдалося підтвердити відкликання. Якщо з’явиться запит, увійдіть знову й перевірте список.",
     "online": "Підключіться до інтернету, щоб керувати довіреними пристроями.",
-    "working": "Перевіряємо…"
+    "working": "Перевіряємо…",
+    "revocationUnconfirmed": "Відкликання ще не підтверджено. Особисту синхронізацію призупинено. Увійдіть знову та перевірте список пристроїв."
   },
   "zh": {
     "title": "受信任的设备",
@@ -177,7 +188,8 @@
     "loadError": "无法加载设备列表。",
     "submitError": "无法确认撤销结果。如果提示登录，请重新登录并检查列表。",
     "online": "请连接互联网以管理受信任的设备。",
-    "working": "正在检查…"
+    "working": "正在检查…",
+    "revocationUnconfirmed": "撤销操作尚未确认。个人同步已暂停。请重新登录并检查设备列表。"
   },
   "tr": {
     "title": "Güvenilen cihazlar",
@@ -192,7 +204,8 @@
     "loadError": "Cihaz listesi yüklenemedi.",
     "submitError": "İptal doğrulanamadı. İstenirse yeniden oturum açın ve listeyi kontrol edin.",
     "online": "Güvenilen cihazları yönetmek için internete bağlanın.",
-    "working": "Kontrol ediliyor…"
+    "working": "Kontrol ediliyor…",
+    "revocationUnconfirmed": "Erişim iptali henüz doğrulanmadı. Kişisel eşitleme duraklatıldı. Yeniden oturum açın ve cihaz listesini kontrol edin."
   },
   "ja": {
     "title": "信頼済みのデバイス",
@@ -207,7 +220,8 @@
     "loadError": "デバイス一覧を読み込めませんでした。",
     "submitError": "アクセスの取り消しを確認できませんでした。ログインを求められた場合は再ログインし、一覧を確認してください。",
     "online": "信頼済みのデバイスを管理するにはインターネットに接続してください。",
-    "working": "確認中…"
+    "working": "確認中…",
+    "revocationUnconfirmed": "アクセスの取り消しはまだ確認できていません。個人データの同期を一時停止しました。再度ログインし、端末一覧を確認してください。"
   },
   "he": {
     "title": "מכשירים מהימנים",
@@ -222,7 +236,8 @@
     "loadError": "לא ניתן לטעון את רשימת המכשירים.",
     "submitError": "לא ניתן לאשר את ביטול הגישה. אם תופיע בקשה, יש להיכנס שוב ולבדוק את הרשימה.",
     "online": "יש להתחבר לאינטרנט כדי לנהל מכשירים מהימנים.",
-    "working": "מתבצעת בדיקה…"
+    "working": "מתבצעת בדיקה…",
+    "revocationUnconfirmed": "ביטול הגישה עדיין לא אושר. הסנכרון האישי הושהה. יש להיכנס שוב ולבדוק את רשימת המכשירים."
   },
   "ar": {
     "title": "الأجهزة الموثوقة",
@@ -237,7 +252,8 @@
     "loadError": "تعذّر تحميل قائمة الأجهزة.",
     "submitError": "تعذّر تأكيد إلغاء الوصول. سجّل الدخول مجددًا إذا طُلب منك ذلك، ثم تحقّق من القائمة.",
     "online": "اتصل بالإنترنت لإدارة الأجهزة الموثوقة.",
-    "working": "جارٍ التحقّق…"
+    "working": "جارٍ التحقّق…",
+    "revocationUnconfirmed": "لم يُؤكَّد إلغاء الوصول بعد. أُوقفت المزامنة الشخصية مؤقتًا. سجّل الدخول مجددًا وتحقّق من قائمة الأجهزة."
   },
   "ko": {
     "title": "신뢰할 수 있는 기기",
@@ -252,7 +268,8 @@
     "loadError": "기기 목록을 불러오지 못했습니다.",
     "submitError": "권한 취소를 확인하지 못했습니다. 로그인하라는 메시지가 표시되면 다시 로그인하고 목록을 확인하세요.",
     "online": "신뢰할 수 있는 기기를 관리하려면 인터넷에 연결하세요.",
-    "working": "확인 중…"
+    "working": "확인 중…",
+    "revocationUnconfirmed": "접근 권한 해제가 아직 확인되지 않았습니다. 개인 동기화가 일시 중지되었습니다. 다시 로그인한 뒤 기기 목록을 확인하세요."
   },
   "nl": {
     "title": "Vertrouwde apparaten",
@@ -267,6 +284,7 @@
     "loadError": "De apparatenlijst kon niet worden geladen.",
     "submitError": "De intrekking kon niet worden bevestigd. Log opnieuw in als daarom wordt gevraagd en controleer de lijst.",
     "online": "Maak verbinding met internet om vertrouwde apparaten te beheren.",
-    "working": "Bezig met controleren…"
+    "working": "Bezig met controleren…",
+    "revocationUnconfirmed": "De intrekking is nog niet bevestigd. Persoonlijke synchronisatie is gepauzeerd. Meld je opnieuw aan en controleer de apparatenlijst."
   }
 }
