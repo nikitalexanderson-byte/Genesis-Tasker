@@ -32,4 +32,14 @@ class NativeUpdateCampaignTest {
         assertEquals(ad.linkUrl, ad.destination(false))
         assertFalse(NativeAd.fromJson(payload().put("kind", "android-update").put("targetVersionCode", 0)).isUpdate)
     }
+
+    @Test fun theAuroraUpdateCampaignIsHiddenInTheOtherEditions() {
+        val update = NativeAd.fromJson(payload().put("kind", "android-update").put("targetVersionCode", 164))
+        val ordinaryAd = NativeAd.fromJson(payload())
+        assertTrue(update.supportsEdition("aurora"))
+        for (edition in listOf("tasker", "sunna", "orthodox")) {
+            assertFalse(update.supportsEdition(edition))
+            assertTrue(ordinaryAd.supportsEdition(edition))
+        }
+    }
 }

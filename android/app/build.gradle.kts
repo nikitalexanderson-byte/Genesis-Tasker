@@ -86,7 +86,7 @@ android {
             versionCode = 161
             versionName = "1.0.0"
         } else if (!auroraEdition) {
-            versionCode = 163
+            versionCode = if (orthodoxEdition) 163 else 165
             versionName = "1.0.0"
         }
         buildConfigField("boolean", "SUNNA_EDITION", sunnaEdition.toString())

@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$EDITION" in
-            tasker) package=ru.genesis.tasker; version_code=163 ;;
+            tasker) package=ru.genesis.tasker; version_code=165 ;;
             sunna) package=ru.genesis.sunna; version_code=161 ;;
             orthodox) package=ru.genesis.orthodox; version_code=163 ;;
             *) exit 1 ;;

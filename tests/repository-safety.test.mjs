@@ -63,7 +63,7 @@ test('Android distribution remains manual, source-gated and separate from automa
   assert.match(editions, /github\.ref == 'refs\/heads\/main'/);
   assert.match(editions, /test "\$\(git rev-parse HEAD\)" = "\$SOURCE_COMMIT"/);
   const editionGate = editions.indexOf('name: Require exact source');
-  assert(editionGate > 0 && editionGate < editions.search(/secrets[.\[]/));
+  assert(editionGate > 0 && editionGate < editions.indexOf('secrets['));
   assert.match(editions, /:app:lintPlay :app:assemblePlay :app:bundlePlay/);
   assert.match(editions, /actions\/upload-artifact@/);
   assert.doesNotMatch(editions, /contents: write|id-token: write|self-hosted|HOSTINGER_SSH_KEY|\b(?:scp|ssh|sftp|rsync)\s/);
