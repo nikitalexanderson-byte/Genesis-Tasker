@@ -54,6 +54,7 @@ import java.util.Locale
 internal data class NativeAd(val id: String, val title: String, val description: String,
     val imageUrl: String, val linkUrl: String, val repeatHours: Int, val targetVersionCode: Int? = null) {
     val isUpdate: Boolean get() = targetVersionCode != null
+    fun supportsEdition(edition: String): Boolean = !isUpdate || edition == "aurora"
     fun canShow(installedVersionCode: Int, dismissed: Boolean, lastShown: Long, now: Long): Boolean =
         targetVersionCode?.let { it > installedVersionCode }
             ?: (!dismissed && (lastShown == 0L || now - lastShown >= repeatHours * 3_600_000L))
@@ -154,6 +155,7 @@ internal fun TodayAdPanel(controller: AuthController, userId: String?, language:
             val response = controller.todayAds(language, country)
             val array = response.getJSONArray("ads")
             (0 until array.length()).map { NativeAd.fromJson(array.getJSONObject(it)) }
+                .filter { it.supportsEdition(BuildConfig.GENESIS_APP_EDITION) }
                 .filter { it.targetVersionCode == null || it.targetVersionCode > BuildConfig.VERSION_CODE }
         }.getOrDefault(emptyList())
     }

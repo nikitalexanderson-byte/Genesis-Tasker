@@ -15,7 +15,7 @@ import ru.genesis.calendar.BuildConfig
     listOf("Ритм дня" to "rhythm", "Быстрое создание" to "quickCreate",
         "Задачи дня" to "tasks", "Трекер привычек" to "habits", "Подробности дня" to "details",
         "Совет дня" to "advice", "Дневник сновидений" to "dream", "Объявление" to "ad")
-        .filterNot { (_, id) -> BuildConfig.SUNNA_EDITION && id in setOf("rhythm", "details", "advice") }
+        .filterNot { (_, id) -> BuildConfig.GENESIS_APP_EDITION != "aurora" && id in setOf("rhythm", "details", "advice") }
         .forEach { (label, id) ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(label, Modifier.weight(1f))

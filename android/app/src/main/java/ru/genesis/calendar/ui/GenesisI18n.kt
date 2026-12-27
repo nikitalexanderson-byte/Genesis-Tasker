@@ -34,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
 val LocalGenesisLanguage = compositionLocalOf { "ru" }
 
 private val nativeCopy = mapOf(
+    "Церковь" to "Church",
     "Скрыть блок" to "Hide block", "Показать блок" to "Show block",
     "Показывать предложение после синхронизации и плашку в боковой панели." to "Show a prompt after synchronization and a notice in the side menu.",
     "Солнечный календарь" to "Solar calendar",
@@ -2046,6 +2047,8 @@ private object TranslationCatalog {
             val copy = sunnaAsset(context, "sunna-copy.json")
             return@getOrPut (copy.optJSONObject(language) ?: copy.getJSONObject("en")).getString("ibadat")
         }
+        if (ru.genesis.calendar.BuildConfig.ORTHODOX_EDITION && normalized == "Церковь")
+            return@getOrPut orthodoxNavigationCopy(context, language).getString(0)
         val english = source(context)
         if (language == "en") {
             (nativeCopy[normalized] ?: english[normalized])?.let { return@getOrPut it }

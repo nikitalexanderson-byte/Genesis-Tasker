@@ -82,6 +82,7 @@ internal fun mobileDestinations(pages: List<String>, visibility: UiVisibility,
         ("sacred.theokyklos" !in visibility.hiddenSubmenus && "theokyklos" !in visibility.hiddenMenuItems))
         entry("Сакральное", null, "Оракул", GenesisPageIcon.ORACLE, "Развитие")
     entry("Ибадат", null, "Ибадат", GenesisPageIcon.SUNNA, "Развитие")
+    entry("Церковь", null, "Церковь", GenesisPageIcon.ORTHODOX, "Развитие")
     if (settingsSubmenus) settingsSections.forEach { section ->
         entry("Настройки", section.id, if (section.id == "habits") "Настройки привычек" else section.ru, section.icon, "Настройки")
     } else entry("Настройки", null, "Настройки", GenesisPageIcon.SETTINGS, "Настройки")

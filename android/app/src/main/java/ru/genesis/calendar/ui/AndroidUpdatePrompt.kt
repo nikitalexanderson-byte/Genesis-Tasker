@@ -84,7 +84,7 @@ internal fun updateInstallIntent(context: Context, apk: Uri): Intent =
     }
 
 internal fun fetchAndroidRelease(): AndroidRelease? {
-    val connection = URL("${ru.genesis.calendar.auth.AUTH_ORIGIN}${if (BuildConfig.SUNNA_EDITION) "/downloads/sunna" else ""}/android-update.json?check=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
+    val connection = URL("${ru.genesis.calendar.auth.AUTH_ORIGIN}${BuildConfig.GENESIS_DOWNLOAD_DIRECTORY}/android-update.json?check=${System.currentTimeMillis()}").openConnection() as HttpURLConnection
     connection.instanceFollowRedirects = false
     connection.connectTimeout = 10_000
     connection.readTimeout = 12_000
@@ -254,7 +254,7 @@ internal fun AndroidUpdateDialog(context: Context, release: AndroidRelease, secu
                                 val directory = requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS))
                                 val file = File(directory, name)
                                 val request = DownloadManager.Request(Uri.parse(
-                                    "${ru.genesis.calendar.auth.AUTH_ORIGIN}/downloads/${if (BuildConfig.SUNNA_EDITION) "GENESIS-Sunna-Android" else "GENESIS-Android-Native"}-${latest.versionName}.apk"))
+                                    "${ru.genesis.calendar.auth.AUTH_ORIGIN}/downloads/${BuildConfig.GENESIS_APK_BASENAME}-${latest.versionName}.apk"))
                                     .setTitle("GENESIS ${latest.versionName}")
                                     .setDescription(translateGenesisText(context,"Обновление приложения",language))
                                     .setMimeType("application/vnd.android.package-archive")

@@ -22,7 +22,12 @@ import kotlinx.coroutines.sync.withLock
 import ru.genesis.calendar.BuildConfig
 import ru.genesis.calendar.R
 
-internal val genesisEditionName = if (BuildConfig.SUNNA_EDITION) "GENESIS.Sunna" else "Genesis.Aurora"
+internal val genesisEditionName = when (BuildConfig.GENESIS_APP_EDITION) {
+    "sunna" -> "GENESIS.Sunna"
+    "orthodox" -> "Genesis.Orthodox"
+    "tasker" -> "Genesis Tasker"
+    else -> "Genesis.Aurora"
+}
 
 internal object GenesisBrandIcon {
     private val launcherLock = Mutex()
@@ -31,7 +36,10 @@ internal object GenesisBrandIcon {
     fun alias(value: String, dark: Boolean): String = "ru.genesis.calendar.Launcher" +
         palette(value).replaceFirstChar { it.uppercase() } + if (dark) "Dark" else "Light"
 
-    @DrawableRes fun drawable(value: String, dark: Boolean): Int = if (BuildConfig.SUNNA_EDITION) R.drawable.genesis_sunna_mark else when (palette(value) to dark) {
+    @DrawableRes fun drawable(value: String, dark: Boolean): Int = when (BuildConfig.GENESIS_APP_EDITION) {
+        "sunna" -> R.drawable.genesis_sunna_mark
+        "orthodox" -> R.drawable.genesis_orthodox_mark
+        else -> when (palette(value) to dark) {
         "blue" to false -> R.drawable.genesis_brand_blue_light
         "blue" to true -> R.drawable.genesis_brand_blue_dark
         "burgundy" to false -> R.drawable.genesis_brand_burgundy_light
@@ -39,7 +47,8 @@ internal object GenesisBrandIcon {
         "violet" to false -> R.drawable.genesis_brand_violet_light
         "violet" to true -> R.drawable.genesis_brand_violet_dark
         "green" to true -> R.drawable.genesis_brand_green_dark
-        else -> R.drawable.genesis_brand_green_light
+            else -> R.drawable.genesis_brand_green_light
+        }
     }
 
     /** MainActivity stays enabled for notifications, updates and existing explicit shortcuts. */
@@ -76,9 +85,9 @@ internal object GenesisBrandIcon {
 @Composable internal fun GenesisIdentityImage(modifier: Modifier = Modifier) {
     val palette = LocalDarkPalette.current
     val dark = LocalEveningTheme.current
-    if (BuildConfig.SUNNA_EDITION) {
+    if (BuildConfig.SUNNA_EDITION || BuildConfig.ORTHODOX_EDITION) {
         val scheme = if (dark) eveningPalette(palette) else daylightPalette(palette)
-        Image(painterResource(R.drawable.genesis_sunna_symbol), genesisEditionName,
+        Image(painterResource(if (BuildConfig.ORTHODOX_EDITION) R.drawable.genesis_orthodox_symbol else R.drawable.genesis_sunna_symbol), genesisEditionName,
             modifier.clip(CircleShape).background(scheme.surfaceVariant),
             colorFilter = ColorFilter.tint(scheme.primary))
     } else {
