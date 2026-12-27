@@ -49,13 +49,20 @@ test('Android distribution remains manual, source-gated and separate from automa
   assert(publish.indexOf('name: Stage the immutable checked APK')<publish.indexOf('name: Activate the update manifest'));
   assert.match(publish,/BACKUP="\$ROOT\/backups\/android-manifest-/);
   assert.doesNotMatch(publish,/--delete|GENESIS_ANDROID_RELEASE_|server\/config\.php/);
-  const sunna=readFileSync(new URL('../.github/workflows/sunna-android-release.yml',import.meta.url),'utf8');
-  assert.match(sunna,/group: genesis-production/);
-  assert.match(sunna,/needs: signed-apk/);
-  assert.match(sunna,/ru\.genesis\.sunna/);
-  assert.match(sunna,/public_html\/downloads\/sunna\//);
-  assert(sunna.indexOf('name: Upload the signed Sunna APK')<sunna.indexOf('name: Activate Sunna update metadata'));
-  assert.doesNotMatch(sunna,/--delete|bundlePlay|assemblePlay|GENESIS_ANDROID_RELEASE_|server\/config\.php/);
+  const websiteEditions=readFileSync(new URL('../.github/workflows/sunna-android-release.yml',import.meta.url),'utf8');
+  assert.match(websiteEditions,/group: genesis-production/);
+  assert.match(websiteEditions,/needs: signed-apk/);
+  for (const edition of ['tasker', 'sunna', 'orthodox'])
+    assert(websiteEditions.includes('edition: ' + edition));
+  assert(websiteEditions.indexOf('node scripts/deployment/source-checks.mjs') < websiteEditions.indexOf('secrets['));
+  assert.match(websiteEditions,/EXPECTED_CURRENT_COMMIT: .*inputs\.expected_current_commit/);
+  assert.doesNotMatch(websiteEditions,/--delete|bundlePlay|assemblePlay|GENESIS_ANDROID_RELEASE_|server\/config\.php/);
+  const websitePublish = readFileSync(new URL('../scripts/deployment/publish-website-editions.sh',import.meta.url),'utf8');
+  assert.match(websitePublish,/root=\/home\/u531952483\/domains\/genesiscalendar\.com/);
+  assert.match(websitePublish,/StrictHostKeyChecking=yes/);
+  assert(websitePublish.indexOf('ln "$artifact"') < websitePublish.indexOf('mv -fT "$staging/metadata/'));
+  assert(websitePublish.indexOf('mv -fT "$staging/metadata/') < websitePublish.indexOf('mv -fT "$staging/catalog/'));
+  assert.doesNotMatch(websitePublish,/--delete|server\/config\.php/);
   const editions = readFileSync(new URL('../.github/workflows/android-edition-bundle.yml', import.meta.url), 'utf8');
   const editionTriggers = editions.slice(editions.indexOf('\non:'), editions.indexOf('\npermissions:'));
   assert.match(editionTriggers, /workflow_dispatch:/);
