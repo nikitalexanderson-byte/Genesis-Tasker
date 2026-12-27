@@ -403,7 +403,7 @@ internal class AuthSessionClient(context: Context,
             JSONObject().put("accountId",accountId),method="DELETE")
     }
     fun challenge(expected: Long): JSONObject = request(expected, "/auth/google/native/challenge", JSONObject().apply {
-        if (BuildConfig.SUNNA_EDITION) put("calendarDirection", "sunna")
+        if (BuildConfig.GENESIS_APP_EDITION != "aurora") put("calendarDirection", BuildConfig.GENESIS_APP_EDITION)
     })
     fun enrollmentChallenge(expected: Long, intent: String): JSONObject =
         request(expected, "/auth/google/native/e2ee-challenge", JSONObject().put("intent", intent))
@@ -772,7 +772,7 @@ internal class AuthSessionClient(context: Context,
             connection.setRequestProperty("Cache-Control", "no-store")
             connection.setRequestProperty("Cookie", "$SESSION_COOKIE=${current.cookie}")
             connection.setRequestProperty("X-Genesis-App-Version", BuildConfig.VERSION_NAME)
-            connection.setRequestProperty("X-Genesis-App-Edition", if (BuildConfig.SUNNA_EDITION) "sunna" else "aurora")
+            connection.setRequestProperty("X-Genesis-App-Edition", BuildConfig.GENESIS_APP_EDITION)
             NativeActivityVisit.headers().forEach { (name, value) -> connection.setRequestProperty(name, value) }
             synchronized(guard) { check(expected) }
             val status = connection.responseCode
@@ -954,7 +954,7 @@ internal class AuthSessionClient(context: Context,
             require(timeZone == null || timeZone in java.time.ZoneId.getAvailableZoneIds())
             connection.setRequestProperty("X-Genesis-Time-Zone", timeZone ?: TimeZone.getDefault().id)
             connection.setRequestProperty("X-Genesis-App-Version", BuildConfig.VERSION_NAME)
-            connection.setRequestProperty("X-Genesis-App-Edition", if (BuildConfig.SUNNA_EDITION) "sunna" else "aurora")
+            connection.setRequestProperty("X-Genesis-App-Edition", BuildConfig.GENESIS_APP_EDITION)
             NativeActivityVisit.headers().forEach { (name, value) -> connection.setRequestProperty(name, value) }
             connection.setRequestProperty("X-Genesis-Data-Generation",backupEpoch.accepted().toString())
             if(legacyOwner!=null)connection.setRequestProperty("X-Genesis-Account-Id",legacyOwner)

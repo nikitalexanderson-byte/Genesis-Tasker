@@ -17,10 +17,41 @@ require(genesisUri.rawPath in listOf("", "/") && genesisUri.rawQuery == null && 
     "-PgenesisUrl must be an HTTPS origin without a path, query, or credentials"
 }
 val genesisOrigin = "https://${genesisUri.authority}"
-val genesisEdition = providers.gradleProperty("genesisEdition").orElse("tasker").get()
-require(genesisEdition in setOf("tasker", "sunna")) { "Unknown GENESIS edition: $genesisEdition" }
+val genesisEdition = providers.gradleProperty("genesisEdition").orElse("aurora").get()
+require(genesisEdition in setOf("aurora", "tasker", "sunna", "orthodox")) { "Unknown GENESIS edition: $genesisEdition" }
+val auroraEdition = genesisEdition == "aurora"
 val sunnaEdition = genesisEdition == "sunna"
-val signingPrefix = if (sunnaEdition) "GENESIS_SUNNA_ANDROID_SIGNING_" else "GENESIS_ANDROID_SIGNING_"
+val orthodoxEdition = genesisEdition == "orthodox"
+val entryPath = when (genesisEdition) {
+    "sunna" -> "/sunna"
+    "orthodox" -> "/orthodox/app"
+    "tasker" -> "/tasker"
+    else -> "/android"
+}
+val downloadDirectory = when (genesisEdition) {
+    "sunna" -> "/downloads/sunna"
+    "orthodox" -> "/downloads/orthodox"
+    "tasker" -> "/downloads/tasker"
+    else -> ""
+}
+val apkBaseName = when (genesisEdition) {
+    "sunna" -> "GENESIS-Sunna-Android"
+    "orthodox" -> "GENESIS-Orthodox-Android"
+    "tasker" -> "GENESIS-Tasker-Android"
+    else -> "GENESIS-Android-Native"
+}
+val editionName = when (genesisEdition) {
+    "sunna" -> "GENESIS.Sunna"
+    "orthodox" -> "Genesis.Orthodox"
+    "tasker" -> "Genesis Tasker"
+    else -> "Genesis.Aurora"
+}
+val signingPrefix = when (genesisEdition) {
+    "sunna" -> "GENESIS_SUNNA_ANDROID_SIGNING_"
+    "orthodox" -> "GENESIS_ORTHODOX_ANDROID_SIGNING_"
+    "tasker" -> "GENESIS_TASKER_ANDROID_SIGNING_"
+    else -> "GENESIS_ANDROID_SIGNING_"
+}
 val releaseStore = providers.environmentVariable(signingPrefix + "STORE").orNull
 val releaseStorePassword = providers.environmentVariable(signingPrefix + "STORE_PASSWORD").orNull
 val releaseKeyAlias = providers.environmentVariable(signingPrefix + "KEY_ALIAS").orNull
@@ -41,7 +72,12 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (sunnaEdition) "ru.genesis.sunna" else "ru.genesis.calendar"
+        applicationId = when (genesisEdition) {
+            "sunna" -> "ru.genesis.sunna"
+            "orthodox" -> "ru.genesis.orthodox"
+            "tasker" -> "ru.genesis.tasker"
+            else -> "ru.genesis.calendar"
+        }
         minSdk = 26
         targetSdk = 37
         versionCode = 164
@@ -49,8 +85,16 @@ android {
         if (sunnaEdition) {
             versionCode = 161
             versionName = "1.0.0"
+        } else if (!auroraEdition) {
+            versionCode = 163
+            versionName = "1.0.0"
         }
         buildConfigField("boolean", "SUNNA_EDITION", sunnaEdition.toString())
+        buildConfigField("boolean", "ORTHODOX_EDITION", orthodoxEdition.toString())
+        buildConfigField("String", "GENESIS_APP_EDITION", "\"$genesisEdition\"")
+        buildConfigField("String", "GENESIS_EDITION_ENTRY", "\"$entryPath\"")
+        buildConfigField("String", "GENESIS_DOWNLOAD_DIRECTORY", "\"$downloadDirectory\"")
+        buildConfigField("String", "GENESIS_APK_BASENAME", "\"$apkBaseName\"")
         buildConfigField("boolean", "PLAY_DISTRIBUTION", "false")
         buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
         buildConfigField("boolean", "TRIAL_BUILD", "false")
@@ -60,12 +104,16 @@ android {
         buildConfigField("String", "GENESIS_ORIGIN", "\"$genesisOrigin\"")
         buildConfigField("String", "GENESIS_HOST", "\"${genesisUri.host}\"")
         resValue("string", "launch_url", genesisUrl)
-        resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna" else "Genesis.Aurora")
+        resValue("string", "app_name", editionName)
         val launcherIcons = listOf("ic_launcher") + listOf("green", "blue", "burgundy", "violet").flatMap { color ->
             listOf("light", "dark").map { scheme -> "ic_launcher_${color}_${scheme}" }
         }
         launcherIcons.forEach { icon ->
-            manifestPlaceholders[icon] = if (sunnaEdition) "@drawable/genesis_sunna_mark" else "@mipmap/$icon"
+            manifestPlaceholders[icon] = when (genesisEdition) {
+                "sunna" -> "@drawable/genesis_sunna_mark"
+                "orthodox" -> "@drawable/genesis_orthodox_mark"
+                else -> "@mipmap/$icon"
+            }
         }
     }
 
@@ -81,7 +129,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = debugApplicationSuffix
-            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · Проверка" else "Genesis.Aurora · Проверка")
+            resValue("string", "app_name", "$editionName · Проверка")
         }
         release {
             if (releaseSigningReady) signingConfig = signingConfigs.getByName("genesisRelease")
@@ -95,7 +143,7 @@ android {
         create("play") {
             initWith(getByName("release"))
             buildConfigField("boolean", "PLAY_DISTRIBUTION", "true")
-            buildConfigField("boolean", "PLAY_BILLING_ENABLED", (!sunnaEdition).toString())
+            buildConfigField("boolean", "PLAY_BILLING_ENABLED", auroraEdition.toString())
         }
         // Local QA uses release R8/resource packaging under its own package and
         // a disposable debug certificate, so it cannot replace a user's release.
@@ -103,7 +151,7 @@ android {
             initWith(getByName("release"))
             applicationIdSuffix = ".qa1103.release"
             signingConfig = signingConfigs.getByName("debug")
-            resValue("string", "app_name", if (sunnaEdition) "GENESIS.Sunna · QA" else "Genesis.Aurora · QA release")
+            resValue("string", "app_name", if (auroraEdition) "$editionName · QA release" else "$editionName · QA")
         }
     }
 
@@ -136,9 +184,10 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
             "achievement-art/**", "habit-ranks/**", "habit-reward-art/**", "hero-path/**",
             "calendar-art/**", "gregorian-months-v1/**", "solar-landscapes-v1/**", "tracker-art/**", "fonts/**", "genesis-hero.png", "month-frieze-v2.png")
     }
+    if (!auroraEdition) from(rootProject.file("../app/sunna-copy.json")) { into("sunna") }
     if (sunnaEdition) {
         from(rootProject.file("../app")) {
-            include("sunna-copy.json", "sunna-reader-copy.json", "sunna-terms.json",
+            include("sunna-reader-copy.json", "sunna-terms.json",
                 "sunna-quran.json", "sunna-quran-index.json")
             into("sunna")
         }
@@ -146,9 +195,16 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
         from(rootProject.file("../public/sunna-art")) { into("sunna/art") }
         from(rootProject.file("../public/sunna-sources.txt")) { into("sunna") }
     }
+    if (orthodoxEdition) {
+        from(rootProject.file("../app")) {
+            include("orthodox-calendar-data.json", "orthodox-prayers.json", "orthodox-ui-copy.json", "orthodox-icons.json", "orthodox-reader-copy.json")
+            into("orthodox")
+        }
+        from(rootProject.file("../public/orthodox/media")) { into("orthodox/media") }
+    }
     from(rootProject.file("third-party-licenses")) { into("third-party-licenses") }
     from(rootProject.file("../app/translations.en.json")) { into("i18n") }
-    if (!sunnaEdition) from(rootProject.file("../releases/android-3.5.0-notes.json")) { into("i18n") }
+    if (auroraEdition) from(rootProject.file("../releases/android-3.5.0-notes.json")) { into("i18n") }
     from(rootProject.file("../app")) { include("solar-model-localization.js", "solar-model-labels.json", "ui-refinement-copy.json"); into("i18n") }
     from(rootProject.file("../app")) {
         include("translations.el.a.json", "translations.el.b.json", "translations.de.json", "translations.de.b.json", "translations.fr.json", "translations.fr.b.json",

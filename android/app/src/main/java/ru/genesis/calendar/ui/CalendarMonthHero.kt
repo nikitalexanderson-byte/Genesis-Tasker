@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import ru.genesis.calendar.domain.SunnaCalendar
+import ru.genesis.calendar.domain.OrthodoxCalendar
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle as DateTextStyle
@@ -89,8 +90,10 @@ internal fun CalendarMonthHero(calendar: GenesisCalendar, referenceDate: LocalDa
         fields = copy.fields.map { field -> field.copy(text = genesisTranslate(field.text)) }) }
     val civil = !LocalSacredFeaturesEnabled.current
     val hijri = LocalSunnaHijriDisplay.current
+    val julian = LocalOrthodoxJulianDisplay.current
     val copy = copies.first { it.mode == mode }.let {
-        if (hijri) it.copy(title = SunnaCalendar.format(referenceDate, locale, "LLLL y"), fields = emptyList())
+        if (julian) it.copy(title = OrthodoxCalendar.format(referenceDate, locale, "LLLL y"), fields = emptyList())
+        else if (hijri) it.copy(title = SunnaCalendar.format(referenceDate, locale, "LLLL y"), fields = emptyList())
         else if (civil) it.copy(fields = emptyList()) else it
     }
     val headingStyle = MaterialTheme.typography.titleLarge.copy(lineHeight = 1.1.em, hyphens = Hyphens.None,

@@ -63,6 +63,7 @@ internal fun genesisLucideResource(name: String): Int = when (name.replace('_', 
     "calendar-range" -> R.drawable.lucide_calendar_range
     "sun" -> R.drawable.lucide_sun
     "moon" -> R.drawable.lucide_moon
+    "cross" -> R.drawable.genesis_orthodox_symbol
     "sparkles" -> R.drawable.lucide_sparkles
     "settings" -> R.drawable.lucide_settings
     "user-round" -> R.drawable.lucide_user_round
@@ -124,6 +125,7 @@ internal fun GenesisPageIcon.lucideName(): String = when (this) {
     GenesisPageIcon.ORACLE, GenesisPageIcon.STOICHEION -> "eye"
     GenesisPageIcon.DIARY -> "book-open"
     GenesisPageIcon.SUNNA -> "moon"
+    GenesisPageIcon.ORTHODOX -> "cross"
     GenesisPageIcon.FUTURE_MODELING -> "future-modeling"
     GenesisPageIcon.THEOKYKLOS -> "eight-sectors"
     GenesisPageIcon.SETTINGS -> "settings"

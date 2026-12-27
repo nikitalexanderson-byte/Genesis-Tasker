@@ -105,7 +105,7 @@ internal fun TaskRecurrenceEditor(value: RecurrenceConfig, startDate: String, in
             }, modifier = Modifier.testTag("recurrence-enabled"))
         }
         if (!value.enabled || start == null) return@Column
-        if (BuildConfig.SUNNA_EDITION && value.mode != "classic") {
+        if (BuildConfig.GENESIS_APP_EDITION != "aurora" && value.mode != "classic") {
             UntranslatedText(sunnaCopy().getString("legacySchedule"), style = MaterialTheme.typography.bodySmall)
             return@Column
         }

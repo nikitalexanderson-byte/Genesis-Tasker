@@ -1,0 +1,105 @@
+name: Sign Android edition bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: Google Play edition
+        required: true
+        type: choice
+        options:
+          - tasker
+          - sunna
+          - orthodox
+      commit:
+        description: Exact checked commit on main
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    if: github.repository == 'nikitalexanderson-byte/Genesis-Tasker' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      EDITION: ${{ inputs.edition }}
+      SOURCE_COMMIT: ${{ inputs.commit }}
+      EDITION_KEY: ${{ inputs.edition == 'tasker' && 'TASKER' || inputs.edition == 'sunna' && 'SUNNA' || 'ORTHODOX' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Require exact source
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: '11.19.0'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24.19.0'
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools
+      - run: sdkmanager 'platforms;android-37.2' 'build-tools;37.0.0'
+      - run: bash scripts/android/prepare-runner-memory.sh
+      - name: Build and verify signed APK and bundle
+        env:
+          SIGNING_STORE_B64: ${{ secrets[format('GENESIS_{0}_ANDROID_KEYSTORE_B64', env.EDITION_KEY)] }}
+          SIGNING_PASSWORD: ${{ secrets[format('GENESIS_{0}_ANDROID_STORE_PASSWORD', env.EDITION_KEY)] }}
+        run: |
+          set -euo pipefail
+          case "$EDITION" in
+            tasker) package=ru.genesis.tasker; version_code=163 ;;
+            sunna) package=ru.genesis.sunna; version_code=161 ;;
+            orthodox) package=ru.genesis.orthodox; version_code=163 ;;
+            *) exit 1 ;;
+          esac
+          if [[ -z "$SIGNING_STORE_B64" || -z "$SIGNING_PASSWORD" ]]; then
+            printf 'Signing identity is not configured for %s.\n' "$EDITION" >&2
+            exit 1
+          fi
+          umask 077
+          store=$(mktemp "$RUNNER_TEMP/genesis-$EDITION-XXXXXX.p12")
+          trap 'rm -f -- "$store"' EXIT
+          printf '%s' "$SIGNING_STORE_B64" | base64 --decode > "$store"
+          export "GENESIS_${EDITION_KEY}_ANDROID_SIGNING_STORE=$store"
+          export "GENESIS_${EDITION_KEY}_ANDROID_SIGNING_STORE_PASSWORD=$SIGNING_PASSWORD"
+          export "GENESIS_${EDITION_KEY}_ANDROID_SIGNING_KEY_PASSWORD=$SIGNING_PASSWORD"
+          export "GENESIS_${EDITION_KEY}_ANDROID_SIGNING_KEY_ALIAS=genesis-$EDITION"
+          unset SIGNING_STORE_B64 SIGNING_PASSWORD
+          (
+            cd android
+            bash ./gradlew :app:lintPlay :app:assemblePlay :app:bundlePlay \
+              "-PgenesisEdition=$EDITION" -Pkotlin.compiler.execution.strategy=in-process \
+              '-Dorg.gradle.jvmargs=-Xmx11264m -Dfile.encoding=UTF-8' --no-daemon --console=plain --max-workers=1
+          )
+          out=edition-artifact
+          mkdir "$out"
+          cp android/app/build/outputs/apk/play/app-play.apk "$out/$EDITION-play.apk"
+          cp android/app/build/outputs/bundle/play/app-play.aab "$out/$EDITION-play.aab"
+          sdk="$ANDROID_HOME/build-tools/37.0.0"
+          "$sdk/aapt" dump badging "$out/$EDITION-play.apk" > "$out/metadata.txt"
+          grep -Fq "package: name='$package' versionCode='$version_code' versionName='1.0.0'" "$out/metadata.txt"
+          if grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' "$out/metadata.txt"; then exit 1; fi
+          "$sdk/apksigner" verify --print-certs "$out/$EDITION-play.apk" > "$out/apk-certificate.txt"
+          jarsigner -verify "$out/$EDITION-play.aab"
+          keytool -printcert -jarfile "$out/$EDITION-play.aab" > "$out/bundle-certificate.txt"
+          apk_cert=$(sed -nE 's/^.*certificate SHA-256 digest: ([[:xdigit:]]{64})$/\1/p' "$out/apk-certificate.txt")
+          bundle_cert=$(sed -nE 's/^[[:space:]]*SHA256: (.*)$/\1/p' "$out/bundle-certificate.txt" | tr -d '[:space:]:' | tr '[:upper:]' '[:lower:]')
+          test "${#apk_cert}" -eq 64
+          test "$apk_cert" = "$bundle_cert"
+          printf '%s\n' "$SOURCE_COMMIT" > "$out/source-commit.txt"
+          (cd "$out" && sha256sum ./*.apk ./*.aab > SHA256SUMS)
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: genesis-${{ inputs.edition }}-play-${{ github.sha }}
+          path: edition-artifact
+          if-no-files-found: error
