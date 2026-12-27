@@ -172,17 +172,6 @@ android {
     sourceSets.getByName("test").resources.directories.add(rootProject.file("../tests/fixtures").absolutePath)
 }
 
-// The website APK uses its own next version after the already-published Sunna 1.0.0.
-androidComponents {
-    onVariants(selector().withBuildType("release")) { variant ->
-        if (sunnaEdition) variant.outputs.forEach { output ->
-            output.versionCode.set(162)
-            output.versionName.set("1.0.1")
-        }
-    }
-}
-
-
 // Original byte copies in generated assets; no tracked duplicate or image conversion.
 abstract class GenesisAssetsTask : Sync() {
     @get:OutputDirectory abstract val assetsDirectory: DirectoryProperty
@@ -335,6 +324,13 @@ val genesisAuroraAssets = tasks.register<GenesisAuroraAssetsTask>("genesisAurora
     inputs.file(rootProject.file("../pnpm-lock.yaml"))
 }
 androidComponents.onVariants { variant ->
+    // Sunna's website channel advances independently of its Google Play bundle.
+    if (sunnaEdition && variant.buildType == "release") {
+        variant.outputs.forEach { output ->
+            output.versionCode.set(162)
+            output.versionName.set("1.0.1")
+        }
+    }
     variant.sources.assets?.addGeneratedSourceDirectory(genesisAssets, GenesisAssetsTask::assetsDirectory)
     variant.sources.assets?.addGeneratedSourceDirectory(genesisAuroraAssets, GenesisAuroraAssetsTask::assetsDirectory)
 }
