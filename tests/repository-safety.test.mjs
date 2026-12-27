@@ -4,7 +4,14 @@ import test from 'node:test';
 
 test('automatic source checks use no deployment credentials or distribution artifacts', () => {
   const directory = new URL('../.github/workflows/', import.meta.url);
-  assert.deepEqual(readdirSync(directory).sort(), ['android-publish.yml', 'android-release.yml', 'checks.yml', 'deploy.yml', 'sunna-android-release.yml']);
+  assert.deepEqual(readdirSync(directory).sort(), [
+    'android-edition-bundle.yml',
+    'android-publish.yml',
+    'android-release.yml',
+    'checks.yml',
+    'deploy.yml',
+    'sunna-android-release.yml',
+  ]);
   const workflow = readFileSync(new URL('checks.yml', directory), 'utf8');
   assert.match(workflow, /permissions:\s+contents: read/);
   assert.match(workflow, /persist-credentials: false/);
@@ -49,6 +56,17 @@ test('Android distribution remains manual, source-gated and separate from automa
   assert.match(sunna,/public_html\/downloads\/sunna\//);
   assert(sunna.indexOf('name: Upload the signed Sunna APK')<sunna.indexOf('name: Activate Sunna update metadata'));
   assert.doesNotMatch(sunna,/--delete|bundlePlay|assemblePlay|GENESIS_ANDROID_RELEASE_|server\/config\.php/);
+  const editions = readFileSync(new URL('../.github/workflows/android-edition-bundle.yml', import.meta.url), 'utf8');
+  const editionTriggers = editions.slice(editions.indexOf('\non:'), editions.indexOf('\npermissions:'));
+  assert.match(editionTriggers, /workflow_dispatch:/);
+  assert.doesNotMatch(editionTriggers, /\b(?:push|pull_request|schedule|workflow_run):/);
+  assert.match(editions, /github\.ref == 'refs\/heads\/main'/);
+  assert.match(editions, /test "\$\(git rev-parse HEAD\)" = "\$SOURCE_COMMIT"/);
+  const editionGate = editions.indexOf('name: Require exact source');
+  assert(editionGate > 0 && editionGate < editions.search(/secrets[.\[]/));
+  assert.match(editions, /:app:lintPlay :app:assemblePlay :app:bundlePlay/);
+  assert.match(editions, /actions\/upload-artifact@/);
+  assert.doesNotMatch(editions, /contents: write|id-token: write|self-hosted|HOSTINGER_SSH_KEY|\b(?:scp|ssh|sftp|rsync)\s/);
 });
 
 test('production deployment is manual, source-gated and restricted to the website root', () => {
