@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicReference
  * plaintext write. The unlocked product must explicitly complete a ready
  * destination with its own fresh account capability. Nothing is persisted. */
 internal object NativeContentFileDestination{
-    class State(val request:Request,val phase:String){override fun toString()="NativeContentFileDestination.State([redacted])"}
+    class State(val request:Request,val phase:String,val mayContainPartialOutput:Boolean=false){override fun toString()="NativeContentFileDestination.State([redacted])"}
     class Request internal constructor(val owner:String,val intentId:String,val purpose:String,private val ownerGuard:()->Unit):AutoCloseable{
         val id=UUID.randomUUID().toString();private val closed=AtomicBoolean();private val returned=AtomicBoolean()
         private val started=SystemClock.elapsedRealtime();private val deadline=started+120000
@@ -46,6 +46,17 @@ internal object NativeContentFileDestination{
             old?.close();return request
         }catch(reason:Throwable){created?.close();throw reason}
     }
-    fun failed(request:Request){val close=synchronized(this){if(mutable.value?.request===request&&mutable.value?.phase!="complete"){mutable.value=State(request,"failed");true}else false};if(close)request.close()}
+    fun failed(request:Request){
+        val close=synchronized(this){
+            val prior=mutable.value
+            if(prior==null||prior.request!==request||prior.phase=="complete")false
+            else{
+                val mayContainPartialOutput=prior.mayContainPartialOutput||(prior.phase=="io"&&request.purpose!="message-input")
+                mutable.value=State(request,"failed",mayContainPartialOutput)
+                true
+            }
+        }
+        if(close)request.close()
+    }
     fun complete(request:Request){synchronized(this){request.current();transition(request,"io","complete")};request.close()}
 }

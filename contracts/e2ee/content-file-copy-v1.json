@@ -1,5 +1,6 @@
 {
   "en": {
+    "incomplete": "Saving was interrupted. Check the destination for an incomplete unencrypted copy.",
     "download": "Save selected file",
     "binary": "This version has no JSON preview. Its original bytes can be saved as a file.",
     "notice": "The selected file is decrypted. Saving it creates an unencrypted copy outside GENESIS.",
@@ -8,6 +9,7 @@
     "version": "Version"
   },
   "ru": {
+    "incomplete": "Сохранение прервано. Проверьте, не осталась ли в выбранном месте неполная незашифрованная копия.",
     "download": "Сохранить выбранный файл",
     "binary": "Для этой версии нет JSON-предпросмотра. Исходные байты можно сохранить в файл.",
     "notice": "Выбранный файл расшифрован. При сохранении создаётся незашифрованная копия вне GENESIS.",
@@ -16,6 +18,7 @@
     "version": "Версия"
   },
   "de": {
+    "incomplete": "Der Speichervorgang wurde unterbrochen. Prüfen Sie, ob am Zielort eine unvollständige, unverschlüsselte Kopie vorhanden ist.",
     "download": "Ausgewählte Datei speichern",
     "binary": "Für diese Version gibt es keine JSON-Vorschau. Die Originalbytes können als Datei gespeichert werden.",
     "notice": "Die ausgewählte Datei ist entschlüsselt. Beim Speichern entsteht eine unverschlüsselte Kopie außerhalb von GENESIS.",
@@ -24,6 +27,7 @@
     "version": "Version"
   },
   "el": {
+    "incomplete": "Η αποθήκευση διακόπηκε. Ελέγξτε αν στον προορισμό έχει μείνει ένα ελλιπές, μη κρυπτογραφημένο αντίγραφο.",
     "download": "Αποθήκευση επιλεγμένου αρχείου",
     "binary": "Αυτή η έκδοση δεν έχει προεπισκόπηση JSON. Τα αρχικά bytes μπορούν να αποθηκευτούν σε αρχείο.",
     "notice": "Το επιλεγμένο αρχείο έχει αποκρυπτογραφηθεί. Η αποθήκευση δημιουργεί μη κρυπτογραφημένο αντίγραφο εκτός GENESIS.",
@@ -32,6 +36,7 @@
     "version": "Έκδοση"
   },
   "es": {
+    "incomplete": "Se interrumpió el guardado. Comprueba si quedó una copia incompleta sin cifrar en la ubicación de destino.",
     "download": "Guardar archivo seleccionado",
     "binary": "Esta versión no tiene vista previa JSON. Los bytes originales pueden guardarse como archivo.",
     "notice": "El archivo seleccionado está descifrado. Al guardarlo se crea una copia sin cifrar fuera de GENESIS.",
@@ -40,6 +45,7 @@
     "version": "Versión"
   },
   "fr": {
+    "incomplete": "L’enregistrement a été interrompu. Vérifiez si une copie incomplète et non chiffrée subsiste à l’emplacement choisi.",
     "download": "Enregistrer le fichier sélectionné",
     "binary": "Cette version n'a pas d'aperçu JSON. Ses octets d'origine peuvent être enregistrés dans un fichier.",
     "notice": "Le fichier sélectionné est déchiffré. L'enregistrement crée une copie non chiffrée en dehors de GENESIS.",
@@ -48,6 +54,7 @@
     "version": "Version"
   },
   "it": {
+    "incomplete": "Il salvataggio è stato interrotto. Controlla se nella destinazione è rimasta una copia incompleta non cifrata.",
     "download": "Salva il file selezionato",
     "binary": "Questa versione non ha un'anteprima JSON. I byte originali possono essere salvati come file.",
     "notice": "Il file selezionato è decifrato. Il salvataggio crea una copia non cifrata fuori da GENESIS.",
@@ -56,6 +63,7 @@
     "version": "Versione"
   },
   "ja": {
+    "incomplete": "保存が中断されました。保存先に暗号化されていない不完全なコピーが残っていないか確認してください。",
     "download": "選択したファイルを保存",
     "binary": "このバージョンにはJSONプレビューがありません。元のバイト列をファイルに保存できます。",
     "notice": "選択したファイルは復号されています。保存すると、GENESISの外部に暗号化されていないコピーが作成されます。",
@@ -64,6 +72,7 @@
     "version": "バージョン"
   },
   "pl": {
+    "incomplete": "Zapisywanie zostało przerwane. Sprawdź, czy w wybranej lokalizacji pozostała niepełna, niezaszyfrowana kopia.",
     "download": "Zapisz wybrany plik",
     "binary": "Ta wersja nie ma podglądu JSON. Oryginalne bajty można zapisać jako plik.",
     "notice": "Wybrany plik jest odszyfrowany. Zapisanie tworzy niezaszyfrowaną kopię poza GENESIS.",
@@ -72,6 +81,7 @@
     "version": "Wersja"
   },
   "pt": {
+    "incomplete": "A gravação foi interrompida. Verifique se ficou uma cópia incompleta e não criptografada no local escolhido.",
     "download": "Guardar ficheiro selecionado",
     "binary": "Esta versão não tem pré-visualização JSON. Os bytes originais podem ser guardados num ficheiro.",
     "notice": "O ficheiro selecionado está desencriptado. Guardá-lo cria uma cópia não encriptada fora do GENESIS.",
@@ -80,6 +90,7 @@
     "version": "Versão"
   },
   "sr": {
+    "incomplete": "Чување је прекинуто. Проверите да ли је на изабраном одредишту остала непотпуна, нешифрована копија.",
     "download": "Сачувај изабрану датотеку",
     "binary": "За ову верзију нема JSON прегледа. Изворни бајтови могу да се сачувају као датотека.",
     "notice": "Изабрана датотека је дешифрована. Чување прави нешифровану копију ван GENESIS-а.",
@@ -88,6 +99,7 @@
     "version": "Верзија"
   },
   "tr": {
+    "incomplete": "Kaydetme işlemi kesintiye uğradı. Hedef konumda eksik ve şifrelenmemiş bir kopya kalıp kalmadığını kontrol edin.",
     "download": "Seçili dosyayı kaydet",
     "binary": "Bu sürümün JSON önizlemesi yoktur. Özgün baytlar dosya olarak kaydedilebilir.",
     "notice": "Seçili dosyanın şifresi çözülmüştür. Kaydetmek, GENESIS dışında şifrelenmemiş bir kopya oluşturur.",
@@ -96,6 +108,7 @@
     "version": "Sürüm"
   },
   "uk": {
+    "incomplete": "Збереження перервано. Перевірте, чи не залишилася у вибраному місці неповна незашифрована копія.",
     "download": "Зберегти вибраний файл",
     "binary": "Для цієї версії немає JSON-перегляду. Початкові байти можна зберегти у файл.",
     "notice": "Вибраний файл розшифровано. Під час збереження створюється незашифрована копія поза GENESIS.",
@@ -104,6 +117,7 @@
     "version": "Версія"
   },
   "zh": {
+    "incomplete": "保存已中断。请检查目标位置是否留有未加密的不完整副本。",
     "download": "保存所选文件",
     "binary": "此版本没有JSON预览。可以将原始字节保存为文件。",
     "notice": "所选文件已解密。保存会在GENESIS外部创建未加密的副本。",
@@ -112,6 +126,7 @@
     "version": "版本"
   },
   "he": {
+    "incomplete": "השמירה הופסקה. יש לבדוק אם נשאר עותק חלקי ולא מוצפן במיקום שנבחר.",
     "download": "שמור את הקובץ הנבחר",
     "binary": "לגרסה זו אין תצוגה מקדימה של JSON. את הבייטים המקוריים שלה ניתן לשמור כקובץ.",
     "notice": "הקובץ הנבחר פותר את הצפנה. שמור אותו יוצר עותק לא מוצפן מחוץ ל- GENESIS.",
@@ -120,6 +135,7 @@
     "version": "Version"
   },
   "ar": {
+    "incomplete": "توقفت عملية الحفظ. تحقق مما إذا بقيت نسخة غير مكتملة وغير مشفرة في الموقع المحدد.",
     "download": "حفظ الملف المختار",
     "binary": "هذا الإصدار لا يحتوي على مسبقة JSON. يمكن حفظ بايتاتها الأصلية كملف.",
     "notice": "تم فك تشفير الملف المختار. إن حفظه يخلق نسخة غير مشفرة خارج GENESIS.",
@@ -128,6 +144,7 @@
     "version": "Version"
   },
   "ko": {
+    "incomplete": "저장이 중단되었습니다. 선택한 위치에 암호화되지 않은 불완전한 사본이 남아 있는지 확인하세요.",
     "download": "선택한 파일 저장",
     "binary": "이 버전은 JSON 미리보기가 없습니다. 원래 바이트는 파일로 저장할 수 있습니다.",
     "notice": "선택한 파일이 복호화됩니다. 저장하면 GENESIS 외부에 암호화되지 않은 사본이 생성됩니다.",
@@ -136,6 +153,7 @@
     "version": "Version"
   },
   "nl": {
+    "incomplete": "Het opslaan is onderbroken. Controleer of er op de gekozen locatie een onvolledige, onversleutelde kopie is achtergebleven.",
     "download": "Geselecteerd bestand opslaan",
     "binary": "Deze versie heeft geen JSON preview, de originele bytes kunnen worden opgeslagen als een bestand.",
     "notice": "Het geselecteerde bestand wordt ontsleuteld. Opslaan maakt een niet-versleutelde kopie buiten GENESIS.",

@@ -24,7 +24,7 @@ const report={synthetic:true,scope:'mounted web product + real PHP/SQLite',statu
 report.qaSourceSha256=createHash('sha256').update(readFileSync(fileURLToPath(import.meta.url))).digest('hex');
 report.keyBundleRefusals=[];
 const browser=await chromium.launch({headless:true,args:process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial'?['--disable-gpu']:[]});report.browser=browser.version();
-let page,secret,kit,backupKey,deviceLocalCode,fixtureOwnerId;
+let page,secret,kit,backupKey,serverBackupKey,deviceLocalCode,fixtureOwnerId;
 const diagnostics=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='diagnostics';
 const largeInitial=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='large-initial';
 const uploadRateProbe=process.env.GENESIS_QA_FOLLOWUP_SCOPE==='upload-rate';
@@ -68,7 +68,7 @@ function retainRecoveryMaterial(extra = {}){
  writeFileSync(path.join(directory,'recovery.private.json'),JSON.stringify({ownerId:fixtureOwnerId,secret,kit,...extra}),{mode:0o600,flag:'wx'});
  recoveryDirectory=directory;
 }
-const redactPrivateText=value=>[secret,backupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
+const redactPrivateText=value=>[secret,backupKey,serverBackupKey,deviceLocalCode].filter(Boolean).reduce((text,key)=>text.replaceAll(key,'[redacted synthetic secret]'),String(value));
 const save=()=>writeFileSync(`${output}/private-product-results.json`,JSON.stringify(report,null,2)+'\n');
 const check=async(name,operation)=>{
  if((mixedOfflineJourney||mixedProjectsJourney||membershipJourney||protectedTemplatesJourney||sharedFilesJourney||sharedRecordsJourney||importHistoryJourney||activityJourney||automationJourney||backupJourney)&&['offline unlock restores encrypted preferences and the edited task','clean browser cannot open content using identity alone or a wrong secret'].includes(name)){
@@ -1083,6 +1083,11 @@ try{
     }finally{page.off('download',listener);}
    }
    assert.equal(typeof archive,'string','The actual backup download is required');
+   await panel.locator('fieldset:not([disabled])').waitFor();
+   assert(await panel.locator('textarea').inputValue()==='','A handed-off backup must clear the visible recovery key');
+   for(const checkbox of await panel.locator('input[type=checkbox]').all())assert.equal(await checkbox.isChecked(),false);
+   await panel.getByRole('button',{name:'Создать ключ',exact:true}).click();
+   assert.equal(await panel.getByRole('button',{name:copy.deviceSnapshot,exact:true}).isEnabled(),false,'A new backup requires fresh confirmations');
    assert.equal(archive.includes(canary),false);assert.equal(archive.includes(secret),false);assert.equal(archive.includes(backupKey),false);
    const payload=await openBackup(archive,backupKey),owner=(await(await context.request.get('/api/session')).json()).user.uid;
    assert.equal(payload.ownerId,owner);assert.equal(payload.source,'device_snapshot');assert.equal(payload.billingEvidence,null);
@@ -1126,6 +1131,46 @@ try{
    }
    report.contentBackup={backupId:payload.backupId,sections:payload.sections.length,entries:entries(payload).length,byteLength:Buffer.byteLength(archive),execution:'history-only'};
    writeFileSync(`${output}/private-device-content.genesisbackup`,archive);
+  });
+  if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='backup')await check('a server snapshot retains one safety archive and preserves the existing local snapshot',async()=>{
+   const safetyIds=()=>page.evaluate(()=>new Promise((resolve,reject)=>{
+    const request=indexedDB.open('genesis-e2ee-v1',2);
+    request.onerror=()=>reject(request.error);
+    request.onsuccess=()=>{
+     const db=request.result,rows=db.transaction('records','readonly').objectStore('records').getAllKeys();
+     rows.onerror=()=>{db.close();reject(rows.error);};
+     rows.onsuccess=()=>{db.close();resolve(rows.result.flatMap(key=>typeof key==='string'?key.match(/content-archive-safety:[a-f0-9-]{36}$/)??[]:[]));};
+    };
+   }));
+   const before=await safetyIds();
+   assert(before.includes(`content-archive-safety:${report.contentBackup.backupId}`));
+   const panel=page.locator('section.backup-panel').filter({has:page.getByRole('heading',{name:copy.serverSnapshot,exact:true})});
+   await panel.getByRole('button',{name:'Создать ключ',exact:true}).click();
+   serverBackupKey=await panel.locator('textarea').inputValue();
+   for(const checkbox of await panel.locator('input[type=checkbox]').all())await checkbox.check();
+   let download;
+   for(let attempt=0;attempt<3;attempt++){
+    let deliver;
+    const pending=new Promise(resolve=>{deliver=resolve;}),listener=value=>deliver(value);
+    page.on('download',listener);
+    try{
+     await panel.getByRole('button',{name:copy.serverSnapshot,exact:true}).click();
+     const refused=panel.getByRole('alert').waitFor({timeout:120000}).then(async()=>({code:await panel.getByRole('alert').getAttribute('data-backup-failure')}));
+     const outcome=await Promise.race([pending.then(value=>({download:value})),refused]);
+     if(outcome.download){download=outcome.download;break;}
+     assert.equal(outcome.code,'changed','Unexpected server snapshot refusal');
+     assert.deepEqual(await safetyIds(),before,'A refused server snapshot never adds a local safety copy');
+     assert(await panel.locator('textarea').inputValue()===serverBackupKey,'A refused server snapshot preserves its recovery key');
+     if(attempt<2)await page.waitForTimeout(1000);
+    }finally{page.off('download',listener);}
+   }
+   assert(download,'The server snapshot must succeed once writes settle');
+   const payload=await openBackup((await downloadBytes(download)).toString('utf8'),serverBackupKey);
+   assert.equal(payload.source,'server_snapshot');
+   assert(entries(payload).some(({entry})=>entry.placement==='editor'&&entry.objectId===selection.entry.objectId&&entry.current.sha256===selection.entry.current.sha256));
+   const after=await safetyIds();
+   assert.deepEqual(after.filter(id=>!before.includes(id)),[`content-archive-safety:${payload.backupId}`]);
+   for(const id of before)assert(after.includes(id),'Existing safety snapshots are retained');
   });
   await check('wrong backup key refuses and the same original imports as encrypted history with the right key',async()=>{
    const panel=importPanel();await panel.locator('input[type=file]').setInputFiles({name:'device-content.genesisbackup',mimeType:'application/octet-stream',buffer:Buffer.from(archive)});
