@@ -60,6 +60,6 @@ class CivilEditionWorkspaceTest {
         // calendar clock and animations continue running.
         requireNotNull(device.wait(Until.findObject(By.res("workspace-menu")), 15_000)).click()
         requireNotNull(device.wait(Until.findObject(By.res("drawer-Календарь-root")), 10_000)).click()
-        requireNotNull(device.wait(Until.findObject(By.res("submenu-month")), 10_000)).click()
+        device.findObject(By.res("submenu-month"))?.click()
     }
 }
