@@ -52,8 +52,9 @@ function genesisPrivateGoogleCopyPayload(array $input):array
         $result['start']=['dateTime'=>$start->format(DateTimeInterface::RFC3339),'timeZone'=>$copy['timeZone']];$result['end']=['dateTime'=>$end->format(DateTimeInterface::RFC3339),'timeZone'=>$copy['timeZone']];
     }return $result;
 }
-function genesisPrivateGoogleCopy(string $owner,array $raw):array
+function genesisPrivateGoogleCopy(string $owner,array $raw,?callable $transport=null):array
 {
+    $transport??=genesisPrivateGoogleCopyApi(...);
     $input=genesisPrivateGoogleCopyInput($raw);$personal=genesisE2eeUserState($owner);if(!$personal||$personal['state']!=='active')throw new DomainException('E2EE_NOT_ACTIVE');
     $payload=genesisPrivateGoogleCopyPayload($input);$account=genesisGoogleAccountForUser($owner,$input['accountId']);if(!$account)throw new DomainException('E2EE_ACCOUNT_CHANGED');
     $required=$input['provider']==='google-calendar'?GENESIS_GOOGLE_CALENDAR_SCOPE:GENESIS_GOOGLE_TASKS_SCOPE;if(!genesisGoogleScopeGranted($account,$required))throw new DomainException('E2EE_EXTERNAL_COPY_GOOGLE_PERMISSION');
@@ -70,16 +71,16 @@ function genesisPrivateGoogleCopy(string $owner,array $raw):array
         if($input['provider']==='google-calendar'){
             // Google accepts a caller-chosen event ID. Unknown HTTP outcomes
             // repeat only that same ID, and an existing foreign event refuses.
-            try{$existing=genesisPrivateGoogleCopyApi($owner,$input['accountId'],$input['provider'],'GET','/calendars/primary/events/'.$payload['id']);
+            try{$existing=$transport($owner,$input['accountId'],$input['provider'],'GET','/calendars/primary/events/'.$payload['id']);
                 if(($existing['extendedProperties']['private']['genesisExternalCopyId']??null)!==$input['operationId'])throw new DomainException('E2EE_EXTERNAL_COPY_CHANGED');$external=$payload['id'];
-            }catch(GenesisGoogleHttpException $error){if($error->status!==404)throw $error;try{$created=genesisPrivateGoogleCopyApi($owner,$input['accountId'],$input['provider'],'POST','/calendars/primary/events',$payload);$external=$created['id']??null;}catch(GenesisGoogleHttpException $insertError){if($insertError->status!==409)throw $insertError;}}
-        }elseif($first){$created=genesisPrivateGoogleCopyApi($owner,$input['accountId'],$input['provider'],'POST','/lists/@default/tasks',$payload);$external=$created['id']??null;}
+            }catch(GenesisGoogleHttpException $error){if($error->status!==404)throw $error;try{$created=$transport($owner,$input['accountId'],$input['provider'],'POST','/calendars/primary/events',$payload);$external=$created['id']??null;}catch(GenesisGoogleHttpException $insertError){if($insertError->status!==409)throw $insertError;}}
+        }elseif($first){$created=$transport($owner,$input['accountId'],$input['provider'],'POST','/lists/@default/tasks',$payload);$external=$created['id']??null;}
         else{
             // Tasks has no caller-chosen idempotency key. After an attempted
             // POST we only reconcile; absence is UNCERTAIN, never permission to
             // blindly create again after a network failure or process death.
             $token=null;$seen=[];for($page=0;$page<100;$page++){$path='/lists/@default/tasks?maxResults=100&showCompleted=true&showHidden=true&fields=items%28id%2Cnotes%29%2CnextPageToken'.($token!==null?'&pageToken='.rawurlencode($token):'');
-                $result=genesisPrivateGoogleCopyApi($owner,$input['accountId'],$input['provider'],'GET',$path);foreach($result['items']??[]as$item)if(str_ends_with((string)($item['notes']??''),'GENESIS external copy '.$input['operationId'])){if($external!==null)throw new DomainException('E2EE_EXTERNAL_COPY_AMBIGUOUS');$external=$item['id']??null;}
+                $result=$transport($owner,$input['accountId'],$input['provider'],'GET',$path);foreach($result['items']??[]as$item)if(str_ends_with((string)($item['notes']??''),'GENESIS external copy '.$input['operationId'])){if($external!==null)throw new DomainException('E2EE_EXTERNAL_COPY_AMBIGUOUS');$external=$item['id']??null;}
                 $token=$result['nextPageToken']??null;if($token===null)break;if(!is_string($token)||strlen($token)>2048||isset($seen[$token]))throw new DomainException('E2EE_EXTERNAL_COPY_UNCERTAIN');$seen[$token]=true;if($page===99)throw new DomainException('E2EE_EXTERNAL_COPY_UNCERTAIN');}
         }
     }catch(DomainException $error){throw $error;}catch(Throwable){return ['operationId'=>$input['operationId'],'provider'=>$input['provider'],'state'=>'uncertain','externalId'=>null];}

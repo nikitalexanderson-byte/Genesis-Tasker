@@ -80,12 +80,13 @@ android {
         }
         minSdk = 26
         targetSdk = 37
-        versionCode = 163
-        versionName = "3.4.9"
+        versionCode = 164
+        versionName = "3.5.0"
         if (sunnaEdition) {
             versionCode = 161
             versionName = "1.0.0"
         } else if (!auroraEdition) {
+            versionCode = 163
             versionName = "1.0.0"
         }
         buildConfigField("boolean", "SUNNA_EDITION", sunnaEdition.toString())
@@ -203,7 +204,7 @@ val genesisAssets = tasks.register<GenesisAssetsTask>("genesisAssets") {
     }
     from(rootProject.file("third-party-licenses")) { into("third-party-licenses") }
     from(rootProject.file("../app/translations.en.json")) { into("i18n") }
-    if (auroraEdition) from(rootProject.file("../releases/android-3.4.9-notes.json")) { into("i18n") }
+    if (auroraEdition) from(rootProject.file("../releases/android-3.5.0-notes.json")) { into("i18n") }
     from(rootProject.file("../app")) { include("solar-model-localization.js", "solar-model-labels.json", "ui-refinement-copy.json"); into("i18n") }
     from(rootProject.file("../app")) {
         include("translations.el.a.json", "translations.el.b.json", "translations.de.json", "translations.de.b.json", "translations.fr.json", "translations.fr.b.json",
