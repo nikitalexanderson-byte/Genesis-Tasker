@@ -302,7 +302,17 @@ internal class AuthSessionClient(context: Context,
         try {
             val full = "/e2ee/v1$path"
             require(E2eeTransportProtocol.allowedRoute(if(body == null) "GET" else "POST", full))
-            return request(expected, full, body, e2eeObservation = observation)
+            if (path != "/directory") return request(expected, full, body, e2eeObservation = observation)
+            val input = JSONObject(requireNotNull(body).toString())
+            val scopeId = input.getString("scopeId")
+            fun directory(): JSONObject {
+                val first = request(expected, full, input, e2eeObservation = observation)
+                return E2eeTransportProtocol.collectDirectory(first, scopeId) { page -> request(expected, full, page) }
+            }
+            return try { directory() } catch (error: AuthApiError) {
+                if (observation != null || error.code != "E2EE_DIRECTORY_CONFLICT") throw error
+                directory()
+            }
         } finally { observation?.close() }
     }
     fun donationCheckout(expected: Long): JSONObject = request(expected, "/donations/cloudtips/checkout", JSONObject())
@@ -956,6 +966,7 @@ internal class AuthSessionClient(context: Context,
             connection.setRequestProperty("X-Genesis-Time-Zone", timeZone ?: TimeZone.getDefault().id)
             connection.setRequestProperty("X-Genesis-App-Version", BuildConfig.VERSION_NAME)
             connection.setRequestProperty("X-Genesis-App-Edition", BuildConfig.GENESIS_APP_EDITION)
+            if (path.startsWith("/e2ee/v1/")) connection.setRequestProperty("X-Genesis-Directory-Protocol", "2")
             NativeActivityVisit.headers().forEach { (name, value) -> connection.setRequestProperty(name, value) }
             connection.setRequestProperty("X-Genesis-Data-Generation",backupEpoch.accepted().toString())
             if(legacyOwner!=null)connection.setRequestProperty("X-Genesis-Account-Id",legacyOwner)

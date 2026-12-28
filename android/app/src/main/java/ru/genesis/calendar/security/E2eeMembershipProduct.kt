@@ -84,7 +84,7 @@ internal class E2eeMembershipProduct(private val device:UnlockedE2eeDevice,priva
         check(preview.getString("changeHash")==hash){"E2EE_CONTEXT_MISMATCH"}
         for(at in 0 until plans.length()){val plan=plans.getJSONObject(at);E2eeKeys.exact(plan,setOf("scopeId","ownerId","kind","resourceId","directoryRevision","checkpointHash","cryptoEpoch","securityEpoch","roles","manifest"))
             listOf("scopeId","ownerId","resourceId").forEach{E2eeKeys.technical(plan.getString(it))};E2eeEnvelope.decode(plan.getString("checkpointHash"),32);E2eeEnvelope.decode(plan.getJSONObject("manifest").getString("manifestHash"),32)
-            check(plan.getString("kind") in setOf("project","space")&&plan.getJSONArray("roles").length()<=256){"E2EE_MEMBERSHIP_BATCH_INVALID"}}
+            check(plan.getString("kind") in setOf("project","space")&&plan.getJSONArray("roles").length()<=E2eeDirectory.MAX_ROTATION_ROSTER){"E2EE_MEMBERSHIP_BATCH_INVALID"}}
         state.put("preview",preview);save(state,loaded.serial);return JSONObject(preview.toString())
     }
     @Synchronized fun prepare(intentId:String,explicitReview:JSONArray):JSONObject{

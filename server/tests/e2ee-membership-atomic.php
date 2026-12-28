@@ -131,6 +131,36 @@ function atomicSeal(array $value,array $page,array $additional=[]):array {
     genesisMembershipAtomicSeal($owner,['intentId'=>$payload['intentId'],'planHash'=>$payload['planHash'],'packetPages'=>$refs,'authorization'=>atomicAuth('membership-atomic-seal',$payload)]);
     return $payload+['authorization'=>atomicAuth('membership-atomic-commit',$payload)];
 }
+if (defined('GENESIS_TEST_MEMBERSHIP_FULL_DIRECTORY')) {
+    require __DIR__ . '/e2ee-full-directory-fixture.inc';
+    $scopeId = 'project:' . $project;
+    storeFillDirectory(2048, ['device-a' => $device, 'device-member' => $memberDevice]);
+    $value = atomicPlan('atomic-directory-extension');
+    $preview = atomicStage($value);
+    $commit = atomicSeal($value, atomicPackets($value, $preview));
+    $before = atomicSnapshot();
+    storeReject(fn() => genesisMembershipAtomicCommit($owner, $commit, $session), 'E2EE_DIRECTORY_CAPACITY');
+    storeCheck(atomicSnapshot() === $before);
+
+    $_SERVER['HTTP_X_GENESIS_DIRECTORY_PROTOCOL'] = '2';
+    $receipt = genesisMembershipAtomicCommit($owner, $commit, $session);
+    storeCheck($receipt['signInRequired'] && genesisMembershipAtomicCommit($owner, $commit, $session) === $receipt);
+    $scopeId = 'project:' . $project;
+    storeCheck(storeReadPagedDirectory()['directoryRevision'] === 2049);
+    $read = storeCommand('read', ['domain' => 'shared-project', 'after' => '', 'limit' => 10]);
+    storeCheck(count(genesisE2eeRead($owner, $read, $session)['envelopes']) === 1);
+    $memberRead = storeCommand('read', ['domain' => 'shared-project', 'after' => '', 'limit' => 10], replace: ['deviceId' => 'device-member']);
+    $memberRead['signature'] = storeSign(genesisE2eeCommandBytes($memberRead['command']), $memberDevice['private']);
+    storeReject(fn() => genesisE2eeRead($member, $memberRead, $session), 'SHARED_PROJECT_NOT_FOUND');
+
+    unset($_SERVER['HTTP_X_GENESIS_DIRECTORY_PROTOCOL']);
+    storeCheck(genesisMembershipAtomicCommit($owner, $commit, $session) === $receipt);
+    storeReject(fn() => genesisE2eeDirectoryResponse($owner, ['scopeId' => $scopeId]), 'E2EE_UPGRADE_REQUIRED');
+    storeCheck(!isset(genesisE2eeDirectoryResponse($owner, ['scopeId' => 'project:' . $inbox])['directoryPage']));
+    echo 'PASS shared directory extension through atomic membership, scoped compatibility, rollback and replay' . PHP_EOL;
+    return;
+}
+
 $baseChecks=$checks;$baseline=atomicSnapshot();
 
 // Cancellation before begin also fences a delayed request signed before cancel.

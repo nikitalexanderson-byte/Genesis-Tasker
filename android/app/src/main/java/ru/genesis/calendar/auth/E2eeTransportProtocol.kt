@@ -1,10 +1,54 @@
 package ru.genesis.calendar.auth
 
+import org.json.JSONArray
 import org.json.JSONObject
+import ru.genesis.calendar.security.E2eeDirectory
 import ru.genesis.calendar.security.E2eeScopeTransport
 
 /** Exact route allowlist, shared by the real authenticated channel and tests. */
 internal object E2eeTransportProtocol {
+    private const val DIRECTORY_PAGE_EVENTS = 64
+    private val checkpointHash = Regex("[A-Za-z0-9_-]{43}")
+
+    fun collectDirectory(first: JSONObject, scopeId: String, fetch: (JSONObject) -> JSONObject): JSONObject {
+        if (!first.has("directoryPage")) return first
+        fun invalid(): Nothing = error("E2EE_DIRECTORY_CONFLICT")
+        fun number(value: Any?): Long = when (value) {
+            is Int -> value.toLong()
+            is Long -> value
+            else -> invalid()
+        }
+        val revision = number(first.opt("directoryRevision"))
+        val hash = first.opt("checkpointHash") as? String ?: invalid()
+        if (revision !in 1L..E2eeDirectory.MAX_EVENTS.toLong() ||
+            !checkpointHash.matches(hash)) invalid()
+
+        val events = JSONArray()
+        var bytes = 1
+        var page = first
+        while (true) {
+            val bounds = page.optJSONObject("directoryPage") ?: invalid()
+            val rows = page.optJSONArray("events") ?: invalid()
+            if (page.opt("scopeId") != scopeId || number(page.opt("directoryRevision")) != revision ||
+                page.opt("checkpointHash") != hash || number(bounds.opt("offset")) != events.length().toLong() ||
+                rows.length() !in 1..DIRECTORY_PAGE_EVENTS || events.length() + rows.length() > revision) invalid()
+            bytes += rows.toString().toByteArray(Charsets.UTF_8).size - 1
+            check(bytes <= E2eeDirectory.MAX_DIRECTORY_BYTES) { "E2EE_RESPONSE_TOO_LARGE" }
+            for (index in 0 until rows.length()) events.put(rows.get(index))
+            val next = bounds.opt("nextOffset")
+            if (events.length().toLong() == revision) {
+                if (next !== JSONObject.NULL) invalid()
+                return JSONObject().apply {
+                    for (key in first.keys()) if (key != "directoryPage" && key != "events") put(key, first.get(key))
+                    put("events", events)
+                }
+            }
+            if (number(next) != events.length().toLong()) invalid()
+            page = fetch(JSONObject().put("scopeId", scopeId).put("offset", events.length())
+                .put("directoryRevision", revision).put("checkpointHash", hash))
+        }
+    }
+
     private val posts = setOf("/bootstrap", "/command", "/enrollment-bootstrap", "/enrollment-command", "/read", "/challenge", "/directory", "/source", "/membership-state", "/membership-preview", "/membership",
         "/membership-graph", "/membership-atomic-begin", "/membership-atomic-page", "/membership-atomic-status", "/membership-atomic-cancel", "/membership-atomic-seal",
         "/membership-atomic-commit", "/membership-atomic-receipt", "/membership-atomic-receipt-page", "/membership-atomic-preview")

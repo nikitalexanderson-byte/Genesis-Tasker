@@ -1,7 +1,13 @@
 import { MAX_CATALOGUE_HEADS } from './catalogue-limits.ts';
-import { canonicalE2eeValue, commandBytes, e2eeCommandHash, snapshotE2eeValue, verifyE2eeCommand, type SignedE2eeCommand, type WireValue } from './commands.ts';
+import { canonicalE2eeValue, e2eeCommandHash, snapshotE2eeValue, verifyE2eeCommand, type SignedE2eeCommand, type WireValue } from './commands.ts';
 import { decodeE2eeBytes, encodeE2eeBytes, type E2eeContext } from './envelope.ts';
 import { assertTechnical, exactKeys, type PublicDeviceKeys, type RecoveryKit, type RootCapsule } from './keys.ts';
+
+export const MAX_E2EE_DIRECTORY_EVENTS = 2112;
+export const MAX_E2EE_DIRECTORY_BYTES = 64 * 1024 * 1024;
+export const MAX_E2EE_ROTATION_RECIPIENTS = 257;
+export const MAX_E2EE_ROTATION_REVOCATIONS = 256;
+export const MAX_E2EE_ROTATION_ROSTER = MAX_E2EE_ROTATION_RECIPIENTS + MAX_E2EE_ROTATION_REVOCATIONS;
 
 export type DirectoryCheckpoint = { revision: number; hash: string };
 export type DeviceRole = 'owner'|'writer'|'commenter'|'reader';
@@ -18,6 +24,11 @@ function requireState(ok: boolean): asserts ok { if (!ok) throw new Error('E2EE_
 function objectPayload(value: WireValue): Record<string, WireValue> {
   requireState(!!value && typeof value === 'object' && !Array.isArray(value)); return value as Record<string, WireValue>;
 }
+
+export function snapshotDirectoryEvents(events: SignedE2eeCommand[]): SignedE2eeCommand[] {
+  requireState(Array.isArray(events) && events.length >= 1 && events.length <= MAX_E2EE_DIRECTORY_EVENTS);
+  return snapshotE2eeValue(events, MAX_E2EE_DIRECTORY_BYTES);
+}
 /** Rebuilds trust from signatures. The server's devices/approved flags are not consulted.
  * pin is saved independently (recovery kit or a trusted-device QR/fingerprint exchange).
  * A fresh client without such a pin cannot claim to detect a complete server fork/rollback.
@@ -25,16 +36,12 @@ function objectPayload(value: WireValue): Record<string, WireValue> {
 export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pinnedAuthority: PublicDeviceKeys,
   events: SignedE2eeCommand[], previous?: DirectoryCheckpoint, onVerified?:(directory:VerifiedDirectory)=>void): Promise<VerifiedDirectory> {
   assertTechnical(ownerId); assertTechnical(scopeId); exactKeys(pinnedAuthority, ['signingKey', 'receivingKey']);
-  if (!Array.isArray(events) || events.length < 1 || events.length > 2048) throw new Error('E2EE_UNTRUSTED_DIRECTORY');
   pinnedAuthority = snapshotE2eeValue(pinnedAuthority);
-  events = snapshotE2eeValue(events);
+  const packets = snapshotDirectoryEvents(events);
   previous = previous ? snapshotE2eeValue(previous) : undefined;
   const authority = await signingPublicKey(pinnedAuthority.signingKey);
   let directory: VerifiedDirectory | undefined, checkedPrevious = !previous;
   const epochs=new Map<number,string>();
-  // Snapshot network input before the first async operation; accessors are rejected by the encoder.
-  for (const event of events) commandBytes(event.command);
-  const packets = JSON.parse(JSON.stringify(events)) as SignedE2eeCommand[];
   for (let index = 0; index < packets.length; index++) {
     const packet = packets[index], command = packet.command;
     requireState(command.ownerId === ownerId && command.scopeId === scopeId);
@@ -89,7 +96,7 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
         requireState(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},await signingPublicKey(challenge.signingKey),
           decodeE2eeBytes(payload.selfProof,64),proofBytes));
         directory.devices.set(challenge.deviceId, { deviceId: challenge.deviceId, userId: challenge.userId, role: challenge.role as DeviceRole, signingKey: challenge.signingKey,
-          receivingKey: challenge.receivingKey, revoked: false, capsule: payload.capsule as unknown as RootCapsule, historyCapsules:payload.historyCapsules as unknown as HistoricalRoot[] });
+          receivingKey: challenge.receivingKey, revoked: false, capsule: payload.capsule as unknown as RootCapsule, historyCapsules:[...payload.historyCapsules as unknown as HistoricalRoot[]] });
       } else if (command.action === 'rotate'||command.action==='rotate-membership') {
         decodeE2eeBytes(payload.retiredManifestHash,32);
         requireState(Number.isSafeInteger(payload.retiredObjectCount)&&(payload.retiredObjectCount as number)>=0&&(payload.retiredObjectCount as number)<=MAX_CATALOGUE_HEADS);
@@ -134,9 +141,13 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
     if (previous?.revision === directory.checkpoint.revision) {
       requireState(previous.hash === directory.checkpoint.hash); checkedPrevious = true;
     }
-    // A detached frame for provisional history collection only. Whole-chain
-    // trust, the saved checkpoint and durable CAS still require final success.
-    onVerified?.(structuredClone(directory));
+    // Historical frames retain that epoch's keys and roles. Only the completed
+    // directory carries each device's accumulated grants for opening the vault.
+    if (onVerified) {
+      const devices = new Map<string, VerifiedDevice>();
+      for (const [id, device] of directory.devices) devices.set(id, {...device, historyCapsules: []});
+      onVerified(structuredClone({...directory, devices}));
+    }
   }
   requireState(!!directory && checkedPrevious);
   return directory;

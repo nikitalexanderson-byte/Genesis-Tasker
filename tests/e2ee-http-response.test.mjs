@@ -28,6 +28,37 @@ test('all declared membership calls reach authenticated fetch with bounded respo
  assert.equal(f.requests.length,routes.length);
  for(const route of ['membership-graph','membership-atomic-preview','membership-atomic-receipt-page'])assert.equal(e2eeResponseLimit('/e2ee/v1/'+route,200),4*1024*1024);
 });
+
+test('authenticated directory resumes from the first page when the checkpoint changes',async()=>{
+ const fixture=await cloudSyncClient();
+ const scopeId='personal:fixture',revision=2049;
+ const original='A'.repeat(43),updated='B'.repeat(43);
+ let firstRequests=0;
+ fixture.respond((_url,init)=>{
+  assert.equal(init.headers['X-Genesis-Directory-Protocol'],'2');
+  const input=JSON.parse(init.body);
+  assert.equal(input.scopeId,scopeId);
+  const offset=input.offset??0;
+  if(input.offset===undefined)assert.deepEqual(input,{scopeId});
+  if(offset===0)firstRequests++;
+  if(offset===64&&firstRequests===1){
+   assert.equal(input.checkpointHash,original);
+   return Response.json({error:'E2EE_DIRECTORY_CONFLICT'},{status:409});
+  }
+  const checkpointHash=firstRequests===1?original:updated;
+  if(offset!==0)assert.deepEqual(input,{scopeId,offset,directoryRevision:revision,checkpointHash});
+  const end=Math.min(offset+64,revision);
+  return Response.json({scopeId,directoryRevision:revision,checkpointHash,
+   events:Array.from({length:end-offset},(_,index)=>({revision:offset+index+1,checkpointHash})),
+   directoryPage:{offset,nextOffset:end===revision?null:end}});
+ });
+ const directory=await fixture.client.e2eeRequest('/directory',{scopeId});
+ assert.equal(firstRequests,2);
+ assert.equal(directory.checkpointHash,updated);
+ assert.equal(directory.events.length,revision);
+ assert.ok(directory.events.every((row,index)=>row.revision===index+1&&row.checkpointHash===updated));
+ assert.equal(Object.hasOwn(directory,'directoryPage'),false);
+});
 test('split UTF8 and a BOM decode correctly while consumed wire buffers expire',async()=>{
  const bytes=new TextEncoder().encode('\ufeff{"value":"α😀ёж","count":3}'),f=streamed(Array.from({length:bytes.length},(_,index)=>bytes.slice(index,index+1)));
  assert.deepEqual(await readE2eeJsonResponse(f.response,path,()=>{}),{value:'α😀ёж',count:3});assert.ok(f.loans.every(row=>row.every(byte=>byte===0)));assert.equal(f.response.body.locked,false);

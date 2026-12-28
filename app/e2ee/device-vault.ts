@@ -2,7 +2,8 @@ import { encodeE2eeBytes, decodeE2eeBytes, importE2eeRoot } from './envelope.ts'
 import { snapshotE2eeValue, type SignedE2eeCommand } from './commands.ts';
 import { assertTechnical, exactKeys, freshSecret, generateDeviceKeys, exportPrivateDeviceKeys, importDeviceKeys,
   openBundle, protectBundle, recoverAuthority,publicDeviceKeys,retainE2eeSecret as retainedSecret, type DeviceKeys, type ProtectedBundle, type PublicDeviceKeys, type RecoveryKit } from './keys.ts';
-import { verifyDeviceDirectory, type VerifiedDirectory } from './directory.ts';
+import { snapshotDirectoryEvents, verifyDeviceDirectory, type VerifiedDirectory } from './directory.ts';
+import {directoryRecordIndex,persistSavedDirectory,savedDirectoryEvents,savedDirectoryId} from './directory-storage.ts';
 import { openE2eeDatabase, IndexedDbE2eeStorage, UnlockedE2eeVault, type E2eeRecordStorage } from './storage.ts';
 import {ComparedPersonalDeviceTarget} from './personal-device-target.ts';
 import {commitE2eeIndexedDb} from './indexeddb-write.ts';
@@ -104,7 +105,7 @@ export class UnlockedWebDevice {
    * New keys stay a candidate until the ordinary enrollment is approved. */
   static async replaceRevoked(compared:ComparedPersonalDeviceTarget,oldSecret:Uint8Array,newSecret:Uint8Array,events:SignedE2eeCommand[],storage:E2eeRecordStorage,keys:IndexedDbDeviceKeyStorage,current:()=>void){
     const target=ComparedPersonalDeviceTarget.require(compared),priorSecret=retainedSecret(oldSecret);let old:UnlockedWebDevice|undefined,held:Uint8Array|undefined,raw:Uint8Array|undefined,bytes:Uint8Array|undefined;
-    try{held=retainedSecret(newSecret);const history=snapshotE2eeValue(events);current();old=await this.unlock(target.ownerId,priorSecret,storage,keys);current();if(JSON.stringify(old.authorityPin)!==JSON.stringify(target.authority))throw new Error('E2EE_AUTHORITY_CHANGED');const saved=await old.savedDirectory(target.scopeId);current();const directory=await verifyDeviceDirectory(target.ownerId,target.scopeId,target.authority,history,saved?.checkpoint);current();const prior=directory.devices.get(old.deviceId),publicKeys=await publicDeviceKeys(old.keys());current();
+    try{held=retainedSecret(newSecret);const history=snapshotDirectoryEvents(events);current();old=await this.unlock(target.ownerId,priorSecret,storage,keys);current();if(JSON.stringify(old.authorityPin)!==JSON.stringify(target.authority))throw new Error('E2EE_AUTHORITY_CHANGED');const saved=await old.savedDirectory(target.scopeId);current();const directory=await verifyDeviceDirectory(target.ownerId,target.scopeId,target.authority,history,saved?.checkpoint);current();const prior=directory.devices.get(old.deviceId),publicKeys=await publicDeviceKeys(old.keys());current();
       if(directory.kind!=='personal'||directory.resourceId!==target.ownerId||directory.state!=='active'||!prior?.revoked||prior.userId!==target.ownerId||prior.signingKey!==publicKeys.signingKey||prior.receivingKey!==publicKeys.receivingKey)throw new Error('E2EE_REVOKED_REPLACEMENT_REQUIRED');await old.ensureDurableKeys();current();
       const deviceKeys=await generateDeviceKeys(),deviceId=crypto.randomUUID();raw=freshSecret();const bundle:PrivateDeviceBundle={protocol:2,ownerId:target.ownerId,deviceId,localKeyId:'local:'+deviceId,localRoot:encodeE2eeBytes(raw),deviceKeys:await exportPrivateDeviceKeys(deviceKeys),authorityPin:target.authority,previous:{serial:old.#record.serial,deviceId:old.deviceId,bundleHash:await protectedDeviceHash(old.#record.bundle)}};
       bytes=encoder.encode(JSON.stringify(bundle));const sealed=await protectBundle(target.ownerId,'device-vault',held,bytes);current();await old.ensureDurableKeys();current();await keys.appendReplacement(target.ownerId,old.#record,sealed,current);if(typeof BroadcastChannel!=='undefined'){const channel=new BroadcastChannel('genesis-e2ee-lock:'+target.ownerId);channel.postMessage({locked:true});channel.close();}return await this.unlock(target.ownerId,held,storage,keys);
@@ -135,31 +136,23 @@ export class UnlockedWebDevice {
       await this.ensureDurableKeys();current();return reference;
     }finally{held.fill(0);bytes?.fill(0);root?.fill(0);}
   }
-  async #directoryId(scopeId:string){assertTechnical(scopeId);return 'directory-'+encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(scopeId))));}
   async rememberDirectory(scopeId:string,pin:PublicDeviceKeys,events:SignedE2eeCommand[],ownerId=this.ownerId,onVerified?:(directory:VerifiedDirectory)=>void):Promise<VerifiedDirectory>{
-    this.requireOpen();pin=snapshotE2eeValue(pin);events=snapshotE2eeValue(events);
-    const id=await this.#directoryId(scopeId),previous=await this.vault.read('key-check',id);
-    let checkpoint:VerifiedDirectory['checkpoint']|undefined;
+    this.requireOpen();pin=snapshotE2eeValue(pin);events=snapshotDirectoryEvents(events);
+    const id=await savedDirectoryId(scopeId),previous=await this.vault.read('key-check',id);
     try{
-      if(previous){const old=JSON.parse(decoder.decode(previous.value));
-        if(old.ownerId!==ownerId||old.pin.signingKey!==pin.signingKey||old.pin.receivingKey!==pin.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');checkpoint=old.checkpoint;}
-      const directory=await verifyDeviceDirectory(ownerId,scopeId,pin,events,checkpoint,onVerified);
-      const encoded=encoder.encode(JSON.stringify({ownerId,pin,checkpoint:directory.checkpoint,events}));
-      try{
-        if(previous&&previous.value.length===encoded.length&&previous.value.every((byte,index)=>byte===encoded[index])){
-          // Keep identical history stable. Recheck after signature work so
-          // concurrent replacement still refuses at this read's linearization.
-          const actual=await this.vault.read('key-check',id);this.requireOpen();
-          try{if(!actual||actual.serial!==previous.serial||actual.value.length!==previous.value.length||actual.value.some((byte,index)=>byte!==previous.value[index]))throw new Error('E2EE_LOCAL_CONFLICT');}
-          finally{actual?.value.fill(0);}
-        }else await this.vault.write([{domain:'key-check',objectId:id,value:encoded,expected:previous?.serial??null}]);
-      }finally{encoded.fill(0);}
+      const old=previous?directoryRecordIndex(JSON.parse(decoder.decode(previous.value))):undefined;
+      if(old&&(old.ownerId!==ownerId||old.scopeId!==scopeId||old.pin.signingKey!==pin.signingKey||old.pin.receivingKey!==pin.receivingKey))throw new Error('E2EE_AUTHORITY_CHANGED');
+      const directory=await verifyDeviceDirectory(ownerId,scopeId,pin,events,old?.checkpoint,onVerified);
+      await persistSavedDirectory(this.vault,id,{ownerId,scopeId,pin,checkpoint:directory.checkpoint},events,previous,old);
       return directory;
     }finally{previous?.value.fill(0);}
   }
   async savedDirectory(scopeId:string,onVerified?:(directory:VerifiedDirectory)=>void):Promise<VerifiedDirectory|null>{
-    const record=await this.vault.read('key-check',await this.#directoryId(scopeId));if(!record)return null;
-    try{const saved=JSON.parse(decoder.decode(record.value));return await verifyDeviceDirectory(saved.ownerId,scopeId,saved.pin,saved.events,saved.checkpoint,onVerified);}
+    const id=await savedDirectoryId(scopeId),record=await this.vault.read('key-check',id);if(!record)return null;
+    try{
+      const saved=directoryRecordIndex(JSON.parse(decoder.decode(record.value)));
+      return await verifyDeviceDirectory(saved.ownerId,scopeId,saved.pin,await savedDirectoryEvents(this.vault,id,saved),saved.checkpoint,onVerified);
+    }
     finally{record.value.fill(0);}
   }
 }

@@ -1,5 +1,6 @@
 import {parseE2eeTransportJson} from './transport-json.ts';
 import type {E2eeHttpBodyObservation} from './http-observation.ts';
+import {MAX_E2EE_DIRECTORY_BYTES,MAX_E2EE_DIRECTORY_EVENTS} from './directory.ts';
 
 const prefix='/e2ee/v1/',routes=new Set(['status','bootstrap','command','enrollment-bootstrap','enrollment-command','read','challenge','directory','source','membership-state','membership-preview','membership',
  'membership-graph','membership-atomic-begin','membership-atomic-page','membership-atomic-status','membership-atomic-cancel','membership-atomic-seal',
@@ -24,6 +25,41 @@ export function e2eeResponseLimit(path:string,status:number){
  * error bodies and arbitrary private strings are never exception payloads. */
 export function e2eeHttpErrorCode(status:number,payload:Record<string,unknown>|null){
  const value=payload?.error;return status>=400&&status<=599&&typeof value==='string'&&/^(?:E2EE|DRIVE)_[A-Z_]{1,80}$/.test(value)?value:null;
+}
+
+/** Reassembles transport pages for the existing signed-directory verifier. */
+export async function collectE2eeDirectory<T>(
+ first:T,scopeId:string,
+ fetchPage:(offset:number,revision:number,checkpointHash:string)=>Promise<T>
+):Promise<T>{
+ type Page={scopeId:unknown;directoryRevision:unknown;checkpointHash:unknown;events:unknown;directoryPage?:{offset:unknown;nextOffset:unknown}};
+ const head=first as Page;
+ if(head?.directoryPage===undefined)return first;
+ const revision=head.directoryRevision,checkpointHash=head.checkpointHash;
+ const invalid=()=>new Error('E2EE_DIRECTORY_CONFLICT');
+ if(typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<1||revision>MAX_E2EE_DIRECTORY_EVENTS
+    ||typeof checkpointHash!=='string'||!/^[A-Za-z0-9_-]{43}$/.test(checkpointHash))throw invalid();
+ const events:unknown[]=[];
+ let bytes=1;
+ let page=head;
+ const encoder=new TextEncoder();
+ for(;;){
+   if(page.scopeId!==scopeId||page.directoryRevision!==revision||page.checkpointHash!==checkpointHash
+      ||page.directoryPage?.offset!==events.length||!Array.isArray(page.events)||page.events.length<1
+      ||page.events.length>64||events.length+page.events.length>revision)throw invalid();
+   bytes+=encoder.encode(JSON.stringify(page.events)).byteLength-1;
+   if(bytes>MAX_E2EE_DIRECTORY_BYTES)throw new Error('E2EE_RESPONSE_TOO_LARGE');
+   events.push(...page.events);
+   const next=page.directoryPage.nextOffset;
+   if(events.length===revision){
+     if(next!==null)throw invalid();
+     const complete={...head,events};
+     delete complete.directoryPage;
+     return complete as T;
+   }
+   if(next!==events.length)throw invalid();
+   page=await fetchPage(next,revision,checkpointHash) as Page;
+ }
 }
 /** Consumes only bounded UTF8 JSON from the existing authenticated fetch.
  * This does not authenticate envelope content or certify remote completeness.

@@ -1,6 +1,6 @@
 import { MAX_CATALOGUE_HEADS } from './catalogue-limits.ts';
 import { canonicalE2eeValue, e2eeCommandHash, signE2eeCommand, snapshotE2eeValue,verifyE2eeCommand, type SignedE2eeCommand, type WireValue } from './commands.ts';
-import { contentSigningKey, signingPublicKey, type VerifiedDirectory } from './directory.ts';
+import { contentSigningKey, MAX_E2EE_ROTATION_RECIPIENTS, MAX_E2EE_ROTATION_REVOCATIONS, MAX_E2EE_ROTATION_ROSTER, signingPublicKey, type VerifiedDirectory } from './directory.ts';
 import { E2EE_SUITE, E2EE_DOMAINS, decodeE2eeBytes,encodeE2eeBytes, openE2eeEnvelope, sealE2eeEnvelope, validateE2eeEnvelope, verifyE2eeEnvelope, type E2eeContext, type E2eeEnvelope } from './envelope.ts';
 import { E2EE_CHUNK_BYTES, E2EE_MAX_FILE_BYTES, envelopePayloadHash, objectManifestHash, openE2eeFile, sealE2eeFile } from './files.ts';
 import { assertTechnical, exactKeys, freshSecret, openRoot, sealRoot, forwardRoot, type PublicDeviceKeys } from './keys.ts';
@@ -1009,10 +1009,12 @@ export class E2eeScopeClient {
     decodeE2eeBytes(changeHash,32);decodeE2eeBytes(manifest.manifestHash,32);const roles=snapshotE2eeValue(reviewed),directory=this.#open(),own=directory.devices.get(this.#device.deviceId);
     if(!this.#refreshed||directory.kind==='personal'||directory.ownerId!==this.#device.ownerId||own?.role!=='owner'||own.revoked||!['active','retirement'].includes(directory.state))throw new Error('E2EE_OWNER_REQUIRED');
     const live=[...directory.devices.values()].filter(row=>!row.revoked),seen=new Set<string>();
-    if(!Array.isArray(roles)||roles.length!==live.length||roles.length>256)throw new Error('E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');
+    if(!Array.isArray(roles)||roles.length!==live.length||roles.length>MAX_E2EE_ROTATION_ROSTER)throw new Error('E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');
     for(const row of roles){exactKeys(row,['deviceId','role']);assertTechnical(row.deviceId);const known=directory.devices.get(row.deviceId);
       if(!known||known.revoked||seen.has(row.deviceId)||row.role!==null&&!['owner','writer','commenter','reader'].includes(row.role)
         ||known.userId===directory.ownerId&&row.role!=='owner'||known.userId!==directory.ownerId&&row.role==='owner')throw new Error('E2EE_MEMBERSHIP_ROLE_INVALID');seen.add(row.deviceId);}
+    const revokedCount=roles.filter(row=>row.role===null).length;
+    if(revokedCount>MAX_E2EE_ROTATION_REVOCATIONS||roles.length-revokedCount>MAX_E2EE_ROTATION_RECIPIENTS)throw new Error('E2EE_DIRECTORY_CAPACITY');
     const key=`rotation:${await hash(`${this.#scopeId}\0${changeHash}`)}`,previous=await this.#device.vault.read('outbox',key);this.#device.requireOpen();
     try{
       if(previous){const saved=JSON.parse(decoder.decode(previous.value));exactKeys(saved,['protocol','roles','manifest','packet']);

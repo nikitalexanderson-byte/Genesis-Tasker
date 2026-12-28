@@ -12,8 +12,11 @@ import java.security.spec.X509EncodedKeySpec
  * Does not grant trust to server-supplied booleans, devices arrays or fresh account login.
  */
 object E2eeDirectory {
-    private const val MAX_EVENTS = 2048
-    private const val MAX_ROTATION_RECIPIENTS = 256
+    internal const val MAX_EVENTS = 2112
+    internal const val MAX_DIRECTORY_BYTES = 64 * 1024 * 1024
+    internal const val MAX_ROTATION_RECIPIENTS = 257
+    internal const val MAX_ROTATION_REVOCATIONS = 256
+    internal const val MAX_ROTATION_ROSTER = MAX_ROTATION_RECIPIENTS + MAX_ROTATION_REVOCATIONS
 
     internal fun requirePersonalRevocationCapacity(revision: Long, remainingDevices: Int) {
         check(revision in 1L until MAX_EVENTS.toLong() && remainingDevices in 1..MAX_ROTATION_RECIPIENTS) {
@@ -39,7 +42,7 @@ object E2eeDirectory {
     private fun detachedFrame(value:Verified):Verified = Verified(value.ownerId,value.scopeId,value.resourceId,value.kind,value.cryptoEpoch,value.securityEpoch,
         value.keyId,value.generation,value.state,value.checkpoint,JSONObject(value.recoveryKit.toString()),JSONObject(value.recoveryCapsule.toString()),
         value.devices.mapValues{(_,device)->Device(device.deviceId,device.userId,device.role,device.signingKey,device.receivingKey,device.revoked,
-            JSONObject(device.capsule.toString()),device.historyCapsules.map{grant->HistoricalRoot(grant.cryptoEpoch,grant.keyId,JSONObject(grant.capsule.toString()))}.toMutableList())}.toMutableMap(),value.sealedHeads,value.membershipHash)
+            JSONObject(device.capsule.toString()))}.toMutableMap(),value.sealedHeads,value.membershipHash)
     fun signingKey(spki: String): PublicKey = KeyFactory.getInstance("EC")
         .generatePublic(X509EncodedKeySpec(E2eeEnvelope.decode(spki,91))).also(E2eeEnvelope::assertP256)
     fun contentSigningKey(directory:Verified,context:JSONObject):PublicKey {

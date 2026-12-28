@@ -3,7 +3,6 @@ package ru.genesis.calendar.security
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -51,38 +50,26 @@ class UnlockedE2eeDevice private constructor(override val ownerId:String,private
             current();ensureDurableKeys();current();val reference=E2eeOriginalCustody.persist(persistence.originalCustodyStorage(),ownerId,sealed,current);ensureDurableKeys();current();return reference
         }finally{held.fill(0);bytes?.fill(0);root?.fill(0)}
     }
-    private fun directoryId(scopeId:String):String = "directory-"+E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeKeys.technical(scopeId).toByteArray()))
     override fun rememberDirectory(scopeId:String,pin:JSONObject,events:JSONArray,scopeOwner:String,onVerified:((E2eeDirectory.Verified)->Unit)?):E2eeDirectory.Verified {
         requireOpen();val retainedPin=JSONObject(pin.toString());val retainedEvents=JSONArray(events.toString())
-        val id=directoryId(scopeId);val previous=vault.read("key-check",id)
+        val id=E2eeDirectoryStorage.id(scopeId);val previous=vault.read("key-check",id)
         try {
-            val old=previous?.let{JSONObject(it.bytes.toString(Charsets.UTF_8))}
-            if(old!=null)check(old.getString("ownerId")==scopeOwner&&E2eeCommands.canonical(old.getJSONObject("pin")).contentEquals(E2eeCommands.canonical(retainedPin))){"E2EE_AUTHORITY_CHANGED"}
-            val checkpoint=old?.getJSONObject("checkpoint")?.let{E2eeDirectory.Checkpoint(it.getLong("revision"),it.getString("hash"))}
+            val old=previous?.let{E2eeDirectoryStorage.index(JSONObject(it.bytes.toString(Charsets.UTF_8)))}
+            if(old!=null)check(old.ownerId==scopeOwner&&old.scopeId==scopeId&&E2eeCommands.canonical(old.pin).contentEquals(E2eeCommands.canonical(retainedPin))){"E2EE_AUTHORITY_CHANGED"}
             val pending=E2eePersonalRevocation(this,scopeId).pending()
-            val directory=E2eeDirectory.verify(scopeOwner,scopeId,retainedPin,retainedEvents,checkpoint) {
+            val directory=E2eeDirectory.verify(scopeOwner,scopeId,retainedPin,retainedEvents,old?.checkpoint) {
                 pending?.verify(it)
                 onVerified?.invoke(it)
             }
-            val bytes=JSONObject().put("ownerId",scopeOwner).put("pin",retainedPin).put("events",retainedEvents)
-                .put("checkpoint",JSONObject().put("revision",directory.checkpoint.revision).put("hash",directory.checkpoint.hash)).toString().toByteArray()
-            try{
-                if(previous!=null&&previous.bytes.contentEquals(bytes)){
-                    // Keep identical history stable for other scopes' custody
-                    // snapshots, while refusing a concurrent writer.
-                    val actual=vault.read("key-check",id);requireOpen()
-                    try{check(actual!=null&&actual.serial==previous.serial&&actual.bytes.contentEquals(previous.bytes)){"E2EE_LOCAL_CONFLICT"}}
-                    finally{actual?.bytes?.fill(0)}
-                }else vault.write(listOf(UnlockedE2eeVault.Write("key-check",id,bytes,previous?.serial)))
-            }finally{bytes.fill(0)}
+            E2eeDirectoryStorage.persist(vault,id,retainedPin,directory,retainedEvents,previous,old)
             return directory
         }finally{previous?.bytes?.fill(0)}
     }
     override fun savedDirectory(scopeId:String,onVerified:((E2eeDirectory.Verified)->Unit)?):E2eeDirectory.Verified? {
-        val row=vault.read("key-check",directoryId(scopeId))?:return null
-        try {val old=JSONObject(row.bytes.toString(Charsets.UTF_8));val checkpoint=old.getJSONObject("checkpoint")
-            return E2eeDirectory.verify(old.getString("ownerId"),scopeId,old.getJSONObject("pin"),old.getJSONArray("events"),
-                E2eeDirectory.Checkpoint(checkpoint.getLong("revision"),checkpoint.getString("hash")),onVerified)
+        val id=E2eeDirectoryStorage.id(scopeId);val row=vault.read("key-check",id)?:return null
+        try {val old=E2eeDirectoryStorage.index(JSONObject(row.bytes.toString(Charsets.UTF_8)))
+            check(old.scopeId==scopeId){"E2EE_SCOPE_BINDING_MISMATCH"}
+            return E2eeDirectory.verify(old.ownerId,scopeId,old.pin,E2eeDirectoryStorage.events(vault,id,old),old.checkpoint,onVerified)
         }finally{row.bytes.fill(0)}
     }
     override fun toString()="UnlockedE2eeDevice([redacted])"

@@ -5,8 +5,8 @@ export type WireValue = null | boolean | number | string | WireValue[] | { [key:
 const encoder = new TextEncoder();
 const MAX_BYTES = 6 * 1024 * 1024;
 /** Own data descriptors only; never invokes toJSON/getters or reads a Proxy through get. */
-export function snapshotE2eeValue<T>(source: T): T {
-  let remaining = MAX_BYTES;
+export function snapshotE2eeValue<T>(source: T, budget = MAX_BYTES): T {
+  let remaining = budget;
   const visit = (value: unknown, depth: number): unknown => {
     if (depth > 16 || --remaining < 0) throw new Error('E2EE_INVALID_COMMAND');
     if (value === null || typeof value === 'boolean' || typeof value === 'number') return value;

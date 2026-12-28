@@ -16,8 +16,8 @@ internal class E2eeRetiredDeviceContent private constructor(private val storage:
     override fun requireOpen(){guard();check(!closed){"E2EE_UNLOCK_REQUIRED"};local.assertOpen()}
     override fun readKeys():E2eeKeys.ReadKeys{requireOpen();return requireNotNull(material)}
     override fun readSavedDirectory(scopeId:String,onVerified:((E2eeDirectory.Verified)->Unit)?):E2eeDirectory.Verified?{
-        requireOpen();E2eeKeys.technical(scopeId);val id="directory-"+E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(scopeId.toByteArray(Charsets.UTF_8)));val row=local.read("key-check",id)?:return null
-        try{requireOpen();val value=E2eeFileManifestJson.readPrivateDocument(row.bytes);val checkpoint=value.getJSONObject("checkpoint");return E2eeDirectory.verify(value.getString("ownerId"),scopeId,value.getJSONObject("pin"),value.getJSONArray("events"),E2eeDirectory.Checkpoint(checkpoint.getLong("revision"),checkpoint.getString("hash")),onVerified)}finally{row.bytes.fill(0)}
+        requireOpen();val id=E2eeDirectoryStorage.id(scopeId);val row=local.read("key-check",id)?:return null
+        try{requireOpen();val index=E2eeDirectoryStorage.index(E2eeFileManifestJson.readPrivateDocument(row.bytes));check(index.scopeId==scopeId){"E2EE_SCOPE_BINDING_MISMATCH"};return E2eeDirectory.verify(index.ownerId,scopeId,index.pin,E2eeDirectoryStorage.events(local,id,index),index.checkpoint,onVerified)}finally{row.bytes.fill(0)}
     }
     fun catalogue(inventory:E2eePrivatePaths):E2eeMigrationOwnershipCatalogue.Handle{requireOpen();return E2eeMigrationOwnershipCatalogue.open(E2eeMigrationOwnershipCatalogue.Options(this,inventory,
         ru.genesis.calendar.auth.E2eeRemoteOriginal.readCapacity(),::requireOpen,{requireOpen();E2eeStorageAdmission.admit(storage.providerUsage(),E2eeStorageAdmission.Growth(0,0,0,0),E2eeStorageAdmission.providerBudget)}))}

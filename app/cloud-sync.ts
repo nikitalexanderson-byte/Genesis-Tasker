@@ -1,5 +1,5 @@
 import { isRecurrencePattern, recurrenceDatesForTask, type RecurrenceMode, type RecurrencePattern } from "./task-recurrence";
-import {e2eeHttpErrorCode,e2eeWirePath,isE2eeResponsePath,readE2eeJsonResponse} from './e2ee/http-response';
+import {collectE2eeDirectory,e2eeHttpErrorCode,e2eeWirePath,isE2eeResponsePath,readE2eeJsonResponse} from './e2ee/http-response';
 import {E2eeReadRateError} from './e2ee/read-rate-retry';
 import {privateSharedReviewActive,subscribePrivateSharedReviewClose} from './private-membership-ui';
 import type {E2eeHttpObservation} from './e2ee/http-observation';
@@ -4886,7 +4886,29 @@ export async function unlockCurrentPrivateAccount(secret:string,kit?:import('./e
 export async function e2eeRequest<T>(path:'/status'|'/bootstrap'|'/command'|'/read'|'/challenge'|'/directory'|'/source'|'/membership-state'|'/membership-preview'|'/membership'|'/membership-graph'|'/membership-atomic-begin'|'/membership-atomic-page'|'/membership-atomic-status'|'/membership-atomic-cancel'|'/membership-atomic-seal'|'/membership-atomic-commit'|'/membership-atomic-receipt'|'/membership-atomic-receipt-page'|'/membership-atomic-preview',body?:unknown,signal?:AbortSignal,observation?:E2eeHttpObservation) {
   try{
     if(!isE2eeResponsePath(`/e2ee/v1${path}`)||(path==='/status')!==(body===undefined))throw new Error('E2EE_ROUTE_FORBIDDEN');
-    return await api<T>(`/e2ee/v1${e2eeWirePath(path,body)}`,{method:body===undefined?'GET':'POST',cache:'no-store',signal,...(body===undefined?{}:{body:JSON.stringify(body)})},{e2eeObservation:observation});
+    const url=`/e2ee/v1${e2eeWirePath(path,body)}`;
+    const request=(input:unknown,observed?:E2eeHttpObservation)=>api<T>(url,{
+      method:input===undefined?'GET':'POST',cache:'no-store',signal,headers:{'X-Genesis-Directory-Protocol':'2'},
+      ...(input===undefined?{}:{body:JSON.stringify(input)})
+    },{e2eeObservation:observed});
+    if(path!=='/directory')return await request(body,observation);
+    const {scopeId}=body as {scopeId:string};
+    const current=captureAccountSessionGuard();
+    const directoryRequest=async(input:unknown,observed?:E2eeHttpObservation)=>{
+      current();
+      const page=await request(input,observed);
+      current();
+      return page;
+    };
+    for(let attempt=0;;attempt++){
+      try{
+        const response=await directoryRequest(body,observation);
+        return await collectE2eeDirectory(response,scopeId,(offset,directoryRevision,checkpointHash)=>
+          directoryRequest({scopeId,offset,directoryRevision,checkpointHash}));
+      }catch(error){
+        if(observation||attempt>=1||!(error instanceof GenesisApiError)||error.payload?.error!=='E2EE_DIRECTORY_CONFLICT')throw error;
+      }
+    }
   }catch(error){
     if(['/read','/status','/directory','/membership-graph','/membership-state','/membership-atomic-preview'].includes(path)&&!observation&&error instanceof GenesisApiError&&error.status===429&&error.retryAfterSeconds!==null){
       const {E2eeReadRateError}=await import('./e2ee/read-rate-retry');throw new E2eeReadRateError(error.retryAfterSeconds);

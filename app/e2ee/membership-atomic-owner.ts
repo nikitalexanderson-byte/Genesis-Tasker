@@ -1,4 +1,5 @@
 import {assertTechnical,exactKeys} from './keys.ts';
+import {MAX_E2EE_ROTATION_ROSTER} from './directory.ts';
 import {decodeE2eeBytes} from './envelope.ts';
 import {samePrivateJson as same} from './product-json.ts';
 import {validateMembershipAtomicPage,membershipAtomicChangeHash,type MembershipAtomicPage} from './membership-atomic-contract.ts';
@@ -41,7 +42,7 @@ export function validateMembershipAtomicOwnerLocal(input:unknown,ownerId:string,
   if(input.approval.format!=='genesis-membership-atomic-owner-approval-v2'||input.approval.requestFingerprint!==fingerprint)invalid();assertTechnical(input.approval.scopeId);
   validateMembershipAtomicPage({kind:'rotation-packets',items:[input.approval.packet]});return structuredClone(input) as MembershipAtomicOwnerRelay;
  }
- if(input.format!=='genesis-membership-atomic-owner-consent-local-v2'||!Array.isArray(input.roles)||input.roles.length<1||input.roles.length>256)invalid();assertTechnical(input.scopeId);
+ if(input.format!=='genesis-membership-atomic-owner-consent-local-v2'||!Array.isArray(input.roles)||input.roles.length<1||input.roles.length>MAX_E2EE_ROTATION_ROSTER)invalid();assertTechnical(input.scopeId);
  let previous='';for(const role of input.roles){exactKeys(role,['userId','deviceId','role']);assertTechnical(role.userId);assertTechnical(role.deviceId);if(role.deviceId<=previous||role.role!==null&&!['owner','writer','commenter','reader'].includes(String(role.role)))invalid();previous=role.deviceId;}
  if(input.packet!==null)validateMembershipAtomicPage({kind:'rotation-packets',items:[input.packet]});return structuredClone(input) as MembershipAtomicOwnerConsent;
 }

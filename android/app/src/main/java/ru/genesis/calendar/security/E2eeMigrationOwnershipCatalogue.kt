@@ -137,8 +137,8 @@ internal object E2eeMigrationOwnershipCatalogue {
         init {
             try{
                 current();val ids=view.listLocal("local-snapshot","migration:");val currentStates=ids.associateWith{if(!stateIdPattern.matches(it))invalid();raw(it)}
-                for(id in view.listLocal("key-check","directory-")){val saved=raw(id,"key-check").value;E2eeKeys.exact(saved,setOf("ownerId","pin","checkpoint","events"));val events=saved.getJSONArray("events");if(events.length()<1)invalid()
-                    val scope=E2eeKeys.technical(events.getJSONObject(0).getJSONObject("command").getString("scopeId"));val owner=E2eeKeys.technical(saved.getString("ownerId"));if(id!="directory-"+hash(scope.toByteArray(Charsets.UTF_8))||directories.put(scope,id to owner)!=null)invalid()
+                for(id in view.listLocal("key-check","directory-")){val saved=E2eeDirectoryStorage.index(raw(id,"key-check").value)
+                    if(id!=E2eeDirectoryStorage.id(saved.scopeId)||directories.put(saved.scopeId,id to saved.ownerId)!=null)invalid()
                 }
                 for((scopeId,saved)in directories){
                     val id="migration:"+hash(scopeId.toByteArray(Charsets.UTF_8));val initial=currentStates[id];val rawRoot=initial?.value;val ancestorIds=rawRoot?.let{strings(it.getJSONArray("ancestors"))}?:emptyList();if(ancestorIds.size>32)invalid()

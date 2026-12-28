@@ -30,7 +30,7 @@ internal class E2eeDeviceAccess private constructor(private val ownerId:String,p
         val payload=c.getJSONObject("payload");E2eeKeys.exact(payload,setOf("challenge","capsule","historyCapsules","selfProof"))
         if(!same(payload.get("challenge"),request.get("challenge"))||payload.get("selfProof")!=request.get("selfProof"))invalid()
         fun capsule(value:JSONObject){E2eeKeys.exact(value,setOf("suite","enc","ciphertext"));if(value.get("suite")!=E2eeKeys.HPKE_SUITE)invalid();E2eeEnvelope.decode(value.getString("enc"),65);E2eeEnvelope.decode(value.getString("ciphertext"),48)}
-        capsule(payload.getJSONObject("capsule"));val history=payload.getJSONArray("historyCapsules");if(history.length()>2048)invalid()
+        capsule(payload.getJSONObject("capsule"));val history=payload.getJSONArray("historyCapsules");if(history.length()>E2eeDirectory.MAX_EVENTS)invalid()
         for(at in 0 until history.length()){val grant=history.getJSONObject(at);E2eeKeys.exact(grant,setOf("cryptoEpoch","keyId","capsule"));E2eeCommands.integer(grant.get("cryptoEpoch"),1);E2eeKeys.technical(grant.getString("keyId"));capsule(grant.getJSONObject("capsule"))}
         return JSONObject(input.toString())
     }

@@ -60,12 +60,11 @@ function genesisE2eeRoute(string $method,string $path): never
         genesisE2eeExactFields($body,$fields);
         genesisJson(genesisE2eeCreateChallenge($owner,genesisE2eeIdentifier($body['scopeId']),$binding,$input));
     }
-    if($path==='e2ee/v1/directory'||$path==='e2ee/v1/source') {
+    if($path==='e2ee/v1/directory') genesisJson(genesisE2eeDirectoryResponse($owner,$body));
+    if($path==='e2ee/v1/source') {
         genesisE2eeExactFields($body,['scopeId']);$scope=genesisE2eeScope($owner,genesisE2eeIdentifier($body['scopeId']));
-        if($path==='e2ee/v1/source')genesisJson(['sourceHash'=>genesisE2eeSourceHash(genesisDb(),$scope)]);
-        $directory=genesisE2eeDirectory($owner,$scope['scope_id']);
-        if($scope['owner_id']===$owner)$directory['recoveryCapsule']=json_decode($scope['recovery_capsule'],true,512,JSON_THROW_ON_ERROR);
-        genesisJson($directory);
+        genesisE2eeRequireDirectoryProtocol($scope);
+        genesisJson(['sourceHash'=>genesisE2eeSourceHash(genesisDb(),$scope)]);
     }
     genesisJson(['error'=>'NOT_FOUND'],404);
 }

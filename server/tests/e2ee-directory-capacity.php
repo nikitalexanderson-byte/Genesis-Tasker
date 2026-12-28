@@ -2,11 +2,11 @@
 declare(strict_types=1);
 require __DIR__.'/e2ee-store.php';
 
-$makeRotation = static function (array $recipients) use ($db,$owner,$scopeId,$device,$authority): array {
+$makeRotation = static function (array $recipients, array $revoked = []) use ($db,$owner,$scopeId,$device,$authority): array {
     $scope = genesisE2eeScope($owner,$scopeId);
     $heads = genesisE2eeManifest($db,$scope);
     return storeCommand('rotate', [
-        'revokedDeviceIds'=>[],
+        'revokedDeviceIds'=>$revoked,
         'cryptoEpoch'=>(int)$scope['crypto_epoch']+1,
         'securityEpoch'=>(int)$scope['security_epoch']+1,
         'keyId'=>'capacity-root-'.$scope['crypto_epoch'],
@@ -34,7 +34,17 @@ for ($count = 2; $count <= 257; $count++) {
 $before = genesisE2eeScope($owner,$scopeId);
 storeReject(fn()=>genesisE2eeExecute($owner,$makeRotation($recipients),$session),'E2EE_INVALID_ENVELOPE');
 storeCheck(genesisE2eeScope($owner,$scopeId)===$before);
-$db->prepare('UPDATE e2ee_devices SET revoked=1 WHERE scope_id=? AND device_id=?')->execute([$scopeId,array_pop($recipients)]);
+foreach (['capacity-device-258', 'capacity-device-259'] as $fixture) {
+    $registerFixtureRecipient->execute([$scopeId,$fixture,$owner,'owner',$device['signingKey'],$device['receivingKey'],genesisE2eeJson(storeCapsule($device)),$now]);
+}
+$_SERVER['HTTP_X_GENESIS_DIRECTORY_PROTOCOL'] = '2';
+storeReject(fn()=>genesisE2eeExecute($owner,$makeRotation([...$recipients,'capacity-device-258'],['capacity-device-259']),$session),'E2EE_INVALID_ENVELOPE');
+storeCheck(genesisE2eeScope($owner,$scopeId)===$before);
+storeCheck(!(bool)genesisE2eeRow($db,'SELECT revoked FROM e2ee_devices WHERE scope_id=? AND device_id=?',[$scopeId,'capacity-device-259'])['revoked']);
+storeCheck(genesisE2eeExecute($owner,$makeRotation($recipients,['capacity-device-258','capacity-device-259']),$session)['directoryRevision']===(int)$before['directory_revision']+1);
+unset($_SERVER['HTTP_X_GENESIS_DIRECTORY_PROTOCOL']);
+$removed = array_pop($recipients);
+storeCheck(genesisE2eeExecute($owner,$makeRotation($recipients,[$removed]),$session)['signInRequired']);
 
 // The verified client history has room for one more protective operation.
 $setRevision = $db->prepare('UPDATE e2ee_scopes SET directory_revision=? WHERE scope_id=?');
@@ -70,5 +80,5 @@ storeCheck($read['envelopes']===[$write['command']['payload']['envelope']]);
 storeCheck(genesisE2eeExecute($owner,$write,$session)===$writeReceipt);
 storeCheck((int)genesisE2eeScope($owner,$scopeId)['directory_revision']===2048);
 $setRevision->execute([2049,$scopeId]);
-storeReject(fn()=>genesisE2eeExecute($owner,$makeRotation($recipients),$session),'E2EE_DIRECTORY_CAPACITY');
+storeReject(fn()=>genesisE2eeExecute($owner,$makeRotation($recipients),$session),'E2EE_UPGRADE_REQUIRED');
 echo 'PASS directory capacity, preserved enrollment challenge, receipt replay, and full-scope content access'.PHP_EOL;

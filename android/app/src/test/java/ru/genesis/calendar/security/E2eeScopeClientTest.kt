@@ -1032,9 +1032,42 @@ class E2eeScopeClientTest {
     @Test fun personalRevocationRequiresSpaceForOneEventAndEveryRemainingRecipient() {
         E2eeDirectory.requirePersonalRevocationCapacity(2047, 255)
         E2eeDirectory.requirePersonalRevocationCapacity(2047, 256)
-        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2047, 257) }
-        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2048, 255) }
-        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2049, 255) }
+        E2eeDirectory.requirePersonalRevocationCapacity(2048, 257)
+        E2eeDirectory.requirePersonalRevocationCapacity(2049, 255)
+        E2eeDirectory.requirePersonalRevocationCapacity(2111, 257)
+        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2048, 258) }
+        reject("E2EE_REVOCATION_CAPACITY") { E2eeDirectory.requirePersonalRevocationCapacity(2112, 255) }
+    }
+
+    @Test fun largeDirectoryUsesBoundedEncryptedRowsAndSurvivesColdRead() {
+        val fixture = Fixture()
+        val device = fixture.device
+        val directory = fixture.verified
+        val id = E2eeDirectoryStorage.id(fixture.scope)
+        val pin = directory.recoveryKit.getJSONObject("authority")
+        E2eeDirectoryStorage.persist(device.vault, id, pin, directory, fixture.events, null, null)
+        val previous = requireNotNull(device.vault.read("key-check", id))
+        val old = E2eeDirectoryStorage.index(JSONObject(previous.bytes.toString(Charsets.UTF_8)))
+        assertEquals(0, old.eventBytes)
+
+        val events = JSONArray()
+        val syntheticBytes = "x".repeat(1250)
+        repeat(2049) { events.put(JSONObject().put("offset", it).put("data", syntheticBytes)) }
+        directory.checkpoint = E2eeDirectory.Checkpoint(2049, "B".repeat(43))
+        fixture.storage.full = true
+        reject("SYNTHETIC_DISK_FULL") { E2eeDirectoryStorage.persist(device.vault, id, pin, directory, events, previous, old) }
+        assertEquals(previous.serial, device.vault.read("key-check", id)?.serial)
+        fixture.storage.full = false
+        E2eeDirectoryStorage.persist(device.vault, id, pin, directory, events, previous, old)
+        previous.bytes.fill(0)
+
+        val reopened = device.reopen()
+        val header = requireNotNull(reopened.vault.read("key-check", id))
+        val index = E2eeDirectoryStorage.index(JSONObject(header.bytes.toString(Charsets.UTF_8)))
+        header.bytes.fill(0)
+        assertEquals(directory.checkpoint, index.checkpoint)
+        assertTrue(reopened.vault.listLocal("key-check", "directorydata:").size > 2)
+        assertEquals(events.toString(), E2eeDirectoryStorage.events(reopened.vault, id, index).toString())
     }
     @Test fun retainedSharedTrustUploadIsReadOnlyAndUsesTheNormalDomainRegistry() {
         val f=Fixture();val client=f.client();client.refresh()

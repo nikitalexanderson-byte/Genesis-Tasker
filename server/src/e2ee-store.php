@@ -171,14 +171,52 @@ function genesisE2eeChallengePublic(array $row): array
         'nonce'=>$row['nonce'],'expiresAt'=>(int)$row['expires_at']];
 }
 const GENESIS_E2EE_DIRECTORY_MAX_EVENTS = 2048;
+const GENESIS_E2EE_EXTENDED_DIRECTORY_MAX_EVENTS = 2112;
 const GENESIS_E2EE_ROTATION_MAX_RECIPIENTS = 256;
+const GENESIS_E2EE_EXTENDED_ROTATION_MAX_RECIPIENTS = 257;
+const GENESIS_E2EE_DIRECTORY_PAGE_EVENTS = 64;
+const GENESIS_E2EE_DIRECTORY_PAGE_BYTES = 4 * 1024 * 1024;
+const GENESIS_E2EE_DIRECTORY_MAX_BYTES = 64 * 1024 * 1024;
+
+function genesisE2eeExtendedDirectoryClient(): bool
+{
+    return ($_SERVER['HTTP_X_GENESIS_DIRECTORY_PROTOCOL'] ?? '') === '2';
+}
+
+function genesisE2eeRequireDirectoryProtocol(array $scope): void
+{
+    if ((int)$scope['directory_revision'] > GENESIS_E2EE_DIRECTORY_MAX_EVENTS && !genesisE2eeExtendedDirectoryClient()) {
+        throw new GenesisResourceLimitException(409, 'E2EE_UPGRADE_REQUIRED');
+    }
+}
+
+function genesisE2eeIsProtectiveRotation(array $command): bool
+{
+    return in_array($command['action'], ['rotate', 'rotate-membership'], true)
+        && is_array($command['payload']['revokedDeviceIds'] ?? null)
+        && $command['payload']['revokedDeviceIds'] !== [];
+}
+
+function genesisE2eeDirectoryEventLimit(array $scope, array $command): int
+{
+    return genesisE2eeExtendedDirectoryClient() &&
+        ((int)$scope['directory_revision'] > GENESIS_E2EE_DIRECTORY_MAX_EVENTS || genesisE2eeIsProtectiveRotation($command))
+        ? GENESIS_E2EE_EXTENDED_DIRECTORY_MAX_EVENTS : GENESIS_E2EE_DIRECTORY_MAX_EVENTS;
+}
 
 function genesisE2eeCheckpointEvent(PDO $db, array &$scope, array $packet): void
 {
     $next = (int)$scope['directory_revision'] + 1;
-    if ($next > GENESIS_E2EE_DIRECTORY_MAX_EVENTS) throw new GenesisResourceLimitException(413, 'E2EE_DIRECTORY_CAPACITY');
+    if ($next > genesisE2eeDirectoryEventLimit($scope, $packet['command'])) {
+        throw new GenesisResourceLimitException(413, 'E2EE_DIRECTORY_CAPACITY');
+    }
+    $encoded = genesisE2eeJson($packet);
+    if ($next > GENESIS_E2EE_DIRECTORY_MAX_EVENTS &&
+        genesisE2eeDirectoryWireBytes($db, $scope['scope_id']) + strlen($encoded) + 1 > GENESIS_E2EE_DIRECTORY_MAX_BYTES) {
+        throw new GenesisResourceLimitException(413, 'E2EE_DIRECTORY_CAPACITY');
+    }
     $hash = rtrim(strtr(base64_encode(hash('sha256', $scope['checkpoint_hash'] . "\0" . genesisE2eeCommandHash($packet['command']), true)), '+/', '-_'), '=');
-    $db->prepare('INSERT INTO e2ee_events VALUES(?,?,?,?,?)')->execute([$scope['scope_id'],$next,$scope['checkpoint_hash'],$hash,genesisE2eeJson($packet)]);
+    $db->prepare('INSERT INTO e2ee_events VALUES(?,?,?,?,?)')->execute([$scope['scope_id'],$next,$scope['checkpoint_hash'],$hash,$encoded]);
     $db->prepare('UPDATE e2ee_scopes SET directory_revision=?,checkpoint_hash=?,updated_at=? WHERE scope_id=?')
         ->execute([$next,$hash,genesisNow(),$scope['scope_id']]);
     $scope['directory_revision']=$next; $scope['checkpoint_hash']=$hash;
@@ -214,6 +252,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             if (!hash_equals($receipt['payload_hash'],$fingerprint)) throw new DomainException('E2EE_IDEMPOTENCY_CONFLICT');
             $result=json_decode($receipt['result'],true,512,JSON_THROW_ON_ERROR);if($owns)$db->commit(); return $result;
         }
+        genesisE2eeRequireDirectoryProtocol($scope);
         if ($c['action']==='migration-cancel' && array_key_exists('pendingCommitId',$c['payload'])) {
             if ($recovery) throw new DomainException('E2EE_DEVICE_REQUIRED');
             genesisE2eeAccess($actor,$scope['kind'],$scope['resource_id'],'manage');
@@ -230,13 +269,14 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
         if ($c['securityEpoch'] !== (int)$scope['security_epoch']) throw new DomainException('E2EE_STALE_EPOCH');
         if ($c['expectedRevision'] !== (int)$scope['directory_revision']) throw new DomainException('E2EE_DIRECTORY_CONFLICT');
         if (!hash_equals($scope['checkpoint_hash'],$c['checkpointHash'])) throw new DomainException('E2EE_CHECKPOINT_MISMATCH');
-        // Both existing clients verify at most 2048 events. New enrollments
-        // leave a protective rotation available, and room for cutover when needed.
+        // A legacy directory stays compatible until its first protective extension.
         $active = in_array($scope['state'], ['active','retirement'], true);
+        $eventLimit = genesisE2eeDirectoryEventLimit($scope, $c);
+        $extended = $eventLimit === GENESIS_E2EE_EXTENDED_DIRECTORY_MAX_EVENTS;
         $directoryLimit = match ($c['action']) {
-            'enroll' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS - ($active ? 1 : 2),
+            'enroll' => $eventLimit - ($extended ? 8 : ($active ? 1 : 2)),
             'migration-commit' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS - 1,
-            'rotate', 'rotate-membership' => GENESIS_E2EE_DIRECTORY_MAX_EVENTS,
+            'rotate', 'rotate-membership' => $eventLimit - ($extended && !genesisE2eeIsProtectiveRotation($c) ? 8 : 0),
             default => null,
         };
         if ($directoryLimit !== null && (int)$scope['directory_revision'] >= $directoryLimit) {
@@ -285,8 +325,10 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             if($c['action']==='rotate-membership'&&($membershipHash===null||$p['membershipHash']!==$membershipHash))throw new DomainException('E2EE_MEMBERSHIP_BATCH_REQUIRED');
             $retired=genesisE2eeManifest($db,$scope);genesisE2eeDecode($p['retiredManifestHash'],32);genesisE2eeInteger($p['retiredObjectCount']);
             if($retired['manifestHash']!==$p['retiredManifestHash']||$retired['objectCount']!==$p['retiredObjectCount'])throw new DomainException('E2EE_MANIFEST_MISMATCH');
+            $recipientLimit = genesisE2eeExtendedDirectoryClient()
+                ? GENESIS_E2EE_EXTENDED_ROTATION_MAX_RECIPIENTS : GENESIS_E2EE_ROTATION_MAX_RECIPIENTS;
             if (!is_array($p['revokedDeviceIds']) || !array_is_list($p['revokedDeviceIds']) || count($p['revokedDeviceIds'])>256
-                || !is_array($p['capsules']) || !array_is_list($p['capsules']) || count($p['capsules'])>GENESIS_E2EE_ROTATION_MAX_RECIPIENTS
+                || !is_array($p['capsules']) || !array_is_list($p['capsules']) || count($p['capsules'])>$recipientLimit
                 || $p['cryptoEpoch']!==(int)$scope['crypto_epoch']+1 || $p['securityEpoch']!==(int)$scope['security_epoch']+1
                 || in_array(genesisE2eeIdentifier($p['keyId']),genesisE2eeEpochKeys($db,$c['scopeId']),true)) genesisE2eeInvalid();
             genesisE2eeCapsule($p['recoveryCapsule']);
@@ -296,7 +338,7 @@ function genesisE2eeExecuteLocked(string $actor,mixed $source,string $sessionBin
             $known=array_column($current,null,'device_id');foreach($revoked as $id=>$_)if(!isset($known[$id]))genesisE2eeInvalid();
             $roles=[];
             if($c['action']==='rotate-membership'){
-                if(!is_array($p['roleChanges'])||!array_is_list($p['roleChanges'])||count($p['roleChanges'])>256)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ROLE_INVALID');
+                if(!is_array($p['roleChanges'])||!array_is_list($p['roleChanges'])||count($p['roleChanges'])>$recipientLimit)throw new InvalidArgumentException('E2EE_MEMBERSHIP_ROLE_INVALID');
                 foreach($p['roleChanges'] as $change){genesisE2eeExactFields($change,['deviceId','role']);$id=genesisE2eeIdentifier($change['deviceId']);if(isset($roles[$id])||!isset($known[$id])||isset($revoked[$id])||!in_array($change['role'],['owner','writer','commenter','reader'],true))throw new DomainException('E2EE_MEMBERSHIP_ROLE_INVALID');$roles[$id]=$change['role'];}
                 foreach($known as $id=>$entry){$role=null;try{$role=genesisE2eeDeviceRole($entry['user_id'],$scope);}catch(GenesisSharedAccessException|GenesisResourceLimitException $error){if(!in_array($error->status,[403,404],true))throw$error;}
                     if($role===null){if(!isset($revoked[$id]))throw new DomainException('E2EE_MEMBERSHIP_ROTATION_INCOMPLETE');}
@@ -668,17 +710,92 @@ function genesisE2eeMigrationCommand(PDO $db,array &$scope,array $c,array $packe
     return $result;
 }
 
-function genesisE2eeDirectory(string $actor,string $scopeId): array
+function genesisE2eeDirectoryWireBytes(PDO $db, string $scopeId): int
+{
+    $q = $db->prepare('SELECT COALESCE(SUM(length(CAST(signed_command AS BLOB)) + 1),0) + 1 FROM e2ee_events WHERE scope_id=?');
+    $q->execute([$scopeId]);
+    $bytes = (int)$q->fetchColumn();
+    $q->closeCursor();
+    return $bytes;
+}
+
+function genesisE2eeDirectory(string $actor,string $scopeId,?int $offset=null): array
 {
     $scope=genesisE2eeScope($actor,$scopeId); $db=genesisDb();
     $q=$db->prepare('SELECT device_id AS deviceId,user_id AS userId,role,signing_key AS signingKey,receiving_key AS receivingKey,revoked FROM e2ee_devices WHERE scope_id=? ORDER BY device_id');
     $q->execute([$scopeId]);$devices=$q->fetchAll();$q->closeCursor();
-    $q=$db->prepare('SELECT signed_command FROM e2ee_events WHERE scope_id=? ORDER BY revision');$q->execute([$scopeId]);
-    $events=array_map(static fn(array $r):array=>json_decode($r['signed_command'],true,512,JSON_THROW_ON_ERROR),$q->fetchAll());$q->closeCursor();
+    $query = 'SELECT revision,signed_command FROM e2ee_events WHERE scope_id=?';
+    $q = $offset === null
+        ? $db->prepare($query . ' ORDER BY revision')
+        : $db->prepare($query . ' AND revision>? ORDER BY revision LIMIT ' . GENESIS_E2EE_DIRECTORY_PAGE_EVENTS);
+    if ($offset === null) {
+        $q->execute([$scopeId]);
+    } else {
+        $q->bindValue(1, $scopeId, PDO::PARAM_STR);
+        $q->bindValue(2, $offset, PDO::PARAM_INT);
+        $q->execute();
+    }
+    $events = [];
+    $bytes = 0;
+    try {
+        while ($row = $q->fetch()) {
+            if ($offset !== null) {
+                if ((int)$row['revision'] !== $offset + count($events) + 1) {
+                    throw new DomainException('E2EE_DIRECTORY_CONFLICT');
+                }
+                $bytes += strlen($row['signed_command']);
+                if ($bytes > GENESIS_E2EE_DIRECTORY_PAGE_BYTES) {
+                    if ($events === []) throw new GenesisResourceLimitException(413, 'E2EE_DIRECTORY_CAPACITY');
+                    break;
+                }
+            }
+            $events[] = json_decode($row['signed_command'], true, 512, JSON_THROW_ON_ERROR);
+        }
+    } finally {
+        $q->closeCursor();
+    }
     return ['scopeId'=>$scopeId,'ownerId'=>$scope['owner_id'],'state'=>$scope['state'],'directoryRevision'=>(int)$scope['directory_revision'],
         'cryptoEpoch'=>(int)$scope['crypto_epoch'],'securityEpoch'=>(int)$scope['security_epoch'],'keyId'=>$scope['key_id'],'generation'=>(int)$scope['generation'],
         'checkpointHash'=>$scope['checkpoint_hash'],'recoveryKit'=>json_decode($scope['recovery_kit'],true,512,JSON_THROW_ON_ERROR),'devices'=>$devices,'events'=>$events]
         + (genesisE2eePagedInitialPlan($scopeId) ? ['pagedInitialPlanScope'=>$scopeId] : []);
+}
+
+function genesisE2eeDirectoryResponse(string $actor, array $input): array
+{
+    $continuing = array_key_exists('offset', $input);
+    genesisE2eeExactFields($input, $continuing ? ['scopeId','offset','directoryRevision','checkpointHash'] : ['scopeId']);
+    $scopeId = genesisE2eeIdentifier($input['scopeId']);
+    $db = genesisDb();
+    $db->beginTransaction();
+    try {
+        $scope = genesisE2eeScope($actor, $scopeId);
+        genesisE2eeRequireDirectoryProtocol($scope);
+        $revision = (int)$scope['directory_revision'];
+        $paged = $revision > GENESIS_E2EE_DIRECTORY_MAX_EVENTS || (genesisE2eeExtendedDirectoryClient() &&
+            ($continuing || genesisE2eeDirectoryWireBytes($db, $scopeId) > GENESIS_E2EE_DIRECTORY_PAGE_BYTES));
+        $offset = $continuing ? genesisE2eeInteger($input['offset'], 1) : 0;
+        if ($continuing && (!$paged || $offset >= $revision || $input['directoryRevision'] !== $revision
+            || $input['checkpointHash'] !== $scope['checkpoint_hash'])) {
+            throw new GenesisResourceLimitException(409, 'E2EE_DIRECTORY_CONFLICT');
+        }
+        $directory = genesisE2eeDirectory($actor, $scopeId, $paged ? $offset : null);
+        if ($paged) {
+            $count = count($directory['events']);
+            if ($count < 1 || $count > min(GENESIS_E2EE_DIRECTORY_PAGE_EVENTS, $revision - $offset)) {
+                throw new DomainException('E2EE_DIRECTORY_CONFLICT');
+            }
+            $end = $offset + $count;
+            $directory['directoryPage'] = ['offset'=>$offset,'nextOffset'=>$end < $revision ? $end : null];
+        }
+        if ($scope['owner_id'] === $actor) {
+            $directory['recoveryCapsule'] = json_decode($scope['recovery_capsule'],true,512,JSON_THROW_ON_ERROR);
+        }
+        $db->commit();
+        return $directory;
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        throw $error;
+    }
 }
 
 /** Read ciphertext only through a trusted device proof; owner login alone never returns a raw key. */
@@ -701,6 +818,7 @@ function genesisE2eeReadLocked(string $actor,array $packet,string $sessionBindin
 {
     // Read identities are signed but do not create command receipts or change data.
     $c=genesisE2eeCommand($packet['command']??null);$scope=genesisE2eeScope($actor,$c['scopeId']);
+    genesisE2eeRequireDirectoryProtocol($scope);
     if (!in_array($c['action'],['read','get','receipt','sealed-heads','active-heads','content-heads','shared-read-history','resource-transition-candidates','project-create-preview','shared-invitation-state','shared-invitations-page','shared-invitation-response-state','shared-invitation-pending','stoicheion-state','advice-policy','product-index','product-history','template-audit-publications','product-context','product-bootstrap-state','legacy-workspace','legacy-aurora','legacy-stoicheion','legacy-advice','legacy-tasks','legacy-diary','legacy-mindmaps','legacy-physis','legacy-reminders','legacy-archives','legacy-shared-mindmaps','legacy-private-path'],true) || $c['ownerId']!==$scope['owner_id'] || $c['securityEpoch']!==(int)$scope['security_epoch']
         || $c['expectedRevision']!==(int)$scope['directory_revision'] || !hash_equals($scope['checkpoint_hash'],$c['checkpointHash'])) throw new DomainException('E2EE_STALE_EPOCH');
     $device=genesisE2eeRow(genesisDb(),'SELECT * FROM e2ee_devices WHERE scope_id=? AND device_id=?',[$c['scopeId'],$c['deviceId']]);

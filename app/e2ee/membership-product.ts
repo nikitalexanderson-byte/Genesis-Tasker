@@ -1,6 +1,7 @@
 import {canonicalE2eeValue,e2eeCommandHash,snapshotE2eeValue,type SignedE2eeCommand,type WireValue} from './commands.ts';
 import {encodeE2eeBytes,decodeE2eeBytes} from './envelope.ts';
 import {assertTechnical,exactKeys} from './keys.ts';
+import {MAX_E2EE_ROTATION_ROSTER} from './directory.ts';
 import type {E2eeScopeClient,ReviewedDeviceRole} from './scope-client.ts';
 import type {UnlockedWebDevice} from './device-vault.ts';
 import {MEMBERSHIP_HASH_FORMAT,MEMBERSHIP_SPECS,validateMembershipChanges,membershipChangeHashValue,membershipBeforeHash,membershipGrantReviewRequired,type MembershipChange} from './membership-contract.ts';
@@ -78,7 +79,7 @@ export class E2eeMembershipProduct{
   if(preview.changeHash!==changeHash)throw new Error('E2EE_CONTEXT_MISMATCH');
   for(const plan of preview.scopePlans){exactKeys(plan,['scopeId','ownerId','kind','resourceId','directoryRevision','checkpointHash','cryptoEpoch','securityEpoch','roles','manifest']);
    for(const field of ['scopeId','ownerId','resourceId'] as const)assertTechnical(plan[field]);decodeE2eeBytes(plan.checkpointHash,32);decodeE2eeBytes(plan.manifest.manifestHash,32);
-   if(!['project','space'].includes(plan.kind)||!Array.isArray(plan.roles)||plan.roles.length>256)throw new Error('E2EE_MEMBERSHIP_BATCH_INVALID');
+   if(!['project','space'].includes(plan.kind)||!Array.isArray(plan.roles)||plan.roles.length>MAX_E2EE_ROTATION_ROSTER)throw new Error('E2EE_MEMBERSHIP_BATCH_INVALID');
   }
   state.preview=snapshotE2eeValue(preview);await this.#save(state,serial);return snapshotE2eeValue(preview);
  });}

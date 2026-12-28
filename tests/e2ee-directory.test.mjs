@@ -4,10 +4,79 @@ import { readFileSync } from 'node:fs';
 import { verifyDeviceDirectory, contentSigningKey } from '../app/e2ee/directory.ts';
 import { importDeviceKeys, openRoot, recoverAuthority, generateDeviceKeys, publicDeviceKeys } from '../app/e2ee/keys.ts';
 import { importE2eeRoot, sealE2eeEnvelope, openE2eeEnvelope, encodeE2eeBytes, decodeE2eeBytes } from '../app/e2ee/envelope.ts';
-import { canonicalE2eeValue, signE2eeCommand } from '../app/e2ee/commands.ts';
+import { canonicalE2eeValue, e2eeCommandHash, signE2eeCommand } from '../app/e2ee/commands.ts';
+import {directoryRecordIndex,persistSavedDirectory,savedDirectoryEvents,savedDirectoryId} from '../app/e2ee/directory-storage.ts';
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/e2ee/v1-runtime.json',import.meta.url),'utf8'));
 const {ownerId,scopeId}=fixture.rootContext;
 const verify=(events=fixture.directory.events,previous)=>verifyDeviceDirectory(ownerId,scopeId,fixture.recoveryKit.authority,events,previous);
+
+test('large directory history upgrades the local record atomically and reopens every event',async()=>{
+  let rows=new Map(),interrupted=false;
+  const vault={
+    read:async(_domain,id)=>{const row=rows.get(id);return row?{serial:row.serial,value:row.value.slice()}:null;},
+    write:async changes=>{
+      const next=new Map(rows);
+      for(const row of changes){
+        assert.equal(rows.get(row.objectId)?.serial??null,row.expected);
+        next.set(row.objectId,{serial:(row.expected??0)+1,value:row.value.slice()});
+      }
+      if(interrupted)throw new Error('test-interrupted');
+      rows=next;
+    },
+  };
+  const id=await savedDirectoryId(scopeId);
+  const record={ownerId,scopeId,pin:fixture.recoveryKit.authority,checkpoint:{revision:1,hash:'A'.repeat(43)}};
+  const small=fixture.directory.events.slice(0,1);
+  const large=Array.from({length:2049},(_,index)=>({...small[0],counter:index}));
+  await persistSavedDirectory(vault,id,record,small,null,undefined);
+  const previous=await vault.read('key-check',id);
+  const parse=row=>directoryRecordIndex(JSON.parse(new TextDecoder().decode(row.value)));
+  const old=parse(previous);
+  assert.deepEqual(await savedDirectoryEvents(vault,id,old),small);
+  const updated={...record,checkpoint:{revision:2049,hash:'B'.repeat(43)}};
+  interrupted=true;
+  await assert.rejects(persistSavedDirectory(vault,id,updated,large,previous,old),/test-interrupted/);
+  assert.equal(rows.size,1);
+  assert.deepEqual(await vault.read('key-check',id),previous);
+  interrupted=false;
+  await persistSavedDirectory(vault,id,updated,large,previous,old);
+  const index=parse(await vault.read('key-check',id));
+  assert.equal(index.checkpoint.revision,2049);
+  assert.ok(rows.size>2);
+  assert.ok([...rows.values()].every(row=>row.value.length<=512*1024));
+  assert.deepEqual(await savedDirectoryEvents(vault,id,index),large);
+});
+
+test('a filled signed directory retains previous roots and accepts the protective event at revision 2049',async()=>{
+  const events=fixture.directory.events.slice(0,3);
+  const initial=await verify(events);
+  const rotation=fixture.directory.events[3].command;
+  const surviving=initial.devices.get(rotation.deviceId);
+  const target=initial.devices.get(events[2].command.payload.challenge.deviceId);
+  const survivors=[{deviceId:surviving.deviceId,capsule:surviving.capsule}];
+  const owner=await importDeviceKeys(fixture.device);
+  let checkpoint=initial.checkpoint.hash;
+  let oldCheckpoint;
+  while(events.length<2049){
+    const revision=events.length,epoch=revision-initial.checkpoint.revision+initial.cryptoEpoch;
+    const protective=revision===2048;
+    if(protective)oldCheckpoint={revision,hash:checkpoint};
+    const command={...rotation,operationId:`full-rotation-${revision}`,expectedRevision:revision,checkpointHash:checkpoint,
+      securityEpoch:epoch,payload:{...rotation.payload,cryptoEpoch:epoch+1,securityEpoch:epoch+1,keyId:`full-root-${revision}`,
+        revokedDeviceIds:protective?[target.deviceId]:[],capsules:protective?survivors:[...survivors,{deviceId:target.deviceId,capsule:target.capsule}]}};
+    events.push(await signE2eeCommand(command,owner.signing.privateKey));
+    const key=new TextEncoder().encode(`${checkpoint}\0${await e2eeCommandHash(command)}`);
+    checkpoint=encodeE2eeBytes(new Uint8Array(await crypto.subtle.digest('SHA-256',key)));
+  }
+  const frames=[];
+  const verified=await verifyDeviceDirectory(ownerId,scopeId,fixture.recoveryKit.authority,events,oldCheckpoint,
+    frame=>{if(frame.checkpoint.revision>=2048)frames.push(frame);});
+  assert.deepEqual(verified.checkpoint,{revision:2049,hash:checkpoint});
+  assert.equal(verified.devices.get(target.deviceId).revoked,true);
+  assert.equal(verified.devices.get(rotation.deviceId).historyCapsules.length,2046);
+  assert.equal(frames[0].devices.get(target.deviceId).revoked,false);
+  assert.equal(frames[1].devices.get(target.deviceId).revoked,true);
+});
 async function sharedFixture(role){
   const owner=await importDeviceKeys(fixture.device),candidate=await generateDeviceKeys();
   const authority=await recoverAuthority(ownerId,decodeE2eeBytes(fixture.secret,32),fixture.recoveryKit);

@@ -732,7 +732,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             throw error
         } catch (error: Exception) {
             if (error is AuthApiError && error.code in setOf("E2EE_MANIFEST_MISMATCH",
-                    "E2EE_DIRECTORY_CONFLICT", "E2EE_CHECKPOINT_MISMATCH", "E2EE_STALE_EPOCH")) {
+                    "E2EE_DIRECTORY_CONFLICT", "E2EE_CHECKPOINT_MISMATCH", "E2EE_STALE_EPOCH", "E2EE_DIRECTORY_CAPACITY")) {
                 // These responses are returned after the operation receipt lookup
                 // and before the server applies a rotation.
                 personalRevocation.settle(pending)
@@ -1212,11 +1212,14 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         E2eeEnvelope.decode(changeHash,32);E2eeKeys.exact(manifest,setOf("manifestHash","objectCount"));E2eeEnvelope.decode(manifest.getString("manifestHash"),32)
         val roles=JSONArray(reviewed.toString());val value=current();val own=value.devices[device.deviceId]
         check(refreshed&&value.kind in setOf("project","space")&&value.ownerId==device.ownerId&&own?.role=="owner"&&!own.revoked&&value.state in setOf("active","retirement")){"E2EE_OWNER_REQUIRED"}
-        val seen=mutableSetOf<String>();check(roles.length()==value.devices.values.count{!it.revoked}&&roles.length()<=256){"E2EE_MEMBERSHIP_ROTATION_INCOMPLETE"}
+        val seen=mutableSetOf<String>();check(roles.length()==value.devices.values.count{!it.revoked}&&roles.length()<=E2eeDirectory.MAX_ROTATION_ROSTER){"E2EE_MEMBERSHIP_ROTATION_INCOMPLETE"}
         for(at in 0 until roles.length()){val row=roles.getJSONObject(at);E2eeKeys.exact(row,setOf("deviceId","role"));val id=E2eeKeys.technical(row.getString("deviceId"));val known=value.devices[id]?:error("E2EE_MEMBERSHIP_ROLE_INVALID")
             val role=if(row.isNull("role"))null else row.getString("role")
             check(!known.revoked&&seen.add(id)&&(role==null||role in setOf("owner","writer","commenter","reader"))
                 &&(known.userId!=value.ownerId||role=="owner")&&(known.userId==value.ownerId||role!="owner")){"E2EE_MEMBERSHIP_ROLE_INVALID"}}
+        val revokedCount = (0 until roles.length()).count { roles.getJSONObject(it).isNull("role") }
+        check(revokedCount <= E2eeDirectory.MAX_ROTATION_REVOCATIONS &&
+            roles.length() - revokedCount <= E2eeDirectory.MAX_ROTATION_RECIPIENTS) { "E2EE_DIRECTORY_CAPACITY" }
         val key="rotation:"+hash("$scopeId\u0000$changeHash");val prior=device.vault.read("outbox",key);device.requireOpen()
         try{
             if(prior!=null){val saved=E2eeFileManifestJson.readPrivateDocument(prior.bytes);E2eeKeys.exact(saved,setOf("protocol","roles","manifest","packet"));val signed=saved.getJSONObject("packet");val command=signed.getJSONObject("command")

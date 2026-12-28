@@ -1,5 +1,6 @@
 import {sha256} from '@noble/hashes/sha2.js';
-import {canonicalE2eeValue,type SignedE2eeCommand,type WireValue} from './commands.ts';
+import {canonicalE2eeValue,type WireValue} from './commands.ts';
+import {directoryRecordIndex,savedDirectoryEvents} from './directory-storage.ts';
 import {encodeE2eeBytes,type E2eeContext} from './envelope.ts';
 import {assertTechnical,exactKeys,openRoot} from './keys.ts';
 import {signingPublicKey} from './directory.ts';
@@ -103,10 +104,8 @@ export async function openMigrationOwnershipCatalogue(source:Options){
  const currentIds=await list('local-snapshot','migration:'),directoryIds=await list('key-check','directory-');
  const savedDirectories=new Map<string,{id:string;ownerId:string;scopeId:string}>();
  for(const id of directoryIds){
-  const saved=await metadata(id,32*1024*1024,'key-check');exactKeys(saved.value,['ownerId','pin','checkpoint','events']);
-  if(!Array.isArray(saved.value.events)||!saved.value.events.length)invalid();const first=saved.value.events[0] as SignedE2eeCommand;
-  if(!first?.command)invalid();const scopeId=first.command.scopeId;assertTechnical(scopeId);assertTechnical(saved.value.ownerId);
-  if(id!=='directory-'+hash(encoder.encode(scopeId))||savedDirectories.has(scopeId))invalid();savedDirectories.set(scopeId,{id,ownerId:saved.value.ownerId,scopeId});
+  const saved=directoryRecordIndex((await metadata(id,32*1024*1024,'key-check')).value),scopeId=saved.scopeId;
+  if(id!=='directory-'+hash(encoder.encode(scopeId))||savedDirectories.has(scopeId))invalid();savedDirectories.set(scopeId,{id,ownerId:saved.ownerId,scopeId});
  }
  const readKeys=await device.readKeys();current();const selfKeys=readKeys.publicKeys;
  const scopes:Scope[]=[],states=new Map<string,{scope:Scope;state:MigrationState}>(),ownerFrames=new Map<string,Frame>(),verifiedOriginals=new Map<string,Set<string>>(),copies=await base.listMigrationHistoryCopies();current();
@@ -184,8 +183,9 @@ export async function openMigrationOwnershipCatalogue(source:Options){
    if(!latest||latest.ownerId!==known.ownerId||!found)invalid();return found;
   },directoryEvidence:async scopeId=>{
    const known=savedDirectories.get(scopeId);if(!known)invalid();const latest=await device.savedDirectory(scopeId);current();if(!latest||latest.ownerId!==known.ownerId)invalid();
-   const saved=await metadata(known.id,32*1024*1024,'key-check');exactKeys(saved.value,['ownerId','pin','checkpoint','events']);if(saved.value.ownerId!==known.ownerId||!Array.isArray(saved.value.events))invalid();
-   return{target:{ownerId:latest.ownerId,scopeId,kind:latest.kind,resourceId:latest.resourceId,authority:saved.value.pin as import('./keys.ts').PublicDeviceKeys},events:saved.value.events as SignedE2eeCommand[]};
+   const saved=directoryRecordIndex((await metadata(known.id,32*1024*1024,'key-check')).value);if(saved.ownerId!==known.ownerId||saved.scopeId!==scopeId)invalid();
+   const events=await savedDirectoryEvents(vault,known.id,saved);current();
+   return{target:{ownerId:latest.ownerId,scopeId,kind:latest.kind,resourceId:latest.resourceId,authority:saved.pin},events};
   }});current();
  await inspectDeviceControlCustody({device,vault,personalScopeId:personal.length===1?personal[0].target.scopeId:null,current,claim});current();
  const cancellationCounts=new Map<string,number>();

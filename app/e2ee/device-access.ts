@@ -2,7 +2,7 @@ import {E2eeDeviceDocument} from './device-document.ts';
 import {commandBytes,e2eeCommandHash,snapshotE2eeValue,type SignedE2eeCommand} from './commands.ts';
 import {assertTechnical,exactKeys,publicDeviceKeys,HPKE_SUITE} from './keys.ts';
 import {decodeE2eeBytes,encodeE2eeBytes} from './envelope.ts';
-import {verifyDeviceDirectory,type DirectoryCheckpoint} from './directory.ts';
+import {MAX_E2EE_DIRECTORY_EVENTS,verifyDeviceDirectory,type DirectoryCheckpoint} from './directory.ts';
 import {samePrivateJson as same} from './product-json.ts';
 import {validateDeviceAccessTarget,validateDeviceAccessChallenge,validateDeviceAccessRequest,verifyDeviceAccessRequest,deviceAccessFingerprint,deviceAccessProofBytes,type DeviceAccessTarget,type DeviceAccessRequest} from './device-access-contract.ts';
 import type {WebPrivateAccount} from './product-session.ts';
@@ -20,7 +20,7 @@ function invalid():never{throw new Error('E2EE_DEVICE_ACCESS_INVALID');}
 function approvalShape(input:unknown,request:DeviceAccessRequest):SignedE2eeCommand{
  exactKeys(input,['command','signature']);commandBytes(input.command as SignedE2eeCommand['command']);decodeE2eeBytes(input.signature,64);const packet=input as SignedE2eeCommand,c=packet.command;
  if(c.ownerId!==request.target.ownerId||c.scopeId!==request.target.scopeId||c.action!=='enroll')invalid();
- exactKeys(c.payload,['challenge','capsule','historyCapsules','selfProof']);if(!same(c.payload.challenge,request.challenge)||c.payload.selfProof!==request.selfProof||!Array.isArray(c.payload.historyCapsules)||c.payload.historyCapsules.length>2048)invalid();
+ exactKeys(c.payload,['challenge','capsule','historyCapsules','selfProof']);if(!same(c.payload.challenge,request.challenge)||c.payload.selfProof!==request.selfProof||!Array.isArray(c.payload.historyCapsules)||c.payload.historyCapsules.length>MAX_E2EE_DIRECTORY_EVENTS)invalid();
  const capsule=(value:unknown)=>{exactKeys(value,['suite','enc','ciphertext']);if(value.suite!==HPKE_SUITE)invalid();decodeE2eeBytes(value.enc,65);decodeE2eeBytes(value.ciphertext,48);};
  capsule(c.payload.capsule);for(const grant of c.payload.historyCapsules){exactKeys(grant,['cryptoEpoch','keyId','capsule']);assertTechnical(grant.keyId);if(!Number.isSafeInteger(grant.cryptoEpoch)||Number(grant.cryptoEpoch)<1)invalid();capsule(grant.capsule);}
  return snapshotE2eeValue(packet);
