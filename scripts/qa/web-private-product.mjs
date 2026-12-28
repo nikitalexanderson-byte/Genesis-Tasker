@@ -1252,14 +1252,40 @@ try{
    const panel=page.locator('section.backup-panel').filter({has:page.getByRole('heading',{name:copy.serverSnapshot,exact:true})});
    await panel.getByRole('button',{name:'Создать ключ',exact:true}).click();
    serverBackupKey=await panel.locator('textarea').inputValue();
-   for(const checkbox of await panel.locator('input[type=checkbox]').all())await checkbox.check();
+   const confirmations=await panel.getByRole('checkbox').all();
+   for(const checkbox of confirmations)await checkbox.check();
+   const action=panel.getByRole('button',{name:copy.serverSnapshot,exact:true});
+   const captureRoute='**/api/e2ee/v1/read';
+   let refusedHeads=0,unexpectedDownloads=0;
+   const denyCapture=route=>{
+    if(route.request().postDataJSON()?.command?.action!=='content-heads')return route.continue();
+    refusedHeads++;
+    return route.fulfill({status:503,json:{error:'QA_BACKUP_READ_UNAVAILABLE'}});
+   };
+   const observeDownload=()=>{unexpectedDownloads++;};
+   await page.route(captureRoute,denyCapture);
+   page.on('download',observeDownload);
+   try{
+    await action.click();
+    await panel.getByRole('alert').waitFor({timeout:30000});
+    assert(refusedHeads>0,'The refusal must happen during the normal server capture');
+    assert.equal(unexpectedDownloads,0,'A failed capture cannot hand off a file');
+    assert.deepEqual(await safetyIds(),before,'A failed capture cannot retain a new safety copy');
+    assert.equal(await panel.locator('textarea').inputValue(),serverBackupKey);
+    for(const checkbox of confirmations)assert.equal(await checkbox.isChecked(),true);
+    assert(await action.isEnabled(),'The same session can explicitly retry the export');
+    report.serverBackupPreparationRefused={preservedKey:true,preservedConfirmations:true,noDownload:true,archivesUnchanged:true};
+   }finally{
+    page.off('download',observeDownload);
+    await page.unroute(captureRoute,denyCapture);
+   }
    let download;
    for(let attempt=0;attempt<3;attempt++){
     let deliver;
     const pending=new Promise(resolve=>{deliver=resolve;}),listener=value=>deliver(value);
     page.on('download',listener);
     try{
-     await panel.getByRole('button',{name:copy.serverSnapshot,exact:true}).click();
+     await action.click();
      const refused=panel.getByRole('alert').waitFor({timeout:120000}).then(async()=>({code:await panel.getByRole('alert').getAttribute('data-backup-failure')}));
      const outcome=await Promise.race([pending.then(value=>({download:value})),refused]);
      if(outcome.download){download=outcome.download;break;}
