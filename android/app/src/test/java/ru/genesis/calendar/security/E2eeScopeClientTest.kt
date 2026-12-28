@@ -234,6 +234,7 @@ class E2eeScopeClientTest {
         var onCommandResult: ((JSONObject) -> Unit)? = null
         var beforeRotation: (() -> Unit)? = null
         var afterRotation: ((JSONObject) -> JSONObject)? = null
+        var lastRotationPacket: JSONObject? = null
         var rotationCount = 0
         var servedEvents: JSONArray? = null
         lateinit var verified: E2eeDirectory.Verified
@@ -325,6 +326,7 @@ class E2eeScopeClientTest {
                 && command.getLong("securityEpoch") == verified.securityEpoch)
             val payload = command.getJSONObject("payload")
             if (command.getString("action") == "rotate") {
+                lastRotationPacket = JSONObject(packet.toString())
                 beforeRotation?.invoke()
                 retired = contentManifest()
                 events.put(JSONObject(packet.toString()))
@@ -951,6 +953,7 @@ class E2eeScopeClientTest {
         reject("E2EE_REVOCATION_PENDING") { reopened.refresh() }
         reject("E2EE_REVOCATION_PENDING") { reopened.revokePersonalDevice(review, target) {} }
         fixture.servedEvents = null
+        reopened.reconcilePersonalRevocation {}
         assertEquals(true, reopened.refresh().devices[target]?.revoked)
         reopened.prepare("diary", "new-note", "{}".toByteArray(), 0)
         assertEquals(1L, reopened.flush("diary", "new-note"))
@@ -959,6 +962,33 @@ class E2eeScopeClientTest {
         assertTrue(writes > 0)
         assertEquals(1L, reopened.flush("diary", "new-note"))
         assertEquals(writes, fixture.writes)
+    }
+
+    @Test fun explicitPersonalRevocationCheckRetriesTheSamePacketAfterLossBeforeAcceptance() {
+        val fixture = Fixture()
+        val target = "revoked-device"
+        fixture.enrollPersonalDevice(target)
+        val client = fixture.client()
+        val review = client.reviewPersonalDevices()
+        fixture.beforeRotation = { error("SYNTHETIC_CONNECTION_LOST_BEFORE_ACCEPTANCE") }
+        reject("E2EE_REVOCATION_PENDING") { client.revokePersonalDevice(review, target) {} }
+        val original = requireNotNull(fixture.lastRotationPacket)
+        assertEquals(0, fixture.rotationCount)
+
+        val reopened = fixture.reopen()
+        reopened.hydrateOffline()
+        reject("E2EE_REVOCATION_PENDING") { reopened.refresh() }
+        fixture.beforeRotation = null
+        reject("E2EE_REVOCATION_SIGN_IN_REQUIRED") { reopened.reconcilePersonalRevocation {} }
+        assertTrue(E2eeProductJson.same(original, requireNotNull(fixture.lastRotationPacket)))
+        assertEquals(1, fixture.rotationCount)
+
+        val afterSignIn = fixture.reopen()
+        afterSignIn.reconcilePersonalRevocation {}
+        assertEquals(true, afterSignIn.refresh().devices[target]?.revoked)
+        afterSignIn.prepare("diary", "post-reconciliation", "{}".toByteArray(), 0)
+        assertEquals(1L, afterSignIn.flush("diary", "post-reconciliation"))
+        assertEquals(1, fixture.rotationCount)
     }
 
     @Test fun personalRevocationDoesNotSendWithoutDurableStateAndCanRetryDefinitiveRefusal() {

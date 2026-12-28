@@ -3,10 +3,11 @@ package ru.genesis.calendar.security
 import org.json.JSONObject
 import java.security.MessageDigest
 
-/** Durable, device-local fence for one personal scope. It contains no keys or
- * command payload. A matching verified event settles the fenced operation. */
+/** Durable, device-local fence for one personal scope. The encrypted journal
+ * keeps the signed request so only the already approved operation can be sent again. */
 internal class E2eePersonalRevocation(private val device: E2eeScopeDevice, private val scopeId: String) {
-    data class Pending(val checkpoint: E2eeDirectory.Checkpoint, val targetId: String, val serial: Long) {
+    class Pending(val checkpoint: E2eeDirectory.Checkpoint, val targetId: String, val serial: Long,
+                  val operationId: String, val packet: JSONObject?) {
         fun verify(frame: E2eeDirectory.Verified) {
             if (frame.checkpoint.revision == checkpoint.revision) {
                 check(frame.checkpoint == checkpoint && frame.devices[targetId]?.revoked == true) {
@@ -22,11 +23,12 @@ internal class E2eePersonalRevocation(private val device: E2eeScopeDevice, priva
 
     fun pending(): Pending? = load { value, serial ->
         if (value.getBoolean("pending")) {
-            E2eeKeys.technical(value.getString("operationId"))
+            val operationId = E2eeKeys.technical(value.getString("operationId"))
             val hash = value.getString("hash")
             E2eeEnvelope.decode(hash, 32)
             Pending(E2eeDirectory.Checkpoint(E2eeCommands.integer(value.get("revision"), 2), hash),
-                E2eeKeys.technical(value.getString("targetId")), requireNotNull(serial))
+                E2eeKeys.technical(value.getString("targetId")), requireNotNull(serial),
+                operationId, value.optJSONObject("packet"))
         } else null
     }
 
@@ -34,14 +36,15 @@ internal class E2eePersonalRevocation(private val device: E2eeScopeDevice, priva
         check(pending() == null) { "E2EE_REVOCATION_PENDING" }
     }
 
-    fun begin(operationId: String, targetId: String, checkpoint: E2eeDirectory.Checkpoint, guard: () -> Unit): Pending =
+    fun begin(packet: JSONObject, targetId: String, checkpoint: E2eeDirectory.Checkpoint, guard: () -> Unit): Pending =
         load { value, serial ->
             check(!value.getBoolean("pending")) { "E2EE_REVOCATION_PENDING" }
             device.ensureDurableKeys()
             guard()
+            val operationId = E2eeKeys.technical(packet.getJSONObject("command").getString("operationId"))
             write(binding(true).put("operationId", operationId).put("targetId", targetId)
-                .put("revision", checkpoint.revision).put("hash", checkpoint.hash), serial)
-            Pending(checkpoint, targetId, (serial ?: 0) + 1)
+                .put("revision", checkpoint.revision).put("hash", checkpoint.hash).put("packet", packet), serial)
+            Pending(checkpoint, targetId, (serial ?: 0) + 1, operationId, packet)
         }
 
     fun settle(pending: Pending) {
@@ -72,3 +75,5 @@ internal class E2eePersonalRevocation(private val device: E2eeScopeDevice, priva
         }
     }
 }
+
+internal class E2eePersonalRevocationSignInRequired : IllegalStateException("E2EE_REVOCATION_SIGN_IN_REQUIRED")

@@ -993,11 +993,25 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     internal suspend fun reviewPersonalDevices(
         account: ru.genesis.calendar.security.E2eeProductAccount,
         guard: () -> Unit,
-    ): ru.genesis.calendar.security.E2eeScopeClient.PersonalDeviceReview = withContext(Dispatchers.IO) {
-        guard()
-        account.requireOpen()
-        check(!account.offline) { "E2EE_ONLINE_REQUIRED" }
-        account.client.reviewPersonalDevices().also { guard(); account.requireOpen() }
+    ): ru.genesis.calendar.security.E2eeScopeClient.PersonalDeviceReview {
+        val generation = client.currentGeneration()
+        val ownerGuard = privateUiOwnerGuard(account.ownerId)
+        try {
+            return withContext(Dispatchers.IO) {
+                fun current() {
+                    guard()
+                    ownerGuard()
+                    account.requireOpen()
+                    check(!account.offline) { "E2EE_ONLINE_REQUIRED" }
+                }
+                current()
+                account.client.reconcilePersonalRevocation(::current)
+                account.client.reviewPersonalDevices().also { current() }
+            }
+        } catch (applied: ru.genesis.calendar.security.E2eePersonalRevocationSignInRequired) {
+            signInAfterPersonalRevocation(generation, account.ownerId)
+            throw applied
+        }
     }
 
     internal suspend fun revokePersonalDevice(
@@ -1029,24 +1043,28 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
                 }
             }
         } finally {
-            if (committed) withContext(NonCancellable + Dispatchers.Main.immediate) {
-                val previous = mutableState.value
-                if (client.isCurrent(generation) && app.workspaceScope == accountScope && previous.user?.uid == owner) {
-                    privateVaultLifecycle.incrementAndGet()
-                    products.lock()
-                    publish(generation, previous.copy(ready = false, busy = false, requiresSignIn = true))
-                    withContext(Dispatchers.IO) {
-                        try {
-                            if (client.isCurrent(generation)) client.clear(generation)
-                        } catch (error: AuthFailure) {
-                            logCloudFailure("personal-device-revocation", error)
-                        }
-                    }
-                    onCommitted()
-                }
-            }
+            if (committed) signInAfterPersonalRevocation(generation, owner, onCommitted)
         }
     }
+
+    private suspend fun signInAfterPersonalRevocation(generation: Long, owner: String, onCommitted: () -> Unit = {}) =
+        withContext(NonCancellable + Dispatchers.Main.immediate) {
+            val previous = mutableState.value
+            if (client.isCurrent(generation) && app.workspaceScope == CloudAccountSnapshot.scopeFor(owner) &&
+                previous.user?.uid == owner) {
+                privateVaultLifecycle.incrementAndGet()
+                ru.genesis.calendar.security.NativePrivateProducts.lock()
+                publish(generation, previous.copy(ready = false, busy = false, requiresSignIn = true))
+                withContext(Dispatchers.IO) {
+                    try {
+                        if (client.isCurrent(generation)) client.clear(generation)
+                    } catch (error: AuthFailure) {
+                        logCloudFailure("personal-device-revocation", error)
+                    }
+                }
+                onCommitted()
+            }
+        }
 
     /** Called after Android's credential confirmation. Recovery input is kept
      * in this call only; the server receives signed public enrollment proofs. */
@@ -1119,7 +1137,12 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             adopted.set(true)
             admission.set(null)
         }
-        }catch(error:Throwable){if(!adopted.get())opened?.close();throw error}finally{secret?.fill(0)}
+        }catch(error:Throwable){
+            if(!adopted.get())opened?.close()
+            if(error is ru.genesis.calendar.security.E2eePersonalRevocationSignInRequired){
+                signInAfterPersonalRevocation(generation,uid)
+            }else throw error
+        }finally{secret?.fill(0)}
     }
     internal fun e2eePersonalLocalFence(uid: String, device: ru.genesis.calendar.security.E2eeScopeDevice,
         directory: ru.genesis.calendar.security.E2eeDirectory.Verified): ru.genesis.calendar.data.NativeLegacyScopeFence {

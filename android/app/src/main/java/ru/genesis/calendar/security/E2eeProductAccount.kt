@@ -68,7 +68,9 @@ internal class E2eeProductAccount private constructor(val ownerId:String,val dev
                 val candidate=requireNotNull(device)
                 if(held!=null&&kit!=null)candidate.retainDeviceRecovery(held,kit,current)
                 if(!existed||candidate.savedDirectory(scope)==null){check(held?.size==32&&kit!=null){"E2EE_RECOVERY_KIT_REQUIRED"};recoverEnrollment(owner,scope,candidate,transport,requireNotNull(held),requireNotNull(kit),current)}
-                val client=E2eeScopeClient(candidate,owner,scope,candidate.authorityPin,transport);val directory=client.refresh();current()
+                val client=E2eeScopeClient(candidate,owner,scope,candidate.authorityPin,transport)
+                client.reconcilePersonalRevocation(current)
+                val directory=client.refresh();current()
                 check(directory.ownerId==owner&&directory.kind=="personal"&&directory.resourceId==owner&&directory.state=="active"){"E2EE_MIGRATION_RESUME_REQUIRED"}
                 val old=candidate.vault.read("key-check","product-account-index-v1");val bytes=JSONObject().put("protocol",1).put("ownerId",owner).put("personal",personal.single()).toString().toByteArray(Charsets.UTF_8)
                 try{candidate.vault.write(listOf(UnlockedE2eeVault.Write("key-check","product-account-index-v1",bytes,old?.serial)));current()}finally{old?.bytes?.fill(0);bytes.fill(0)}

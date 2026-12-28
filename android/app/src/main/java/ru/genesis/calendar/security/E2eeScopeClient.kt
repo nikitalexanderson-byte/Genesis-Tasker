@@ -619,6 +619,34 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         return PersonalDeviceReview(scopeId, directory.checkpoint, device.deviceId, devices)
     }
 
+    /** Called only by foreground unlock or a user-initiated check of trusted devices. */
+    @Synchronized internal fun reconcilePersonalRevocation(guard: () -> Unit) {
+        guard()
+        val pending = personalRevocation.pending() ?: return
+        val signed = pending.packet ?: return // An older fence can still be settled by verified history.
+        val events = transport.directory(scopeId).getJSONArray("events")
+        guard()
+        if (events.length().toLong() != pending.checkpoint.revision - 1) return
+
+        val previous = requireNotNull(device.savedDirectory(scopeId)) { "E2EE_REVOCATION_PENDING" }
+        val command = signed.getJSONObject("command")
+        check(previous.kind == "personal" && previous.ownerId == device.ownerId &&
+            command.getString("action") == "rotate" && command.getString("deviceId") == device.deviceId &&
+            command.getString("operationId") == pending.operationId &&
+            command.getLong("expectedRevision") == previous.checkpoint.revision &&
+            command.getString("checkpointHash") == previous.checkpoint.hash &&
+            command.getJSONObject("payload").getJSONArray("revokedDeviceIds").let {
+                it.length() == 1 && it.getString(0) == pending.targetId
+            }) { "E2EE_REVOCATION_PENDING" }
+        val proposed = JSONArray(events.toString()).put(signed)
+        val verified = E2eeDirectory.verify(ownerId, scopeId, pin, proposed, previous.checkpoint, pending::verify)
+        check(verified.checkpoint == pending.checkpoint) { "E2EE_REVOCATION_PENDING" }
+        guard()
+        refreshed = false
+        sendPersonalRevocation(signed, pending, proposed)
+        throw E2eePersonalRevocationSignInRequired()
+    }
+
     private fun personalDirectoryForRotation(): E2eeDirectory.Verified {
         val directory = current()
         val own = directory.devices[device.deviceId]
@@ -681,20 +709,24 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         val command = signed.getJSONObject("command")
         val next = E2eeDirectory.Checkpoint(directory.checkpoint.revision + 1,
             hash(directory.checkpoint.hash + "\u0000" + E2eeCommands.hash(command)))
-        val pending = personalRevocation.begin(command.getString("operationId"), targetId, next, guard)
+        val pending = personalRevocation.begin(signed, targetId, next, guard)
         // The server invalidates the account's sessions on commit. Leave the
         // durable fence in place whenever the outcome cannot be established.
         refreshed = false
+        sendPersonalRevocation(signed, pending, events.put(signed))
+    }
+
+    private fun sendPersonalRevocation(signed: JSONObject, pending: E2eePersonalRevocation.Pending, events: JSONArray) {
+        val payload = signed.getJSONObject("command").getJSONObject("payload")
         try {
             val receipt = transport.command(signed)
-            check(receipt.getLong("directoryRevision") == next.revision &&
-                receipt.getString("checkpointHash") == next.hash &&
-                receipt.getLong("cryptoEpoch") == epoch &&
-                receipt.getLong("securityEpoch") == directory.securityEpoch + 1 &&
+            check(receipt.getLong("directoryRevision") == pending.checkpoint.revision &&
+                receipt.getString("checkpointHash") == pending.checkpoint.hash &&
+                receipt.getLong("cryptoEpoch") == payload.getLong("cryptoEpoch") &&
+                receipt.getLong("securityEpoch") == payload.getLong("securityEpoch") &&
                 receipt.get("signInRequired") == true) { "E2EE_INVALID_RECEIPT" }
-            events.put(signed)
             val confirmed = device.rememberDirectory(scopeId, pin, events, ownerId, pending::verify)
-            check(confirmed.checkpoint == next) { "E2EE_INVALID_RECEIPT" }
+            check(confirmed.checkpoint == pending.checkpoint) { "E2EE_INVALID_RECEIPT" }
             personalRevocation.settle(pending)
         } catch (error: java.util.concurrent.CancellationException) {
             throw error

@@ -119,6 +119,7 @@ internal fun PersonalTrustedDevicesPanel(
                         "E2EE_DEVICE_REVIEW_STALE", "E2EE_DIRECTORY_CONFLICT", "E2EE_MANIFEST_MISMATCH" -> "changed"
                         "E2EE_PENDING_SAVE_REQUIRED" -> "pending"
                         "E2EE_REVOCATION_PENDING" -> "revocationUnconfirmed"
+                        "E2EE_REVOCATION_SIGN_IN_REQUIRED" -> "done"
                         else -> failure
                     }
                     notice = copy.getString(key)
