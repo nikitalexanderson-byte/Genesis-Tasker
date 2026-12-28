@@ -42,7 +42,7 @@ internal fun allowedAuthSessionRoute(method: String, path: String): Boolean =
     (path == "/donations/cloudtips/checkout" && method == "POST") ||
     (path == "/donations/methods" && method == "GET") ||
     (path == "/weather/v1/current" && method == "POST") ||
-    (path == "/private-services/google/copy" && method == "POST") ||
+    (path in setOf("/private-services/google/copy","/private-services/google/copy/reconcile") && method == "POST") ||
     (path == "/private-services/task-link-preview" && method == "POST") ||
     (path == "/account/plan-guidance" && method == "GET") ||
     (method=="GET"&&(path=="/private-services/dream-voice"||path.matches(Regex("/private-services/dream-clock\\?timeZone=[A-Za-z0-9_%+./-]{1,384}")))) ||
@@ -743,7 +743,8 @@ internal class AuthSessionClient(context: Context,
     fun assistant(expected: Long, body: JSONObject? = null): JSONObject =
         request(expected, if (body == null) "/assistant/status" else "/assistant/plan", body)
     fun privateAssistant(expected:Long,body:JSONObject):JSONObject=request(expected,"/private-services/assistant/plan",body)
-    fun privateGoogleCopy(expected:Long,body:JSONObject):JSONObject=request(expected,"/private-services/google/copy",body)
+    fun privateGoogleCopy(expected:Long,body:JSONObject,reconcileOnly:Boolean):JSONObject=request(expected,
+        if(reconcileOnly)"/private-services/google/copy/reconcile" else "/private-services/google/copy",body)
 
     fun messaging(expected: Long, method: String, path: String, body: JSONObject?): JSONObject {
         require(MessagingProtocol.allowedRoute(method, path))

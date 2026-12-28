@@ -18,6 +18,7 @@ internal interface E2eeDeviceAccessPorts {
  * runs these foreground operations on IO. No original request is overwritten. */
 internal class E2eeDeviceAccess private constructor(private val ownerId:String,private val device:UnlockedE2eeDevice,private val offline:Boolean,
     private val ports:E2eeDeviceAccessPorts,private val guard:()->Unit,private val requireAccount:()->Unit) {
+    data class Review(val request:JSONObject,val fingerprint:String,val checkpoint:E2eeDirectory.Checkpoint?)
     constructor(account:E2eeProductAccount,ports:E2eeDeviceAccessPorts,guard:()->Unit={}):this(account.ownerId,account.device,account.offline,ports,guard,{account.requireOpen()})
     companion object {private const val PREFIX="device-access:";private fun invalid():Nothing=error("E2EE_DEVICE_ACCESS_INVALID");fun candidate(device:UnlockedE2eeDevice,ports:E2eeDeviceAccessPorts,current:()->Unit)=E2eeDeviceAccess(device.ownerId,device,false,ports,current,{device.requireOpen()})}
     private fun current(){guard();requireAccount();device.requireOpen()}
@@ -60,14 +61,35 @@ internal class E2eeDeviceAccess private constructor(private val ownerId:String,p
         val request=E2eeDeviceAccessContract.verify(JSONObject().put("format","genesis-device-access-request-v1").put("target",target).put("challenge",challenge).put("selfProof",proof));current()
         store.save(JSONObject(before.value.toString()).put("request",request),before.serial);current();return inspect(id)
     }
-    @Synchronized fun approve(input:JSONObject,comparedFingerprint:String):JSONObject {
+    @Synchronized fun review(input:JSONObject):Review {
+        online();val request=E2eeDeviceAccessContract.verify(input);val fingerprint=E2eeDeviceAccessContract.fingerprint(request);current()
+        val requestedTarget=request.getJSONObject("target")
+        if(requestedTarget.getString("kind")=="personal")return Review(request,fingerprint,null)
+        val target=E2eeDeviceAccessContract.target(ports.target(requestedTarget.getString("scopeId")));current()
+        check(same(target,requestedTarget)){"E2EE_AUTHORITY_CHANGED"}
+        val client=ports.client(target);current();val directory=client.refresh();current()
+        return Review(request,fingerprint,directory.checkpoint)
+    }
+    @Synchronized fun approve(input:JSONObject,comparedFingerprint:String,reviewedCheckpoint:E2eeDirectory.Checkpoint?=null):JSONObject {
         online();val request=E2eeDeviceAccessContract.verify(input);val fingerprint=E2eeDeviceAccessContract.fingerprint(request);current();check(fingerprint==comparedFingerprint){"E2EE_DEVICE_FINGERPRINT_REQUIRED"}
-        val id="grant:$fingerprint";val store=store(id);val before=store.load();current()
-        if(before!=null){if(before.value.get("mode")!="grant"||!same(before.value.get("request"),request)||before.value.get("reviewedFingerprint")!=fingerprint)invalid();if(!before.value.isNull("approval"))return before.value}
-        else store.save(JSONObject().put("format","genesis-device-access-v1").put("ownerId",ownerId).put("id",id).put("mode","grant").put("target",request.get("target")).put("request",request)
+        val shared=request.getJSONObject("target").getString("kind")!="personal"
+        check(!shared||reviewedCheckpoint!=null){"E2EE_DEVICE_ACCESS_PLAN_CHANGED"}
+        val id=if(shared)"grant:$fingerprint:${requireNotNull(reviewedCheckpoint).hash}" else "grant:$fingerprint"
+        val store=store(id);val before=store.load();current()
+        if(before!=null&&(before.value.get("mode")!="grant"||!same(before.value.get("request"),request)||before.value.get("reviewedFingerprint")!=fingerprint))invalid()
+        if(!shared&&before!=null&&!before.value.isNull("approval"))return before.value
+        val target=E2eeDeviceAccessContract.target(ports.target(request.getJSONObject("target").getString("scopeId")));current();check(same(target,request.get("target"))){"E2EE_AUTHORITY_CHANGED"}
+        val client=ports.client(target);current();val directory=client.refresh();current()
+        check(!shared||directory.checkpoint==reviewedCheckpoint){"E2EE_DEVICE_ACCESS_PLAN_CHANGED"}
+        if(before!=null&&!before.value.isNull("approval"))return before.value
+        if(before==null)store.save(JSONObject().put("format","genesis-device-access-v1").put("ownerId",ownerId).put("id",id).put("mode","grant").put("target",request.get("target")).put("request",request)
             .put("reviewedFingerprint",fingerprint).put("approval",JSONObject.NULL).put("complete",false),null)
-        current();val target=E2eeDeviceAccessContract.target(ports.target(request.getJSONObject("target").getString("scopeId")));current();check(same(target,request.get("target"))){"E2EE_AUTHORITY_CHANGED"}
-        val client=ports.client(target);current();client.refresh();current();val approval=client.prepareDeviceAccess(request,fingerprint);current();val saved=store.load()?:error("E2EE_LOCAL_CONFLICT")
+        current();val approval=client.prepareDeviceAccess(request,fingerprint);current()
+        if(shared){
+            val expected=requireNotNull(reviewedCheckpoint);val command=approval.getJSONObject("command")
+            check(command.getLong("expectedRevision")==expected.revision&&command.getString("checkpointHash")==expected.hash){"E2EE_DEVICE_ACCESS_PLAN_CHANGED"}
+        }
+        val saved=store.load()?:error("E2EE_LOCAL_CONFLICT")
         check(same(saved.value.get("request"),request)&&saved.value.isNull("approval")){"E2EE_LOCAL_CONFLICT"}
         store.save(JSONObject(saved.value.toString()).put("approval",approval).put("complete",true),saved.serial);current();return inspect(id)
     }

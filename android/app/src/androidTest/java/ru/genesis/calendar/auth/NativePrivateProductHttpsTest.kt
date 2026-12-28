@@ -520,10 +520,15 @@ class NativePrivateProductHttpsTest {
     @Test fun personalAndSharedControllerMigrationRetainsNormalEditsThroughLockAndColdUnlock()=runBlocking {
         val args=InstrumentationRegistry.getArguments()
         val seedRecovery = args.getString("genesisRecoveryRunId") != null
+        val archiveCount = args.getString("genesisArchiveCount") == "true"
         val largeInitial = args.getString("genesisLargeInitialPlan") == "true"
         val readyTimeoutMillis = if (largeInitial) 12 * 60_000L else 120_000L
         check(args.getString("genesisFullQaHttps") == "true" && BuildConfig.DEBUG && AUTH_ORIGIN == "https://localhost:4443")
-        check(app.packageName == if (seedRecovery) recoveryFixturePackage else "ru.genesis.calendar.qa1103.debug")
+        check(app.packageName == when {
+            seedRecovery -> recoveryFixturePackage
+            archiveCount -> "ru.genesis.calendar.security350.backup.debug"
+            else -> "ru.genesis.calendar.qa1103.debug"
+        })
         val previous = installFixtureTrust(args)
         var recovery:E2eeKeys.RecoveryState?=null
         var controller:AuthController?=null
@@ -669,7 +674,7 @@ class NativePrivateProductHttpsTest {
             }
             val diagnosticPhase=java.util.concurrent.atomic.AtomicReference("setup")
             fun progress(phase:String){
-                check(phase in setOf("snapshot","sources","reconciliation","uploading","active","cutover-confirmed","history-bytes-confirmed"))
+                check(phase in setOf("snapshot","sources","reconciliation","uploading","active","cutover-confirmed","history-bytes-confirmed","server-snapshot-count-confirmed"))
                 diagnosticPhase.set(phase)
                 android.util.Log.i("Genesis336QaPhase",phase)
                 InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_MIGRATION_PHASE:$phase\n")})
@@ -832,6 +837,30 @@ class NativePrivateProductHttpsTest {
             assertTrue(uiPreferences.pending.first().isEmpty())
             assertEquals(retainedUiOriginal,uiPreferences.backupRaw().toString())
             withTimeout(readyTimeoutMillis){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
+            if (archiveCount) {
+                val account = NativePrivateProducts.account(accountScope,owner)
+                val archive = E2eeContentArchive(account)
+                val prefix = "content-archive-safety:"
+                val earlier = withContext(Dispatchers.IO) { archive.capture() }
+                val before = account.device.vault.listLocal("draft",prefix).toSet()
+                assertTrue("Earlier snapshot must be retained",prefix+earlier.getString("backupId") in before)
+                val first = withContext(Dispatchers.IO) { archive.captureRemote() }
+                assertEquals("server_snapshot",first.getString("source"))
+                val afterFirst = before+(prefix+first.getString("backupId"))
+                assertEquals(afterFirst,account.device.vault.listLocal("draft",prefix).toSet())
+                val second = withContext(Dispatchers.IO) { archive.captureRemote() }
+                val afterSecond = afterFirst+(prefix+second.getString("backupId"))
+                assertEquals(before.size+2,afterSecond.size)
+                assertEquals(afterSecond,account.device.vault.listLocal("draft",prefix).toSet())
+
+                auth.onTrialBackground()
+                assertTrue(withContext(Dispatchers.IO) { runCatching { archive.captureRemote() }.isFailure })
+                auth.onTrialForeground()
+                coldUnlock()
+                val reopened = NativePrivateProducts.account(accountScope,owner)
+                assertEquals(afterSecond,reopened.device.vault.listLocal("draft",prefix).toSet())
+                progress("server-snapshot-count-confirmed")
+            }
             if (largeInitial) {
                 verifyLargeMigratedMapHistory(auth,accountScope,owner)
                 progress("history-bytes-confirmed")
@@ -1119,10 +1148,16 @@ class NativePrivateProductHttpsTest {
             val candidate = JSONObject(File(app.filesDir, "qa-device-request.json").readText())
             val payload = candidate.getJSONObject("state").getJSONObject("request").toString()
             val fingerprint = candidate.getString("fingerprint")
+            val review = controller.reviewPrivateDeviceAccess(payload) {}
+            val checkpoint = requireNotNull(review.checkpoint)
+            assertEquals(fingerprint, review.fingerprint)
             val wrong = (if (fingerprint.startsWith("A")) "B" else "A") + fingerprint.drop(1)
-            val rejected = runCatching { controller.approvePrivateDeviceAccess(payload, wrong) }.exceptionOrNull()
+            val rejected = runCatching { controller.approvePrivateDeviceAccess(payload, wrong, checkpoint) {} }.exceptionOrNull()
             assertEquals("E2EE_DEVICE_FINGERPRINT_REQUIRED", rejected?.message)
-            val approval = controller.approvePrivateDeviceAccess(payload, fingerprint)
+            val stale = checkpoint.copy(revision = checkpoint.revision - 1)
+            val changedPlan = runCatching { controller.approvePrivateDeviceAccess(payload, fingerprint, stale) {} }.exceptionOrNull()
+            assertEquals("E2EE_DEVICE_ACCESS_PLAN_CHANGED", changedPlan?.message)
+            val approval = controller.approvePrivateDeviceAccess(payload, fingerprint, checkpoint) {}
             assertEquals(fingerprint, approval.getString("fingerprint"))
             File(app.filesDir, "qa-device-approval.json").writeText(
                 approval.getJSONObject("state").getJSONObject("approval").toString())

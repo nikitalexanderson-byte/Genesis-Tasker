@@ -447,9 +447,9 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     private fun privateDeviceAccess(uid:String,guard:()->Unit):ru.genesis.calendar.security.E2eeDeviceAccess{
         val(account,ports,current)=privateDeviceAccessPorts(uid,guard);return ru.genesis.calendar.security.E2eeDeviceAccess(account,ports,current)
     }
-    private suspend fun <T> privateDeviceAccessCall(operation:(ru.genesis.calendar.security.E2eeDeviceAccess)->T):T=withContext(Dispatchers.IO){
+    private suspend fun <T> privateDeviceAccessCall(guard:()->Unit={},operation:(ru.genesis.calendar.security.E2eeDeviceAccess)->T):T=withContext(Dispatchers.IO){
         val uid=mutableState.value.user?.uid?:error("E2EE_ACCOUNT_BINDING_REQUIRED");val operationJob=currentCoroutineContext().job
-        operation(privateDeviceAccess(uid){operationJob.ensureActive()})
+        operation(privateDeviceAccess(uid){operationJob.ensureActive();guard()})
     }
     private fun privateDeviceAccessView(state:JSONObject)=JSONObject().put("state",state).put("fingerprint",if(state.isNull("request"))JSONObject.NULL else ru.genesis.calendar.security.E2eeDeviceAccessContract.fingerprint(state.getJSONObject("request")))
     private fun privateDeviceAccessInput(input:String):JSONObject{
@@ -459,7 +459,8 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     internal suspend fun pendingPrivateDeviceAccess():List<JSONObject> = privateDeviceAccessCall{access->access.pending().map{row->JSONObject().put("id",row.get("id")).put("mode",row.get("mode")).put("scopeId",row.getJSONObject("target").get("scopeId")).put("complete",row.get("complete"))}}
     internal suspend fun createPrivateDeviceAccess(scopeId:String):JSONObject=privateDeviceAccessCall{access->privateDeviceAccessView(access.request(access.create(scopeId)))}
     internal suspend fun loadPrivateDeviceAccess(id:String):JSONObject=privateDeviceAccessCall{access->val state=access.inspect(id);privateDeviceAccessView(if(state.get("mode")=="request"&&state.isNull("request"))access.request(id)else state)}
-    internal suspend fun approvePrivateDeviceAccess(input:String,comparedFingerprint:String):JSONObject=privateDeviceAccessCall{access->privateDeviceAccessView(access.approve(privateDeviceAccessInput(input),comparedFingerprint))}
+    internal suspend fun reviewPrivateDeviceAccess(input:String,guard:()->Unit)=privateDeviceAccessCall(guard){access->access.review(privateDeviceAccessInput(input))}
+    internal suspend fun approvePrivateDeviceAccess(input:String,comparedFingerprint:String,reviewedCheckpoint:ru.genesis.calendar.security.E2eeDirectory.Checkpoint?,guard:()->Unit):JSONObject=privateDeviceAccessCall(guard){access->privateDeviceAccessView(access.approve(privateDeviceAccessInput(input),comparedFingerprint,reviewedCheckpoint))}
     internal suspend fun submitPrivateDeviceAccess(id:String,input:String):JSONObject=privateDeviceAccessCall{access->if(input.isNotBlank())access.stageApproval(id,privateDeviceAccessInput(input));privateDeviceAccessView(access.submit(id))}
     internal suspend fun personalDeviceTarget():JSONObject=withContext(Dispatchers.IO){
         val uid=mutableState.value.user?.uid?:error("E2EE_ACCOUNT_BINDING_REQUIRED");val owner=privateUiOwnerGuard(uid);val account=ru.genesis.calendar.security.NativePrivateProducts.currentAccount(app.workspaceScope);owner();account.requireOpen();check(account.ownerId==uid){"E2EE_ACCOUNT_CHANGED"}
@@ -1287,11 +1288,11 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
     }
 
     }
-    internal suspend fun privateGoogleCopy(uid:String,input:JSONObject,consent:ru.genesis.calendar.security.ExternalCopyConsent):JSONObject{
+    internal suspend fun privateGoogleCopy(uid:String,input:JSONObject,consent:ru.genesis.calendar.security.ExternalCopyConsent,reconcileOnly:Boolean):JSONObject{
         val scope=CloudAccountSnapshot.scopeFor(uid);val account=ru.genesis.calendar.security.NativePrivateProducts.account(scope,uid);val epoch=app.workspaceEpoch;val generation=client.currentGeneration()
         fun current(){account.requireOpen();check(client.isCurrent(generation)&&app.workspaceEpoch==epoch&&app.workspaceScope==scope&&mutableState.value.user?.uid==uid&&ru.genesis.calendar.security.NativePrivateProducts.account(scope,uid)===account){"E2EE_ACCOUNT_CHANGED"}}
         current();val payload=consent.consume(account,input.getString("provider"),"google-copy:${input.getString("accountId")}",input).put("consentVersion",ru.genesis.calendar.security.ExternalCopyConsent.NOTICE_VERSION)
-        return withContext(Dispatchers.IO){current();client.privateGoogleCopy(generation,payload).also{current()}}
+        return withContext(Dispatchers.IO){current();client.privateGoogleCopy(generation,payload,reconcileOnly).also{current()}}
     }
     internal fun assistantGateway(uid: String): AssistantGateway = object : AssistantGateway {
         override fun check() {
