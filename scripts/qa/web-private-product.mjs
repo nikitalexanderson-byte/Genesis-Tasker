@@ -1136,10 +1136,17 @@ try{
    }
    assert(accepted,'Recovery receipt refused: '+JSON.stringify(report.recoveryReceiptRefusal??null));
    await coldOpen();await status(copy.pending);
-   const repeated=page.waitForResponse(response=>response.url().endsWith('/api/e2ee/v1/recovery-replace'));
-   await press(copy.reconcile);
-   const response=await repeated;remember(response.request());assert.deepEqual(await response.json(),accepted);
-   await status(copy.complete);assert.equal(new Set(ids).size,1);assert.equal(ids[0],accepted.operationId);
+   let repeated;
+   const readReceipt=async route=>{
+    remember(route.request());const response=await route.fetch();
+    repeated={status:response.status(),body:await response.json()};
+    await route.fulfill({response});
+   };
+   await page.route(endpoint,readReceipt);
+   try{await press(copy.reconcile);await status(copy.complete);}
+   finally{await page.unroute(endpoint,readReceipt);}
+   assert.deepEqual(repeated,{status:200,body:accepted});
+   assert.equal(new Set(ids).size,1);assert.equal(ids[0],accepted.operationId);
    report.recoveryReplacement={operation:'same-operation',receipt:'same-receipt'};
   });
   await check('superseded kit cannot enroll a clean Web profile',async()=>{
