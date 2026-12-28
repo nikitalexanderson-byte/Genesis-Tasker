@@ -1,0 +1,56 @@
+{
+  "en": [
+    "If an export of a decrypted file is interrupted, the warning remains available after you reopen the app."
+  ],
+  "ru": [
+    "Если сохранение расшифрованного файла прервётся, предупреждение появится и после повторного запуска приложения."
+  ],
+  "el": [
+    "Αν διακοπεί η εξαγωγή αποκρυπτογραφημένου αρχείου, η προειδοποίηση εμφανίζεται και όταν ανοίξετε ξανά την εφαρμογή."
+  ],
+  "de": [
+    "Wird der Export einer entschlüsselten Datei unterbrochen, erscheint die Warnung auch beim erneuten Öffnen der App."
+  ],
+  "fr": [
+    "Si l’exportation d’un fichier déchiffré est interrompue, l’avertissement s’affiche aussi à la réouverture de l’application."
+  ],
+  "es": [
+    "Si se interrumpe la exportación de un archivo descifrado, el aviso también aparece al volver a abrir la aplicación."
+  ],
+  "it": [
+    "Se l’esportazione di un file decifrato si interrompe, l’avviso compare anche quando riapri l’app."
+  ],
+  "pt": [
+    "Se a exportação de um ficheiro desencriptado for interrompida, o aviso volta a aparecer quando reabrir a aplicação."
+  ],
+  "pl": [
+    "Jeśli eksport odszyfrowanego pliku zostanie przerwany, ostrzeżenie pojawi się również po ponownym uruchomieniu aplikacji."
+  ],
+  "sr": [
+    "Ако се извоз дешифроване датотеке прекине, упозорење се приказује и после поновног покретања апликације."
+  ],
+  "uk": [
+    "Якщо експорт розшифрованого файлу перерветься, попередження з’явиться й після повторного запуску застосунку."
+  ],
+  "zh": [
+    "如果导出已解密文件时中断，重新打开应用后仍会显示警告。"
+  ],
+  "tr": [
+    "Şifresi çözülmüş bir dosya dışa aktarılırken işlem kesilirse uygulamayı yeniden açtığınızda uyarı gösterilir."
+  ],
+  "ja": [
+    "復号したファイルの書き出しが中断された場合は、アプリを開き直した後も警告が表示されます。"
+  ],
+  "he": [
+    "אם הייצוא של קובץ מפוענח יופסק, האזהרה תופיע גם בפתיחה מחדש של האפליקציה."
+  ],
+  "ar": [
+    "إذا انقطع تصدير ملف فُك تشفيره، فسيظهر التحذير أيضًا عند فتح التطبيق من جديد."
+  ],
+  "ko": [
+    "복호화한 파일을 내보내는 중에 작업이 중단되면 앱을 다시 열었을 때도 경고가 표시됩니다."
+  ],
+  "nl": [
+    "Als de export van een ontsleuteld bestand wordt onderbroken, verschijnt de waarschuwing ook wanneer je de app opnieuw opent."
+  ]
+}
