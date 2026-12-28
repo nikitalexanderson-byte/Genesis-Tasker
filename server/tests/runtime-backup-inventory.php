@@ -3,6 +3,19 @@ declare(strict_types=1);
 
 require dirname(__DIR__, 2) . '/ops/backup-runtime.php';
 
+$options = genesisRuntimeBackupOptions(['--server-root=/fixture/server', '--backup-root', '/fixture/backups', '--retain=20', '--preview']);
+if ($options !== ['server-root'=>'/fixture/server', 'backup-root'=>'/fixture/backups', 'retain'=>'20', 'preview'=>true]) {
+    throw new RuntimeException('Runtime backup preview must retain the documented CLI settings.');
+}
+foreach ([['--preveiw'], ['--preview=false'], ['--preview', '--preview'], ['--backup-root', '--preview']] as $arguments) {
+    try {
+        genesisRuntimeBackupOptions($arguments);
+        throw new RuntimeException('Invalid runtime backup options must stop before any file operation.');
+    } catch (InvalidArgumentException) {
+        // Expected refusal.
+    }
+}
+
 $inventoryRoot = dirname(GENESIS_LOCAL_TEST_CONFIG) . '/runtime-backup-inventory';
 mkdir($inventoryRoot);
 $newest = 'runtime-20261228T120000Z-10';

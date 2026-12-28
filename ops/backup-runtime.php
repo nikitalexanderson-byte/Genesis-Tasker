@@ -62,6 +62,34 @@ function genesisRuntimeBackupInventory(string $backupRoot, int $retain, ?int $no
     return ['retentionCount' => $retain, 'minimumAgeDays' => $minimumAgeDays, 'snapshots' => $snapshots];
 }
 
+function genesisRuntimeBackupOptions(array $arguments): array
+{
+    $options = [];
+    for ($index = 0, $count = count($arguments); $index < $count; $index++) {
+        $parts = explode('=', $arguments[$index], 2);
+        $flag = $parts[0];
+        $value = $parts[1] ?? null;
+        if (!in_array($flag, ['--server-root', '--backup-root', '--retain', '--preview'], true)
+            || array_key_exists(substr($flag, 2), $options)) {
+            throw new InvalidArgumentException('Unknown or repeated runtime backup option.');
+        }
+        if ($flag === '--preview') {
+            if ($value !== null) throw new InvalidArgumentException('The preview flag takes no value.');
+            $options['preview'] = true;
+            continue;
+        }
+        if ($value === null && isset($arguments[$index + 1]) && !str_starts_with($arguments[$index + 1], '--')) {
+            $value = $arguments[++$index];
+        }
+        if ($flag === '--retain') $value ??= '20';
+        if ($value === null || $value === '' || ($flag === '--retain' && !ctype_digit($value))) {
+            throw new InvalidArgumentException('Invalid runtime backup option value.');
+        }
+        $options[substr($flag, 2)] = $value;
+    }
+    return $options;
+}
+
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) {
     return;
 }
@@ -71,7 +99,12 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-$options = getopt('', ['server-root:', 'backup-root:', 'retain::', 'preview']);
+try {
+    $options = genesisRuntimeBackupOptions(array_slice($argv, 1));
+} catch (InvalidArgumentException $error) {
+    fwrite(STDERR, $error->getMessage() . "\n");
+    exit(1);
+}
 $serverRoot = rtrim((string)($options['server-root'] ?? ''), '/');
 $backupRoot = rtrim((string)($options['backup-root'] ?? ''), '/');
 $retain = max(20, min(100, (int)($options['retain'] ?? 20)));
