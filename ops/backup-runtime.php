@@ -46,10 +46,12 @@ function genesisRuntimeBackupInventory(string $backupRoot, int $retain, ?int $no
     }
 
     $latestPair = ($snapshots[0]['pairPresent'] ?? false) ? $snapshots[0]['name'] : null;
-    foreach ($snapshots as $index => &$snapshot) {
+    $completeCount = 0;
+    foreach ($snapshots as &$snapshot) {
+        if ($snapshot['pairPresent']) $completeCount++;
         $snapshot['status'] = match (true) {
             !$snapshot['pairPresent'] => 'hold-incomplete',
-            $index < $retain => 'hold-retention-window',
+            $completeCount <= $retain => 'hold-retention-window',
             $snapshot['createdAt'] > $cutoff => 'hold-age-window',
             $latestPair === null => 'hold-replacement-unavailable',
             default => 'review-after-isolated-restore',
