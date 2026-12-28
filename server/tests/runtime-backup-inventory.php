@@ -1,0 +1,50 @@
+<?php
+declare(strict_types=1);
+
+require dirname(__DIR__, 2) . '/ops/backup-runtime.php';
+
+$inventoryRoot = dirname(GENESIS_LOCAL_TEST_CONFIG) . '/runtime-backup-inventory';
+mkdir($inventoryRoot);
+$newest = 'runtime-20261228T120000Z-10';
+$middle = 'runtime-20261227T120000Z-10';
+$oldest = 'runtime-20261226T120000Z-10';
+$imported = 'runtime-20261225T120000Z-10';
+$members = ['config.php', 'genesis.sqlite', 'metadata.json'];
+foreach ([$newest, $middle, $oldest, $imported] as $name) {
+    mkdir($inventoryRoot . '/' . $name);
+    foreach ($members as $member) {
+        $contents = $member === 'metadata.json' ? '{"format":1,"databaseBytes":9}' : 'synthetic';
+        file_put_contents($inventoryRoot . '/' . $name . '/' . $member, $contents);
+    }
+}
+file_put_contents($inventoryRoot . '/' . $imported . '/imported.archive', 'protected');
+file_put_contents($inventoryRoot . '/offsite.age', 'outside the inventory');
+
+$inventory = genesisRuntimeBackupInventory($inventoryRoot, 2);
+$snapshots = array_column($inventory['snapshots'], null, 'name');
+if ($snapshots[$newest]['status'] !== 'hold-retention-window'
+    || $snapshots[$middle]['status'] !== 'hold-retention-window'
+    || $snapshots[$oldest]['status'] !== 'review-after-isolated-restore'
+    || $snapshots[$oldest]['replacementToVerify'] !== $newest
+    || $snapshots[$imported]['status'] !== 'hold-incomplete'
+    || count($snapshots) !== 4
+    || !is_file($inventoryRoot . '/' . $oldest . '/genesis.sqlite')
+    || !is_file($inventoryRoot . '/offsite.age')) {
+    throw new RuntimeException('Runtime backup inventory must preserve all files and protect its retention window.');
+}
+
+$replacement = $inventoryRoot . '/' . $newest . '/genesis.sqlite';
+file_put_contents($replacement, 'short');
+$unavailable = genesisRuntimeBackupInventory($inventoryRoot, 2);
+$held = array_column($unavailable['snapshots'], null, 'name');
+if ($held[$newest]['status'] !== 'hold-incomplete'
+    || $held[$oldest]['status'] !== 'hold-replacement-unavailable'
+    || $held[$oldest]['replacementToVerify'] !== null) {
+    throw new RuntimeException('Runtime backup inventory must stop review when the latest pair is incomplete.');
+}
+file_put_contents($replacement, 'synthetic');
+if (genesisRuntimeBackupInventory($inventoryRoot, 2) !== $inventory) {
+    throw new RuntimeException('Runtime backup inventory must resume consistently when the pair returns.');
+}
+
+echo "PASS runtime backup preview protects the retention window and held files; a missing replacement blocks review.\n";

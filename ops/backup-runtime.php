@@ -1,12 +1,65 @@
 <?php
 declare(strict_types=1);
 
+function genesisRuntimeBackupInventory(string $backupRoot, int $retain): array
+{
+    $root = realpath($backupRoot);
+    if ($root === false || is_link($backupRoot) || $retain < 1) {
+        throw new RuntimeException('Invalid runtime backup inventory root or retention count.');
+    }
+
+    $names = scandir($root, SCANDIR_SORT_DESCENDING);
+    if ($names === false) {
+        throw new RuntimeException('Could not read runtime backup inventory.');
+    }
+    $expectedFiles = ['config.php', 'genesis.sqlite', 'metadata.json'];
+    $snapshots = [];
+    foreach ($names as $name) {
+        if (!preg_match('/\Aruntime-\d{8}T\d{6}Z-\d+\z/', $name)) {
+            continue;
+        }
+        $path = $root . DIRECTORY_SEPARATOR . $name;
+        $files = !is_link($path) && is_dir($path) ? scandir($path) : false;
+        $complete = $files !== false && array_values(array_diff($files, ['.', '..'])) === $expectedFiles;
+        foreach ($expectedFiles as $file) {
+            $member = $path . DIRECTORY_SEPARATOR . $file;
+            $complete = $complete && !is_link($member) && is_file($member)
+                && is_readable($member) && filesize($member) > 0;
+        }
+        if ($complete) {
+            $manifest = $path . DIRECTORY_SEPARATOR . 'metadata.json';
+            $metadata = filesize($manifest) <= 4096 ? file_get_contents($manifest) : false;
+            $descriptor = $metadata === false ? null : json_decode($metadata, true);
+            $complete = ($descriptor['format'] ?? null) === 1
+                && ($descriptor['databaseBytes'] ?? null) === filesize($path . DIRECTORY_SEPARATOR . 'genesis.sqlite');
+        }
+        $snapshots[] = ['name' => $name, 'pairPresent' => $complete];
+    }
+
+    $latestPair = ($snapshots[0]['pairPresent'] ?? false) ? $snapshots[0]['name'] : null;
+    foreach ($snapshots as $index => &$snapshot) {
+        $snapshot['status'] = match (true) {
+            !$snapshot['pairPresent'] => 'hold-incomplete',
+            $index < $retain => 'hold-retention-window',
+            $latestPair === null => 'hold-replacement-unavailable',
+            default => 'review-after-isolated-restore',
+        };
+        $snapshot['replacementToVerify'] = $snapshot['status'] === 'review-after-isolated-restore' ? $latestPair : null;
+    }
+    unset($snapshot);
+    return ['retentionCount' => $retain, 'snapshots' => $snapshots];
+}
+
+if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) {
+    return;
+}
+
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "CLI only.\n");
     exit(1);
 }
 
-$options = getopt('', ['server-root:', 'backup-root:', 'retain::']);
+$options = getopt('', ['server-root:', 'backup-root:', 'retain::', 'preview']);
 $serverRoot = rtrim((string)($options['server-root'] ?? ''), '/');
 $backupRoot = rtrim((string)($options['backup-root'] ?? ''), '/');
 $retain = max(1, min(100, (int)($options['retain'] ?? 20)));
@@ -19,9 +72,20 @@ if (!in_array($serverRoot, [
 }
 
 $projectRoot = dirname($serverRoot);
-if ($backupRoot !== $projectRoot . '/backups') {
+if ($backupRoot !== $projectRoot . '/backups' || is_link($backupRoot)) {
     fwrite(STDERR, "Unsafe backup root.\n");
     exit(1);
+}
+
+if (isset($options['preview'])) {
+    try {
+        $report = genesisRuntimeBackupInventory($backupRoot, $retain);
+        fwrite(STDOUT, json_encode($report, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . "\n");
+        exit(0);
+    } catch (Throwable $error) {
+        fwrite(STDERR, $error->getMessage() . "\n");
+        exit(1);
+    }
 }
 
 $configPath = $serverRoot . '/config.php';
@@ -121,27 +185,6 @@ try {
         throw new RuntimeException('Could not publish runtime backup atomically.');
     }
     chmod($finalPath, 0700);
-
-    $backups = array_values(array_filter(glob($backupRoot . '/runtime-*') ?: [], 'is_dir'));
-    rsort($backups, SORT_STRING);
-    foreach (array_slice($backups, $retain) as $oldBackup) {
-        $resolved = realpath($oldBackup);
-        if (
-            $resolved === false
-            || dirname($resolved) !== realpath($backupRoot)
-            || !preg_match('/^runtime-\d{8}T\d{6}Z-\d+$/', basename($resolved))
-        ) {
-            throw new RuntimeException('Refusing to remove an unexpected backup path.');
-        }
-        foreach (glob($resolved . '/*') ?: [] as $file) {
-            if (!is_file($file) || !unlink($file)) {
-                throw new RuntimeException('Could not rotate an old runtime backup.');
-            }
-        }
-        if (!rmdir($resolved)) {
-            throw new RuntimeException('Could not remove an old runtime backup directory.');
-        }
-    }
 } catch (Throwable $error) {
     removeIncompleteBackup($temporaryPath);
     fwrite(STDERR, $error->getMessage() . "\n");
