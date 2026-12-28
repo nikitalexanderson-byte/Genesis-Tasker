@@ -104,7 +104,7 @@ export class WebRecoveryReplacement {
    const owned=await this.#owned(previousKit);this.#current();
    if(owned.length!==approved.scopes.length||owned.some(({directory},index)=>directory.scopeId!==approved.scopes[index].scopeId||
     directory.checkpoint.revision!==approved.scopes[index].revision||directory.checkpoint.hash!==approved.scopes[index].hash))throw new Error('E2EE_DIRECTORY_CONFLICT');
-   const personal=this.account.personal().client;
+   const personalBinding=this.account.personal(),personal=personalBinding.client;
    const originalArchives=[];
    for(const archive of approved.archives){
     originalArchives.push(await storeReplacementHistory(personal,archive,()=>this.#current()));this.#current();
@@ -118,7 +118,7 @@ export class WebRecoveryReplacement {
      checkpoint:manifest.checkpoint,events,retiredManifest:{manifestHash:manifest.manifestHash,objectCount:manifest.objectCount}},
     previousKit,old,replacementKit,replacement,()=>this.#current()));
    }
-   const submission=await buildRecoveryReplacementSubmission({protocol:2,ownerId:approved.ownerId,operationId:approved.operationId,
+   const submission=await buildRecoveryReplacementSubmission({protocol:2,ownerId:approved.ownerId,operationId:approved.operationId,personalScopeId:personalBinding.directory.scopeId,
     previousAuthority:previousKit.authority,replacementKit,scopes:prepared.map(scope=>scope.anchor),originalArchives},prepared,previousKit,old,replacement,
    {deviceId:this.account.device.deviceId,signingKey:this.account.device.keys().signing.privateKey},()=>this.#current());
    await this.operation.prepare(submission);this.#current();return approved.operationId;

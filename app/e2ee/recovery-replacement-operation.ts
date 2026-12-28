@@ -46,7 +46,7 @@ export class RecoveryReplacementOperation {
   const command=await verifyE2eeCommand(request.authorization,this.device.keys().signing.publicKey);this.#check();
   exactKeys(command.payload,['planHash']);
   if(command.action!=='commit-recovery-replacement-v2'||command.operationId!==plan.operationId||command.ownerId!==this.device.ownerId||
-   command.scopeId!==`personal:${this.device.ownerId}`||command.deviceId!==this.device.deviceId||command.payload.planHash!==result.hash||
+   command.scopeId!==plan.personalScopeId||command.deviceId!==this.device.deviceId||command.payload.planHash!==result.hash||
    request.scopes.length!==plan.scopes.length)invalid();
   return result.hash;
  }

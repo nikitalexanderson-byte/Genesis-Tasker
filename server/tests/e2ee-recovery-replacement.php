@@ -8,7 +8,7 @@ $replacementKit = $kit;
 $replacementKit['authority'] = $public($next);
 $replacementKit['protectedKeys']['ciphertext'] = storeB64(random_bytes(256));
 $scope = genesisE2eeScope($owner, $scopeId);
-$plan = ['protocol'=>2,'ownerId'=>$owner,'operationId'=>'synthetic-recovery-replacement','previousAuthority'=>$kit['authority'],
+$plan = ['protocol'=>2,'ownerId'=>$owner,'operationId'=>'synthetic-recovery-replacement','personalScopeId'=>$scopeId,'previousAuthority'=>$kit['authority'],
     'replacementKit'=>$replacementKit,'scopes'=>[['scopeId'=>$scopeId,'generation'=>(int)$scope['generation'],
         'directoryRevision'=>(int)$scope['directory_revision'],'checkpointHash'=>$scope['checkpoint_hash'],
         'cryptoEpoch'=>(int)$scope['crypto_epoch'],'securityEpoch'=>(int)$scope['security_epoch'],'genesisAuthority'=>$kit['authority'],
@@ -24,6 +24,8 @@ $altered['originalArchives'][0]['contentManifestHash'] = storeB64(random_bytes(3
 storeReject(fn()=>genesisVerifyRecoveryReplacement($altered,$proofs,$kit['authority'],$replacementKit['authority']),'E2EE_UNTRUSTED_COMMAND');
 $altered = $plan;
 $altered['scopes'][] = $altered['scopes'][0];
+storeReject(fn()=>genesisRecoveryReplacementCommand($altered),'E2EE_INVALID_ENVELOPE');
+$altered = array_replace($plan, ['personalScopeId'=>'personal:other-scope']);
 storeReject(fn()=>genesisRecoveryReplacementCommand($altered),'E2EE_INVALID_ENVELOPE');
 $wrongProof = $proofs;
 $wrongProof['replacement'] = $proofs['previous'];

@@ -6,9 +6,10 @@ require_once __DIR__ . '/e2ee-store.php';
  * archive availability must be checked by the transaction which applies it. */
 function genesisRecoveryReplacementCommand(mixed $source): array
 {
-    $plan = genesisE2eeExactFields($source, ['protocol','ownerId','operationId','previousAuthority','replacementKit','scopes','originalArchives']);
+    $plan = genesisE2eeExactFields($source, ['protocol','ownerId','operationId','personalScopeId','previousAuthority','replacementKit','scopes','originalArchives']);
     $owner = genesisE2eeIdentifier($plan['ownerId']);
     $operation = genesisE2eeIdentifier($plan['operationId']);
+    $personalId = genesisE2eeIdentifier($plan['personalScopeId']);
     $previous = genesisE2eePublicKeys($plan['previousAuthority']);
     $replacement = genesisE2eeRecoveryKit($plan['replacementKit'], $owner)['authority'];
     if ($plan['protocol'] !== 2 || $previous['signingKey'] === $replacement['signingKey'] ||
@@ -27,7 +28,7 @@ function genesisRecoveryReplacementCommand(mixed $source): array
         foreach (['generation','cryptoEpoch','securityEpoch'] as $field) genesisE2eeInteger($scope[$field],1);
         foreach (['checkpointHash','rotationHash','historyCapsulesHash'] as $field) genesisE2eeDecode($scope[$field],32);
         genesisE2eePublicKeys($scope['genesisAuthority']);
-        if ($id === 'personal:' . $owner) $personal = $scope;
+        if ($id === $personalId) $personal = $scope;
     }
     if ($personal === null) genesisE2eeInvalid();
     $previousArchive = '';
@@ -142,6 +143,9 @@ function genesisCommitRecoveryReplacement(string $owner, array $input, ?callable
     genesisBeginWriteTransaction($db);
     try {
         $personal = genesisE2eeScope($owner,$command['scopeId'],'manage');
+        if ($personal['kind'] !== 'personal' || $personal['owner_id'] !== $owner || $personal['resource_id'] !== $owner) {
+            throw new DomainException('E2EE_SCOPE_BINDING_MISMATCH');
+        }
         $device = genesisE2eeRow($db,'SELECT * FROM e2ee_devices WHERE scope_id=? AND device_id=?',[$command['scopeId'],$command['deviceId']]);
         if (!$device || (int)$device['revoked'] || $device['user_id'] !== $owner || $device['role'] !== 'owner') {
             throw new DomainException('E2EE_REVOKED_DEVICE');

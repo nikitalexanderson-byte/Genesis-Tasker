@@ -302,6 +302,93 @@ class NativePrivateProductHttpsTest {
         }
     }
 
+    private suspend fun verifyServerArchiveCount(
+        auth:AuthController,
+        accountScope:String,
+        owner:String,
+        coldUnlock:suspend()->Unit,
+    ) {
+        val account = NativePrivateProducts.account(accountScope,owner)
+        val archive = E2eeContentArchive(account)
+        val prefix = "content-archive-safety:"
+        val earlier = withContext(Dispatchers.IO) { archive.capture() }
+        val before = account.device.vault.listLocal("draft",prefix).toSet()
+        assertTrue("Earlier snapshot must be retained",prefix+earlier.getString("backupId") in before)
+        val first = withContext(Dispatchers.IO) { archive.captureRemote() }
+        assertEquals("server_snapshot",first.getString("source"))
+        val afterFirst = before+(prefix+first.getString("backupId"))
+        assertEquals(afterFirst,account.device.vault.listLocal("draft",prefix).toSet())
+        val second = withContext(Dispatchers.IO) { archive.captureRemote() }
+        val afterSecond = afterFirst+(prefix+second.getString("backupId"))
+        assertEquals(before.size+2,afterSecond.size)
+        assertEquals(afterSecond,account.device.vault.listLocal("draft",prefix).toSet())
+        auth.onTrialBackground()
+        assertTrue(withContext(Dispatchers.IO) { runCatching { archive.captureRemote() }.isFailure })
+        auth.onTrialForeground()
+        coldUnlock()
+        val reopened = NativePrivateProducts.account(accountScope,owner)
+        assertEquals(afterSecond,reopened.device.vault.listLocal("draft",prefix).toSet())
+    }
+
+    private suspend fun verifyRecoveryReplacement(
+        auth:AuthController,
+        accountScope:String,
+        owner:String,
+        previous:E2eeKeys.RecoveryState,
+        queued:LocalTask,
+        unlockTrustedDevice:suspend()->Unit,
+    ) {
+        check(request("/api/qa/identity").getBoolean("synthetic"))
+        val account = NativePrivateProducts.account(accountScope,owner)
+        val personalScope = account.directory.scopeId
+        assertNotEquals("personal:$owner",personalScope)
+        val labels=app.assets.open("recovery-replacement-copy-v2.json").bufferedReader().use{JSONObject(it.readText()).getJSONObject("en")}
+        val accountState=auth.state.value
+        host.scenario.onActivity{activity->activity.setContent{
+            CompositionLocalProvider(LocalGenesisLanguage provides "en"){
+                MaterialTheme{
+                    ru.genesis.calendar.ui.PrivateRecoveryReplacementEntry()
+                    ru.genesis.calendar.ui.PrivateRecoveryReplacementHost(auth,accountState)
+                }
+            }
+        }}
+        compose.waitUntil(20000){compose.onAllNodesWithText(labels.getString("open")).fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText(labels.getString("open")).performClick()
+        compose.onNodeWithText(labels.getString("load")).performClick()
+        compose.waitUntil(20000){compose.onAllNodesWithText("Create recovery kit").fetchSemanticsNodes().isNotEmpty()}
+        compose.onNodeWithText("Back",useUnmergedTree=true).performClick()
+        host.scenario.onActivity{it.setContent{}}
+        val replacement=withContext(Dispatchers.IO){E2eeKeys.createRecoveryKit(owner)}
+        try{
+            val review=auth.privateRecoveryReplacement(owner,{}){it.review(previous.kit,previous.secret,replacement.kit,replacement.secret)}
+            assertEquals(listOf(personalScope),review.areas.map{it.id})
+            assertTrue(review.archives.isNotEmpty())
+            val prepared=auth.privateRecoveryReplacement(owner,{}){
+                it.prepareConfirmed(review,previous.kit,previous.secret,replacement.kit,replacement.secret)
+                it.operation.status()
+            }
+            assertEquals(review.operationId,prepared?.operationId)
+            assertEquals("prepared",prepared?.phase)
+            val receipt=withSyntheticProvider{
+                auth.privateRecoveryReplacement(owner,{}){it.operation.submit(review.operationId)}
+            }
+            assertEquals(review.operationId,receipt.getString("operationId"))
+            assertEquals(personalScope,receipt.getJSONArray("scopes").getJSONObject(0).getString("scopeId"))
+            auth.onTrialBackground()
+            auth.onTrialForeground()
+            unlockTrustedDevice()
+            val matching=auth.privateRecoveryReplacement(owner,{}){it.operation.submit(review.operationId)}
+            assertTrue(E2eeProductJson.same(receipt,matching))
+            val restored=auth.privateRecoveryReplacement(owner,{}){
+                val id=it.history().first()
+                it.restoreHistory(id,replacement.secret)
+                E2eeContentArchive(NativePrivateProducts.account(accountScope,owner)).retained()
+            }
+            assertTrue(restored.isNotEmpty())
+            assertEquals(queued.description,readServerPersonalTask(accountScope,queued.id).getString("description"))
+        }finally{replacement.secret.fill(0)}
+    }
+
     private suspend fun readServerPersonalTask(scope:String,taskId:String):JSONObject=withContext(Dispatchers.IO){
         val account=NativePrivateProducts.currentAccount(scope)
         val remote=requireNotNull(account.client.read("workspace","personal-product-live-v1"))
@@ -521,11 +608,13 @@ class NativePrivateProductHttpsTest {
         val args=InstrumentationRegistry.getArguments()
         val seedRecovery = args.getString("genesisRecoveryRunId") != null
         val archiveCount = args.getString("genesisArchiveCount") == "true"
+        val recoveryReplacement = args.getString("genesisRecoveryReplacement") == "true"
         val largeInitial = args.getString("genesisLargeInitialPlan") == "true"
         val readyTimeoutMillis = if (largeInitial) 12 * 60_000L else 120_000L
         check(args.getString("genesisFullQaHttps") == "true" && BuildConfig.DEBUG && AUTH_ORIGIN == "https://localhost:4443")
         val expectedPackage = when {
             seedRecovery -> recoveryFixturePackage
+            recoveryReplacement -> "ru.genesis.calendar.security351.recovery.debug"
             archiveCount -> "ru.genesis.calendar.security350.backup.debug"
             else -> "ru.genesis.calendar.qa1103.debug"
         }
@@ -676,7 +765,7 @@ class NativePrivateProductHttpsTest {
             }
             val diagnosticPhase=java.util.concurrent.atomic.AtomicReference("setup")
             fun progress(phase:String){
-                check(phase in setOf("snapshot","sources","reconciliation","uploading","active","cutover-confirmed","history-bytes-confirmed","server-snapshot-count-confirmed"))
+                check(phase in setOf("snapshot","sources","reconciliation","uploading","active","cutover-confirmed","history-bytes-confirmed","server-snapshot-count-confirmed","recovery-replacement-confirmed"))
                 diagnosticPhase.set(phase)
                 android.util.Log.i("Genesis336QaPhase",phase)
                 InstrumentationRegistry.getInstrumentation().sendStatus(2,Bundle().apply{putString("stream","GENESIS_MIGRATION_PHASE:$phase\n")})
@@ -840,32 +929,19 @@ class NativePrivateProductHttpsTest {
             assertEquals(retainedUiOriginal,uiPreferences.backupRaw().toString())
             withTimeout(readyTimeoutMillis){repository.workspace.first{row->row.projects.any{it.id==localProject.id&&it.title=="EDITED $canary"}}}
             if (archiveCount) {
-                val account = NativePrivateProducts.account(accountScope,owner)
-                val archive = E2eeContentArchive(account)
-                val prefix = "content-archive-safety:"
-                val earlier = withContext(Dispatchers.IO) { archive.capture() }
-                val before = account.device.vault.listLocal("draft",prefix).toSet()
-                assertTrue("Earlier snapshot must be retained",prefix+earlier.getString("backupId") in before)
-                val first = withContext(Dispatchers.IO) { archive.captureRemote() }
-                assertEquals("server_snapshot",first.getString("source"))
-                val afterFirst = before+(prefix+first.getString("backupId"))
-                assertEquals(afterFirst,account.device.vault.listLocal("draft",prefix).toSet())
-                val second = withContext(Dispatchers.IO) { archive.captureRemote() }
-                val afterSecond = afterFirst+(prefix+second.getString("backupId"))
-                assertEquals(before.size+2,afterSecond.size)
-                assertEquals(afterSecond,account.device.vault.listLocal("draft",prefix).toSet())
-
-                auth.onTrialBackground()
-                assertTrue(withContext(Dispatchers.IO) { runCatching { archive.captureRemote() }.isFailure })
-                auth.onTrialForeground()
-                coldUnlock()
-                val reopened = NativePrivateProducts.account(accountScope,owner)
-                assertEquals(afterSecond,reopened.device.vault.listLocal("draft",prefix).toSet())
+                verifyServerArchiveCount(auth,accountScope,owner,::coldUnlock)
                 progress("server-snapshot-count-confirmed")
             }
             if (largeInitial) {
                 verifyLargeMigratedMapHistory(auth,accountScope,owner)
                 progress("history-bytes-confirmed")
+            }
+            if (recoveryReplacement) {
+                verifyRecoveryReplacement(auth,accountScope,owner,requireNotNull(recovery),queued) {
+                    fixtureColdUnlock(auth,owner,++coldAttempt,readyTimeoutMillis=readyTimeoutMillis)
+                }
+                progress("recovery-replacement-confirmed")
+                return@runBlocking
             }
             if (args.getString("genesisPersonalTasksOnly") == "true") return@runBlocking
             transferSharedScopes()

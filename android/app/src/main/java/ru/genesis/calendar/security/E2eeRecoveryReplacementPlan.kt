@@ -18,9 +18,10 @@ internal object E2eeRecoveryReplacementPlan {
 
     private fun command(source:JSONObject):JSONObject {
         val plan=JSONObject(source.toString())
-        E2eeKeys.exact(plan,setOf("protocol","ownerId","operationId","previousAuthority","replacementKit","scopes","originalArchives"))
+        E2eeKeys.exact(plan,setOf("protocol","ownerId","operationId","personalScopeId","previousAuthority","replacementKit","scopes","originalArchives"))
         val owner=E2eeKeys.technical(plan.getString("ownerId"))
         val operation=E2eeKeys.technical(plan.getString("operationId"))
+        val personalScopeId=E2eeKeys.technical(plan.getString("personalScopeId"))
         val previous=pin(plan.getJSONObject("previousAuthority"))
         val kit=plan.getJSONObject("replacementKit")
         E2eeKeys.exact(kit,setOf("protocol","ownerId","authority","protectedKeys"))
@@ -47,7 +48,7 @@ internal object E2eeRecoveryReplacementPlan {
             for(field in listOf("generation","cryptoEpoch","securityEpoch"))E2eeCommands.integer(scope.get(field),1)
             for(field in listOf("checkpointHash","rotationHash","historyCapsulesHash"))E2eeEnvelope.decode(scope.getString(field),32)
             pin(scope.getJSONObject("genesisAuthority"))
-            if(id=="personal:$owner")personal=scope
+            if(id==personalScopeId)personal=scope
         }
         val anchor=personal?:invalid()
         var previousArchive=""

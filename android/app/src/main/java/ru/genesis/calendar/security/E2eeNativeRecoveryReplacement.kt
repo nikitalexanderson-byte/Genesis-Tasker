@@ -120,7 +120,7 @@ internal class E2eeNativeRecoveryReplacement(
             )
         }
         val plan=JSONObject().put("protocol",2).put("ownerId",account.ownerId).put("operationId",review.operationId)
-            .put("previousAuthority",review.previousAuthority).put("replacementKit",newKit)
+            .put("personalScopeId",account.directory.scopeId).put("previousAuthority",review.previousAuthority).put("replacementKit",newKit)
             .put("scopes",JSONArray(prepared.map{it.anchor})).put("originalArchives",JSONArray(references))
         val submission=E2eeRecoveryReplacementPlan.submission(plan,prepared,oldKit,old,next,account.device.deviceId,
             account.device.keys().signing.private,::current)

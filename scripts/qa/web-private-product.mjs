@@ -1038,7 +1038,13 @@ try{
   const dialog=page.getByRole('dialog',{name:copy.title,exact:true});
   const press=(name)=>dialog.getByRole('button',{name,exact:true}).click();
   const status=(message)=>dialog.getByRole('status').filter({hasText:message}).waitFor();
-  const open=async()=>{
+  const open=async(firstRateObservation)=>{
+   const startup=page.locator('.workspace-startup-gate');
+   await withRateRetry('recovery replacement opens the account after workspace startup',
+    ()=>startup.waitFor({state:'hidden',timeout:20000}),async()=>{
+     const retry=startup.getByRole('button',{name:'Повторить',exact:true});
+     if(await retry.isVisible())await retry.click();
+    },firstRateObservation);
    await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).click();
    await page.locator('[data-settings-tab=account]').click();
    await page.getByRole('button',{name:copy.open,exact:true}).click();
@@ -1048,13 +1054,17 @@ try{
    .setInputFiles({name:'qa-kit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
   const enter=(label,value)=>dialog.getByRole('group',{name:label,exact:true}).locator('input[type=password]').fill(value);
   let replacement;
-  const coldOpen=async()=>{
-   await page.reload();
+  const unlockAndOpen=async(firstRateObservation)=>{
    const gate=page.locator('.private-vault-gate .private-vault-dialog');
    await gate.locator('input[type=password]').fill(secret);
    await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
    await gate.waitFor({state:'hidden',timeout:60000});
-   await open();
+   await open(firstRateObservation);
+  };
+  const coldOpen=async()=>{
+   const firstRateObservation=report.rateLimits.length;
+   await page.reload();
+   await unlockAndOpen(firstRateObservation);
   };
   const prepare=async()=>{
    await press(migration.generate);
@@ -1081,12 +1091,9 @@ try{
    }finally{await debug.send('Debugger.setPauseOnExceptions',{state:'none'});}
   };
   await check('replacement requires saved credentials and can be cancelled before delivery',async()=>{
+   const firstRateObservation=report.rateLimits.length;
    await page.goto('/?lang=ru#today');
-   const gate=page.locator('.private-vault-gate .private-vault-dialog');
-   await gate.locator('input[type=password]').fill(secret);
-   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
-   await gate.waitFor({state:'hidden',timeout:60000});
-   await open();
+   await unlockAndOpen(firstRateObservation);
    let writes=0;const observe=r=>{if(r.url().endsWith('/api/e2ee/v1/recovery-replace'))writes++;};
    page.on('request',observe);
    try{await prepare();await press(copy.cancel);await status(copy.cancelled);assert.equal(writes,0);}
@@ -1102,20 +1109,22 @@ try{
    finally{await page.unroute(endpoint,before);}
    await coldOpen();await status(copy.pending);await press(copy.reconcile);
    await dialog.getByRole('alert').filter({hasText:copy.reauthRequired}).waitFor();
+   const firstRateObservation=report.rateLimits.length;
    await confirmThroughForm(dialog,false);
-   const gate=page.locator('.private-vault-gate .private-vault-dialog');
-   await gate.locator('input[type=password]').fill(secret);
-   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-   await open();await status(copy.pending);
+   await unlockAndOpen(firstRateObservation);await status(copy.pending);
    let accepted;
    const after=async route=>{
-    remember(route.request());const response=await route.fetch();
-    assert.equal(response.status(),200);accepted=await response.json();await route.abort('failed');
+    remember(route.request());const response=await route.fetch(),body=await response.json();
+    if(!response.ok()){
+     report.recoveryReceiptRefusal={status:response.status(),code:/^E2EE_[A-Z_]+$/.test(body?.error)?body.error:null};
+     save();await route.fulfill({response});return;
+    }
+    accepted=body;await route.abort('failed');
    };
    await page.route(endpoint,after);
-   try{await press(copy.reconcile);await dialog.getByRole('alert').filter({hasText:copy.error}).waitFor();}
+   try{await press(copy.reconcile);await dialog.getByRole('alert').waitFor();}
    finally{await page.unroute(endpoint,after);}
-   assert(accepted);
+   assert(accepted,'Recovery receipt refused: '+JSON.stringify(report.recoveryReceiptRefusal??null));
    await coldOpen();await status(copy.pending);
    const repeated=page.waitForResponse(response=>response.url().endsWith('/api/e2ee/v1/recovery-replace'));
    await press(copy.reconcile);

@@ -7,7 +7,7 @@ import type {prepareRecoveryReplacementScope} from './recovery-replacement-scope
 const action='approve-recovery-replacement-v2';
 type ScopeAnchor={scopeId:string;generation:number;directoryRevision:number;checkpointHash:string;cryptoEpoch:number;securityEpoch:number;
  genesisAuthority:PublicDeviceKeys;rotationHash:string;historyCapsulesHash:string};
-export type RecoveryReplacementPlan={protocol:2;ownerId:string;operationId:string;previousAuthority:PublicDeviceKeys;replacementKit:RecoveryKit;
+export type RecoveryReplacementPlan={protocol:2;ownerId:string;operationId:string;personalScopeId:string;previousAuthority:PublicDeviceKeys;replacementKit:RecoveryKit;
  scopes:ScopeAnchor[];originalArchives:RecoveryArchiveEvidence[]};
 export type RecoveryReplacementProofs={previous:string;replacement:string};
 
@@ -21,10 +21,10 @@ function integer(value:number,maximum=Number.MAX_SAFE_INTEGER){if(!Number.isSafe
 
 function preparePlan(source:RecoveryReplacementPlan){
  const plan=snapshotE2eeValue(source);
- exactKeys(plan,['protocol','ownerId','operationId','previousAuthority','replacementKit','scopes','originalArchives']);
+ exactKeys(plan,['protocol','ownerId','operationId','personalScopeId','previousAuthority','replacementKit','scopes','originalArchives']);
  if(plan.protocol!==2||!Array.isArray(plan.scopes)||plan.scopes.length<1||plan.scopes.length>4096||
   !Array.isArray(plan.originalArchives)||plan.originalArchives.length>4096)invalid();
- assertTechnical(plan.ownerId);assertTechnical(plan.operationId);pin(plan.previousAuthority);
+ assertTechnical(plan.ownerId);assertTechnical(plan.operationId);assertTechnical(plan.personalScopeId);pin(plan.previousAuthority);
  const kit=plan.replacementKit;
  exactKeys(kit,['protocol','ownerId','authority','protectedKeys']);
  exactKeys(kit.protectedKeys,['protocol','ownerId','purpose','salt','nonce','ciphertext']);
@@ -41,7 +41,7 @@ function preparePlan(source:RecoveryReplacementPlan){
   pin(scope.genesisAuthority);
   for(const hash of [scope.checkpointHash,scope.rotationHash,scope.historyCapsulesHash])decodeE2eeBytes(hash,32);
  }
- const personal=plan.scopes.find(scope=>scope.scopeId===`personal:${plan.ownerId}`);
+ const personal=plan.scopes.find(scope=>scope.scopeId===plan.personalScopeId);
  if(!personal)return invalid();
  let priorArchive='';const replacements=new Set<string>();
  for(const item of plan.originalArchives){

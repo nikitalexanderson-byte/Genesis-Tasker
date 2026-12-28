@@ -35,7 +35,7 @@ internal class E2eeRecoveryReplacementOperation(private val device:E2eeScopeDevi
         val command=E2eeCommands.verify(request.getJSONObject("authorization"),device.keys().signing.public);checkCurrent()
         val payload=command.getJSONObject("payload");E2eeKeys.exact(payload,setOf("planHash"))
         if(command.get("action")!="commit-recovery-replacement-v2"||command.get("operationId")!=plan.get("operationId")||
-            command.get("ownerId")!=device.ownerId||command.get("scopeId")!="personal:${device.ownerId}"||command.get("deviceId")!=device.deviceId||
+            command.get("ownerId")!=device.ownerId||command.get("scopeId")!=plan.get("personalScopeId")||command.get("deviceId")!=device.deviceId||
             payload.get("planHash")!=hash||request.getJSONArray("scopes").length()!=plan.getJSONArray("scopes").length())invalid()
         return hash
     }

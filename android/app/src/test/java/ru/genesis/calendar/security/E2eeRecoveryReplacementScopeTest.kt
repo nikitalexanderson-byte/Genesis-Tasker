@@ -54,7 +54,7 @@ class E2eeRecoveryReplacementScopeTest {
             assertThrows(Exception::class.java){E2eeKeys.openRoot(rotation.getJSONObject("recoveryCapsule"),previous.receiving,context)}
             E2eeKeys.openRoot(rotation.getJSONObject("recoveryCapsule"),next.keys.receiving,context)
             val plan=JSONObject().put("protocol",2).put("ownerId",owner).put("operationId","native-replace-kit")
-                .put("previousAuthority",previousKit.getJSONObject("authority")).put("replacementKit",next.kit)
+                .put("personalScopeId",scope).put("previousAuthority",previousKit.getJSONObject("authority")).put("replacementKit",next.kit)
                 .put("scopes",JSONArray().put(prepared.anchor)).put("originalArchives",JSONArray())
             val survivor=E2eeKeys.importDeviceKeys(fixture.getJSONObject("secondDevice"))
             val request=E2eeRecoveryReplacementPlan.submission(plan,listOf(prepared),previousKit,previousSecret,next.secret,

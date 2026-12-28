@@ -72,8 +72,9 @@ test('replacement kit reopens the pre-transfer source with its original signer a
   assert.notEqual(replacement.reference.id,previous.id);
   assert.deepEqual(replacement.reference.original,previous.original);
   assert.equal(replacement.reference.signer,previous.signer);
-  const plan={protocol:2,ownerId:f.owner,operationId:'replace-original-archive',previousAuthority:f.recovery.kit.authority,replacementKit:next.kit,
-   scopes:[{scopeId:`personal:${f.owner}`,generation:1,directoryRevision:3,checkpointHash:'A'.repeat(43),cryptoEpoch:2,securityEpoch:2,
+  const personalScopeId='personal:530f6e1d-391d-4c5a-8b36-22cd0e4259d4';
+  const plan={protocol:2,ownerId:f.owner,operationId:'replace-original-archive',personalScopeId,previousAuthority:f.recovery.kit.authority,replacementKit:next.kit,
+   scopes:[{scopeId:personalScopeId,generation:1,directoryRevision:3,checkpointHash:'A'.repeat(43),cryptoEpoch:2,securityEpoch:2,
     genesisAuthority:f.recovery.kit.authority,rotationHash:'E'.repeat(43),historyCapsulesHash:'I'.repeat(43)}],
    originalArchives:[{sourceId:previous.id,sourceHash:previous.hash,replacementId:replacement.reference.id,replacementHash:replacement.reference.hash,
     contentManifestHash:f.stageReference.manifestHash}]};

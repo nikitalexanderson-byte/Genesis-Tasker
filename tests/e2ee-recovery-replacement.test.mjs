@@ -37,10 +37,11 @@ test('replacement recovery grants read previous epochs and the fresh root goes o
   await assert.rejects(openRoot(newRoot.recoveryCapsule,previous.receiving.privateKey,recipient),/E2EE_CORRUPT_ROOT/);
   const survivor=await importDeviceKeys(fixture.secondDevice);
   await openRoot(newRoot.capsules[0].capsule,survivor.receiving.privateKey,{...recipient,recipientId:'fixture-second'});
-  const plan={protocol:2,ownerId,operationId:'fixture-replace-kit',previousAuthority:fixture.recoveryKit.authority,
+  const plan={protocol:2,ownerId,operationId:'fixture-replace-kit',personalScopeId:scopeId,previousAuthority:fixture.recoveryKit.authority,
    replacementKit:replacement.kit,scopes:[prepared.anchor],originalArchives:[]};
   const request=await buildRecoveryReplacementSubmission(plan,[prepared],fixture.recoveryKit,oldSecret,replacement.secret,
    {deviceId:'fixture-second',signingKey:survivor.signing.privateKey},()=>{});
+  assert.equal(request.authorization.command.scopeId,scopeId);
   const events=[...fixture.directory.events,request.scopes[0].directoryEvent];
   const restored=await verifyRecoveryDirectory(ownerId,scopeId,replacement.kit.authority,events);
   assert.deepEqual(restored.recoveryKit.authority,replacement.kit.authority);
