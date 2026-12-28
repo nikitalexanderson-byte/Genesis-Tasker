@@ -3601,7 +3601,11 @@ test("keeps Google OAuth consent, account binding, and token handling hardened",
   assert.match(welcome, /google-signin-light-pill\.svg/);
   assert.match(calendar, /google-signin-light-square\.svg/);
   assert.match(cloudSync, /const query = new URLSearchParams\(\{ purpose: "login", return_to: cleanGenesisAppUrl\(window\.location\.href\) \}\);[\s\S]*?window\.location\.assign\(API_BASE \+ "\/auth\/google\/start\?" \+ query\);/);
-  assert.match(cloudSync, /purpose=services/);
+  const serviceConnector = cloudSync.match(/function connectGoogleServices\(service\?: "tasks"\) \{([\s\S]*?)\n\}/)?.[1];
+  assert.ok(serviceConnector);
+  assert.match(serviceConnector, /new URLSearchParams\(\{ purpose: "services", return_to: cleanGenesisAppUrl\(window\.location\.href\) \}\)/);
+  assert.match(serviceConnector, /if \(service\) query\.set\("service", service\)/);
+  assert.match(serviceConnector, /window\.location\.assign\(`\$\{API_BASE\}\/auth\/google\/start\?\$\{query\}`\)/);
   assert.match(cloudSync, /consumeGoogleAuthError/);
   assert.match(google, /GENESIS_GOOGLE_IDENTITY_SCOPES/);
   assert.match(google, /GENESIS_GOOGLE_SERVICE_SCOPES/);
