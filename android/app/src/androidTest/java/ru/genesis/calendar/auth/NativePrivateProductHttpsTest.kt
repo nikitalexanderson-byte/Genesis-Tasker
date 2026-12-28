@@ -358,11 +358,13 @@ class NativePrivateProductHttpsTest {
         compose.waitUntil(20000){compose.onAllNodesWithText("Create recovery kit").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Back",useUnmergedTree=true).performClick()
         host.scenario.onActivity{it.setContent{}}
+        val previousSnapshot=withContext(Dispatchers.IO){ E2eeContentArchive(account).capture() }
+        val previousSnapshotId=previousSnapshot.getString("backupId")
         val replacement=withContext(Dispatchers.IO){E2eeKeys.createRecoveryKit(owner)}
         try{
             val review=auth.privateRecoveryReplacement(owner,{}){it.review(previous.kit,previous.secret,replacement.kit,replacement.secret)}
             assertEquals(listOf(personalScope),review.areas.map{it.id})
-            assertTrue(review.archives.isNotEmpty())
+            val history=review.archives.single{it.sourceId=="history:$previousSnapshotId"}
             val prepared=auth.privateRecoveryReplacement(owner,{}){
                 it.prepareConfirmed(review,previous.kit,previous.secret,replacement.kit,replacement.secret)
                 it.operation.status()
@@ -380,11 +382,11 @@ class NativePrivateProductHttpsTest {
             val matching=auth.privateRecoveryReplacement(owner,{}){it.operation.submit(review.operationId)}
             assertTrue(E2eeProductJson.same(receipt,matching))
             val restored=auth.privateRecoveryReplacement(owner,{}){
-                val id=it.history().first()
-                it.restoreHistory(id,replacement.secret)
-                E2eeContentArchive(NativePrivateProducts.account(accountScope,owner)).retained()
+                assertTrue(history.replacementId in it.history())
+                it.restoreHistory(history.replacementId,replacement.secret)
+                E2eeContentArchive(NativePrivateProducts.account(accountScope,owner)).openRetained(previousSnapshotId)
             }
-            assertTrue(restored.isNotEmpty())
+            assertTrue(E2eeProductJson.same(previousSnapshot,restored))
             assertEquals(queued.description,readServerPersonalTask(accountScope,queued.id).getString("description"))
         }finally{replacement.secret.fill(0)}
     }

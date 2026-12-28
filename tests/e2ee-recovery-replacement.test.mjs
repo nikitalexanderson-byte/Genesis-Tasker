@@ -8,8 +8,28 @@ import {buildRecoveryReplacementSubmission} from '../app/e2ee/recovery-replaceme
 import {verifyRecoveryDirectory} from '../app/e2ee/directory.ts';
 import {UnlockedE2eeVault} from '../app/e2ee/storage.ts';
 import {RecoveryReplacementOperation,RecoveryReplacementRefused} from '../app/e2ee/recovery-replacement-operation.ts';
+import {recoveryContentArchiveCopies} from '../app/e2ee/content-archive.ts';
 
 const fixture=JSON.parse(readFileSync(new URL('./fixtures/e2ee/v1-runtime.json',import.meta.url),'utf8'));
+
+test('replacement reviews the current owner’s retained safety snapshots and imported archives',async()=>{
+ const ownerId=fixture.rootContext.ownerId;
+ const backup=source=>({schema:1,backupId:crypto.randomUUID(),source,ownerId,createdAt:'2026-01-01T00:00:00Z',client:'web',sections:[],billingEvidence:null});
+ const imported=backup('device_snapshot'),safety=backup('server_snapshot'),foreign={...backup('device_snapshot'),ownerId:'another-owner'};
+ const rows=new Map([
+  [`content-archive-import:${imported.backupId}`,imported],
+  [`content-archive-safety:${safety.backupId}`,safety],
+  [`content-archive-import:${foreign.backupId}`,foreign],
+  ['unrelated-document',null],
+ ]);
+ const account={ownerId,requireOpen(){},device:{vault:{
+  async listLocal(domain,prefix){assert.equal(domain,'draft');return [...rows.keys()].filter(id=>id.startsWith(prefix));},
+  async read(domain,id){assert.equal(domain,'draft');assert(rows.get(id));return{value:new TextEncoder().encode(JSON.stringify(rows.get(id))),serial:1};},
+ }}};
+ const included=[];
+ for await(const archive of recoveryContentArchiveCopies(account))included.push(archive);
+ assert.deepEqual(included,[imported,safety]);
+});
 
 test('replacement recovery grants read previous epochs and the fresh root goes only to the new authority and surviving devices',async()=>{
  const {ownerId,scopeId}=fixture.rootContext;

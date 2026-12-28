@@ -85,10 +85,7 @@ internal class E2eeNativeRecoveryReplacement(
         }
         val local=E2eeContentArchive(account)
         add(local.collectLocal())
-        for(id in local.retained()){
-            val archive=local.openRetained(id)
-            if(archive.opt("ownerId")==account.ownerId)add(archive)
-        }
+        for(archive in local.recoveryCopies())add(archive)
         for((slot,_) in E2eeRetiredDeviceContent.list(context,account.ownerId)){
             E2eeRetiredDeviceContent.open(context,account.ownerId,slot,::current).use{reader->add(reader.capture(account.inventory))}
         }

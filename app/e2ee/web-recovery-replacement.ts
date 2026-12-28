@@ -1,4 +1,4 @@
-import {collectLocalContentArchive,openRetainedContentArchive,retainedContentArchives,retainImportedContentArchive} from './content-archive.ts';
+import {collectLocalContentArchive,recoveryContentArchiveCopies,retainImportedContentArchive} from './content-archive.ts';
 import {IndexedDbDeviceKeyStorage} from './device-vault.ts';
 import {verifyRecoveryDirectory} from './directory.ts';
 import {recoverAuthority,retainE2eeSecret,type RecoveryKit} from './keys.ts';
@@ -65,9 +65,8 @@ export class WebRecoveryReplacement {
    }
    this.#current();
    if(local.sections.length)await add(local);
-   for(const id of await retainedContentArchives(this.account)){
-    const archive=await openRetainedContentArchive(this.account,id);this.#current();
-    if(archive.ownerId===ownerId&&archive.sections.length)await add(archive);
+   for await(const archive of recoveryContentArchiveCopies(this.account)){
+    this.#current();if(archive.sections.length)await add(archive);
    }
    const records=await new IndexedDbDeviceKeyStorage().history(ownerId);this.#current();
    for(const record of records.slice(0,-1)){

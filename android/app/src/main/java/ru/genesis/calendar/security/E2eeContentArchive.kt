@@ -117,7 +117,26 @@ internal class E2eeContentArchive(private val account:E2eeProductAccount){
         store.save(payload,null);current();check(E2eeProductJson.same(store.load()?.value,payload)){"E2EE_BACKUP_UNVERIFIED"};return payload
     }
     fun retained():List<String>{current();return account.device.vault.listLocal("draft","content-archive-import:").map{it.removePrefix("content-archive-import:")}.also{current()}}
-    fun openRetained(id:String):JSONObject{current();E2eeKeys.technical(id);val row=document("content-archive-import:$id").load()?:error("BACKUP_INVALID");current();check(row.value.getString("backupId")==id){"BACKUP_INVALID"};return validate(row.value).also{current()}}
+    fun openRetained(id:String):JSONObject=openCopy("content-archive-import:",id)
+    private fun openCopy(prefix:String,id:String):JSONObject{
+        current()
+        E2eeKeys.technical(id)
+        val row=document(prefix+id).load()?:error("BACKUP_INVALID")
+        current()
+        check(row.value.getString("backupId")==id){"BACKUP_INVALID"}
+        return validate(row.value).also{current()}
+    }
+    fun recoveryCopies():Sequence<JSONObject> = sequence {
+        for(prefix in listOf("content-archive-import:","content-archive-safety:")){
+            current()
+            val keys=account.device.vault.listLocal("draft",prefix)
+            current()
+            for(key in keys){
+                val copy=openCopy(prefix,key.removePrefix(prefix))
+                if(copy.getString("ownerId")==account.ownerId)yield(copy)
+            }
+        }
+    }
     fun captureRemote():JSONObject{
         current();check(!account.offline){"E2EE_ONLINE_REQUIRED"};val summaries=rows(account.scopeSummaries());val scopes=account.contentScopes();current()
         check(summaries.none{row->row.getString("state")=="active"&&scopes.none{it.directory.scopeId==row.getString("scopeId")}}

@@ -1108,10 +1108,13 @@ try{
    try{await press(copy.apply);await status(copy.pending);}
    finally{await page.unroute(endpoint,before);}
    await coldOpen();await status(copy.pending);await press(copy.reconcile);
-   await dialog.getByRole('alert').filter({hasText:copy.reauthRequired}).waitFor();
-   const firstRateObservation=report.rateLimits.length;
-   await confirmThroughForm(dialog,false);
-   await unlockAndOpen(firstRateObservation);await status(copy.pending);
+   const confirmCurrent=async()=>{
+    await dialog.getByRole('alert').filter({hasText:copy.reauthRequired}).waitFor();
+    const firstRateObservation=report.rateLimits.length;
+    await confirmThroughForm(dialog,false);
+    await unlockAndOpen(firstRateObservation);await status(copy.pending);
+   };
+   await confirmCurrent();
    let accepted;
    const after=async route=>{
     remember(route.request());const response=await route.fetch(),body=await response.json();
@@ -1121,9 +1124,16 @@ try{
     }
     accepted=body;await route.abort('failed');
    };
-   await page.route(endpoint,after);
-   try{await press(copy.reconcile);await dialog.getByRole('alert').waitFor();}
-   finally{await page.unroute(endpoint,after);}
+   const retryAndInterruptAcceptedResponse=async()=>{
+    await page.route(endpoint,after);
+    try{await press(copy.reconcile);await dialog.getByRole('alert').waitFor();}
+    finally{await page.unroute(endpoint,after);}
+   };
+   await retryAndInterruptAcceptedResponse();
+   if(!accepted&&report.recoveryReceiptRefusal?.code==='E2EE_REAUTH_REQUIRED'){
+    await confirmCurrent();
+    await retryAndInterruptAcceptedResponse();
+   }
    assert(accepted,'Recovery receipt refused: '+JSON.stringify(report.recoveryReceiptRefusal??null));
    await coldOpen();await status(copy.pending);
    const repeated=page.waitForResponse(response=>response.url().endsWith('/api/e2ee/v1/recovery-replace'));

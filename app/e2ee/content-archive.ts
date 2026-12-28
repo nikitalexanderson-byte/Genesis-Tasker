@@ -123,8 +123,21 @@ export async function retainedContentArchives(account:WebPrivateAccount){
  account.requireOpen();const ids=await account.device.vault.listLocal('draft','content-archive-import:');account.requireOpen();return ids.map(id=>id.slice('content-archive-import:'.length));
 }
 export async function openRetainedContentArchive(account:WebPrivateAccount,id:string){
- account.requireOpen();assertTechnical(id);const store=new E2eeDeviceDocument(account.device,`content-archive-import:${id}`,validateBackupPayload,()=>account.requireOpen()),row=await store.load();account.requireOpen();
+ return openContentArchiveCopy(account,'content-archive-import:',id);
+}
+async function openContentArchiveCopy(account:WebPrivateAccount,prefix:string,id:string){
+ account.requireOpen();assertTechnical(id);const store=new E2eeDeviceDocument(account.device,`${prefix}${id}`,validateBackupPayload,()=>account.requireOpen()),row=await store.load();account.requireOpen();
  if(!row||row.value.backupId!==id)throw new Error('BACKUP_INVALID');const verified=await validateContentArchivePayload(row.value);account.requireOpen();return verified;
+}
+/** Review every verified copy kept on this device for the current owner. */
+export async function* recoveryContentArchiveCopies(account:WebPrivateAccount){
+ for(const prefix of ['content-archive-import:','content-archive-safety:']){
+  account.requireOpen();const keys=await account.device.vault.listLocal('draft',prefix);account.requireOpen();
+  for(const key of keys){
+   const archive=await openContentArchiveCopy(account,prefix,key.slice(prefix.length));
+   if(archive.ownerId===account.ownerId)yield archive;
+  }
+ }
 }
 /** Older user archives remain readable, but their historical commands or
  * serverEvidence are never adopted as a live operation or authority. */
