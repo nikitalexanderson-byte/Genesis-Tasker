@@ -37,7 +37,7 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
   events: SignedE2eeCommand[], previous?: DirectoryCheckpoint, onVerified?:(directory:VerifiedDirectory)=>void): Promise<VerifiedDirectory> {
   assertTechnical(ownerId); assertTechnical(scopeId); exactKeys(pinnedAuthority, ['signingKey', 'receivingKey']);
   pinnedAuthority = snapshotE2eeValue(pinnedAuthority);
-  const packets = snapshotDirectoryEvents(events);
+  const packets = structuredClone(snapshotDirectoryEvents(events));
   previous = previous ? snapshotE2eeValue(previous) : undefined;
   const authority = await signingPublicKey(pinnedAuthority.signingKey);
   let directory: VerifiedDirectory | undefined, checkedPrevious = !previous;
