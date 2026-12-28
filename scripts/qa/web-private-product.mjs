@@ -1114,39 +1114,43 @@ try{
     await confirmThroughForm(dialog,false);
     await unlockAndOpen(firstRateObservation);await status(copy.pending);
    };
+   const reconcile=async(interrupt)=>{
+    let resolveDelivery,rejectDelivery;
+    const delivery=new Promise((resolve,reject)=>{resolveDelivery=resolve;rejectDelivery=reject;});
+    const observe=async route=>{
+     try{
+      remember(route.request());const response=await route.fetch(),body=await response.json();
+      if(interrupt&&response.ok())await route.abort('failed');
+      else await route.fulfill({response});
+      resolveDelivery({status:response.status(),body});
+     }catch(error){rejectDelivery(error);await route.abort('failed').catch(()=>{});}
+    };
+    await page.route(endpoint,observe);
+    const timeout=setTimeout(()=>rejectDelivery(new Error('Recovery request did not reach the API')),30000);
+    try{
+     const [received]=await Promise.all([delivery,press(copy.reconcile)]);
+     if(received.status===429)throw new Error('Recovery request reached the API rate limit');
+     return received;
+    }finally{clearTimeout(timeout);await page.unroute(endpoint,observe);}
+   };
+   const coldRetry=async()=>{await coldOpen();await status(copy.pending);};
    await confirmCurrent();
-   let accepted;
-   const after=async route=>{
-    remember(route.request());const response=await route.fetch(),body=await response.json();
-    if(!response.ok()){
-     report.recoveryReceiptRefusal={status:response.status(),code:/^E2EE_[A-Z_]+$/.test(body?.error)?body.error:null};
-     save();await route.fulfill({response});return;
+   const receipt=await withRateRetry('recovery replacement delivery',async()=>{
+    let received=await reconcile(true);
+    if(received.status===403&&received.body?.error==='E2EE_REAUTH_REQUIRED'){
+     await confirmCurrent();
+     received=await reconcile(true);
     }
-    accepted=body;await route.abort('failed');
-   };
-   const retryAndInterruptAcceptedResponse=async()=>{
-    await page.route(endpoint,after);
-    try{await press(copy.reconcile);await dialog.getByRole('alert').waitFor();}
-    finally{await page.unroute(endpoint,after);}
-   };
-   await retryAndInterruptAcceptedResponse();
-   if(!accepted&&report.recoveryReceiptRefusal?.code==='E2EE_REAUTH_REQUIRED'){
-    await confirmCurrent();
-    await retryAndInterruptAcceptedResponse();
-   }
-   assert(accepted,'Recovery receipt refused: '+JSON.stringify(report.recoveryReceiptRefusal??null));
+    assert.equal(received.status,200,'Recovery receipt refused: '+String(received.body?.error??received.status));
+    await dialog.getByRole('alert').waitFor();
+    return received;
+   },coldRetry);
    await coldOpen();await status(copy.pending);
-   let repeated;
-   const readReceipt=async route=>{
-    remember(route.request());const response=await route.fetch();
-    repeated={status:response.status(),body:await response.json()};
-    await route.fulfill({response});
-   };
-   await page.route(endpoint,readReceipt);
-   try{await press(copy.reconcile);await status(copy.complete);}
-   finally{await page.unroute(endpoint,readReceipt);}
-   assert.deepEqual(repeated,{status:200,body:accepted});
-   assert.equal(new Set(ids).size,1);assert.equal(ids[0],accepted.operationId);
+   const repeated=await withRateRetry('recovery replacement receipt',async()=>{
+    const received=await reconcile(false);await status(copy.complete);return received;
+   },coldRetry);
+   assert.deepEqual(repeated,receipt);
+   assert.equal(new Set(ids).size,1);assert.equal(ids[0],receipt.body.operationId);
    report.recoveryReplacement={operation:'same-operation',receipt:'same-receipt'};
   });
   await check('superseded kit cannot enroll a clean Web profile',async()=>{
