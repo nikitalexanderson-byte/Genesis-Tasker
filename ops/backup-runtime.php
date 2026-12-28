@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-function genesisRuntimeBackupInventory(string $backupRoot, int $retain): array
+function genesisRuntimeBackupInventory(string $backupRoot, int $retain, ?int $now = null): array
 {
     $root = realpath($backupRoot);
     if ($root === false || is_link($backupRoot) || $retain < 1) {
@@ -12,10 +12,13 @@ function genesisRuntimeBackupInventory(string $backupRoot, int $retain): array
     if ($names === false) {
         throw new RuntimeException('Could not read runtime backup inventory.');
     }
+    $minimumAgeDays = 30;
+    $cutoff = ($now ?? time()) - $minimumAgeDays * 86400;
+    $utc = new DateTimeZone('UTC');
     $expectedFiles = ['config.php', 'genesis.sqlite', 'metadata.json'];
     $snapshots = [];
     foreach ($names as $name) {
-        if (!preg_match('/\Aruntime-\d{8}T\d{6}Z-\d+\z/', $name)) {
+        if (!preg_match('/\Aruntime-(\d{8}T\d{6}Z)-\d+\z/', $name, $match)) {
             continue;
         }
         $path = $root . DIRECTORY_SEPARATOR . $name;
@@ -33,7 +36,13 @@ function genesisRuntimeBackupInventory(string $backupRoot, int $retain): array
             $complete = ($descriptor['format'] ?? null) === 1
                 && ($descriptor['databaseBytes'] ?? null) === filesize($path . DIRECTORY_SEPARATOR . 'genesis.sqlite');
         }
-        $snapshots[] = ['name' => $name, 'pairPresent' => $complete];
+        $created = DateTimeImmutable::createFromFormat('!Ymd\THis\Z', $match[1], $utc);
+        $complete = $complete && $created !== false && $created->format('Ymd\THis\Z') === $match[1];
+        $snapshots[] = [
+            'name' => $name,
+            'pairPresent' => $complete,
+            'createdAt' => $complete ? $created->getTimestamp() : null,
+        ];
     }
 
     $latestPair = ($snapshots[0]['pairPresent'] ?? false) ? $snapshots[0]['name'] : null;
@@ -41,13 +50,14 @@ function genesisRuntimeBackupInventory(string $backupRoot, int $retain): array
         $snapshot['status'] = match (true) {
             !$snapshot['pairPresent'] => 'hold-incomplete',
             $index < $retain => 'hold-retention-window',
+            $snapshot['createdAt'] > $cutoff => 'hold-age-window',
             $latestPair === null => 'hold-replacement-unavailable',
             default => 'review-after-isolated-restore',
         };
         $snapshot['replacementToVerify'] = $snapshot['status'] === 'review-after-isolated-restore' ? $latestPair : null;
     }
     unset($snapshot);
-    return ['retentionCount' => $retain, 'snapshots' => $snapshots];
+    return ['retentionCount' => $retain, 'minimumAgeDays' => $minimumAgeDays, 'snapshots' => $snapshots];
 }
 
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) {
@@ -62,7 +72,7 @@ if (PHP_SAPI !== 'cli') {
 $options = getopt('', ['server-root:', 'backup-root:', 'retain::', 'preview']);
 $serverRoot = rtrim((string)($options['server-root'] ?? ''), '/');
 $backupRoot = rtrim((string)($options['backup-root'] ?? ''), '/');
-$retain = max(1, min(100, (int)($options['retain'] ?? 20)));
+$retain = max(20, min(100, (int)($options['retain'] ?? 20)));
 
 if (!in_array($serverRoot, [
     '/home/u531952483/domains/genesiscalendar.com/server',
