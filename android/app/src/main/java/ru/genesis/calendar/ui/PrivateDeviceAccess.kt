@@ -19,6 +19,8 @@ import org.json.JSONObject
 import ru.genesis.calendar.GenesisApplication
 import ru.genesis.calendar.auth.AuthController
 import ru.genesis.calendar.security.*
+import java.text.NumberFormat
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -80,6 +82,9 @@ import java.util.concurrent.atomic.AtomicLong
         OutlinedButton(onClick={run{current->preview=null;compared="";historyConfirmed=false;val result=auth.reviewPrivateDeviceAccess(incoming,current);current();preview=result}},enabled=!busy&&incoming.isNotBlank(),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(common.getString("load"))}
         preview?.let{value->val request=value.request;val challenge=request.getJSONObject("challenge")
             UntranslatedText(listOf(request.getJSONObject("target").getString("scopeId"),challenge.getString("userId"),challenge.getString("deviceId"),text.getJSONObject("roles").getString(challenge.getString("role"))).joinToString("\n"))
+            value.protectedPeriods?.let{periods->
+                Text(text.getString("protectedPeriods").replace("{count}",NumberFormat.getIntegerInstance(Locale.forLanguageTag(language)).format(periods)))
+            }
             UntranslatedText(value.fingerprint);OutlinedTextField(compared,{if(it.length<=64)compared=it.trim()},enabled=!busy,singleLine=true,label={Text(text.getString("compare"))},modifier=Modifier.fillMaxWidth())
             if(value.checkpoint!=null){
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).toggleable(historyConfirmed,enabled=!busy,role=Role.Checkbox,onValueChange={historyConfirmed=it}),verticalAlignment=Alignment.CenterVertically){

@@ -1,5 +1,6 @@
 {
   "en": {
+    "protectedPeriods": "Protected periods covered, including the current one ({count})",
     "confirmSharedHistory": "I confirm that this device can read the shared history that its role allows.",
     "planChanged": "The access plan changed. Reload the request and compare the device again.",
     "title": "Device access",
@@ -22,6 +23,7 @@
     }
   },
   "ru": {
+    "protectedPeriods": "Число защищённых периодов, доступных устройству, включая текущий — {count}",
     "confirmSharedHistory": "Подтверждаю, что это устройство сможет читать историю общей области в пределах своей роли.",
     "planChanged": "План доступа изменился. Загрузите запрос заново и повторите сверку устройства.",
     "title": "Доступ устройств",
@@ -44,6 +46,7 @@
     }
   },
   "el": {
+    "protectedPeriods": "Πλήθος προστατευμένων περιόδων με πρόσβαση, μαζί με την τρέχουσα ({count})",
     "confirmSharedHistory": "Επιβεβαιώνω ότι αυτή η συσκευή θα μπορεί να διαβάζει το κοινόχρηστο ιστορικό που επιτρέπει ο ρόλος της.",
     "planChanged": "Το σχέδιο πρόσβασης άλλαξε. Φορτώστε ξανά το αίτημα και συγκρίνετε πάλι τη συσκευή.",
     "title": "Πρόσβαση συσκευών",
@@ -66,6 +69,7 @@
     }
   },
   "de": {
+    "protectedPeriods": "Geschützte Zeiträume mit Zugriff, einschließlich des aktuellen ({count})",
     "confirmSharedHistory": "Ich bestätige, dass dieses Gerät den gemeinsamen Verlauf im Rahmen seiner Rolle lesen kann.",
     "planChanged": "Der Zugriffsplan hat sich geändert. Laden Sie die Anfrage erneut und gleichen Sie das Gerät nochmals ab.",
     "title": "Gerätezugriff",
@@ -88,6 +92,7 @@
     }
   },
   "fr": {
+    "protectedPeriods": "Périodes protégées accessibles, période actuelle comprise ({count})",
     "confirmSharedHistory": "Je confirme que cet appareil pourra lire l’historique partagé auquel son rôle donne accès.",
     "planChanged": "Le plan d’accès a changé. Rechargez la demande et vérifiez de nouveau l’appareil.",
     "title": "Accès des appareils",
@@ -110,6 +115,7 @@
     }
   },
   "es": {
+    "protectedPeriods": "Períodos protegidos accesibles, incluido el actual ({count})",
     "confirmSharedHistory": "Confirmo que este dispositivo podrá leer el historial compartido que permita su rol.",
     "planChanged": "El plan de acceso ha cambiado. Vuelve a cargar la solicitud y comprueba el dispositivo de nuevo.",
     "title": "Acceso de dispositivos",
@@ -132,6 +138,7 @@
     }
   },
   "it": {
+    "protectedPeriods": "Periodi protetti accessibili, incluso quello attuale ({count})",
     "confirmSharedHistory": "Confermo che questo dispositivo potrà leggere la cronologia condivisa consentita dal suo ruolo.",
     "planChanged": "Il piano di accesso è cambiato. Ricarica la richiesta e verifica nuovamente il dispositivo.",
     "title": "Accesso dei dispositivi",
@@ -154,6 +161,7 @@
     }
   },
   "pt": {
+    "protectedPeriods": "Períodos protegidos acessíveis, incluindo o atual ({count})",
     "confirmSharedHistory": "Confirmo que este dispositivo poderá ler o histórico partilhado permitido pela sua função.",
     "planChanged": "O plano de acesso mudou. Volte a carregar o pedido e verifique novamente o dispositivo.",
     "title": "Acesso de dispositivos",
@@ -176,6 +184,7 @@
     }
   },
   "pl": {
+    "protectedPeriods": "Liczba dostępnych okresów chronionych wraz z bieżącym ({count})",
     "confirmSharedHistory": "Potwierdzam, że to urządzenie będzie mogło odczytać wspólną historię dostępną dla jego roli.",
     "planChanged": "Plan dostępu uległ zmianie. Wczytaj prośbę ponownie i jeszcze raz sprawdź urządzenie.",
     "title": "Dostęp urządzeń",
@@ -198,6 +207,7 @@
     }
   },
   "sr": {
+    "protectedPeriods": "Број доступних заштићених периода, укључујући текући ({count})",
     "confirmSharedHistory": "Потврђујем да ће овај уређај моћи да чита дељену историју у оквиру своје улоге.",
     "planChanged": "План приступа је промењен. Поново учитајте захтев и проверите уређај.",
     "title": "Приступ уређаја",
@@ -220,6 +230,7 @@
     }
   },
   "uk": {
+    "protectedPeriods": "Кількість доступних захищених періодів, включно з поточним ({count})",
     "confirmSharedHistory": "Підтверджую, що цей пристрій зможе читати історію спільної області в межах своєї ролі.",
     "planChanged": "План доступу змінився. Завантажте запит знову та повторно звірте пристрій.",
     "title": "Доступ пристроїв",
@@ -242,6 +253,7 @@
     }
   },
   "zh": {
+    "protectedPeriods": "可访问的受保护时段数（含当前时段）：{count}",
     "confirmSharedHistory": "我确认此设备可以读取其角色允许访问的共享历史记录。",
     "planChanged": "访问方案已更改。请重新加载请求，再次核对设备。",
     "title": "设备访问权限",
@@ -264,6 +276,7 @@
     }
   },
   "tr": {
+    "protectedPeriods": "Geçerli dönem dâhil erişilebilen korumalı dönem sayısı ({count})",
     "confirmSharedHistory": "Bu cihazın, rolünün izin verdiği paylaşılan geçmişi okuyabileceğini onaylıyorum.",
     "planChanged": "Erişim planı değişti. İsteği yeniden yükleyin ve cihazı tekrar karşılaştırın.",
     "title": "Cihaz erişimi",
@@ -286,6 +299,7 @@
     }
   },
   "ja": {
+    "protectedPeriods": "現在を含む、アクセス可能な保護期間の数（{count}）",
     "confirmSharedHistory": "この端末が、割り当てられた役割で許可される共有履歴を閲覧できることを確認します。",
     "planChanged": "アクセス計画が変更されました。リクエストを読み込み直し、端末を再度照合してください。",
     "title": "デバイスのアクセス",
@@ -308,6 +322,7 @@
     }
   },
   "he": {
+    "protectedPeriods": "מספר התקופות המוגנות שיהיו זמינות, כולל התקופה הנוכחית ({count})",
     "confirmSharedHistory": "אני מאשר שהמכשיר יוכל לקרוא את ההיסטוריה המשותפת שההרשאות של תפקידו מאפשרות.",
     "planChanged": "תוכנית הגישה השתנתה. יש לטעון מחדש את הבקשה ולאמת שוב את המכשיר.",
     "title": "גישה למכשיר",
@@ -330,6 +345,7 @@
     }
   },
   "ar": {
+    "protectedPeriods": "عدد الفترات المحمية التي يمكن الوصول إليها، بما فيها الفترة الحالية ({count})",
     "confirmSharedHistory": "أؤكد أن هذا الجهاز سيتمكن من قراءة السجل المشترك الذي يتيح له دوره الوصول إليه.",
     "planChanged": "تغيّرت خطة الوصول. أعد تحميل الطلب وتحقّق من الجهاز مرة أخرى.",
     "title": "الوصول إلى الأجهزة",
@@ -352,6 +368,7 @@
     }
   },
   "ko": {
+    "protectedPeriods": "현재 기간을 포함해 액세스할 수 있는 보호 기간 수({count})",
     "confirmSharedHistory": "이 기기가 역할에 따라 허용된 공유 기록을 읽을 수 있음을 확인합니다.",
     "planChanged": "접근 계획이 변경되었습니다. 요청을 다시 불러오고 기기를 다시 대조하세요.",
     "title": "장치 액세스",
@@ -374,6 +391,7 @@
     }
   },
   "nl": {
+    "protectedPeriods": "Toegankelijke beveiligde perioden, inclusief de huidige ({count})",
     "confirmSharedHistory": "Ik bevestig dat dit apparaat de gedeelde geschiedenis kan lezen waarvoor zijn rol toegang geeft.",
     "planChanged": "Het toegangsplan is gewijzigd. Laad het verzoek opnieuw en controleer het apparaat nogmaals.",
     "title": "Toegang tot apparaat",

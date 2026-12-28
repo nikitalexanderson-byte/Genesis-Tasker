@@ -61,11 +61,14 @@ export class E2eeDeviceAccess{
  });}
  review(input:DeviceAccessRequest){const held=validateDeviceAccessRequest(input);return this.#run(async()=>{
   const request=await verifyDeviceAccessRequest(held),fingerprint=await deviceAccessFingerprint(request);this.#current();
-  if(request.target.kind==='personal')return {request,fingerprint,checkpoint:null};
+  if(request.target.kind==='personal')return {request,fingerprint,checkpoint:null,protectedPeriods:null};
   const target=validateDeviceAccessTarget(await this.ports.target(request.target.scopeId));this.#current();
   if(!same(target,request.target))throw new Error('E2EE_AUTHORITY_CHANGED');
   const client=await this.ports.client(target);this.#current();const directory=await client.refresh();this.#current();
-  return {request,fingerprint,checkpoint:snapshotE2eeValue(directory.checkpoint)};
+  const own=directory.devices.get(this.account.device.deviceId);
+  if(directory.state!=='active'||directory.ownerId!==this.account.ownerId||!own||own.revoked||own.role!=='owner')
+   throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  return {request,fingerprint,checkpoint:snapshotE2eeValue(directory.checkpoint),protectedPeriods:own.historyCapsules.length+1};
  });}
  approve(input:DeviceAccessRequest,comparedFingerprint:string,reviewedCheckpoint?:DirectoryCheckpoint){const held=validateDeviceAccessRequest(input),expected=reviewedCheckpoint&&snapshotE2eeValue(reviewedCheckpoint);return this.#run(async()=>{
   await verifyDeviceAccessRequest(held);this.#current();const fingerprint=await deviceAccessFingerprint(held);this.#current();if(fingerprint!==comparedFingerprint)throw new Error('E2EE_DEVICE_FINGERPRINT_REQUIRED');

@@ -18,7 +18,7 @@ internal interface E2eeDeviceAccessPorts {
  * runs these foreground operations on IO. No original request is overwritten. */
 internal class E2eeDeviceAccess private constructor(private val ownerId:String,private val device:UnlockedE2eeDevice,private val offline:Boolean,
     private val ports:E2eeDeviceAccessPorts,private val guard:()->Unit,private val requireAccount:()->Unit) {
-    data class Review(val request:JSONObject,val fingerprint:String,val checkpoint:E2eeDirectory.Checkpoint?)
+    data class Review(val request:JSONObject,val fingerprint:String,val checkpoint:E2eeDirectory.Checkpoint?,val protectedPeriods:Int?)
     constructor(account:E2eeProductAccount,ports:E2eeDeviceAccessPorts,guard:()->Unit={}):this(account.ownerId,account.device,account.offline,ports,guard,{account.requireOpen()})
     companion object {private const val PREFIX="device-access:";private fun invalid():Nothing=error("E2EE_DEVICE_ACCESS_INVALID");fun candidate(device:UnlockedE2eeDevice,ports:E2eeDeviceAccessPorts,current:()->Unit)=E2eeDeviceAccess(device.ownerId,device,false,ports,current,{device.requireOpen()})}
     private fun current(){guard();requireAccount();device.requireOpen()}
@@ -64,11 +64,13 @@ internal class E2eeDeviceAccess private constructor(private val ownerId:String,p
     @Synchronized fun review(input:JSONObject):Review {
         online();val request=E2eeDeviceAccessContract.verify(input);val fingerprint=E2eeDeviceAccessContract.fingerprint(request);current()
         val requestedTarget=request.getJSONObject("target")
-        if(requestedTarget.getString("kind")=="personal")return Review(request,fingerprint,null)
+        if(requestedTarget.getString("kind")=="personal")return Review(request,fingerprint,null,null)
         val target=E2eeDeviceAccessContract.target(ports.target(requestedTarget.getString("scopeId")));current()
         check(same(target,requestedTarget)){"E2EE_AUTHORITY_CHANGED"}
         val client=ports.client(target);current();val directory=client.refresh();current()
-        return Review(request,fingerprint,directory.checkpoint)
+        val own=directory.devices[device.deviceId]
+        check(directory.state=="active"&&directory.ownerId==ownerId&&own!=null&&!own.revoked&&own.role=="owner"){"E2EE_SCOPE_BINDING_MISMATCH"}
+        return Review(request,fingerprint,directory.checkpoint,own.historyCapsules.size+1)
     }
     @Synchronized fun approve(input:JSONObject,comparedFingerprint:String,reviewedCheckpoint:E2eeDirectory.Checkpoint?=null):JSONObject {
         online();val request=E2eeDeviceAccessContract.verify(input);val fingerprint=E2eeDeviceAccessContract.fingerprint(request);current();check(fingerprint==comparedFingerprint){"E2EE_DEVICE_FINGERPRINT_REQUIRED"}

@@ -351,11 +351,13 @@ test('shared device approval requires a fresh review of its device, role and his
     await assert.rejects(access.approve(request,fingerprint),/E2EE_DEVICE_ACCESS_PLAN_CHANGED/);
     const first=await access.review(request);
     assert.deepEqual({...first.checkpoint},{...initial.checkpoint});
+    assert.equal(first.protectedPeriods,1);
     await f.rotate();
     await assert.rejects(access.approve(request,first.fingerprint,first.checkpoint),/E2EE_DEVICE_ACCESS_PLAN_CHANGED/);
     assert.deepEqual(await access.pending(),[]);
 
     const next=await access.review(request);
+    assert.equal(next.protectedPeriods,2);
     const altered=await makeRequest({...challenge,role:'writer'});
     await assert.rejects(access.approve(altered,next.fingerprint,next.checkpoint),/E2EE_DEVICE_FINGERPRINT_REQUIRED/);
     const approval=await access.approve(next.request,next.fingerprint,next.checkpoint);
@@ -363,7 +365,7 @@ test('shared device approval requires a fresh review of its device, role and his
     assert.equal(approval.approval.command.checkpointHash,next.checkpoint.hash);
     assert.equal(approval.approval.command.payload.challenge.deviceId,challenge.deviceId);
     assert.equal(approval.approval.command.payload.challenge.role,'reader');
-    assert.equal(approval.approval.command.payload.historyCapsules.length,1);
+    assert.equal(approval.approval.command.payload.historyCapsules.length+1,next.protectedPeriods);
     assert.deepEqual(await access.approve(next.request,next.fingerprint,next.checkpoint),approval);
   }finally{f.device.lock();}
 });
