@@ -2,7 +2,7 @@ import {sha256} from '@noble/hashes/sha2.js';
 import {canonicalE2eeValue,type WireValue} from './commands.ts';
 import {directoryRecordIndex,savedDirectoryEvents} from './directory-storage.ts';
 import {encodeE2eeBytes,type E2eeContext} from './envelope.ts';
-import {assertTechnical,exactKeys,openRoot} from './keys.ts';
+import {assertTechnical,openRoot} from './keys.ts';
 import {signingPublicKey} from './directory.ts';
 import {parseLegacyMigrationJson} from './legacy-json.ts';
 import {requiredPrivatePaths} from './private-paths.ts';
