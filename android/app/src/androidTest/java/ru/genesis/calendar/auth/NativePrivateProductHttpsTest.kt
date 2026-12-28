@@ -360,6 +360,7 @@ class NativePrivateProductHttpsTest {
         host.scenario.onActivity{it.setContent{}}
         val previousSnapshot=withContext(Dispatchers.IO){ E2eeContentArchive(account).capture() }
         val previousSnapshotId=previousSnapshot.getString("backupId")
+        val originalDevice=account.device.deviceId
         val replacement=withContext(Dispatchers.IO){E2eeKeys.createRecoveryKit(owner)}
         try{
             val review=auth.privateRecoveryReplacement(owner,{}){it.review(previous.kit,previous.secret,replacement.kit,replacement.secret)}
@@ -388,7 +389,78 @@ class NativePrivateProductHttpsTest {
             }
             assertTrue(E2eeProductJson.same(previousSnapshot,restored))
             assertEquals(queued.description,readServerPersonalTask(accountScope,queued.id).getString("description"))
+            InstrumentationRegistry.getArguments().getString("genesisCleanReplacementRunId")?.let{runId->
+                assertCleanReplacementFixture(runId)
+                val transfer=JSONObject().put("runId",runId).put("owner",owner).put("originalDevice",originalDevice)
+                    .put("oldKit",previous.kit).put("oldSecret",E2eeEnvelope.encode(previous.secret))
+                    .put("newKit",replacement.kit).put("newSecret",E2eeEnvelope.encode(replacement.secret))
+                    .put("archive",history.replacementId).put("snapshot",previousSnapshotId)
+                    .put("snapshotDigest",replacementSnapshotDigest(previousSnapshot))
+                    .put("taskId",queued.id).put("description",queued.description)
+                File(app.filesDir,"qa-replacement-clean.json").writeText(transfer.toString())
+            }
         }finally{replacement.secret.fill(0)}
+    }
+
+    private fun assertCleanReplacementFixture(runId:String){
+        check(BuildConfig.DEBUG && app.packageName=="ru.genesis.calendar.security351.recovery.debug" && AUTH_ORIGIN=="https://localhost:4443")
+        check(runId.matches(Regex("security351-replacement-native-[a-z0-9-]+")))
+        val fixture=request("/api/qa/identity")
+        check(fixture.getBoolean("synthetic") && fixture.getString("runId")==runId)
+    }
+
+    private fun replacementSnapshotDigest(payload:JSONObject):String = E2eeEnvelope.encode(
+        java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray(Charsets.UTF_8)),
+    )
+
+    @Test fun replacementKitRecoversSnapshotOnCleanAndroidDevice()=runBlocking {
+        val args=InstrumentationRegistry.getArguments()
+        val previousTrust=installFixtureTrust(args)
+        val transferFile=File(app.filesDir,"qa-replacement-clean.json")
+        var auth:AuthController?=null
+        try{
+            val runId=requireNotNull(args.getString("genesisCleanReplacementRunId"))
+            assertCleanReplacementFixture(runId)
+            val transfer=JSONObject(transferFile.readText())
+            check(transfer.getString("runId")==runId)
+            val owner=signInFixtureAccount()
+            assertEquals(transfer.getString("owner"),owner)
+            val vault=E2eeDeviceVault(app,owner)
+            assertFalse(vault.exists())
+            val controller=AuthController.get(app)
+            auth=controller
+            controller.onTrialForeground()
+            controller.checkSession()
+            withTimeout(120000){controller.state.first{it.user?.uid==owner && it.user?.privateVault==true && !it.busy}}
+            val oldSecret=E2eeEnvelope.decode(transfer.getString("oldSecret"),32)
+            try{
+                val refused=runCatching{
+                    controller.unlockPrivateVaultMaterial(oldSecret,transfer.getJSONObject("oldKit"),false,false,controller.privateUiOwnerGuard(owner))
+                }.exceptionOrNull()
+                assertEquals("E2EE_AUTHORITY_CHANGED",refused?.message)
+                assertFalse(vault.exists())
+            }finally{oldSecret.fill(0)}
+            fixtureColdUnlock(controller,owner,1,transfer.getString("newSecret"),transfer.getJSONObject("newKit"))
+            val accountScope=CloudAccountSnapshot.scopeFor(owner)
+            val device=NativePrivateProducts.account(accountScope,owner).device.deviceId
+            assertNotEquals(transfer.getString("originalDevice"),device)
+            val secret=E2eeEnvelope.decode(transfer.getString("newSecret"),32)
+            try{
+                controller.privateRecoveryReplacement(owner,{}){it.restoreHistory(transfer.getString("archive"),secret)}
+            }finally{secret.fill(0)}
+            controller.onTrialBackground()
+            controller.onTrialForeground()
+            fixtureColdUnlock(controller,owner,2)
+            val recovered=NativePrivateProducts.account(accountScope,owner)
+            assertEquals(device,recovered.device.deviceId)
+            val snapshot=E2eeContentArchive(recovered).openRetained(transfer.getString("snapshot"))
+            assertEquals(transfer.getString("snapshotDigest"),replacementSnapshotDigest(snapshot))
+            assertEquals(transfer.getString("description"),readServerPersonalTask(accountScope,transfer.getString("taskId")).getString("description"))
+        }finally{
+            auth?.onTrialBackground()
+            if(transferFile.exists())check(transferFile.delete())
+            HttpsURLConnection.setDefaultSSLSocketFactory(previousTrust)
+        }
     }
 
     private suspend fun readServerPersonalTask(scope:String,taskId:String):JSONObject=withContext(Dispatchers.IO){
