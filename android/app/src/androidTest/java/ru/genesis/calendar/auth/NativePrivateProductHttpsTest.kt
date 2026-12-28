@@ -105,6 +105,7 @@ class NativePrivateProductHttpsTest {
     private var cookieExpiresAt = 0L
     private var csrf=""
     private val recoveryFixturePackage = "ru.genesis.calendar.qa338recovery.debug"
+    private val cleanReplacementPackage = "ru.genesis.calendar.security351.recovery.cleanqa.debug"
     private fun request(path:String,method:String="GET",body:JSONObject?=null,expected:Int=200):JSONObject {
         check(path.startsWith("/api/")&&!path.contains(".."))
         val connection=URL("$AUTH_ORIGIN$path").openConnection() as HttpsURLConnection
@@ -403,7 +404,7 @@ class NativePrivateProductHttpsTest {
     }
 
     private fun assertCleanReplacementFixture(runId:String){
-        check(BuildConfig.DEBUG && app.packageName=="ru.genesis.calendar.security351.recovery.debug" && AUTH_ORIGIN=="https://localhost:4443")
+        check(BuildConfig.DEBUG && app.packageName==cleanReplacementPackage && AUTH_ORIGIN=="https://localhost:4443")
         check(runId.matches(Regex("security351-replacement-native-[a-z0-9-]+")))
         val fixture=request("/api/qa/identity")
         check(fixture.getBoolean("synthetic") && fixture.getString("runId")==runId)
@@ -688,6 +689,7 @@ class NativePrivateProductHttpsTest {
         check(args.getString("genesisFullQaHttps") == "true" && BuildConfig.DEBUG && AUTH_ORIGIN == "https://localhost:4443")
         val expectedPackage = when {
             seedRecovery -> recoveryFixturePackage
+            recoveryReplacement && args.getString("genesisCleanReplacementRunId") != null -> cleanReplacementPackage
             recoveryReplacement -> "ru.genesis.calendar.security351.recovery.debug"
             archiveCount -> "ru.genesis.calendar.security350.backup.debug"
             else -> "ru.genesis.calendar.qa1103.debug"
