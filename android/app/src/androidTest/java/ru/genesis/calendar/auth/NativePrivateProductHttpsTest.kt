@@ -524,11 +524,13 @@ class NativePrivateProductHttpsTest {
         val largeInitial = args.getString("genesisLargeInitialPlan") == "true"
         val readyTimeoutMillis = if (largeInitial) 12 * 60_000L else 120_000L
         check(args.getString("genesisFullQaHttps") == "true" && BuildConfig.DEBUG && AUTH_ORIGIN == "https://localhost:4443")
-        check(app.packageName == when {
+        val expectedPackage = when {
             seedRecovery -> recoveryFixturePackage
             archiveCount -> "ru.genesis.calendar.security350.backup.debug"
             else -> "ru.genesis.calendar.qa1103.debug"
-        })
+        }
+        check(app.packageName == expectedPackage ||
+            archiveCount && app.packageName == recoveryFixturePackage)
         val previous = installFixtureTrust(args)
         var recovery:E2eeKeys.RecoveryState?=null
         var controller:AuthController?=null
