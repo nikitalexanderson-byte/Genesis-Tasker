@@ -2273,10 +2273,11 @@ export async function signInWithGoogle(direction?: CalendarDirection) {
   return Promise.resolve();
 }
 
-export function connectGoogleServices() {
+export function connectGoogleServices(service?: "tasks") {
   if (!API_BASE) throw new Error("Сервер GENESIS ещё не подключён");
-  const returnTo = cleanGenesisAppUrl(window.location.href);
-  window.location.assign(`${API_BASE}/auth/google/start?purpose=services&return_to=${encodeURIComponent(returnTo)}`);
+  const query = new URLSearchParams({ purpose: "services", return_to: cleanGenesisAppUrl(window.location.href) });
+  if (service) query.set("service", service);
+  window.location.assign(`${API_BASE}/auth/google/start?${query}`);
   return Promise.resolve();
 }
 

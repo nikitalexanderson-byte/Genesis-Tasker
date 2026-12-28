@@ -2790,12 +2790,12 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
     }
   };
 
-  const handleGoogleConnect = async () => {
+  const handleGoogleConnect = async (service?: "tasks") => {
     setAuthError("");
     setSyncError("");
     setSyncStatus("syncing");
     try {
-      await connectGoogleServices();
+      await connectGoogleServices(service);
     } catch (error) {
       setSyncError(error instanceof Error ? error.message : "Не удалось подключить Google Calendar и Tasks");
       setSyncStatus("error");
@@ -5158,7 +5158,7 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
           </form>
         </>
       ) : (
-        <button type="button" className="primary-button" onClick={() => void handleGoogleConnect()}>Подключить Google Tasks</button>
+        <button type="button" className="primary-button" onClick={() => void handleGoogleConnect("tasks")}>Подключить Google Tasks</button>
       )}
     </div>
   );
@@ -8162,9 +8162,9 @@ export function GenesisCalendar({ onStartupReady }: { onStartupReady?: () => voi
             onClose={() => { setAccountGuideUserId(null); setAccountSolarPlaceUserId(null); setAccountOpen(false); }}
             onSignOut={handleGoogleSignOut}
             onDirectionExit={sunnaAvailable ? handleCalendarDirectionExit : undefined}
-            onReconnectGoogle={() => {
+            onReconnectGoogle={(service) => {
               setAccountOpen(false);
-              void handleGoogleConnect();
+              void handleGoogleConnect(service);
             }}
             onConnectAdditionalGoogle={() => {
               setAccountOpen(false);

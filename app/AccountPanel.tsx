@@ -112,7 +112,7 @@ type AccountPanelProps = {
   onClose: () => void;
   onSignOut: () => Promise<void>;
   onDirectionExit?: () => Promise<void>;
-  onReconnectGoogle: () => void;
+  onReconnectGoogle: (service?: "tasks") => void;
   onConnectAdditionalGoogle: () => void;
   onLanguageChange: (language: Language) => void;
   onUserChange: (user: GenesisUser) => void;
@@ -622,10 +622,9 @@ export function AccountPanel({ user, sunna = false, tasker = false, sunnaPrayerS
         {user.authProvider === "google" && !user.googleTasksImportReady ? (
           <section className="account-sync-upgrade" aria-label="Синхронизация Google Tasks" data-settings-group="account">
             <div>
-              <strong>Подключите Google Calendar и Google Tasks</strong>
-              <small>После вашего подтверждения GENESIS создаст отдельный календарь и сможет показывать и изменять списки Google Tasks. Доступ нужен только для функций синхронизации.</small>
+              <strong>{translateText("Синхронизация Google Tasks", user.language)}</strong>
             </div>
-            <button type="button" onClick={onReconnectGoogle}>Подключить</button>
+            <button type="button" onClick={() => onReconnectGoogle("tasks")}>{translateText("Подключить Google Tasks", user.language)}</button>
           </section>
         ) : null}
 
@@ -1263,7 +1262,7 @@ export function AccountPanel({ user, sunna = false, tasker = false, sunnaPrayerS
           <>
             <p>Авторизация выполняется только через официальный OAuth Google. GENESIS не получает, не запрашивает и не хранит пароль. Токены доступа шифруются на сервере, а при удалении аккаунта разрешение отзывается у Google.</p>
             <p><a href={publicPagePath(user.language,'privacy')}>Подробнее об использовании данных Google</a></p>
-            <button type="button" className="text-button" onClick={onReconnectGoogle}>Обновить разрешения Calendar и Tasks</button>
+            <button type="button" className="text-button" onClick={() => onReconnectGoogle()}>Обновить разрешения Calendar и Tasks</button>
             {user.calendarConnected || user.googleTasksImportReady ? (
               <button type="button" className="text-button" onClick={() => void disconnectServices()} disabled={busy}>Отключить Calendar и Tasks</button>
             ) : null}

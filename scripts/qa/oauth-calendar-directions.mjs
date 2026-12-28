@@ -31,7 +31,10 @@ const listen = server => new Promise((resolve, reject) => {
 const close = server => new Promise(resolve => server.close(resolve));
 const owner = 'qa-' + runId + '-business';
 const identity = { sub: 'synthetic-' + owner, email: owner + '@example.invalid', email_verified: true, name: 'QA Business' };
-const scopes = 'openid email profile https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/tasks';
+const identityScopes = 'openid email profile';
+const tasksScope = 'https://www.googleapis.com/auth/tasks';
+const calendarScope = 'https://www.googleapis.com/auth/calendar.app.created';
+const scopes = [identityScopes, calendarScope, tasksScope].join(' ');
 const grants = new Map();
 const events = new Map();
 let calendarCreates = 0;
@@ -53,7 +56,7 @@ const provider = createServer(async (req, res) => {
       assert.ok(fields.get('code_verifier'));
       const serviceGrant = grants.get(code);
       grants.delete(code);
-      return send({ access_token: 'fixture-access', expires_in: 3600, scope: serviceGrant ? scopes : 'openid email profile',
+      return send({ access_token: 'fixture-access', expires_in: 3600, scope: serviceGrant ?? identityScopes,
         ...(serviceGrant ? { refresh_token: 'fixture-calendar-refresh' } : {}) });
     }
     assert.equal(req.headers.authorization, 'Bearer fixture-access');
@@ -142,16 +145,21 @@ try {
     else assert.equal(result.error, 'CALENDAR_DIRECTION_UNAVAILABLE');
   }
 
-  async function exchange(client, purpose, direction, expectedPath, callbackOverride) {
+  async function exchange(client, purpose, direction, expectedPath, callbackOverride, service) {
     const query = new URLSearchParams({ purpose, return_to: expectedPath });
     if (direction) query.set('calendar_direction', direction);
+    if (service) query.set('service', service);
     const start = await client.get('/api/auth/google/start?' + query, { maxRedirects: 0 });
     assert.equal(start.status(), 302);
     const providerUrl = new URL(start.headers().location);
     assert.equal(providerUrl.origin, 'https://accounts.google.com');
     assert.equal(providerUrl.searchParams.get('redirect_uri'), origin + '/api/auth/google/callback');
+    const requestedScopes = purpose === 'services'
+      ? service === 'tasks' ? identityScopes + ' ' + tasksScope : scopes
+      : identityScopes;
+    assert.equal(providerUrl.searchParams.get('scope'), requestedScopes);
     const code = 'fixture-code-' + grants.size + '-' + purpose;
-    grants.set(code, purpose === 'services');
+    grants.set(code, purpose === 'services' ? requestedScopes : null);
     const params = new URLSearchParams({ state: providerUrl.searchParams.get('state'), code });
     if (callbackOverride) params.set('calendar_direction', callbackOverride);
     const callback = await client.get('/api/auth/google/callback?' + params, { maxRedirects: 0 });
@@ -169,6 +177,11 @@ try {
   assert.equal(s.user.uid, owner);
   assert.equal(a.calendarDirection, 'aurora');
   assert.equal(s.calendarDirection, 'sunna');
+  const tasksOnly = await exchange(aurora, 'services', undefined, '/aurora', undefined, 'tasks');
+  assert.equal(tasksOnly.user.googleTasksImportReady, true);
+  assert.equal(tasksOnly.user.calendarConnected, false);
+  assert.equal(calendarCreates, 0);
+
   const linked = await exchange(aurora, 'services', undefined, '/aurora');
   assert.equal(linked.calendarDirection, 'aurora');
   assert.equal(linked.user.calendarConnected, true);

@@ -50,7 +50,7 @@ function genesisGoogleRedirectUri(): string
     return genesisRelocationWebOrigin(genesisConfig(), $_SERVER) . '/api/auth/google/callback';
 }
 
-function genesisGoogleAuthUrl(string $state, string $challenge, string $purpose = 'login', ?string $loginHint = null, ?string $nonce = null): string
+function genesisGoogleAuthUrl(string $state, string $challenge, string $purpose = 'login', ?string $loginHint = null, ?string $nonce = null, bool $tasksOnly = false): string
 {
     $config = genesisConfig();
     if (empty($config['google_client_id'])) {
@@ -61,11 +61,17 @@ function genesisGoogleAuthUrl(string $state, string $challenge, string $purpose 
     }
     $connectServices = $purpose === 'services' || $purpose === 'link' && !genesisGoogleIdentityManagementEnabled();
     $drive = $purpose === 'drive';
+    $scopes = GENESIS_GOOGLE_IDENTITY_SCOPES;
+    if ($drive) {
+        $scopes = ['openid', 'email', GENESIS_DRIVE_SCOPE];
+    } elseif ($connectServices) {
+        $scopes = $tasksOnly ? [...$scopes, GENESIS_GOOGLE_TASKS_SCOPE] : GENESIS_GOOGLE_SCOPES;
+    }
     $parameters = [
         'client_id' => (string)$config['google_client_id'],
         'redirect_uri' => genesisGoogleRedirectUri(),
         'response_type' => 'code',
-        'scope' => implode(' ', $drive ? ['openid','email',GENESIS_DRIVE_SCOPE] : ($connectServices ? GENESIS_GOOGLE_SCOPES : GENESIS_GOOGLE_IDENTITY_SCOPES)),
+        'scope' => implode(' ', $scopes),
         'access_type' => $connectServices || $drive ? 'offline' : 'online',
         'include_granted_scopes' => $drive ? 'false' : 'true',
         'prompt' => $drive || $purpose === 'link' ? 'consent select_account' : ($connectServices ? 'consent' : 'select_account'),

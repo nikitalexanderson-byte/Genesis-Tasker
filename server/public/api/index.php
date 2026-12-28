@@ -567,8 +567,12 @@ try {
     if ($method === 'GET' && $path === 'auth/google/start') {
         $requestedPurpose = (string)($_GET['purpose'] ?? 'login');
         $purpose = in_array($requestedPurpose, ['services', 'link', 'reauth', 'e2ee-confirm', 'recovery'], true) ? $requestedPurpose : 'login';
+        $tasksOnly = $purpose === 'services' && ($_GET['service'] ?? null) === 'tasks';
         if(in_array($purpose,['reauth','recovery'],true)&&!genesisGoogleIdentityManagementEnabled())throw new GenesisResourceLimitException(503,'GOOGLE_IDENTITY_MANAGEMENT_DISABLED');
         $returnTo = genesisSafeReturnTo((string)($_GET['return_to'] ?? '/'));
+        if ($purpose === 'services' && array_key_exists('service', $_GET) && !$tasksOnly) {
+            genesisOAuthRedirect($returnTo, 'missing_permissions');
+        }
         $calendarDirection = null;
         if ($purpose === 'login') {
             $direction = $_GET['calendar_direction'] ?? null;
@@ -611,6 +615,7 @@ try {
             'verifier' => $verifier,
             'return_to' => $returnTo,
             'purpose' => $purpose,
+            'tasks_only' => $tasksOnly,
             'calendar_direction' => $calendarDirection,
             'user_id' => $requestUserId,
             'issued_at' => time(),
@@ -627,6 +632,7 @@ try {
             $purpose,
             $loginHint,
             $nonce,
+            $tasksOnly,
         ), true, 302);
         exit;
     }
@@ -722,7 +728,15 @@ try {
                 if ($purpose === 'services' && !hash_equals((string)$currentUser['google_sub'], (string)$profile['sub'])) {
                     genesisOAuthRedirect($returnTo, 'account_mismatch');
                 }
-                if (!genesisGoogleTokenHasScopes($tokens, GENESIS_GOOGLE_SERVICE_SCOPES)) {
+                $hasTasksGrant = genesisGoogleTokenHasScopes($tokens, [GENESIS_GOOGLE_TASKS_SCOPE]);
+                $hasCalendarGrant = genesisGoogleTokenHasScopes($tokens, [GENESIS_GOOGLE_CALENDAR_SCOPE]);
+                $tasksOnly = ($request['tasks_only'] ?? false) === true;
+                $hasServiceGrant = match (true) {
+                    $purpose === 'link' => $hasTasksGrant && $hasCalendarGrant,
+                    $tasksOnly => $hasTasksGrant,
+                    default => $hasTasksGrant || $hasCalendarGrant,
+                };
+                if (!$hasServiceGrant) {
                     genesisOAuthRedirect($returnTo, 'missing_permissions');
                 }
                 if ($purpose === 'services' && empty($tokens['refresh_token']) && empty($currentUser['refresh_token_enc'])) {
@@ -736,10 +750,12 @@ try {
                     $user = genesisUpsertGoogleUser($profile, $tokens, true, true);
                     genesisEstablishGoogleSession($user, (string)$profile['sub'], $profile, 'web');
                     session_regenerate_id(true);
-                    try {
-                        genesisEnsureGoogleCalendar($user);
-                    } catch (Throwable $calendarError) {
-                        $_SESSION['calendar_error'] = $calendarError->getMessage();
+                    if (!$tasksOnly && $hasCalendarGrant) {
+                        try {
+                            genesisEnsureGoogleCalendar($user);
+                        } catch (Throwable $calendarError) {
+                            $_SESSION['calendar_error'] = $calendarError->getMessage();
+                        }
                     }
                 }
             } else {
