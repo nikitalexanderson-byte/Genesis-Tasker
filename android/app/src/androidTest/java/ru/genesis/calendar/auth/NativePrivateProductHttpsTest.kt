@@ -337,11 +337,13 @@ class NativePrivateProductHttpsTest {
         owner:String,
         previous:E2eeKeys.RecoveryState,
         queued:LocalTask,
+        shared:JSONObject?,
         unlockTrustedDevice:suspend()->Unit,
     ) {
         check(request("/api/qa/identity").getBoolean("synthetic"))
         val account = NativePrivateProducts.account(accountScope,owner)
         val personalScope = account.directory.scopeId
+        val expectedScopes = setOf(personalScope) + replacementSharedScopeIds(shared)
         assertNotEquals("personal:$owner",personalScope)
         val labels=app.assets.open("recovery-replacement-copy-v2.json").bufferedReader().use{JSONObject(it.readText()).getJSONObject("en")}
         val accountState=auth.state.value
@@ -365,7 +367,8 @@ class NativePrivateProductHttpsTest {
         val replacement=withContext(Dispatchers.IO){E2eeKeys.createRecoveryKit(owner)}
         try{
             val review=auth.privateRecoveryReplacement(owner,{}){it.review(previous.kit,previous.secret,replacement.kit,replacement.secret)}
-            assertEquals(listOf(personalScope),review.areas.map{it.id})
+            assertEquals(expectedScopes,review.areas.map{it.id}.toSet())
+            assertEquals(expectedScopes.size,review.areas.size)
             val history=review.archives.single{it.sourceId=="history:$previousSnapshotId"}
             val prepared=auth.privateRecoveryReplacement(owner,{}){
                 it.prepareConfirmed(review,previous.kit,previous.secret,replacement.kit,replacement.secret)
@@ -377,7 +380,11 @@ class NativePrivateProductHttpsTest {
                 auth.privateRecoveryReplacement(owner,{}){it.operation.submit(review.operationId)}
             }
             assertEquals(review.operationId,receipt.getString("operationId"))
-            assertEquals(personalScope,receipt.getJSONArray("scopes").getJSONObject(0).getString("scopeId"))
+            val rotatedScopes=receipt.getJSONArray("scopes")
+            assertEquals(expectedScopes.size,rotatedScopes.length())
+            assertEquals(expectedScopes,(0 until rotatedScopes.length()).map{
+                rotatedScopes.getJSONObject(it).getString("scopeId")
+            }.toSet())
             auth.onTrialBackground()
             auth.onTrialForeground()
             unlockTrustedDevice()
@@ -390,6 +397,7 @@ class NativePrivateProductHttpsTest {
             }
             assertTrue(E2eeProductJson.same(previousSnapshot,restored))
             assertEquals(queued.description,readServerPersonalTask(accountScope,queued.id).getString("description"))
+            if (shared != null) verifyReplacementSharedReadback(auth,shared)
             InstrumentationRegistry.getArguments().getString("genesisCleanReplacementRunId")?.let{runId->
                 assertCleanReplacementFixture(runId)
                 val transfer=JSONObject().put("runId",runId).put("owner",owner).put("originalDevice",originalDevice)
@@ -398,9 +406,29 @@ class NativePrivateProductHttpsTest {
                     .put("archive",history.replacementId).put("snapshot",previousSnapshotId)
                     .put("snapshotDigest",replacementSnapshotDigest(previousSnapshot))
                     .put("taskId",queued.id).put("description",queued.description)
+                if (shared != null) transfer.put("shared",shared)
                 File(app.filesDir,"qa-replacement-clean.json").writeText(transfer.toString())
             }
         }finally{replacement.secret.fill(0)}
+    }
+
+    private fun replacementSharedScopeIds(shared:JSONObject?):Set<String>{
+        val scopes=shared?.getJSONArray("scopeIds") ?: return emptySet()
+        return (0 until scopes.length()).map(scopes::getString).toSet()
+    }
+
+    private suspend fun verifyReplacementSharedReadback(auth:AuthController,shared:JSONObject){
+        withContext(Dispatchers.IO){
+            val spaces=auth.sharedSpaces().getJSONArray("spaces")
+            assertTrue((0 until spaces.length()).any{
+                spaces.getJSONObject(it).getString("id")==shared.getString("spaceId")
+            })
+            val tasks=auth.sharedProject(shared.getString("projectId")).getJSONArray("tasks")
+            val task=(0 until tasks.length()).map(tasks::getJSONObject).single{
+                it.getString("id")==shared.getString("taskId")
+            }
+            assertEquals(shared.getString("taskTitle"),task.getString("title"))
+        }
     }
 
     private fun assertCleanReplacementFixture(runId:String){
@@ -445,9 +473,16 @@ class NativePrivateProductHttpsTest {
             val accountScope=CloudAccountSnapshot.scopeFor(owner)
             val device=NativePrivateProducts.account(accountScope,owner).device.deviceId
             assertNotEquals(transfer.getString("originalDevice"),device)
+            val shared=transfer.optJSONObject("shared")
             val secret=E2eeEnvelope.decode(transfer.getString("newSecret"),32)
             try{
-                controller.privateRecoveryReplacement(owner,{}){it.restoreHistory(transfer.getString("archive"),secret)}
+                controller.privateRecoveryReplacement(owner,{}){
+                    it.restoreHistory(transfer.getString("archive"),secret)
+                    if (shared != null) assertEquals(
+                        replacementSharedScopeIds(shared).size,
+                        it.restoreOwnedAreas(transfer.getJSONObject("newKit"),secret),
+                    )
+                }
             }finally{secret.fill(0)}
             controller.onTrialBackground()
             controller.onTrialForeground()
@@ -457,6 +492,7 @@ class NativePrivateProductHttpsTest {
             val snapshot=E2eeContentArchive(recovered).openRetained(transfer.getString("snapshot"))
             assertEquals(transfer.getString("snapshotDigest"),replacementSnapshotDigest(snapshot))
             assertEquals(transfer.getString("description"),readServerPersonalTask(accountScope,transfer.getString("taskId")).getString("description"))
+            if (shared != null) verifyReplacementSharedReadback(controller,shared)
         }finally{
             auth?.onTrialBackground()
             if(transferFile.exists())check(transferFile.delete())
@@ -1012,14 +1048,22 @@ class NativePrivateProductHttpsTest {
                 verifyLargeMigratedMapHistory(auth,accountScope,owner)
                 progress("history-bytes-confirmed")
             }
+            val personalOnly=args.getString("genesisPersonalTasksOnly")=="true"
             if (recoveryReplacement) {
-                verifyRecoveryReplacement(auth,accountScope,owner,requireNotNull(recovery),queued) {
+                val shared=if (personalOnly) null else {
+                    transferSharedScopes()
+                    JSONObject().put("scopeIds",JSONArray(sharedScopes.map{(kind,resource)->
+                        "$kind:${resource.getString("id")}"
+                    })).put("spaceId",spaceId).put("projectId",projectId)
+                        .put("taskId",sharedTask.getString("id")).put("taskTitle",sharedTask.getString("title"))
+                }
+                verifyRecoveryReplacement(auth,accountScope,owner,requireNotNull(recovery),queued,shared) {
                     fixtureColdUnlock(auth,owner,++coldAttempt,readyTimeoutMillis=readyTimeoutMillis)
                 }
                 progress("recovery-replacement-confirmed")
                 return@runBlocking
             }
-            if (args.getString("genesisPersonalTasksOnly") == "true") return@runBlocking
+            if (personalOnly) return@runBlocking
             transferSharedScopes()
             val statusResponse=auth.privateMigrationStatus().getJSONArray("scopes")
             assertEquals(1+sharedScopes.size,(0 until statusResponse.length()).count{statusResponse.getJSONObject(it).getString("state")=="active"})

@@ -1746,7 +1746,7 @@ try{
     };
     page.on('response',observePlanPage);
     try {
-     await withRateRetry('open the same protected membership plan',async()=>{
+     const openProtectedReview=async()=>{
       assert(await ack(dialog,membershipCopy.planAck).isChecked());
       await action(dialog,membershipCopy.confirm).or(action(dialog,membershipCopy.prepare)).click();
       progress('membership-plan-confirmed');
@@ -1754,7 +1754,21 @@ try{
        waitForStep(templates.getByText(template.id,{exact:true})),
        ordinaryReview.waitFor({timeout:1200000}).then(()=>{throw new Error('Cross-project template revocation opened an ordinary membership review');}),
       ]);
-     });
+     };
+     const label='open the same protected membership plan';
+     const failureStart=report.networkFailures.length;
+     try {
+      await withRateRetry(label,openProtectedReview);
+     } catch (error) {
+      const failure=report.networkFailures.slice(failureStart).at(-1);
+      const confirmedConnectionFailure=failure?.path==='/api/e2ee/v1/directory'&&
+       ['net::ERR_CONNECTION_FAILED','net::ERR_CONNECTION_RESET','net::ERR_NETWORK_CHANGED'].includes(failure.code);
+      if(!confirmedConnectionFailure||!await dialog.isVisible())throw error;
+      report.networkRetries.push({label,attempt:1,code:failure.code,
+       policy:'Repeat review through the same confirmed dialog and preserve the signed plan'});
+      save();
+      await withRateRetry(label,openProtectedReview);
+     }
     } finally { page.off('response',observePlanPage); }
     for(const denied of signedPlanPages.filter(row=>row.status===429)){
      assert(signedPlanPages.some(row=>row.index===denied.index&&row.at>=denied.at&&row.sha256===denied.sha256&&row.status===200),
@@ -1866,7 +1880,7 @@ try{
     // no rate rows, recovery material, drafts or membership intents are reset.
     await page.reload();const gate=page.locator('.private-vault-dialog');await gate.waitFor();await recoveryInput(gate);
     await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-    await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
+    await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:660000});
    });
    const row=await openTeam('normal membership editor');
    await row.getByRole('combobox',{name:'Доступ к пространству',exact:true}).selectOption('guest');
@@ -1906,9 +1920,10 @@ try{
     report.membershipCommitRetry=await proveSignedMembershipRetry('signed membership commit',apply);
     save();
    }else await apply();
+   // Leave time for the protected reader to honour its 600-second read window.
    await withRateRetry('cold membership readback',async()=>{
     await page.reload();const gate=page.locator('.private-vault-dialog');await gate.waitFor();await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
-    await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:60000});
+    await page.locator(`[data-shared-task-id="${sharedFixture.task.id}"]`).getByText(sharedFixture.task.title,{exact:true}).waitFor({timeout:660000});
    });
    const fresh=await openTeam('cold membership editor');
    assert.equal(await fresh.getByRole('combobox',{name:'Доступ к пространству',exact:true}).inputValue(),'guest');
