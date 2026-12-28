@@ -4,8 +4,9 @@ import {canonicalE2eeValue,signE2eeCommand} from '../app/e2ee/commands.ts';
 import {UnlockedWebDevice} from '../app/e2ee/device-vault.ts';
 import {encodeE2eeBytes,decodeE2eeBytes} from '../app/e2ee/envelope.ts';
 import {createRecoveryKit,freshSecret,openBundle,protectBundle,generateDeviceKeys,publicDeviceKeys} from '../app/e2ee/keys.ts';
-import {ORIGINAL_CUSTODY_PURPOSE,sealOriginalCustody,openOriginalCustody,persistOriginalCustody,recoverOriginalCustody,recoverOriginalCustodyById,validateOriginalCustodyId} from '../app/e2ee/original-custody.ts';
+import {ORIGINAL_CUSTODY_PURPOSE,sealOriginalCustody,openOriginalCustody,reissueOriginalCustody,persistOriginalCustody,recoverOriginalCustody,recoverOriginalCustodyById,validateOriginalCustodyId} from '../app/e2ee/original-custody.ts';
 import {ProtectedSourceStage} from '../app/e2ee/source-stage.ts';
+import {proveRecoveryReplacement,verifyRecoveryReplacement} from '../app/e2ee/recovery-replacement-plan.ts';
 class Records {
  rows=new Map();beforeGet;
  async get(key){await this.beforeGet?.(key);return structuredClone(this.rows.get(key)??null);}
@@ -61,6 +62,35 @@ test('owner-authenticated custody opens original stage after old vault loss; fre
  finally{clear.fill(0);}
  assert.equal(JSON.stringify([...f.records.rows]),before);assert.ok(!JSON.stringify([...f.custody.rows]).includes(privateOld));
  await assert.rejects(opened.openStage(f.target,f.stageReference),/ORIGINAL_SOURCE_CLOSED/);fresh.lock();f.recovery.secret.fill(0);
+});
+test('replacement kit reopens the pre-transfer source with its original signer and preserves the prior archive',async()=>{
+ const f=await fixture(),next=await createRecoveryKit(f.owner);
+ try{
+  await persistOriginalCustody(f.custody,f.owner,f.sealed,f.options.assertCurrent);
+  const {previous,replacement}=await reissueOriginalCustody(f.options,next.kit,next.secret);
+  assert.deepEqual(previous,f.sealed.reference);
+  assert.notEqual(replacement.reference.id,previous.id);
+  assert.deepEqual(replacement.reference.original,previous.original);
+  assert.equal(replacement.reference.signer,previous.signer);
+  const plan={protocol:2,ownerId:f.owner,operationId:'replace-original-archive',previousAuthority:f.recovery.kit.authority,replacementKit:next.kit,
+   scopes:[{scopeId:`personal:${f.owner}`,generation:1,directoryRevision:3,checkpointHash:'A'.repeat(43),cryptoEpoch:2,securityEpoch:2,
+    genesisAuthority:f.recovery.kit.authority,rotationHash:'E'.repeat(43),historyCapsulesHash:'I'.repeat(43)}],
+   originalArchives:[{sourceId:previous.id,sourceHash:previous.hash,replacementId:replacement.reference.id,replacementHash:replacement.reference.hash,
+    contentManifestHash:f.stageReference.manifestHash}]};
+  const proofs=await proveRecoveryReplacement(plan,f.recovery.kit,f.recovery.secret,next.secret,f.options.assertCurrent);
+  const checked=await verifyRecoveryReplacement(plan,proofs,f.recovery.kit.authority,next.kit.authority,f.options.assertCurrent);
+  assert.equal(checked.plan.originalArchives[0].replacementHash,replacement.reference.hash);
+  const altered={...plan,originalArchives:[{...plan.originalArchives[0],sourceHash:'Y'.repeat(43)}]};
+  await assert.rejects(verifyRecoveryReplacement(altered,proofs,f.recovery.kit.authority,next.kit.authority,f.options.assertCurrent),/E2EE_UNTRUSTED_COMMAND/);
+  await persistOriginalCustody(f.custody,f.owner,replacement,f.options.assertCurrent);
+  f.device.lock();f.keys.rows.clear();
+  const recovered=await recoverOriginalCustody({...f.options,primaryPin:next.kit.authority,recoveryKit:next.kit,secret:next.secret,
+   reference:replacement.reference,storage:f.custody});
+  try{await consume(await recovered.openStage(f.target,f.stageReference),f.expected);}finally{recovered.close();}
+  await assert.rejects(openOriginalCustody({...f.options,...replacement}),/E2EE_AUTHORITY_CHANGED/);
+  await assert.rejects(reissueOriginalCustody(f.options,f.recovery.kit,f.recovery.secret),/E2EE_INVALID_ORIGINAL_CUSTODY/);
+  assert.deepEqual(await f.custody.get(f.owner,previous.id,f.options.assertCurrent),structuredClone(f.sealed.artifact));
+ }finally{next.secret.fill(0);f.recovery.secret.fill(0);f.device.lock();}
 });
 test('wrong secret, either changed primary public key, and an otherwise valid same-owner project kit refuse without source writes',async()=>{
  const f=await fixture(),other=await createRecoveryKit(f.owner),before=JSON.stringify([...f.records.rows]);

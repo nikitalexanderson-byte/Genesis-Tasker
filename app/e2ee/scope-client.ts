@@ -79,8 +79,9 @@ export class E2eeScopeClient {
     await this.#installDirectory(directory,frames);this.#directoryFrames=revisions;await this.#loadSealedHeads(false);return structuredClone(directory);
   }
   async #installDirectory(directory:VerifiedDirectory,frames:Map<string,VerifiedDirectory>,current:()=>void=()=>this.#device.requireOpen()) {
-    if(directory.ownerId!==this.#owner||directory.recoveryKit.authority.signingKey!==this.#pin.signingKey
-      ||directory.recoveryKit.authority.receivingKey!==this.#pin.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
+    const origin=directory.recoveryOrigin??directory.recoveryKit.authority;
+    if(directory.ownerId!==this.#owner||origin.signingKey!==this.#pin.signingKey
+      ||origin.receivingKey!==this.#pin.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
     const device=directory.devices.get(this.#device.deviceId);
     if(!device||device.revoked||device.userId!==this.#device.ownerId)throw new Error('E2EE_REVOKED_DEVICE');
     current();
@@ -180,8 +181,15 @@ export class E2eeScopeClient {
     return loaded?{originId:loaded.job.originId,expectedRevision:loaded.job.expected,complete:loaded.job.complete}:null;
   }
   async assertVerifiedRevision(domain:E2eeContext['domain'],objectId:string,revision:number){
+    await this.verifiedPayloadHash(domain,objectId,revision);
+  }
+  async verifiedPayloadHash(domain:E2eeContext['domain'],objectId:string,revision:number){
     this.#device.requireOpen();const floor=await this.#device.vault.read('key-check',`floor:${await this.#id(domain,objectId)}`);
-    try{if(!floor||JSON.parse(decoder.decode(floor.value)).revision!==revision)throw new Error('E2EE_VERIFIED_REMOTE_REQUIRED');}
+    try{
+      const verified=floor?JSON.parse(decoder.decode(floor.value)):null;
+      if(verified?.revision!==revision)throw new Error('E2EE_VERIFIED_REMOTE_REQUIRED');
+      decodeE2eeBytes(verified.hash,32);this.#device.requireOpen();return verified.hash as string;
+    }
     finally{floor?.value.fill(0);}
   }
   async prepare(domain:E2eeContext['domain'],objectId:string,source:Uint8Array,expectedRevision:number,metadata={filename:'',mediaType:'application/json'},originId:string|null=null):Promise<void> {
@@ -1000,6 +1008,43 @@ export class E2eeScopeClient {
     if(!frame||frame.checkpoint.hash!==expected||frame.cryptoEpoch!==command.payload.cryptoEpoch||frame.keyId!==command.payload.keyId)throw new Error('E2EE_INVALID_RECEIPT');
     this.#device.requireOpen();
   }
+  async reviewRecoveryManifest(){
+    await this.#waitForRefresh();
+    const directory=this.#open(),own=directory.devices.get(this.#device.deviceId);
+    if(!this.#refreshed||directory.ownerId!==this.#device.ownerId||!own||own.revoked||own.role!=='owner'||directory.state!=='active')throw new Error('E2EE_OWNER_REQUIRED');
+    const page=await this.#readPacket('active-heads',{offset:0,manifestHash:null});
+    const manifest={manifestHash:page.manifestHash as string,objectCount:page.objectCount as number};
+    await this.#verifyRotationManifest(directory,manifest,page);
+    this.#device.requireOpen();if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
+    return{...manifest,checkpoint:{...directory.checkpoint}};
+  }
+  async #verifyRotationManifest(directory:VerifiedDirectory,manifest:{manifestHash:string;objectCount:number},
+    first?:Awaited<ReturnType<ScopeTransport['read']>>){
+    decodeE2eeBytes(manifest.manifestHash,32);
+    if(!Number.isSafeInteger(manifest.objectCount)||manifest.objectCount<0||manifest.objectCount>MAX_CATALOGUE_HEADS)throw new Error('E2EE_MANIFEST_MISMATCH');
+    const objects:NonNullable<Awaited<ReturnType<ScopeTransport['read']>>['objects']>=[];
+    do{const response=first??await this.#readPacket('active-heads',{offset:objects.length,manifestHash:objects.length===0?null:manifest.manifestHash});
+      first=undefined;
+      if(response.manifestHash!==manifest.manifestHash||response.objectCount!==manifest.objectCount||!Array.isArray(response.objects)||response.objects.length>50
+        ||objects.length+response.objects.length>manifest.objectCount||response.objects.length===0&&objects.length<manifest.objectCount)throw new Error('E2EE_MANIFEST_MISMATCH');
+      objects.push(...response.objects);
+    }while(objects.length<manifest.objectCount);
+    if(await objectManifestHash(objects)!==manifest.manifestHash)throw new Error('E2EE_MANIFEST_MISMATCH');
+    await this.#assertKnownHeads(objects);
+    const heads=new Map(objects.map(row=>[`${row.domain}\0${row.objectId}`,row]));
+    for(const [id,floor] of await this.#sealedHeads()??[]){const head=heads.get(id);if(!head||head.revision<floor.revision||head.revision===floor.revision&&head.payloadHash!==floor.payloadHash)throw new Error('E2EE_REMOTE_ROLLBACK');}
+    // Each current head must prove its historical device authority. The final
+    // rotation CAS rejects a concurrent object change after this readback.
+    for(const head of objects){exactKeys(head,['domain','objectId','revision','payloadHash']);assertTechnical(head.objectId);decodeE2eeBytes(head.payloadHash,32);
+      const envelope=await this.#getEnvelope(head.domain as E2eeContext['domain'],head.objectId);if(!envelope||envelope.context.revision!==head.revision||await envelopePayloadHash(envelope)!==head.payloadHash)throw new Error('E2EE_MANIFEST_MISMATCH');
+      const context=envelope.context,frame=this.#history.get(epochKey({cryptoEpoch:context.cryptoEpoch,securityEpoch:context.securityEpoch,keyId:context.keyId,generation:context.dataGeneration}));
+      if(!frame||context.ownerId!==this.#owner||context.scopeId!==this.#scopeId||context.domain!==head.domain||context.objectId!==head.objectId||context.dataGeneration!==directory.generation)throw new Error('E2EE_CONTEXT_MISMATCH');
+      await verifyE2eeEnvelope(envelope,context,await contentSigningKey(frame,context));await this.#historicalHead(envelope);
+      const floor=await this.#device.vault.read('key-check',`floor:${await this.#id(context.domain,context.objectId)}`);
+      try{if(floor){const prior=JSON.parse(decoder.decode(floor.value));if(head.revision<prior.revision||head.revision===prior.revision&&head.payloadHash!==prior.hash)throw new Error('E2EE_REMOTE_ROLLBACK');}}finally{floor?.value.fill(0);}
+    }
+    return objects;
+  }
   /** The caller supplies an explicitly reviewed COMPLETE recipient roster. A
    * server preview may propose it, but may never silently approve recipients.
    * Only public HPKE capsules enter the durable retry record or the network. */
@@ -1027,27 +1072,7 @@ export class E2eeScopeClient {
       }
       if(expected.directoryRevision!==directory.checkpoint.revision||expected.checkpointHash!==directory.checkpoint.hash||expected.cryptoEpoch!==directory.cryptoEpoch||expected.securityEpoch!==directory.securityEpoch
         ||expected.ownerId!==this.#owner||expected.kind!==directory.kind||expected.resourceId!==directory.resourceId)throw new Error('E2EE_MEMBERSHIP_STALE');
-      if(!Number.isSafeInteger(manifest.objectCount)||manifest.objectCount<0||manifest.objectCount>MAX_CATALOGUE_HEADS)throw new Error('E2EE_MANIFEST_MISMATCH');
-      const objects:NonNullable<Awaited<ReturnType<ScopeTransport['read']>>['objects']>=[];
-      do{const response=await this.#readPacket('active-heads',{offset:objects.length,manifestHash:objects.length===0?null:manifest.manifestHash});
-        if(response.manifestHash!==manifest.manifestHash||response.objectCount!==manifest.objectCount||!Array.isArray(response.objects)||response.objects.length>50
-          ||objects.length+response.objects.length>manifest.objectCount||response.objects.length===0&&objects.length<manifest.objectCount)throw new Error('E2EE_MANIFEST_MISMATCH');
-        objects.push(...response.objects);
-      }while(objects.length<manifest.objectCount);
-      if(await objectManifestHash(objects)!==manifest.manifestHash)throw new Error('E2EE_MANIFEST_MISMATCH');
-      await this.#assertKnownHeads(objects);
-      const heads=new Map(objects.map(row=>[`${row.domain}\0${row.objectId}`,row]));
-      for(const [id,floor] of await this.#sealedHeads()??[]){const head=heads.get(id);if(!head||head.revision<floor.revision||head.revision===floor.revision&&head.payloadHash!==floor.payloadHash)throw new Error('E2EE_REMOTE_ROLLBACK');}
-      // Each current head must prove its historical device authority. The final
-      // rotation CAS rejects a concurrent object change after this readback.
-      for(const head of objects){exactKeys(head,['domain','objectId','revision','payloadHash']);assertTechnical(head.objectId);decodeE2eeBytes(head.payloadHash,32);
-        const envelope=await this.#getEnvelope(head.domain as E2eeContext['domain'],head.objectId);if(!envelope||envelope.context.revision!==head.revision||await envelopePayloadHash(envelope)!==head.payloadHash)throw new Error('E2EE_MANIFEST_MISMATCH');
-        const context=envelope.context,frame=this.#history.get(epochKey({cryptoEpoch:context.cryptoEpoch,securityEpoch:context.securityEpoch,keyId:context.keyId,generation:context.dataGeneration}));
-        if(!frame||context.ownerId!==this.#owner||context.scopeId!==this.#scopeId||context.domain!==head.domain||context.objectId!==head.objectId||context.dataGeneration!==directory.generation)throw new Error('E2EE_CONTEXT_MISMATCH');
-        await verifyE2eeEnvelope(envelope,context,await contentSigningKey(frame,context));await this.#historicalHead(envelope);
-        const floor=await this.#device.vault.read('key-check',`floor:${await this.#id(context.domain,context.objectId)}`);
-        try{if(floor){const prior=JSON.parse(decoder.decode(floor.value));if(head.revision<prior.revision||head.revision===prior.revision&&head.payloadHash!==prior.hash)throw new Error('E2EE_REMOTE_ROLLBACK');}}finally{floor?.value.fill(0);}
-      }
+      const objects=await this.#verifyRotationManifest(directory,manifest);
       this.#device.requireOpen();if(this.#open()!==directory)throw new Error('E2EE_DIRECTORY_CONFLICT');
       const root=freshSecret(),keyId=crypto.randomUUID(),capsules:WireValue[]=[],cryptoEpoch=directory.cryptoEpoch+1;
       try{

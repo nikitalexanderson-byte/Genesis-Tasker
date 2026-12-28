@@ -34,7 +34,7 @@ export async function openContentArchiveValue(input:ContentArchiveValue,current:
  * can enter this portable archive. Key bundles, directory pins, source-opening
  * material, enrollment/membership packets and service outboxes are excluded.
  * Imported entries have NO writer, session, grant or retry capability. */
-async function collectLocalContentArchive(account:WebPrivateAccount):Promise<BackupPayload>{
+export async function collectLocalContentArchive(account:WebPrivateAccount):Promise<BackupPayload>{
  account.requireOpen();const scopes=account.contentScopes(),entries:ContentArchiveEntry[]=[];let used=0;
  const append=(entry:ContentArchiveEntry)=>{used+=encoder.encode(JSON.stringify(entry)).length;if(used>BACKUP_MAX_PLAIN-65536||entries.length>=100000)throw new Error('BACKUP_TOO_LARGE');entries.push(entry);};
  const keys=await account.device.vault.listLocal('draft','editor:');account.requireOpen();

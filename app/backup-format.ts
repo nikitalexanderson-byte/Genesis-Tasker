@@ -95,7 +95,7 @@ export async function sealBackup(payload: BackupPayload, secret: string): Promis
   const text = JSON.stringify(file); if (encoder.encode(text).length > BACKUP_MAX_FILE) return fail('BACKUP_TOO_LARGE'); return text;
 }
 /** Decryption is entirely on the user's device. No server decryption oracle. */
-export async function openBackup(text: string, secret: string): Promise<BackupPayload> {
+export async function openBackup(text: string, secret: string, expectedPlainDigest?:string): Promise<BackupPayload> {
   const file = object(backupJson(text, BACKUP_MAX_FILE));
   if (file.schema !== 1) return fail('BACKUP_VERSION');
   if (file.format !== 'genesisbackup' || file.algorithm !== 'A256GCM+A256KW' || !uuid(file.backupId)
@@ -112,7 +112,12 @@ export async function openBackup(text: string, secret: string): Promise<BackupPa
       plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(iv), additionalData: aad(file as BackupFile, true), tagLength: 128 }, key, new Uint8Array(ciphertext));
     }
   } catch { return fail('BACKUP_RECOVERY_OR_INTEGRITY'); }
-  try{const payload = validateBackupPayload(backupJson(new TextDecoder('utf-8', { fatal: true }).decode(plain)));
+  try{
+   if(expectedPlainDigest!==undefined){
+    const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',plain));
+    if(backupBase64(bytes).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')!==expectedPlainDigest)return fail('BACKUP_INTEGRITY');
+   }
+   const payload = validateBackupPayload(backupJson(new TextDecoder('utf-8', { fatal: true }).decode(plain)));
    if (payload.backupId !== file.backupId) return fail('BACKUP_INTEGRITY'); return payload;
   }finally{new Uint8Array(plain).fill(0);}
 }

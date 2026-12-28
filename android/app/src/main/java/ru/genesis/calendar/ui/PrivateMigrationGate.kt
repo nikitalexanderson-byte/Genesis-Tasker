@@ -36,9 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
 
-private fun migrationText(context:android.content.Context,language:String,name:String)=context.assets.open(name).use{input->
+internal fun migrationText(context:android.content.Context,language:String,name:String)=context.assets.open(name).use{input->
     val bytes=input.readBytes();try{check(bytes.size<=128*1024);val all=JSONObject(bytes.toString(Charsets.UTF_8));all.optJSONObject(language)?:all.getJSONObject("en")}finally{bytes.fill(0)}}
-private fun migrationSignInActivity(context:android.content.Context):android.app.Activity?=when(context){
+internal fun migrationSignInActivity(context:android.content.Context):android.app.Activity?=when(context){
     is android.app.Activity->context
     is android.content.ContextWrapper->migrationSignInActivity(context.baseContext)
     else->null

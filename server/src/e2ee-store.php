@@ -57,6 +57,7 @@ function genesisE2eeEpochKeys(PDO $db,string $scopeId): array
         $event=json_decode($row['signed_command'],true,512,JSON_THROW_ON_ERROR)['command'];
         if($event['action']==='bootstrap')$epochs[1]=$event['payload']['keyId'];
         elseif(in_array($event['action'],['rotate','rotate-membership'],true))$epochs[$event['payload']['cryptoEpoch']]=$event['payload']['keyId'];
+        elseif($event['action']==='replace-recovery')$epochs[$event['payload']['rotation']['cryptoEpoch']]=$event['payload']['rotation']['keyId'];
     }$q->closeCursor();return $epochs;
 }
 function genesisE2eeCapsule(mixed $source): array
@@ -188,6 +189,9 @@ function genesisE2eeRequireDirectoryProtocol(array $scope): void
     if ((int)$scope['directory_revision'] > GENESIS_E2EE_DIRECTORY_MAX_EVENTS && !genesisE2eeExtendedDirectoryClient()) {
         throw new GenesisResourceLimitException(409, 'E2EE_UPGRADE_REQUIRED');
     }
+    if ((int)($scope['recovery_replaced_at_revision'] ?? 0) > 0 && ($_SERVER['HTTP_X_GENESIS_RECOVERY_PROTOCOL'] ?? '') !== '2') {
+        throw new GenesisResourceLimitException(409, 'E2EE_UPGRADE_REQUIRED');
+    }
 }
 
 function genesisE2eeIsProtectiveRotation(array $command): bool
@@ -211,7 +215,7 @@ function genesisE2eeCheckpointEvent(PDO $db, array &$scope, array $packet): void
         throw new GenesisResourceLimitException(413, 'E2EE_DIRECTORY_CAPACITY');
     }
     $encoded = genesisE2eeJson($packet);
-    if ($next > GENESIS_E2EE_DIRECTORY_MAX_EVENTS &&
+    if (($next > GENESIS_E2EE_DIRECTORY_MAX_EVENTS || $packet['command']['action'] === 'replace-recovery') &&
         genesisE2eeDirectoryWireBytes($db, $scope['scope_id']) + strlen($encoded) + 1 > GENESIS_E2EE_DIRECTORY_MAX_BYTES) {
         throw new GenesisResourceLimitException(413, 'E2EE_DIRECTORY_CAPACITY');
     }

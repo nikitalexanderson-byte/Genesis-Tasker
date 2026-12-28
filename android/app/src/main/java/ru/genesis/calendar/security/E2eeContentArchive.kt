@@ -60,7 +60,7 @@ internal class E2eeContentArchive(private val account:E2eeProductAccount){
     }
     private fun current(){account.requireOpen()}
     private fun document(id:String)=E2eeDeviceDocument(account.device,id,::validate,::current)
-    private fun collectLocal():JSONObject{
+    internal fun collectLocal():JSONObject{
         current();val scopes=account.contentScopes();val entries=mutableListOf<JSONObject>();var usage=0L
         fun append(entry:JSONObject){usage+=entry.toString().toByteArray(Charsets.UTF_8).size;check(usage<=MAX-65536&&entries.size<100000){"BACKUP_TOO_LARGE"};entries+=entry}
         for(key in account.device.vault.listLocal("draft","editor:")){

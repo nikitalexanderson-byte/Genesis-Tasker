@@ -35,6 +35,12 @@ class E2eeDeviceVault(context: Context, ownerId: String, slotId: String? = null)
     private val alias = "genesis.e2ee.device.v1.$ownerHash$suffix"
     private val file = AtomicFile(File(app.noBackupFilesDir, "e2ee-device-$ownerHash$suffix.vault"))
     private val recovery = AtomicFile(File(app.noBackupFilesDir, "e2ee-recovery-$ownerHash$suffix.vault"))
+    private fun recoveryFile(kit:JSONObject,origin:JSONObject):AtomicFile {
+        val authority=kit.getJSONObject("authority")
+        if(E2eeProductJson.same(authority,origin))return recovery
+        val id=E2eeEnvelope.encode(MessageDigest.getInstance("SHA-256").digest(E2eeCommands.canonical(authority)))
+        return AtomicFile(File(app.noBackupFilesDir,"e2ee-recovery-$ownerHash$suffix-$id.vault"))
+    }
     private fun aad() = "GENESIS-E2EE-ANDROID-VAULT\u0000v1\u0000$owner".toByteArray(Charsets.UTF_8)
     private fun key(create: Boolean): SecretKey = synchronized(mutationLock) {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -162,10 +168,11 @@ class E2eeDeviceVault(context: Context, ownerId: String, slotId: String? = null)
     /** Independent owner-secret copy of this EXACT device bundle. This is kept
      * outside Keystore encryption so credential invalidation cannot destroy the
      * only opening capability. It is never uploaded or included in content backups. */
-    internal fun retainRecovery(secret: ByteArray, kit: JSONObject, bytes: ByteArray) = synchronized(mutationLock) {
+    internal fun retainRecovery(secret: ByteArray, kit: JSONObject, bytes: ByteArray, origin:JSONObject=kit.getJSONObject("authority")) = synchronized(mutationLock) {
         E2eeKeys.recoverAuthority(owner, secret, kit)
         val value = E2eeFileManifestJson.readPrivateDocument(bytes)
-        check(value.getString("ownerId") == owner && E2eeProductJson.same(value.getJSONObject("authorityPin"), kit.getJSONObject("authority"))) { "E2EE_AUTHORITY_CHANGED" }
+        check(value.getString("ownerId") == owner && E2eeProductJson.same(value.getJSONObject("authorityPin"), origin)) { "E2EE_AUTHORITY_CHANGED" }
+        val recovery=recoveryFile(kit,origin)
         check(!File(recovery.baseFile.path + ".new").exists()) { "E2EE_RECOVERY_COPY_INCOMPLETE" }
         if (recovery.baseFile.exists() || File(recovery.baseFile.path + ".bak").exists()) {
             val previous = recovery.openRead().use { it.readBytesBounded(MAX_PRIVATE * 2) }
@@ -187,14 +194,15 @@ class E2eeDeviceVault(context: Context, ownerId: String, slotId: String? = null)
     /** Explicit recovery preserves every old file, alias, root and queue. A
      * fresh hardware slot wraps the SAME authenticated device identity; server
      * directory verification still rejects a revoked device. No empty vault is created. */
-    internal fun restoreHardware(secret: ByteArray, kit: JSONObject, current: () -> Unit) = synchronized(mutationLock) {
+    internal fun restoreHardware(secret: ByteArray, kit: JSONObject, current: () -> Unit,origin:JSONObject=kit.getJSONObject("authority")) = synchronized(mutationLock) {
         current(); E2eeKeys.recoverAuthority(owner, secret, kit); current()
         check(exists()) { "E2EE_DEVICE_NOT_ENROLLED" }
+        val recovery=recoveryFile(kit,origin)
         val sealed = recovery.openRead().use { it.readBytesBounded(MAX_PRIVATE * 2) }
         val bytes = try { recoverWithSecret(secret, E2eeFileManifestJson.readPrivateDocument(sealed)) } finally { sealed.fill(0) }
         try {
             current(); val value = E2eeFileManifestJson.readPrivateDocument(bytes)
-            check(value.getString("ownerId") == owner && E2eeProductJson.same(value.getJSONObject("authorityPin"), kit.getJSONObject("authority"))) { "E2EE_AUTHORITY_CHANGED" }
+            check(value.getString("ownerId") == owner && E2eeProductJson.same(value.getJSONObject("authorityPin"), origin)) { "E2EE_AUTHORITY_CHANGED" }
             check(slots.getString(ownerHash, "").orEmpty() == slot) { "E2EE_ACCOUNT_CHANGED" }
             // Persist a resumable slot BEFORE touching hardware. Interrupted
             // attempts use it again and never replace either accepted container.
@@ -206,7 +214,7 @@ class E2eeDeviceVault(context: Context, ownerId: String, slotId: String? = null)
             if (!destination.exists()) destination.save(bytes, create = true)
             val readback = destination.unlock()
             try { check(readback.contentEquals(bytes)) { "E2EE_DEVICE_KEY_UNAVAILABLE" } } finally { readback.fill(0) }
-            destination.retainRecovery(secret, kit, bytes); current()
+            destination.retainRecovery(secret, kit, bytes, origin); current()
             check(slots.getString(ownerHash, "").orEmpty() == slot) { "E2EE_ACCOUNT_CHANGED" }
             check(slots.edit().putString(ownerHash, pending).remove(pendingKey).commit()) { "E2EE_STORAGE_UNAVAILABLE" }
             current()

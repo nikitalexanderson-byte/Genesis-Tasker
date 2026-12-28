@@ -4102,6 +4102,30 @@ export function privateAccountHttpTransport():PrivateAccountTransport{
       membershipAtomicStatus:input=>e2eeRequest('/membership-atomic-status',input),membershipAtomicCancel:input=>e2eeRequest('/membership-atomic-cancel',input),membershipAtomicSeal:input=>e2eeRequest('/membership-atomic-seal',input),
       membershipAtomicCommit:input=>e2eeRequest('/membership-atomic-commit',input),membershipAtomicReceipt:input=>e2eeRequest('/membership-atomic-receipt',input),membershipAtomicReceiptPage:input=>e2eeRequest('/membership-atomic-receipt-page',input),membershipAtomicPreview:input=>e2eeRequest('/membership-atomic-preview',input)}};
 }
+export async function currentWebRecoveryReplacement(ownerId:string,guard:()=>void){
+ const session=captureAccountSessionGuard(),account=requirePrivateAccount(ownerId);
+ const current=()=>{session();guard();if(confirmedTransportOwnerId!==ownerId||requirePrivateAccount(ownerId)!==account)throw new Error('E2EE_ACCOUNT_CHANGED');};
+ current();
+ const [{WebRecoveryReplacement},{RecoveryReplacementRefused}]=await Promise.all([
+  import('./e2ee/web-recovery-replacement'),import('./e2ee/recovery-replacement-operation'),
+ ]);
+ current();
+ return new WebRecoveryReplacement(account,{
+  directory:scopeId=>e2eeRequest('/directory',{scopeId}),
+  send:async request=>{
+   current();
+   try{return await e2eeRequest('/recovery-replace',request);}
+   catch(error){
+    // These decisions follow the server's receipt lookup in the write transaction.
+    if(error instanceof GenesisApiError&&error.status===409&&
+     ['E2EE_DIRECTORY_CONFLICT','E2EE_RECOVERY_SCOPE_SET_CHANGED','E2EE_AUTHORITY_CHANGED','E2EE_MANIFEST_MISMATCH','E2EE_ORIGINAL_CUSTODY_UNAVAILABLE'].includes(String(error.payload?.error))){
+     throw new RecoveryReplacementRefused('E2EE_RECOVERY_REPLACEMENT_REFUSED');
+    }
+    throw error;
+   }
+  },
+ },current);
+}
 export function privateScopeSetupHttpTransport():import('./e2ee/scope-setup').ScopeSetupTransport{
  const session=captureAccountSessionGuard(),owner=confirmedTransportOwnerId;
  const check=()=>{session();if(!owner||confirmedTransportOwnerId!==owner)throw new Error('E2EE_ACCOUNT_CHANGED');};check();
@@ -4244,7 +4268,8 @@ async function privateDeviceAccessSession(guard:()=>void=()=>{}){
  const client=async(binding:import('./e2ee/device-access-contract').DeviceAccessTarget)=>{current();const actual=await target(binding.scopeId);current();
   if(actual.ownerId!==binding.ownerId||actual.kind!==binding.kind||actual.resourceId!==binding.resourceId||actual.authority.signingKey!==binding.authority.signingKey||actual.authority.receivingKey!==binding.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
   if(binding.kind==='personal')return account.personal().client;const opened=await account.openScope({scopeId:actual.scopeId,kind:actual.kind,resourceId:actual.resourceId,state:'active'},actual.authority,actual.ownerId);current();const directory=opened.directory;
-  if(directory.ownerId!==binding.ownerId||directory.kind!==binding.kind||directory.resourceId!==binding.resourceId||directory.recoveryKit.authority.signingKey!==binding.authority.signingKey||directory.recoveryKit.authority.receivingKey!==binding.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');return opened.client;
+  const origin=directory.recoveryOrigin??directory.recoveryKit.authority;
+  if(directory.ownerId!==binding.ownerId||directory.kind!==binding.kind||directory.resourceId!==binding.resourceId||origin.signingKey!==binding.authority.signingKey||origin.receivingKey!==binding.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');return opened.client;
  };
  const {retryE2eeRead}=await import('./e2ee/read-rate-retry');
  const ports:import('./e2ee/device-access').DeviceAccessPorts={target,client,
@@ -4883,12 +4908,12 @@ export async function unlockCurrentPrivateAccount(secret:string,kit?:import('./e
   if(mode==='online')void flushOrdinaryTaskEdits(requirePrivateAccount(owner)).catch(()=>undefined);
   if(typeof window!=='undefined')window.dispatchEvent(new Event(PERSONAL_DOCUMENT_READY_EVENT));
 }
-export async function e2eeRequest<T>(path:'/status'|'/bootstrap'|'/command'|'/read'|'/challenge'|'/directory'|'/source'|'/membership-state'|'/membership-preview'|'/membership'|'/membership-graph'|'/membership-atomic-begin'|'/membership-atomic-page'|'/membership-atomic-status'|'/membership-atomic-cancel'|'/membership-atomic-seal'|'/membership-atomic-commit'|'/membership-atomic-receipt'|'/membership-atomic-receipt-page'|'/membership-atomic-preview',body?:unknown,signal?:AbortSignal,observation?:E2eeHttpObservation) {
+export async function e2eeRequest<T>(path:'/status'|'/bootstrap'|'/command'|'/read'|'/challenge'|'/directory'|'/source'|'/recovery-replace'|'/membership-state'|'/membership-preview'|'/membership'|'/membership-graph'|'/membership-atomic-begin'|'/membership-atomic-page'|'/membership-atomic-status'|'/membership-atomic-cancel'|'/membership-atomic-seal'|'/membership-atomic-commit'|'/membership-atomic-receipt'|'/membership-atomic-receipt-page'|'/membership-atomic-preview',body?:unknown,signal?:AbortSignal,observation?:E2eeHttpObservation) {
   try{
     if(!isE2eeResponsePath(`/e2ee/v1${path}`)||(path==='/status')!==(body===undefined))throw new Error('E2EE_ROUTE_FORBIDDEN');
     const url=`/e2ee/v1${e2eeWirePath(path,body)}`;
     const request=(input:unknown,observed?:E2eeHttpObservation)=>api<T>(url,{
-      method:input===undefined?'GET':'POST',cache:'no-store',signal,headers:{'X-Genesis-Directory-Protocol':'2'},
+      method:input===undefined?'GET':'POST',cache:'no-store',signal,headers:{'X-Genesis-Directory-Protocol':'2','X-Genesis-Recovery-Protocol':'2'},
       ...(input===undefined?{}:{body:JSON.stringify(input)})
     },{e2eeObservation:observed});
     if(path!=='/directory')return await request(body,observation);

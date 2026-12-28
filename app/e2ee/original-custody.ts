@@ -75,16 +75,14 @@ export async function sealOriginalCustody(input:SealOptions){
 
 type OpenOptions={ownerId:string;primaryPin:PublicDeviceKeys;recoveryKit:RecoveryKit;secret:Uint8Array;reference:OriginalCustodyReference;artifact:OriginalCustodyArtifact;
  records:Pick<E2eeRecordStorage,'get'|'list'>;assertCurrent:()=>void};
-/** Independently pinned primary kit + separately entered secret authenticate
- * original coordinates/public signer/root. The recovered object has no keys,
- * root getter, raw domain reader, write, account session or enrollment method. */
-export async function openOriginalCustody(input:OpenOptions){
+type OriginalCustodyInput=Omit<OpenOptions,'records'>;
+
+async function withVerifiedOriginalRoot<T>(input:OriginalCustodyInput,
+ handle:(reference:OriginalCustodyReference,raw:Uint8Array<ArrayBuffer>)=>Promise<T>){
  const held=bytes32(input.secret);
  let clear:Uint8Array|undefined,raw:Uint8Array<ArrayBuffer>|undefined;
  try{
-  const check=input.assertCurrent,records=input.records;
-  if(typeof check!=='function'||!records||typeof records.get!=='function'||typeof records.list!=='function')invalid();
-  const get=records.get.bind(records),list=records.list.bind(records);
+  const check=input.assertCurrent;
   const saved=snapshotE2eeValue({ownerId:input.ownerId,primaryPin:input.primaryPin,recoveryKit:input.recoveryKit}),reference=captureOriginalCustodyReference(input.reference),value=artifact(input.artifact);
   check();assertTechnical(saved.ownerId);samePin(saved.primaryPin,saved.recoveryKit.authority);samePin(saved.primaryPin,reference.authority);
   if(saved.ownerId!==reference.original.ownerId||value.id!==reference.id||value.bundle.ownerId!==saved.ownerId)invalid();
@@ -98,9 +96,37 @@ export async function openOriginalCustody(input:OpenOptions){
     keyId:reference.keyId,signer:reference.signer,rootHash:await rootDigest(raw),authority:saved.primaryPin}};check();
   const actual=canonicalE2eeValue(certificate as unknown as WireValue),wanted=canonicalE2eeValue(expected as unknown as WireValue);
   if(actual.length!==wanted.length||actual.some((byte,index)=>byte!==wanted[index]))invalid();
+  return await handle(reference,raw);
+ }finally{held.fill(0);clear?.fill(0);raw?.fill(0);}
+}
+
+/** Opens a purpose-limited reader from an independently pinned kit. */
+export async function openOriginalCustody(input:OpenOptions){
+ const records=input.records,check=input.assertCurrent;
+ if(typeof check!=='function'||!records||typeof records.get!=='function'||typeof records.list!=='function')invalid();
+ const get=records.get.bind(records),list=records.list.bind(records);
+ return withVerifiedOriginalRoot(input,async(reference,raw)=>{
   const signer=await publicSigner(reference.signer),root=await importE2eeRoot(raw);check();
   return originalReader({get,list},reference,root,signer,check);
- }finally{held.fill(0);clear?.fill(0);raw?.fill(0);}
+ });
+}
+
+/** Reissues the verified original root to the owner's replacement kit. The
+ * source reference remains available for the replacement inventory and audit. */
+export async function reissueOriginalCustody(input:OriginalCustodyInput,nextKit:RecoveryKit,nextSecret:Uint8Array){
+ const secret=bytes32(nextSecret),current=input.assertCurrent;let previous:Uint8Array|undefined;
+ try{
+  previous=bytes32(input.secret);
+  const kit=snapshotE2eeValue(nextKit),prior=snapshotE2eeValue(input.primaryPin);
+  pin(kit.authority);pin(prior);
+  if(kit.ownerId!==input.ownerId||kit.authority.signingKey===prior.signingKey||kit.authority.receivingKey===prior.receivingKey||
+   previous.every((byte,index)=>byte===secret[index]))invalid();
+  return await withVerifiedOriginalRoot({...input,secret:previous},async(reference,root)=>{
+   const replacement=await sealOriginalCustody({original:reference.original,keyId:reference.keyId,signer:reference.signer,
+    root,primaryPin:kit.authority,recoveryKit:kit,secret,assertCurrent:current});
+   current();return Object.freeze({previous:reference,replacement});
+  });
+ }finally{secret.fill(0);previous?.fill(0);}
 }
 function originalReader(records:Pick<E2eeRecordStorage,'get'|'list'>,reference:OriginalCustodyReference,root:CryptoKey,signer:CryptoKey,check:()=>void){
  let closed=false;const roots=new Map([[reference.keyId,root]]),children=new Set<{close:()=>void}>();

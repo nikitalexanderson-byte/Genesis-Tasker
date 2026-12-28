@@ -123,6 +123,7 @@ fun GenesisApp(app: GenesisApplication, openedTask: String?, openedSection: Stri
     val privateAuth by privateController.state.collectAsStateWithLifecycle()
     if(!testWorkspace)PrivateBackupHandoffHost(privateAuth.user?.uid)
     if(!testWorkspace)PrivateMigrationHost(privateController,privateAuth)
+    if(!testWorkspace)PrivateRecoveryReplacementHost(privateController,privateAuth)
     if(!testWorkspace)PrivateMembershipHost(privateController,privateAuth)
     val privateRevision by ru.genesis.calendar.security.NativePrivateProducts.revision.collectAsStateWithLifecycle()
     val privateCustodyRevision by ru.genesis.calendar.security.NativePrivateProducts.custodyRevision.collectAsStateWithLifecycle()
@@ -2088,6 +2089,7 @@ private fun SettingsScreen(app:GenesisApplication,prefs:UiPreferences,sectionId:
             ru.genesis.calendar.auth.AuthPanel(app, prefs.language)
             NativeBackupEntry()
             PrivateMigrationEntry()
+            PrivateRecoveryReplacementEntry()
             PrivateSharedSecurityEntry()
             onOpenAssistant?.let { open ->
                 OutlinedButton(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)

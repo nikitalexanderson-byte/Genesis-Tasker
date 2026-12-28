@@ -2,7 +2,7 @@ import { encodeE2eeBytes, decodeE2eeBytes, importE2eeRoot } from './envelope.ts'
 import { snapshotE2eeValue, type SignedE2eeCommand } from './commands.ts';
 import { assertTechnical, exactKeys, freshSecret, generateDeviceKeys, exportPrivateDeviceKeys, importDeviceKeys,
   openBundle, protectBundle, recoverAuthority,publicDeviceKeys,retainE2eeSecret as retainedSecret, type DeviceKeys, type ProtectedBundle, type PublicDeviceKeys, type RecoveryKit } from './keys.ts';
-import { snapshotDirectoryEvents, verifyDeviceDirectory, type VerifiedDirectory } from './directory.ts';
+import { snapshotDirectoryEvents, verifyDeviceDirectory, verifyRecoveryDirectory, type VerifiedDirectory } from './directory.ts';
 import {directoryRecordIndex,persistSavedDirectory,savedDirectoryEvents,savedDirectoryId} from './directory-storage.ts';
 import { openE2eeDatabase, IndexedDbE2eeStorage, UnlockedE2eeVault, type E2eeRecordStorage } from './storage.ts';
 import {ComparedPersonalDeviceTarget} from './personal-device-target.ts';
@@ -50,18 +50,24 @@ export class UnlockedWebDevice {
     this.vault=new UnlockedE2eeVault(storage,{ownerId,scopeId:`device:${bundle.deviceId}`,deviceId:bundle.deviceId,generation:1,cryptoEpoch:1,securityEpoch:1,
       keyId:bundle.localKeyId,signingKey:keys.signing.privateKey,roots:new Map([[bundle.localKeyId,root]]),trustedSigner:id=>id===bundle.deviceId?keys.signing.publicKey:undefined});
   }
-  static async provision(ownerId:string,secret:Uint8Array,recoveryKit:RecoveryKit,storage:E2eeRecordStorage,keyStorage:DeviceKeyStorage){
+  static async provision(ownerId:string,secret:Uint8Array,recoveryKit:RecoveryKit,storage:E2eeRecordStorage,keyStorage:DeviceKeyStorage,
+    recovery?:{scopeId:string;events:SignedE2eeCommand[];current:()=>void}){
     assertTechnical(ownerId);recoveryKit=snapshotE2eeValue(recoveryKit);const held=retainedSecret(secret);
     let localRoot:Uint8Array|undefined,bytes:Uint8Array|undefined;
     try{
+      const current=recovery?.current??(()=>{});
+      const directory=recovery?await verifyRecoveryDirectory(ownerId,recovery.scopeId,recoveryKit.authority,recovery.events):null;
+      current();
+      if(directory&&(directory.kind!=='personal'||directory.resourceId!==ownerId||directory.state!=='active'))throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
       // Verify independently entered/saved recovery material before any root is made durable.
-      await recoverAuthority(ownerId,held,recoveryKit);
+      await recoverAuthority(ownerId,held,recoveryKit);current();
       if(await keyStorage.get(ownerId))throw new Error('E2EE_DEVICE_ALREADY_EXISTS');
       const keys=await generateDeviceKeys(),deviceId=crypto.randomUUID();localRoot=freshSecret();
       const bundle:PrivateDeviceBundle={protocol:1,ownerId,deviceId,localKeyId:`local:${deviceId}`,localRoot:encodeE2eeBytes(localRoot),
-        deviceKeys:await exportPrivateDeviceKeys(keys),authorityPin:recoveryKit.authority};
+        deviceKeys:await exportPrivateDeviceKeys(keys),authorityPin:directory?.recoveryOrigin??recoveryKit.authority};
       bytes=encoder.encode(JSON.stringify(bundle));
-      await keyStorage.create(ownerId,await protectBundle(ownerId,'device-vault',held,bytes));
+      const protectedBundle=await protectBundle(ownerId,'device-vault',held,bytes);current();
+      await keyStorage.create(ownerId,protectedBundle);current();
       // Read/decrypt the persisted copy rather than accepting an in-memory successful seal.
       return await this.unlock(ownerId,held,storage,keyStorage);
     }finally{held.fill(0);bytes?.fill(0);localRoot?.fill(0);}

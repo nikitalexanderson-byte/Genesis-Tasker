@@ -14,6 +14,7 @@ import { BillingPanel } from './BillingPanel';
 import { BackupPanel } from './BackupPanel';
 import {PrivateSharedSecurityPanel} from './PrivateSharedSecurityPanel';
 import {PrivateMigrationEntry} from './PrivateMigrationGate';
+import {PrivateRecoveryReplacementEntry} from './PrivateRecoveryReplacement';
 import {PRIVATE_VAULT_COPY} from './private-vault-copy';
 import privateDeviceEntryCopy from '../contracts/e2ee/personal-device-entry-copy-v1.json';
 import { GoogleIdentityPanel } from './AccountSecurityPanels';
@@ -595,6 +596,7 @@ export function AccountPanel({ user, sunna = false, tasker = false, sunnaPrayerS
 
         {settingsTab==='account'?<BillingPanel user={user}/>:null}
         {settingsTab==='account'?<PrivateMigrationEntry user={user}/>:null}
+        {settingsTab==='account'&&user.privateVault?<PrivateRecoveryReplacementEntry key={user.uid} ownerId={user.uid} language={user.language}/>:null}
         {settingsTab==='account'&&user.privateVault?<PrivateSharedSecurityPanel key={`private-shared:${user.uid}`} ownerId={user.uid} language={user.language}/>:null}
         {settingsTab === 'account' && onOpenPartners ? <section className="account-preferences" data-no-translate><h3>{partnerText('partner', user.language)}</h3><button type="button" onClick={onOpenPartners}>{partnerText('open', user.language)}</button></section> : null}
         {settingsTab==='account'&&!user.partnerAccess?.panelEnabled&&['standart','premium','business','premium4life'].includes(effectiveBillingPlan(user.featureAccess?.source==='trial'?user.featureAccess.paidAccess:user.featureAccess))?<ReferralsPanel language={user.language} onAccessChange={async()=>{const refreshed=await loadGenesisSession();if(refreshed)onUserChange(refreshed);}}/>:null}

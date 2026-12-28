@@ -136,7 +136,8 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         return requireNotNull(device.savedDirectory(scopeId))
     }
     private fun installDirectory(verified: E2eeDirectory.Verified, frames: MutableMap<String, E2eeDirectory.Verified>) {
-        check(verified.ownerId == ownerId && E2eeCommands.canonical(verified.recoveryKit.getJSONObject("authority")).contentEquals(E2eeCommands.canonical(pin))) { "E2EE_AUTHORITY_CHANGED" }
+        val origin=verified.recoveryOrigin?:verified.recoveryKit.getJSONObject("authority")
+        check(verified.ownerId == ownerId && E2eeCommands.canonical(origin).contentEquals(E2eeCommands.canonical(pin))) { "E2EE_AUTHORITY_CHANGED" }
         val own = verified.devices[device.deviceId]
         check(own != null && !own.revoked && own.userId == device.ownerId) { "E2EE_REVOKED_DEVICE" }
         val available = mutableMapOf<String, SecretKey>()
@@ -177,8 +178,15 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         return LocalJob(if(loaded.value.isNull("originId"))null else loaded.value.getString("originId"),loaded.value.getLong("expected"),loaded.value.getBoolean("complete"))
     }
     fun assertVerifiedRevision(domain: String, objectId: String, revision: Long) {
+        verifiedPayloadHash(domain,objectId,revision)
+    }
+    fun verifiedPayloadHash(domain:String,objectId:String,revision:Long):String {
         device.requireOpen(); val floor = device.vault.read("key-check", "floor:${id(domain,objectId)}")
-        try { check(floor != null && JSONObject(floor.bytes.toString(Charsets.UTF_8)).getLong("revision") == revision) { "E2EE_VERIFIED_REMOTE_REQUIRED" } }
+        try {
+            val value=floor?.let{JSONObject(it.bytes.toString(Charsets.UTF_8))}
+            check(value!=null&&value.getLong("revision")==revision){"E2EE_VERIFIED_REMOTE_REQUIRED"}
+            return value.getString("hash").also{E2eeEnvelope.decode(it,32);device.requireOpen()}
+        }
         finally { floor?.bytes?.fill(0) }
     }
     private fun loadJob(id: String): Job? {
@@ -588,6 +596,19 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
     @Synchronized fun readProductIndex(after:String="",limit:Int=50):JSONObject{if(after.isNotEmpty())E2eeKeys.technical(after);check(limit in 1..50){"E2EE_INVALID_LIMIT"};return readPacket("product-index",JSONObject().put("after",after).put("limit",limit))}
     @Synchronized fun contentHeads():JSONObject = readContentHeads("content-heads", false) {}
 
+    @Synchronized internal fun reviewRecoveryManifest(guard:()->Unit):Pair<E2eeDirectory.Checkpoint,JSONObject>{
+        guard()
+        val directory=current()
+        val own=directory.devices[device.deviceId]
+        check(refreshed&&directory.ownerId==device.ownerId&&directory.state=="active"&&own?.revoked==false&&own.role=="owner"){
+            "E2EE_OWNER_REQUIRED"
+        }
+        val manifest=readContentHeads("active-heads",true,guard)
+        verifyRotationEnvelopes(directory,manifest.getJSONArray("objects"),guard)
+        check(current()===directory){"E2EE_DIRECTORY_CONFLICT"}
+        return directory.checkpoint to JSONObject().put("manifestHash",manifest.get("manifestHash")).put("objectCount",manifest.get("objectCount"))
+    }
+
     private fun readContentHeads(action: String, requireSettled: Boolean, guard: () -> Unit): JSONObject {
         val value=current();check(refreshed&&value.state in setOf("active","retirement")){"E2EE_REFRESH_REQUIRED"}
         val objects=JSONArray();var manifestHash:String?=null;var count=-1L
@@ -674,7 +695,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
         E2eeDirectory.requirePersonalRevocationCapacity(directory.checkpoint.revision, devices.size - 1)
         val manifest = readContentHeads("active-heads", true, guard)
         val heads = manifest.getJSONArray("objects")
-        verifyPersonalRotationEnvelopes(directory, heads, guard)
+        verifyRotationEnvelopes(directory, heads, guard)
         val epoch = directory.cryptoEpoch + 1
         val keyId = UUID.randomUUID().toString()
         val root = E2eeKeys.freshSecret()
@@ -1158,7 +1179,7 @@ class E2eeScopeClient(private val device: E2eeScopeDevice, private val ownerId: 
             try{device.vault.write(listOf(UnlockedE2eeVault.Write("outbox",key,bytes,null)));device.requireOpen()}finally{bytes.fill(0)};return signed
         }finally{prior?.bytes?.fill(0)}
     }
-    private fun verifyPersonalRotationEnvelopes(directory: E2eeDirectory.Verified, heads: JSONArray, guard: () -> Unit) {
+    private fun verifyRotationEnvelopes(directory: E2eeDirectory.Verified, heads: JSONArray, guard: () -> Unit) {
         val byDomain = (0 until heads.length()).map(heads::getJSONObject).groupBy { it.getString("domain") }
         for ((domain, entries) in byDomain) {
             val expected = entries.sortedBy { it.getString("objectId") }

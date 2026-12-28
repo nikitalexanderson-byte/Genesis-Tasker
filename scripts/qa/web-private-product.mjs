@@ -136,23 +136,25 @@ if(googleCopyJourney)await context.route('**/api/session',async route=>{
  if(body.user?.email?.endsWith('@example.invalid'))body.user.googleAccounts=[{id:syntheticGoogleAccount,email:'copy@example.invalid',displayName:'Synthetic copy destination',photoURL:null,isPrimary:true,calendarConnected:false,googleTasksImportReady:true}];
  await route.fulfill({response,json:body});
 });
-async function confirmThroughForm(dialog){
+async function confirmThroughForm(dialog,checkHiddenCredentials=true){
  const pattern='**/api/auth/google/start?*';
  const confirm=dialog.getByRole('button',{name:migration.reauth,exact:true});
  await confirm.waitFor();
- await page.evaluate(()=>{
-  const previous=Object.getOwnPropertyDescriptor(document,'visibilityState');
-  Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
-  try{document.dispatchEvent(new Event('visibilitychange'));}
-  finally{
-   if(previous)Object.defineProperty(document,'visibilityState',previous);
-   else delete document.visibilityState;
-  }
-  document.dispatchEvent(new Event('visibilitychange'));
- });
- await confirm.waitFor({timeout:3000});
- assert.equal(await dialog.locator('input[type=file]').inputValue(),'','A hidden tab discards its chosen recovery file');
- assert.equal(await dialog.locator('input[type=password]').inputValue(),'','A hidden tab discards its recovery secret');
+ if(checkHiddenCredentials){
+  await page.evaluate(()=>{
+   const previous=Object.getOwnPropertyDescriptor(document,'visibilityState');
+   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+   try{document.dispatchEvent(new Event('visibilitychange'));}
+   finally{
+    if(previous)Object.defineProperty(document,'visibilityState',previous);
+    else delete document.visibilityState;
+   }
+   document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await confirm.waitFor({timeout:3000});
+  assert.equal(await dialog.locator('input[type=file]').inputValue(),'','A hidden tab discards its chosen recovery file');
+  assert.equal(await dialog.locator('input[type=password]').inputValue(),'','A hidden tab discards its recovery secret');
+ }
  let delivered=false;
  const provider=async route=>{
   const url=new URL(route.request().url()),intent=url.searchParams.get('intent');assert.equal(url.searchParams.get('purpose'),'e2ee-confirm');assert.match(intent,/^[a-f0-9]{48}$/);
@@ -345,7 +347,7 @@ try{
   }
  }
  debug.on('Debugger.paused',event=>{
-  const code=event.data?.description?.match(/E2EE_[A-Z_]+/)?.[0];
+  const code=event.data?.description?.match(/(?:E2EE|BACKUP)_[A-Z_]+/)?.[0];
   if(code&&!report.caughtCodes.includes(code)){report.caughtCodes.push(code);report.caughtFrames.push({code,functions:event.callFrames.slice(0,8).map(frame=>frame.functionName)});console.log('DIAGNOSTIC '+code);}
   if(!code&&event.data?.description){const message=event.data.description.split('\n')[0].slice(0,160);if(message!=='Promise'&&!message.startsWith('Error: Minified React error #460'))console.log('SYNTHETIC CAUGHT '+redactPrivateText(message));}
   void debug.send('Debugger.resume').catch(()=>{});
@@ -1031,6 +1033,110 @@ try{
    assert.deepEqual(fields,[]);await page.screenshot({path:`${output}/offline-private-workspace.png`,fullPage:true,animations:'disabled'});
   }finally{await context.setOffline(false);}
  });
+ if(compatibility==='recovery-replacement'){
+  const copy=JSON.parse(readFileSync('contracts/e2ee/recovery-replacement-copy-v2.json','utf8')).ru;
+  const dialog=page.getByRole('dialog',{name:copy.title,exact:true});
+  const press=(name)=>dialog.getByRole('button',{name,exact:true}).click();
+  const status=(message)=>dialog.getByRole('status').filter({hasText:message}).waitFor();
+  const open=async()=>{
+   await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).click();
+   await page.locator('[data-settings-tab=account]').click();
+   await page.getByRole('button',{name:copy.open,exact:true}).click();
+   await press(copy.load);
+  };
+  const upload=(label,value)=>dialog.getByRole('group',{name:label,exact:true}).locator('input[type=file]')
+   .setInputFiles({name:'qa-kit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(value))});
+  const enter=(label,value)=>dialog.getByRole('group',{name:label,exact:true}).locator('input[type=password]').fill(value);
+  let replacement;
+  const coldOpen=async()=>{
+   await page.reload();
+   const gate=page.locator('.private-vault-gate .private-vault-dialog');
+   await gate.locator('input[type=password]').fill(secret);
+   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+   await gate.waitFor({state:'hidden',timeout:60000});
+   await open();
+  };
+  const prepare=async()=>{
+   await press(migration.generate);
+   const file=page.waitForEvent('download');await press(migration.saveFile);
+   const nextKit=JSON.parse((await downloadBytes(await file)).toString('utf8'));
+   const password=page.waitForEvent('download');await press(migration.saveSecret);
+   replacement={kit:nextKit,secret:(await downloadBytes(await password)).toString('utf8').trim()};
+   await press(migration.saved);
+   await upload(copy.previous,kit);await enter(copy.previous,secret);
+   await upload(copy.replacement,replacement.kit);await enter(copy.replacement,replacement.secret);
+   await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
+   try{
+    await press(copy.review);
+    const heading=dialog.getByRole('heading',{name:copy.coverage,exact:true}),alert=dialog.getByRole('alert');
+    await heading.or(alert).waitFor({timeout:60000});
+    assert(await heading.isVisible(),'Recovery kit review refused: '+report.caughtCodes.join(', '));
+   }finally{await debug.send('Debugger.setPauseOnExceptions',{state:'none'});}
+   await debug.send('Debugger.setPauseOnExceptions',{state:'all'});
+   try{
+    await press(copy.confirm);
+    const prepared=dialog.getByRole('status').filter({hasText:copy.prepared}),alert=dialog.getByRole('alert');
+    await prepared.or(alert).waitFor({timeout:180000});
+    assert(await prepared.isVisible(),'Recovery kit confirmation refused: '+report.caughtCodes.join(', '));
+   }finally{await debug.send('Debugger.setPauseOnExceptions',{state:'none'});}
+  };
+  await check('replacement requires saved credentials and can be cancelled before delivery',async()=>{
+   await page.goto('/?lang=ru#today');
+   const gate=page.locator('.private-vault-gate .private-vault-dialog');
+   await gate.locator('input[type=password]').fill(secret);
+   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+   await gate.waitFor({state:'hidden',timeout:60000});
+   await open();
+   let writes=0;const observe=r=>{if(r.url().endsWith('/api/e2ee/v1/recovery-replace'))writes++;};
+   page.on('request',observe);
+   try{await prepare();await press(copy.cancel);await status(copy.cancelled);assert.equal(writes,0);}
+   finally{page.off('request',observe);}
+  });
+  await check('replacement reconciles the same signed operation after interruptions before and after acceptance',async()=>{
+   await prepare();
+   const endpoint='**/api/e2ee/v1/recovery-replace';
+   const ids=[],remember=request=>ids.push(request.postDataJSON().plan.operationId);
+   const before=async route=>{remember(route.request());await route.abort('failed');};
+   await page.route(endpoint,before);
+   try{await press(copy.apply);await status(copy.pending);}
+   finally{await page.unroute(endpoint,before);}
+   await coldOpen();await status(copy.pending);await press(copy.reconcile);
+   await dialog.getByRole('alert').filter({hasText:copy.reauthRequired}).waitFor();
+   await confirmThroughForm(dialog,false);
+   const gate=page.locator('.private-vault-gate .private-vault-dialog');
+   await gate.locator('input[type=password]').fill(secret);
+   await gate.getByRole('button',{name:vault.unlock,exact:true}).click();await gate.waitFor({state:'hidden'});
+   await open();await status(copy.pending);
+   let accepted;
+   const after=async route=>{
+    remember(route.request());const response=await route.fetch();
+    assert.equal(response.status(),200);accepted=await response.json();await route.abort('failed');
+   };
+   await page.route(endpoint,after);
+   try{await press(copy.reconcile);await dialog.getByRole('alert').filter({hasText:copy.error}).waitFor();}
+   finally{await page.unroute(endpoint,after);}
+   assert(accepted);
+   await coldOpen();await status(copy.pending);
+   const repeated=page.waitForResponse(response=>response.url().endsWith('/api/e2ee/v1/recovery-replace'));
+   await press(copy.reconcile);
+   const response=await repeated;remember(response.request());assert.deepEqual(await response.json(),accepted);
+   await status(copy.complete);assert.equal(new Set(ids).size,1);assert.equal(ids[0],accepted.operationId);
+   report.recoveryReplacement={operation:'same-operation',receipt:'same-receipt'};
+  });
+  await check('superseded kit cannot enroll a clean Web profile',async()=>{
+   const clean=await browser.newContext({baseURL,locale:'ru-RU'});
+   try{
+    await clean.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
+    await clean.addInitScript(()=>localStorage.setItem('genesis-language-v1','ru'));await login(clean);
+    const fresh=await clean.newPage();await fresh.goto('/?lang=ru#today');
+    const gate=fresh.locator('.private-vault-gate .private-vault-dialog');
+    await recoveryInput(gate);await gate.getByRole('button',{name:vault.unlock,exact:true}).click();
+    await gate.getByRole('alert').waitFor();
+    assert.equal(await fresh.getByText(canary,{exact:true}).count(),0);
+   }finally{await clean.close();}
+  });
+  kit=replacement.kit;secret=replacement.secret;
+ }
  await check('clean browser cannot open content using identity alone or a wrong secret',async()=>{
   const clean=await browser.newContext({baseURL,locale:'ru-RU'});
   let other;
@@ -1834,7 +1940,8 @@ try{
  report.status='PASS';
 }catch(error){
  report.status='FAIL';report.error=redactPrivateText(error.message);process.exitCode=1;
- if(page){report.finalLocks=await page.evaluate(()=>navigator.locks.query()).catch(()=>null);await page.screenshot({path:`${output}/private-product-failure.png`,fullPage:true,mask:[page.locator('input[type=password],textarea')]}).catch(()=>{});writeFileSync(`${output}/private-product-failure.txt`,redactPrivateText(await page.locator('body').ariaSnapshot().catch(()=>'')));}
+ if(page){report.finalLocks=await page.evaluate(()=>navigator.locks.query()).catch(()=>null);await page.screenshot({path:`${output}/private-product-failure.png`,fullPage:true,mask:[page.locator('input[type=password],textarea')]}).catch(()=>{});await page.locator('input[type=password]').evaluateAll(inputs=>{for(const input of inputs)input.value='';}).catch(()=>{});
+  writeFileSync(`${output}/private-product-failure.txt`,redactPrivateText(await page.locator('body').ariaSnapshot().catch(()=>'')));}
  if(process.env.GENESIS_QA_PRESERVE_SYNTHETIC==='true'&&fixtureOwnerId&&secret&&kit){
   // Explicitly owned throwaway inputs stay outside the backend dump boundary.
   // This file must never be printed, staged or treated as a production design.

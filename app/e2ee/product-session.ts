@@ -3,7 +3,7 @@ import {IndexedDbE2eeStorage} from './storage.ts';
 import {E2eeScopeClient,type ScopeTransport} from './scope-client.ts';
 import {assertTechnical,exactKeys,recoverAuthority,publicDeviceKeys,forwardRoot,retainE2eeSecret,type RecoveryKit} from './keys.ts';
 import {canonicalE2eeValue,signE2eeCommand,snapshotE2eeValue,type SignedE2eeCommand,type WireValue} from './commands.ts';
-import {verifyDeviceDirectory,type VerifiedDirectory} from './directory.ts';
+import {verifyRecoveryDirectory,verifyDeviceDirectory,type VerifiedDirectory} from './directory.ts';
 import {encodeE2eeBytes,decodeE2eeBytes} from './envelope.ts';
 import {E2eeMembershipProduct,type MembershipTransport} from './membership-product.ts';
 import {webMembershipAtomicStager} from './membership-atomic-web-stage.ts';
@@ -88,8 +88,9 @@ export class WebPrivateAccount{
    else{
     if(!kit)throw new Error('E2EE_RECOVERY_KIT_REQUIRED');
     // Pin comes from the user's saved kit. The server's kit is never a trust anchor.
-    await recoverAuthority(ownerId,held,kit);current();
-    device=await UnlockedWebDevice.provision(ownerId,held,kit,storage,keys);
+    const scopeId=personal[0].scopeId;
+    const response=await retryE2eeRead(()=>transport.directory(scopeId),current);current();
+    device=await UnlockedWebDevice.provision(ownerId,held,kit,storage,keys,{scopeId,events:response.events,current});
    }
    current();account=new WebPrivateAccount(ownerId,device,transport,current);
    if(!record)await account.#recoverEnrollment(personal[0].scopeId,held,kit!);
@@ -135,7 +136,7 @@ export class WebPrivateAccount{
   const kit=first.payload.recoveryKit as unknown as RecoveryKit;
   const directory=await verifyDeviceDirectory(first.ownerId,scopeId,kit.authority,response.events);this.requireOpen();
   if(directory.kind!==scope.kind||directory.resourceId!==scope.resourceId)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
-  const proposal={scopeId,ownerId:directory.ownerId,kind:scope.kind as 'project'|'space',resourceId:scope.resourceId,authority:structuredClone(directory.recoveryKit.authority)};
+  const proposal={scopeId,ownerId:directory.ownerId,kind:scope.kind as 'project'|'space',resourceId:scope.resourceId,authority:structuredClone(directory.recoveryOrigin??directory.recoveryKit.authority)};
   const {sharedScopeFingerprint}=await import('./shared-trust.ts');const fingerprint=await sharedScopeFingerprint(proposal);this.requireOpen();return{proposal,fingerprint};
  }
  close(){if(this.#closed)return;this.#closed=true;this.#cleanup?.();this.#cleanup=null;for(const value of this.#clients.values())value.client.close();this.#clients.clear();this.#scopeOpenings.clear();this.#sharedRecords.clear();this.#membershipAtomic=null;this.device.lock();}
@@ -159,7 +160,7 @@ export class WebPrivateAccount{
  }
  async #openScope(scope:PrivateScopeSummary,pin:RecoveryKit['authority'],scopeOwner:string){
   this.requireOpen();const existing=this.#clients.get(scope.scopeId);
-  if(existing){const known=existing.directory;if(known.kind!==scope.kind||known.resourceId!==scope.resourceId||known.ownerId!==scopeOwner||known.recoveryKit.authority.signingKey!==pin.signingKey||known.recoveryKit.authority.receivingKey!==pin.receivingKey)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  if(existing){const known=existing.directory,origin=known.recoveryOrigin??known.recoveryKit.authority;if(known.kind!==scope.kind||known.resourceId!==scope.resourceId||known.ownerId!==scopeOwner||origin.signingKey!==pin.signingKey||origin.receivingKey!==pin.receivingKey)throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
    existing.directory=this.mode==='offline'?await existing.client.hydrateOffline():await existing.client.refresh();this.requireOpen();return existing;}
   const client=new E2eeScopeClient(this.device,scopeOwner,scope.scopeId,pin,this.#transport,()=>this.requireOpen());
   try{const directory=this.mode==='offline'?await client.hydrateOffline():await client.refresh();this.requireOpen();
@@ -185,18 +186,30 @@ export class WebPrivateAccount{
    await value.client.refresh();this.requireOpen();return value.client;
   },()=>this.requireOpen());
  }
- async #recoverEnrollment(scopeId:string,secret:Uint8Array,kit:RecoveryKit){
+ async recoverOwnedSharedScope(scope:PrivateScopeSummary,secret:Uint8Array,kit:RecoveryKit){
+  this.requireOpen();
+  const personal=await this.personal().client.refresh();this.requireOpen();
+  if(this.mode!=='online'||scope.kind==='personal'||personal.recoveryKit.authority.signingKey!==kit.authority.signingKey||
+   personal.recoveryKit.authority.receivingKey!==kit.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
+  const response=await retryE2eeRead(()=>this.#transport.directory(scope.scopeId),()=>this.requireOpen());this.requireOpen();
+  const target=await verifyRecoveryDirectory(this.ownerId,scope.scopeId,kit.authority,response.events);this.requireOpen();
+  if(target.kind!==scope.kind||target.resourceId!==scope.resourceId||target.state!=='active')throw new Error('E2EE_SCOPE_BINDING_MISMATCH');
+  const pin=target.recoveryOrigin??kit.authority;
+  await this.#recoverEnrollment(scope.scopeId,secret,kit,pin);this.requireOpen();
+  return this.openScope(scope,pin,this.ownerId);
+ }
+ async #recoverEnrollment(scopeId:string,secret:Uint8Array,kit:RecoveryKit,pin=this.device.authorityPin){
   this.requireOpen();const authority=await recoverAuthority(this.ownerId,secret,kit);this.requireOpen();
-  if(kit.authority.signingKey!==this.device.authorityPin.signingKey||kit.authority.receivingKey!==this.device.authorityPin.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
   const id=`enrollment:${scopeId}`,previous=await this.device.vault.read('outbox',id);this.requireOpen();let packet:SignedE2eeCommand;
   try{
     const response=await retryE2eeRead(()=>this.#transport.directory(scopeId),()=>this.requireOpen());this.requireOpen();
-    const frames=new Map<number,VerifiedDirectory>();const directory=await verifyDeviceDirectory(this.ownerId,scopeId,kit.authority,response.events,undefined,frame=>frames.set(frame.cryptoEpoch,frame));this.requireOpen();
+    const frames=new Map<number,VerifiedDirectory>();const directory=await verifyDeviceDirectory(this.ownerId,scopeId,pin,response.events,undefined,frame=>frames.set(frame.cryptoEpoch,frame));this.requireOpen();
+    if(kit.authority.signingKey!==directory.recoveryKit.authority.signingKey||kit.authority.receivingKey!==directory.recoveryKit.authority.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
     const publicKeys=await publicDeviceKeys(this.device.keys());this.requireOpen();
     const known=directory.devices.get(this.device.deviceId);
     if(known){if(known.revoked)throw new Error('E2EE_REVOKED_DEVICE');
      if(known.userId!==this.ownerId||known.signingKey!==publicKeys.signingKey||known.receivingKey!==publicKeys.receivingKey)throw new Error('E2EE_UNTRUSTED_DEVICE');
-     await this.device.rememberDirectory(scopeId,kit.authority,response.events,this.ownerId);this.requireOpen();return;
+     await this.device.rememberDirectory(scopeId,pin,response.events,this.ownerId);this.requireOpen();return;
     }
     if(previous){const old=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(previous.value)) as SignedE2eeCommand;
      if(old.command?.action!=='enroll'||old.command.deviceId!=='recovery'||old.command.ownerId!==this.ownerId||old.command.scopeId!==scopeId)throw new Error('E2EE_CORRUPT_OUTBOX');}
@@ -208,7 +221,8 @@ export class WebPrivateAccount{
      ||challenge.signingKey!==publicKeys.signingKey||challenge.receivingKey!==publicKeys.receivingKey||typeof challenge.expiresAt!=='number'||challenge.expiresAt*1000<=Date.now())throw new Error('E2EE_CHALLENGE_INVALID');
     const prefix=new TextEncoder().encode('GENESIS-E2EE-ENROLLMENT\0v1\0'),body=canonicalE2eeValue(challenge),proof=new Uint8Array(prefix.length+body.length);proof.set(prefix);proof.set(body,prefix.length);
     const selfProof=encodeE2eeBytes(new Uint8Array(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},this.device.keys().signing.privateKey,proof)));this.requireOpen();
-    const grant=async(frame:VerifiedDirectory)=>forwardRoot(frame.recoveryCapsule,authority.receiving.privateKey,{ownerId:this.ownerId,scopeId,cryptoEpoch:frame.cryptoEpoch,keyId:frame.keyId,recipientId:'recovery'},
+    const activeHistory=new Map(directory.recoveryHistory?.map(row=>[row.cryptoEpoch,row.capsule]));
+    const grant=async(frame:VerifiedDirectory)=>forwardRoot(activeHistory.get(frame.cryptoEpoch)??frame.recoveryCapsule,authority.receiving.privateKey,{ownerId:this.ownerId,scopeId,cryptoEpoch:frame.cryptoEpoch,keyId:frame.keyId,recipientId:'recovery'},
      publicKeys.receivingKey,{ownerId:this.ownerId,scopeId,cryptoEpoch:frame.cryptoEpoch,keyId:frame.keyId,recipientId:this.device.deviceId});
     const historyCapsules=[];for(const frame of frames.values())if(frame.cryptoEpoch<directory.cryptoEpoch)historyCapsules.push({cryptoEpoch:frame.cryptoEpoch,keyId:frame.keyId,capsule:await grant(frame)});
     packet=await signE2eeCommand({protocol:1,ownerId:this.ownerId,scopeId,deviceId:'recovery',action:'enroll',expectedRevision:directory.checkpoint.revision,
@@ -218,7 +232,7 @@ export class WebPrivateAccount{
      {domain:'outbox',objectId:id,value:bytes,expected:previous?.serial??null}]);}finally{bytes.fill(0);}
    let deliveryFailure:unknown;
    try{await this.#transport.command(packet);}catch(error){if(error instanceof Error&&error.name==='AbortError')throw error;deliveryFailure=error;}this.requireOpen();
-   const finalResponse=await retryE2eeRead(()=>this.#transport.directory(scopeId),()=>this.requireOpen());this.requireOpen();const finalDirectory=await this.device.rememberDirectory(scopeId,kit.authority,finalResponse.events,this.ownerId);this.requireOpen();
+   const finalResponse=await retryE2eeRead(()=>this.#transport.directory(scopeId),()=>this.requireOpen());this.requireOpen();const finalDirectory=await this.device.rememberDirectory(scopeId,pin,finalResponse.events,this.ownerId);this.requireOpen();
    const enrolled=finalDirectory.devices.get(this.device.deviceId),keys=await publicDeviceKeys(this.device.keys());
    if(!enrolled||enrolled.revoked||enrolled.userId!==this.ownerId||enrolled.signingKey!==keys.signingKey||enrolled.receivingKey!==keys.receivingKey){if(deliveryFailure)throw deliveryFailure;throw new Error('E2EE_UNTRUSTED_DEVICE');}
   }finally{previous?.value.fill(0);}

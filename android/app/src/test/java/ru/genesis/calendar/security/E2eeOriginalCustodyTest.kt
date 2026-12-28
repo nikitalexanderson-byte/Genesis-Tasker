@@ -1,6 +1,7 @@
 package ru.genesis.calendar.security
 
 import org.json.JSONObject
+import org.json.JSONArray
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -25,6 +26,44 @@ class E2eeOriginalCustodyTest {
     }
     @Test fun webOwnerCertificateAndSecretOpenOriginalStageWithOnlyPublicOldSigner(){
         val v=vector();val records=Records(v);open(v,records).use{reader->consume(reader,v);assertFalse(reader.toString().contains(v.getString("secret")))};assertEquals(0,records.writes)
+    }
+    @Test fun newKitReadsTheSamePreTransferArchiveWithTheOriginalDeviceSigner(){
+        val v=vector()
+        val owner=v.getString("ownerId")
+        val records=Records(v)
+        val secret=E2eeEnvelope.decode(v.getString("secret"),32)
+        val next=E2eeKeys.createRecoveryKit(owner)
+        val source=v.getJSONObject("artifact")
+        val sourceBytes=source.toString()
+        try{
+            val reissued=E2eeOriginalCustody.reissue(owner,v.getJSONObject("primaryPin"),v.getJSONObject("recoveryKit"),
+                secret,v.getJSONObject("reference"),source,next.kit,next.secret,{})
+            assertEquals(sourceBytes,source.toString())
+            assertEquals(reissued.previous.getString("signer"),reissued.replacement.reference.getString("signer"))
+            assertNotEquals(reissued.previous.getString("id"),reissued.replacement.reference.getString("id"))
+            val newArtifact=reissued.replacement.artifact
+            val newReference=reissued.replacement.reference
+            val previousPin=v.getJSONObject("primaryPin")
+            val archive=JSONObject().put("sourceId",reissued.previous.getString("id")).put("sourceHash",reissued.previous.getString("hash"))
+                .put("replacementId",newReference.getString("id")).put("replacementHash",newReference.getString("hash"))
+                .put("contentManifestHash",v.getJSONObject("stageReference").getString("manifestHash"))
+            val scope=JSONObject().put("scopeId","personal:$owner").put("generation",1).put("directoryRevision",3)
+                .put("checkpointHash","A".repeat(43)).put("cryptoEpoch",2).put("securityEpoch",2).put("genesisAuthority",previousPin)
+                .put("rotationHash","E".repeat(43)).put("historyCapsulesHash","I".repeat(43))
+            val plan=JSONObject().put("protocol",2).put("ownerId",owner).put("operationId","replace-test-custody")
+                .put("previousAuthority",previousPin).put("replacementKit",next.kit).put("scopes",JSONArray().put(scope))
+                .put("originalArchives",JSONArray().put(archive))
+            val proofs=E2eeRecoveryReplacementPlan.prove(plan,v.getJSONObject("recoveryKit"),secret,next.secret,{})
+            val newPin=next.kit.getJSONObject("authority")
+            assertEquals(43,E2eeRecoveryReplacementPlan.verify(plan,proofs,previousPin,newPin,{}).length)
+            archive.put("contentManifestHash","Y".repeat(43))
+            assertThrows(IllegalStateException::class.java){E2eeRecoveryReplacementPlan.verify(plan,proofs,previousPin,newPin,{})}
+            open(v,records,next.secret,next.kit.getJSONObject("authority"),next.kit,newReference,newArtifact).use{consume(it,v)}
+            assertThrows(Exception::class.java){open(v,records,secret,ref=newReference,artifact=newArtifact)}
+            assertThrows(Exception::class.java){E2eeOriginalCustody.reissue(owner,v.getJSONObject("primaryPin"),v.getJSONObject("recoveryKit"),
+                secret,v.getJSONObject("reference"),source,v.getJSONObject("recoveryKit"),secret,{})}
+            assertEquals(0,records.writes)
+        }finally{secret.fill(0);next.secret.fill(0)}
     }
     @Test fun eitherChangedPrimaryPublicKeyWrongSecretAndSameOwnerProjectAuthorityRefuse(){
         val v=vector();val records=Records(v);val other=E2eeKeys.createRecoveryKit(v.getString("ownerId"))

@@ -1,7 +1,7 @@
 import { MAX_CATALOGUE_HEADS } from './catalogue-limits.ts';
 import { canonicalE2eeValue, e2eeCommandHash, snapshotE2eeValue, verifyE2eeCommand, type SignedE2eeCommand, type WireValue } from './commands.ts';
 import { decodeE2eeBytes, encodeE2eeBytes, type E2eeContext } from './envelope.ts';
-import { assertTechnical, exactKeys, type PublicDeviceKeys, type RecoveryKit, type RootCapsule } from './keys.ts';
+import { assertTechnical, exactKeys, HPKE_SUITE, type PublicDeviceKeys, type RecoveryKit, type RootCapsule } from './keys.ts';
 
 export const MAX_E2EE_DIRECTORY_EVENTS = 2112;
 export const MAX_E2EE_DIRECTORY_BYTES = 64 * 1024 * 1024;
@@ -12,17 +12,65 @@ export const MAX_E2EE_ROTATION_ROSTER = MAX_E2EE_ROTATION_RECIPIENTS + MAX_E2EE_
 export type DirectoryCheckpoint = { revision: number; hash: string };
 export type DeviceRole = 'owner'|'writer'|'commenter'|'reader';
 export type HistoricalRoot = { cryptoEpoch:number; keyId:string; capsule:RootCapsule };
+export type RecoveryArchiveEvidence = {sourceId:string;sourceHash:string;replacementId:string;replacementHash:string;contentManifestHash:string};
 export type VerifiedDevice = PublicDeviceKeys & { deviceId: string; userId: string; role: DeviceRole; revoked: boolean; capsule: RootCapsule; historyCapsules:HistoricalRoot[] };
 export type VerifiedDirectory = { ownerId: string; scopeId: string; resourceId: string; kind: 'personal'|'project'|'space';
   cryptoEpoch: number; securityEpoch: number; keyId: string; generation: number; state: 'preparing'|'active';
   checkpoint: DirectoryCheckpoint; recoveryKit: RecoveryKit; recoveryCapsule: RootCapsule; devices: Map<string, VerifiedDevice>;
-  sealedHeads:{cryptoEpoch:number;hash:string;count:number}|null;membershipHash?:string };
+  sealedHeads:{cryptoEpoch:number;hash:string;count:number}|null;membershipHash?:string;
+  recoveryOrigin?:PublicDeviceKeys;recoveryHistory?:HistoricalRoot[];recoveryArchives?:RecoveryArchiveEvidence[] };
 export async function signingPublicKey(spki: string, exportable = false): Promise<CryptoKey> {
   return crypto.subtle.importKey('spki', decodeE2eeBytes(spki, 91), { name: 'ECDSA', namedCurve: 'P-256' }, exportable, ['verify']);
 }
 function requireState(ok: boolean): asserts ok { if (!ok) throw new Error('E2EE_UNTRUSTED_DIRECTORY'); }
-function objectPayload(value: WireValue): Record<string, WireValue> {
+function objectPayload(value: unknown): Record<string, WireValue> {
   requireState(!!value && typeof value === 'object' && !Array.isArray(value)); return value as Record<string, WireValue>;
+}
+
+function verifiedRecoveryCapsule(value:unknown):RootCapsule {
+ const capsule=objectPayload(value);
+ exactKeys(capsule,['suite','enc','ciphertext']);requireState(capsule.suite===HPKE_SUITE);
+ decodeE2eeBytes(capsule.enc,65);decodeE2eeBytes(capsule.ciphertext,48);
+ return capsule as RootCapsule;
+}
+
+async function recoveryTransition(command:SignedE2eeCommand['command'],directory:VerifiedDirectory,epochs:Map<number,string>){
+ const payload=command.payload;
+ exactKeys(payload,['protocol','planHash','kit','rotation','historyCapsules','originalArchives','selfProof']);
+ requireState(command.deviceId==='recovery'&&payload.protocol===2&&directory.state==='active');
+ decodeE2eeBytes(payload.planHash,32);
+ const kit=payload.kit as unknown as RecoveryKit;
+ exactKeys(kit,['protocol','ownerId','authority','protectedKeys']);
+ exactKeys(kit.authority,['signingKey','receivingKey']);
+ exactKeys(kit.protectedKeys,['protocol','ownerId','purpose','salt','nonce','ciphertext']);
+ requireState(kit.protocol===1&&kit.ownerId===directory.ownerId&&kit.protectedKeys.protocol===1&&kit.protectedKeys.ownerId===directory.ownerId&&
+  kit.protectedKeys.purpose==='recovery-authority'&&kit.authority.signingKey!==directory.recoveryKit.authority.signingKey&&
+  kit.authority.receivingKey!==directory.recoveryKit.authority.receivingKey);
+ decodeE2eeBytes(kit.authority.receivingKey,65);decodeE2eeBytes(kit.protectedKeys.salt,32);
+ decodeE2eeBytes(kit.protectedKeys.nonce,12);decodeE2eeBytes(kit.protectedKeys.ciphertext,16,65552);
+ const key=await signingPublicKey(kit.authority.signingKey),proof=structuredClone(command);
+ delete proof.payload.selfProof;
+ await verifyE2eeCommand({command:proof,signature:payload.selfProof as string},key);
+ requireState(Array.isArray(payload.historyCapsules)&&payload.historyCapsules.length===epochs.size);
+ const history:HistoricalRoot[]=[];let prior=0;
+ for(const raw of payload.historyCapsules){
+  const row=objectPayload(raw);exactKeys(row,['cryptoEpoch','keyId','capsule']);
+  requireState(typeof row.cryptoEpoch==='number'&&row.cryptoEpoch>prior&&typeof row.keyId==='string'&&epochs.get(row.cryptoEpoch)===row.keyId);
+  prior=row.cryptoEpoch;history.push({cryptoEpoch:row.cryptoEpoch,keyId:row.keyId,capsule:verifiedRecoveryCapsule(row.capsule)});
+ }
+ const rotation=objectPayload(payload.rotation);
+ exactKeys(rotation,['cryptoEpoch','securityEpoch','keyId','capsules','recoveryCapsule','retiredManifestHash','retiredObjectCount']);
+ verifiedRecoveryCapsule(rotation.recoveryCapsule);
+ requireState(Array.isArray(payload.originalArchives)&&payload.originalArchives.length<=(directory.kind==='personal'?4096:0));
+ const archives:RecoveryArchiveEvidence[]=[];
+ for(const raw of payload.originalArchives){
+  const entry=objectPayload(raw);
+  exactKeys(entry,['sourceId','sourceHash','replacementId','replacementHash','contentManifestHash']);
+  assertTechnical(entry.sourceId);assertTechnical(entry.replacementId);
+  for(const field of ['sourceHash','replacementHash','contentManifestHash'] as const)decodeE2eeBytes(entry[field],32);
+  archives.push(entry as RecoveryArchiveEvidence);
+ }
+ return {key,kit,history,archives,rotation:{...rotation,revokedDeviceIds:[]} as Record<string,WireValue>};
 }
 
 export function snapshotDirectoryEvents(events: SignedE2eeCommand[]): SignedE2eeCommand[] {
@@ -39,7 +87,7 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
   pinnedAuthority = snapshotE2eeValue(pinnedAuthority);
   const packets = structuredClone(snapshotDirectoryEvents(events));
   previous = previous ? snapshotE2eeValue(previous) : undefined;
-  const authority = await signingPublicKey(pinnedAuthority.signingKey);
+  let authority = await signingPublicKey(pinnedAuthority.signingKey);
   let directory: VerifiedDirectory | undefined, checkedPrevious = !previous;
   const epochs=new Map<number,string>();
   for (let index = 0; index < packets.length; index++) {
@@ -74,7 +122,8 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
       requireState(command.deviceId === 'recovery' || (!!signer && !signer.revoked && signer.userId === ownerId && signer.role === 'owner'));
       await verifyE2eeCommand(packet, command.deviceId === 'recovery' ? authority : await signingPublicKey(signer!.signingKey));
       delete directory.membershipHash;
-      const payload = command.payload;
+      const replacement = command.action==='replace-recovery'?await recoveryTransition(command,directory,epochs):null;
+      const payload = replacement?.rotation??command.payload;
       if (command.action === 'enroll') {
         const challenge = objectPayload(payload.challenge);
         requireState(challenge.scopeId === scopeId && typeof challenge.deviceId === 'string' && !directory.devices.has(challenge.deviceId)
@@ -97,7 +146,7 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
           decodeE2eeBytes(payload.selfProof,64),proofBytes));
         directory.devices.set(challenge.deviceId, { deviceId: challenge.deviceId, userId: challenge.userId, role: challenge.role as DeviceRole, signingKey: challenge.signingKey,
           receivingKey: challenge.receivingKey, revoked: false, capsule: payload.capsule as unknown as RootCapsule, historyCapsules:[...payload.historyCapsules as unknown as HistoricalRoot[]] });
-      } else if (command.action === 'rotate'||command.action==='rotate-membership') {
+      } else if (command.action === 'rotate'||command.action==='rotate-membership'||replacement) {
         decodeE2eeBytes(payload.retiredManifestHash,32);
         requireState(Number.isSafeInteger(payload.retiredObjectCount)&&(payload.retiredObjectCount as number)>=0&&(payload.retiredObjectCount as number)<=MAX_CATALOGUE_HEADS);
         directory.sealedHeads={cryptoEpoch:directory.cryptoEpoch,hash:payload.retiredManifestHash as string,count:payload.retiredObjectCount as number};
@@ -111,6 +160,7 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
         for (const item of payload.capsules) {
           const entry = objectPayload(item);
           requireState(typeof entry.deviceId === 'string' && !updated.has(entry.deviceId));
+          if(replacement)verifiedRecoveryCapsule(entry.capsule);
           const device = directory.devices.get(entry.deviceId);
           requireState(!!device && !device.revoked);
           device.historyCapsules.push({cryptoEpoch:directory.cryptoEpoch,keyId:directory.keyId,capsule:device.capsule});
@@ -127,6 +177,13 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
         directory.cryptoEpoch++; directory.securityEpoch++; directory.keyId = payload.keyId;
         epochs.set(directory.cryptoEpoch,directory.keyId);
         directory.recoveryCapsule = payload.recoveryCapsule as unknown as RootCapsule;
+        if(replacement){
+          authority=replacement.key;
+          directory.recoveryOrigin=pinnedAuthority;
+          directory.recoveryKit=replacement.kit;
+          directory.recoveryHistory=replacement.history;
+          directory.recoveryArchives=replacement.archives;
+        }
       } else requireState(command.action === 'migration-commit' && directory.state === 'preparing');
       if (command.action === 'migration-commit') {
         requireState(Number.isSafeInteger(payload.generation) && (payload.generation as number) >= directory.generation);
@@ -146,11 +203,24 @@ export async function verifyDeviceDirectory(ownerId: string, scopeId: string, pi
     if (onVerified) {
       const devices = new Map<string, VerifiedDevice>();
       for (const [id, device] of directory.devices) devices.set(id, {...device, historyCapsules: []});
-      onVerified(structuredClone({...directory, devices}));
+      const frame={...directory,devices};delete frame.recoveryHistory;delete frame.recoveryArchives;
+      onVerified(structuredClone(frame));
     }
   }
   requireState(!!directory && checkedPrevious);
   return directory;
+}
+
+/** A replacement proof made by the independently supplied authority also
+ * authenticates the earlier checkpoint and the chain leading to it. */
+export async function verifyRecoveryDirectory(ownerId:string,scopeId:string,authority:PublicDeviceKeys,events:SignedE2eeCommand[]){
+ const packets=snapshotDirectoryEvents(events),first=packets[0]?.command;
+ requireState(!!first&&first.action==='bootstrap');
+ const origin=(first.payload.recoveryKit as unknown as RecoveryKit).authority;
+ const expected=snapshotE2eeValue(authority);
+ const directory=await verifyDeviceDirectory(ownerId,scopeId,origin,packets);
+ if(directory.recoveryKit.authority.signingKey!==expected.signingKey||directory.recoveryKit.authority.receivingKey!==expected.receivingKey)throw new Error('E2EE_AUTHORITY_CHANGED');
+ return directory;
 }
 
 /** Fingerprint contains only public keys and the verified checkpoint. Compare out of band. */

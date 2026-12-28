@@ -435,7 +435,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
                 current();check(ru.genesis.calendar.security.E2eeProductJson.same(this.target(target.getString("scopeId")),target)){"E2EE_AUTHORITY_CHANGED"}
                 if(target.get("kind")=="personal")return account.client
                 val opened=trust.open(target.getString("scopeId"));current();val directory=opened.directory
-                check(directory.ownerId==target.get("ownerId")&&directory.kind==target.get("kind")&&directory.resourceId==target.get("resourceId")&&ru.genesis.calendar.security.E2eeProductJson.same(directory.recoveryKit.getJSONObject("authority"),target.get("authority"))){"E2EE_AUTHORITY_CHANGED"};return opened.client
+                check(directory.ownerId==target.get("ownerId")&&directory.kind==target.get("kind")&&directory.resourceId==target.get("resourceId")&&ru.genesis.calendar.security.E2eeProductJson.same(directory.recoveryOrigin?:directory.recoveryKit.getJSONObject("authority"),target.get("authority"))){"E2EE_AUTHORITY_CHANGED"};return opened.client
             }
             override fun directory(scopeId:String)=call("/directory",JSONObject().put("scopeId",scopeId))
             override fun challenge(target:JSONObject,deviceId:String,keys:JSONObject,requestId:String)=call("/challenge",JSONObject().put("scopeId",target.get("scopeId")).put("deviceId",deviceId).put("keys",keys).put("requestId",requestId))
@@ -491,6 +491,24 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             try{check(entry.target().get("scopeId")==scopeId){"E2EE_SCOPE_BINDING_MISMATCH"};val state=when(action){"new"->entry.newRequest();"submit"->entry.submit(approvalInput.takeIf{it.isNotBlank()}?.let(::privateDeviceAccessInput));else->entry.request()};current();privateDeviceAccessView(state)}finally{entry.close()}
         }
         if(action=="submit")unlockPrivateVaultMaterial(null,null,false,false,assertAdmission);return result
+    }
+    internal suspend fun <T> privateRecoveryReplacement(
+        ownerId:String, guard:()->Unit, action:(ru.genesis.calendar.security.E2eeNativeRecoveryReplacement)->T
+    ):T=withContext(Dispatchers.IO){
+        val job=currentCoroutineContext().job
+        val (account,ports,current)=privateDeviceAccessPorts(ownerId){job.ensureActive();guard()}
+        val generation=client.currentGeneration()
+        val product=ru.genesis.calendar.security.E2eeNativeRecoveryReplacement(app,account,ports::directory,{request->
+            current()
+            try{client.e2ee(generation,"/recovery-replace",request).also{current()}}
+            catch(error:AuthApiError){
+                if(error.code in setOf("E2EE_DIRECTORY_CONFLICT","E2EE_RECOVERY_SCOPE_SET_CHANGED","E2EE_AUTHORITY_CHANGED",
+                        "E2EE_MANIFEST_MISMATCH","E2EE_ORIGINAL_CUSTODY_UNAVAILABLE"))
+                    throw ru.genesis.calendar.security.E2eeRecoveryReplacementRefused()
+                throw error
+            }
+        },current)
+        action(product).also{current()}
     }
     internal fun retainedPrivateDeviceSlots(ownerId:String):List<Pair<String,String>>{privateUiOwnerGuard(ownerId,allowOffline=true).invoke();return ru.genesis.calendar.security.E2eeRetiredDeviceContent.list(app,ownerId)}
     internal suspend fun exportRetiredPrivateContent(ownerId:String,slot:String,recovery:String,assertAdmission:()->Unit)=withContext(Dispatchers.IO){

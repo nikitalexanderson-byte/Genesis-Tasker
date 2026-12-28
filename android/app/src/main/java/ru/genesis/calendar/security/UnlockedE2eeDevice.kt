@@ -22,31 +22,39 @@ class UnlockedE2eeDevice private constructor(override val ownerId:String,private
     override fun ensureDurableKeys() {
         requireOpen();durability.verify();requireOpen()
     }
-    internal fun retainDeviceRecovery(secret:ByteArray,kit:JSONObject,current:()->Unit){
+    internal fun retainDeviceRecovery(secret:ByteArray,kit:JSONObject,current:()->Unit,directory:E2eeDirectory.Verified?=null){
         requireOpen();current();ensureDurableKeys();val bytes=openedBundle.copyOf()
         try{
-            persistence.retainRecovery(secret,kit,bytes);current()
+            val authority=kit.getJSONObject("authority")
+            if(directory!=null){
+                val origin=directory.recoveryOrigin?:directory.recoveryKit.getJSONObject("authority")
+                check(directory.ownerId==ownerId&&directory.kind=="personal"&&directory.resourceId==ownerId&&E2eeProductJson.same(origin,authorityPin)&&
+                    E2eeProductJson.same(directory.recoveryKit.getJSONObject("authority"),authority)){"E2EE_AUTHORITY_CHANGED"}
+            }else check(E2eeProductJson.same(authority,authorityPin)){"E2EE_AUTHORITY_CHANGED"}
+            persistence.retainRecovery(secret,kit,bytes,authorityPin);current()
             val custody=persistence.originalCustodyStorage();var retained=false
             for(id in custody.list(ownerId,current)){
                 val reference=custody.describe(ownerId,id,current)?:error("E2EE_ORIGINAL_CUSTODY_UNAVAILABLE")
-                if(reference.getJSONObject("original").getString("deviceId")!=deviceId)continue
+                if(reference.getJSONObject("original").getString("deviceId")!=deviceId||!E2eeProductJson.same(reference.getJSONObject("authority"),authority))continue
                 val artifact=custody.get(ownerId,id,current)?:error("E2EE_ORIGINAL_CUSTODY_UNAVAILABLE")
-                E2eeOriginalCustody.open(ownerId,authorityPin,kit,secret,reference,artifact,storage,current).close();retained=true
+                E2eeOriginalCustody.open(ownerId,authority,kit,secret,reference,artifact,storage,current).close();retained=true
             }
-            if(!retained)preserveOriginalSources(secret,kit,current);current()
+            if(!retained)preserveOriginalSources(secret,kit,authority,current);current()
         }
         finally{bytes.fill(0)}
     }
     /** New artifact carries only the original local root/PUBLIC signer, signed
      * by the separately confirmed primary owner recovery authority. */
-    internal fun preserveOriginalSources(secret:ByteArray,recoveryKit:JSONObject,assertCurrent:()->Unit):JSONObject {
+    internal fun preserveOriginalSources(secret:ByteArray,recoveryKit:JSONObject,assertCurrent:()->Unit):JSONObject =
+        preserveOriginalSources(secret,recoveryKit,authorityPin,assertCurrent)
+    private fun preserveOriginalSources(secret:ByteArray,recoveryKit:JSONObject,custodyPin:JSONObject,assertCurrent:()->Unit):JSONObject {
         check(secret.size==32){"E2EE_INVALID_ORIGINAL_CUSTODY"};val held=secret.copyOf();var bytes:ByteArray?=null;var root:ByteArray?=null
         val current:()->Unit={requireOpen();assertCurrent()}
         try{
             val kit=JSONObject(recoveryKit.toString());current();ensureDurableKeys();current();bytes=openedBundle.copyOf();current()
             val saved=JSONObject(bytes.toString(Charsets.UTF_8));check(saved.get("ownerId")==ownerId&&saved.get("deviceId")==deviceId&&saved.get("localKeyId")=="local:$deviceId"){"E2EE_DEVICE_KEY_UNAVAILABLE"}
             root=E2eeEnvelope.decode(saved.getString("localRoot"),32);val signer=saved.getJSONObject("deviceKeys").getString("signingKey");saved.remove("localRoot");saved.remove("deviceKeys");bytes.fill(0)
-            val sealed=E2eeOriginalCustody.seal(E2eeOriginalSource.Identity(ownerId,"device:$deviceId",deviceId,1,1,1),"local:$deviceId",signer,root,authorityPin,kit,held,current)
+            val sealed=E2eeOriginalCustody.seal(E2eeOriginalSource.Identity(ownerId,"device:$deviceId",deviceId,1,1,1),"local:$deviceId",signer,root,custodyPin,kit,held,current)
             current();ensureDurableKeys();current();val reference=E2eeOriginalCustody.persist(persistence.originalCustodyStorage(),ownerId,sealed,current);ensureDurableKeys();current();return reference
         }finally{held.fill(0);bytes?.fill(0);root?.fill(0)}
     }
@@ -74,12 +82,15 @@ class UnlockedE2eeDevice private constructor(override val ownerId:String,private
     }
     override fun toString()="UnlockedE2eeDevice([redacted])"
     companion object {
-        fun provision(context:Context,ownerId:String,secret:ByteArray,recoveryKit:JSONObject):UnlockedE2eeDevice {
+        fun provision(context:Context,ownerId:String,secret:ByteArray,recoveryKit:JSONObject,directory:E2eeDirectory.Verified?=null):UnlockedE2eeDevice {
             E2eeKeys.technical(ownerId);E2eeKeys.recoverAuthority(ownerId,secret,recoveryKit)
+            val authority=recoveryKit.getJSONObject("authority")
+            if(directory!=null)check(directory.ownerId==ownerId&&directory.kind=="personal"&&directory.resourceId==ownerId&&directory.state=="active"&&
+                E2eeProductJson.same(directory.recoveryKit.getJSONObject("authority"),authority)){"E2EE_SCOPE_BINDING_MISMATCH"}
             val persistence=E2eeDeviceVault(context,ownerId);check(!persistence.exists()){"E2EE_DEVICE_ALREADY_EXISTS"}
             val keys=E2eeKeys.generateDeviceKeys();val root=E2eeKeys.freshSecret();val id=UUID.randomUUID().toString()
             val bundle=JSONObject().put("protocol",1).put("ownerId",ownerId).put("deviceId",id).put("localKeyId","local:$id")
-                .put("localRoot",E2eeEnvelope.encode(root)).put("deviceKeys",E2eeKeys.exportPrivateKeys(keys)).put("authorityPin",recoveryKit.getJSONObject("authority"))
+                .put("localRoot",E2eeEnvelope.encode(root)).put("deviceKeys",E2eeKeys.exportPrivateKeys(keys)).put("authorityPin",directory?.recoveryOrigin?:authority)
             val bytes=bundle.toString().toByteArray()
             try{persistence.save(bytes,create=true)}finally{bytes.fill(0);root.fill(0);bundle.remove("localRoot");bundle.remove("deviceKeys")}
             // Open the persisted copy. An interrupted provisioning never replaces it.

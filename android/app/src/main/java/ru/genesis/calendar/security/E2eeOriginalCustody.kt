@@ -72,7 +72,8 @@ internal object E2eeOriginalCustody {
         .put("protocol",1).put("ownerId",original.ownerId).put("scopeId",original.scopeId).put("deviceId","recovery-authority").put("action",PURPOSE).put("expectedRevision",0)
         .put("checkpointHash","genesis").put("securityEpoch",original.securityEpoch).put("operationId",operation).put("payload",JSONObject().put("purpose",PURPOSE).put("artifactId",id)
             .put("original",identity(original)).put("keyId",keyId).put("signer",signer).put("rootHash",rootHash).put("authority",pin))
-    fun open(owner:String,primaryPin:JSONObject,recoveryKit:JSONObject,secret:ByteArray,reference:JSONObject,artifact:JSONObject,records:E2eeRecordStorage,assertCurrent:()->Unit):Reader {
+    private fun <T> useVerifiedOriginalRoot(owner:String,primaryPin:JSONObject,recoveryKit:JSONObject,secret:ByteArray,
+        reference:JSONObject,artifact:JSONObject,assertCurrent:()->Unit,use:(JSONObject,E2eeOriginalSource.Identity,ByteArray)->T):T {
         check(secret.size==32){"E2EE_INVALID_ORIGINAL_CUSTODY"};val held=secret.copyOf();var clear:ByteArray?=null;var raw:ByteArray?=null
         try{
             val pin=JSONObject(primaryPin.toString());val kit=JSONObject(recoveryKit.toString());val ref=this.reference(reference);val value=this.artifact(artifact);assertCurrent()
@@ -85,8 +86,36 @@ internal object E2eeOriginalCustody {
             val certificate=E2eeCommands.verify(payload.getJSONObject("certificate"),authority.signing.public);assertCurrent()
             val expected=command(original,ref.getString("keyId"),ref.getString("signer"),rootHash(raw),pin,value.getString("id"),value.getString("id").substringAfterLast(':'))
             if(!MessageDigest.isEqual(E2eeCommands.canonical(certificate),E2eeCommands.canonical(expected)))invalid()
-            val publicSigner=signer(ref.getString("signer"));val root=E2eeEnvelope.importRoot(raw);assertCurrent();return Reader(records,ref,original,root,publicSigner,assertCurrent)
+            return use(ref,original,raw)
         }finally{held.fill(0);clear?.fill(0);raw?.fill(0)}
+    }
+    fun open(owner:String,primaryPin:JSONObject,recoveryKit:JSONObject,secret:ByteArray,reference:JSONObject,artifact:JSONObject,records:E2eeRecordStorage,assertCurrent:()->Unit):Reader =
+        useVerifiedOriginalRoot(owner,primaryPin,recoveryKit,secret,reference,artifact,assertCurrent){ref,original,raw->
+            val publicSigner=signer(ref.getString("signer"));val root=E2eeEnvelope.importRoot(raw);assertCurrent()
+            Reader(records,ref,original,root,publicSigner,assertCurrent)
+        }
+
+    data class Reissued(val previous:JSONObject,val replacement:Sealed)
+
+    /** Verifies the source certificate and reissues the same read-only archive access to the replacement kit. */
+    fun reissue(owner:String,primaryPin:JSONObject,recoveryKit:JSONObject,secret:ByteArray,reference:JSONObject,artifact:JSONObject,
+        nextKit:JSONObject,nextSecret:ByteArray,assertCurrent:()->Unit):Reissued {
+        if(secret.size!=32||nextSecret.size!=32)invalid()
+        val held=nextSecret.copyOf()
+        val previous=secret.copyOf()
+        try{
+            val oldPin=JSONObject(primaryPin.toString())
+            val newKit=JSONObject(nextKit.toString())
+            val newPin=newKit.getJSONObject("authority")
+            pin(oldPin);pin(newPin)
+            if(newKit.get("ownerId")!=owner||oldPin.get("signingKey")==newPin.get("signingKey")||
+                oldPin.get("receivingKey")==newPin.get("receivingKey")||MessageDigest.isEqual(previous,held))invalid()
+            return useVerifiedOriginalRoot(owner,oldPin,recoveryKit,previous,reference,artifact,assertCurrent){ref,original,raw->
+                val replacement=seal(original,ref.getString("keyId"),ref.getString("signer"),raw,newPin,newKit,held,assertCurrent)
+                assertCurrent()
+                Reissued(ref,replacement)
+            }
+        }finally{held.fill(0);previous.fill(0)}
     }
     fun persist(storage:E2eeOriginalCustodyStorage,owner:String,sealed:Sealed,assertCurrent:()->Unit):JSONObject {
         val value=artifact(sealed.artifact);val ref=reference(sealed.reference);assertCurrent()

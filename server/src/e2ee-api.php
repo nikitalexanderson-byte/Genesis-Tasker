@@ -31,6 +31,10 @@ function genesisE2eeRoute(string $method,string $path): never
     }
     $binding=(string)($_SESSION['auth_login_id']??'');
     if(strlen($binding)<16)throw new GenesisResourceLimitException(401,'E2EE_REAUTH_REQUIRED');
+    if ($path==='e2ee/v1/recovery-replace') {
+        require_once __DIR__.'/e2ee-recovery-replacement.php';
+        genesisJson(genesisCommitRecoveryReplacement($owner,$body,'genesisE2eeAuthorizeEnrollment'));
+    }
     if(in_array($path,['e2ee/v1/membership-atomic-commit','e2ee/v1/membership-atomic-receipt','e2ee/v1/membership-atomic-receipt-page','e2ee/v1/membership-atomic-preview'],true)){
         require_once __DIR__.'/e2ee-membership-atomic-apply.php';
         genesisJson(match($path){'e2ee/v1/membership-atomic-commit'=>genesisMembershipAtomicCommit($owner,$body,$binding),

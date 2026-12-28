@@ -966,7 +966,10 @@ internal class AuthSessionClient(context: Context,
             connection.setRequestProperty("X-Genesis-Time-Zone", timeZone ?: TimeZone.getDefault().id)
             connection.setRequestProperty("X-Genesis-App-Version", BuildConfig.VERSION_NAME)
             connection.setRequestProperty("X-Genesis-App-Edition", BuildConfig.GENESIS_APP_EDITION)
-            if (path.startsWith("/e2ee/v1/")) connection.setRequestProperty("X-Genesis-Directory-Protocol", "2")
+            if (path.startsWith("/e2ee/v1/")) {
+                connection.setRequestProperty("X-Genesis-Directory-Protocol", "2")
+                connection.setRequestProperty("X-Genesis-Recovery-Protocol", "2")
+            }
             NativeActivityVisit.headers().forEach { (name, value) -> connection.setRequestProperty(name, value) }
             connection.setRequestProperty("X-Genesis-Data-Generation",backupEpoch.accepted().toString())
             if(legacyOwner!=null)connection.setRequestProperty("X-Genesis-Account-Id",legacyOwner)

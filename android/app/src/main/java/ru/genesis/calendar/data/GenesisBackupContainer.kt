@@ -24,6 +24,7 @@ internal object GenesisBackupContainer {
         return result
     }
     private fun digest(value: ByteArray) = MessageDigest.getInstance("SHA-256").digest(value).joinToString("") { "%02x".format(it) }
+    private fun plainDigest(value:ByteArray)=Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(value))
     internal fun authenticatedHeader(backupId:String,wrappedKey:String,legacyAndroid:Boolean=false):ByteArray {
         require(backupId.matches(Regex("[a-fA-F0-9]{8}-(?:[a-fA-F0-9]{4}-){3}[a-fA-F0-9]{12}"))){"BACKUP_INVALID"}
         val wrapped=bytes(wrappedKey,40);try{require(wrapped.size==40){"BACKUP_INVALID"}}finally{wrapped.fill(0)}
@@ -67,11 +68,12 @@ internal object GenesisBackupContainer {
         repeat(sections.length()) { val id = sections.getJSONObject(it).getString("id"); require(id in setOf("workspace", "mindmaps", "diary", "stoicheion", "aurora", "physis", "shared-drafts") && seen.add(id)) }
         return value
     }
-    fun seal(value: JSONObject, recovery: String): String {
+    fun seal(value: JSONObject, recovery: String, onPlainDigest:((String)->Unit)?=null): String {
         val plain = payload(bounded(value.toString(), MAX_PLAIN)).toString().toByteArray(Charsets.UTF_8)
         val recoveryBytes = bytes(recovery.trim(), 32); require(recoveryBytes.size == 32)
         val dataKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         try {
+            onPlainDigest?.invoke(plainDigest(plain))
             val wrap = Cipher.getInstance("AESWrap").apply { init(Cipher.WRAP_MODE, SecretKeySpec(recoveryBytes, "AES")) }
             val root = JSONObject().put("format", "genesisbackup").put("schema", 1).put("backupId", value.getString("backupId"))
                 .put("algorithm", "A256GCM+A256KW").put("wrappedKey", encoder.encodeToString(wrap.wrap(dataKey)))
@@ -81,7 +83,7 @@ internal object GenesisBackupContainer {
             return root.put("iv", encoder.encodeToString(iv)).put("ciphertext", encoder.encodeToString(ciphertext)).put("sha256", digest(ciphertext)).toString().also { require(it.toByteArray().size <= MAX_FILE) }
         } finally { recoveryBytes.fill(0); plain.fill(0) }
     }
-    fun open(text: String, recovery: String): JSONObject {
+    fun open(text: String, recovery: String, expectedPlainDigest:String?=null): JSONObject {
         val root = bounded(text, MAX_FILE)
         require(root.getInt("schema") == 1) { "BACKUP_VERSION" }
         require(root.getString("format") == "genesisbackup" && root.getString("algorithm") == "A256GCM+A256KW")
@@ -104,7 +106,10 @@ internal object GenesisBackupContainer {
                 if(!root.getString("wrappedKey").contains('/'))throw error
                 decrypt(true)
             }
-            try { return payload(bounded(plain.toString(Charsets.UTF_8), MAX_PLAIN)).also { require(it.getString("backupId") == root.getString("backupId")) } }
+            try {
+                require(expectedPlainDigest==null||plainDigest(plain)==expectedPlainDigest){"BACKUP_INTEGRITY"}
+                return payload(bounded(plain.toString(Charsets.UTF_8), MAX_PLAIN)).also { require(it.getString("backupId") == root.getString("backupId")) }
+            }
             finally { plain.fill(0) }
         } finally { recoveryBytes.fill(0) }
     }
