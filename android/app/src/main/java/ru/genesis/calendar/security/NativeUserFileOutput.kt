@@ -24,26 +24,56 @@ internal class NativeUserFileOutput(private val source:ByteArray,private val cur
         synchronized(resources){if(closed.get()){resource.close();error("E2EE_FILE_OUTPUT_EXPIRED")};resources+=resource}
         try{current();return operation(resource).also{current()}}finally{synchronized(resources){resources.remove(resource)};runCatching{resource.close()}}
     }
-    private fun scan(context:Context,uri:Uri,prefix:Boolean):Pair<Int,ByteArray>{
+    private fun scan(context:Context,uri:Uri):Pair<Int,ByteArray>{
         current();val fd=context.contentResolver.openFileDescriptor(uri,"r",signal)?:error("FILE_READ_FAILED")
         return tracked(fd){descriptor->tracked(ParcelFileDescriptor.AutoCloseInputStream(descriptor)){input->
             val scratch=ByteArray(8192);synchronized(buffers){if(closed.get()){scratch.fill(0);error("E2EE_FILE_OUTPUT_EXPIRED")};buffers+=scratch}
             try{val hash=MessageDigest.getInstance("SHA-256");var offset=0
                 while(true){current();val count=input.read(scratch);current();if(count<0)break;check(count>0&&count<=source.size-offset){"FILE_WRITE_FAILED"}
-                    if(prefix)for(at in 0 until count)check(scratch[at]==source[offset+at]){"FILE_WRITE_FAILED"};hash.update(scratch,0,count);offset+=count;scratch.fill(0)
+                    hash.update(scratch,0,count);offset+=count;scratch.fill(0)
                 };offset to hash.digest()
             }finally{scratch.fill(0);synchronized(buffers){buffers.remove(scratch)}}
         }}
     }
     fun write(context:Context,uri:Uri){
         current();check(uri.scheme=="content"&&uri.toString().length<=8192){"BACKUP_INVALID"}
-        val existing=scan(context,uri,true);existing.second.fill(0);current()
-        val fd=context.contentResolver.openFileDescriptor(uri,"wt",signal)?:error("FILE_WRITE_FAILED")
-        tracked(fd){descriptor->tracked(ParcelFileDescriptor.AutoCloseOutputStream(descriptor)){output->var offset=0
-            while(offset<source.size){current();val count=minOf(8192,source.size-offset);output.write(source,offset,count);offset+=count};output.flush();current()
-        }}
-        val expected=MessageDigest.getInstance("SHA-256").digest(source);val saved=scan(context,uri,false)
-        try{current();check(saved.first==source.size&&MessageDigest.isEqual(expected,saved.second)){"FILE_WRITE_FAILED"}}finally{expected.fill(0);saved.second.fill(0)}
+        val warning=NativePlaintextOutputWarning.get(context)
+        val fd=context.contentResolver.openFileDescriptor(uri,"rw",signal)?:error("FILE_WRITE_FAILED")
+        var started=false
+        var verified=false
+        try {
+            tracked(fd){descriptor->
+                check(descriptor.statSize==0L){"FILE_WRITE_FAILED"}
+                warning.begin()
+                started=true
+                tracked(ParcelFileDescriptor.AutoCloseOutputStream(descriptor)){output->
+                    var offset=0
+                    while(offset<source.size){
+                        current()
+                        val count=minOf(8192,source.size-offset)
+                        output.write(source,offset,count)
+                        offset+=count
+                    }
+                    output.flush()
+                    current()
+                    output.close()
+                }
+            }
+            val expected=MessageDigest.getInstance("SHA-256").digest(source)
+            try {
+                val saved=scan(context,uri)
+                try {
+                    current()
+                    check(saved.first==source.size&&MessageDigest.isEqual(expected,saved.second)){"FILE_WRITE_FAILED"}
+                    verified=true
+                } finally { saved.second.fill(0) }
+            } finally { expected.fill(0) }
+        } finally {
+            if(started) {
+                if(verified) warning.finish(true)
+                else runCatching { warning.finish(false) }
+            }
+        }
     }
     override fun close(){if(closed.compareAndSet(false,true)){
         timer.removeCallbacks(expiry);source.fill(0);synchronized(buffers){buffers.forEach{it.fill(0)};buffers.clear()}

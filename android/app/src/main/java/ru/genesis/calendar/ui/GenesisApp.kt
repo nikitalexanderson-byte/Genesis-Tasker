@@ -1168,6 +1168,7 @@ private fun GenesisWorkspaceContent(app: GenesisApplication, openedTask: String?
         AndroidUpdatePrompt(app, authState.checkedAt,
             !testWorkspace && !authState.offerGoogleServices,
             offerOptional = prefs.updateRemindersEnabled)
+        PlaintextOutputWarningDialog(prefs.language)
       }
       }
     }

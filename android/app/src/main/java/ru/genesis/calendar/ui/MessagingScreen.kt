@@ -204,9 +204,6 @@ import java.util.UUID
                 }},enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text(outputText.getString("download"))}
             }
         }}
-        if(ownFileDestination?.mayContainPartialOutput==true){
-            Text(outputText.getString("incomplete"),Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error)
-        }
         if (error.isNotBlank()) Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(error, Modifier.weight(1f), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             AffairsIconButton("Закрыть", AffairsAction.CLOSE, { error = "" })
