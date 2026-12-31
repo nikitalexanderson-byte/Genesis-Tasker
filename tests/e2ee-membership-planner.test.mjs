@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {membershipBeforeHash} from '../app/e2ee/membership-contract.ts';
 import {membershipProductIndexHash} from '../app/e2ee/membership-product-index.ts';
 import {membershipOperationEdits} from '../app/e2ee/membership-operation-edits.ts';
+import {membershipOperationForSharedRequest} from '../app/e2ee/membership-operation-request.ts';
 import {planMembershipOperation,membershipOperationFingerprint,membershipOperationWire,validateMembershipOperationSnapshot} from '../app/e2ee/membership-operation-plan.ts';
 import {membershipAtomicOperationPlan,membershipAtomicPlanHash,membershipAtomicChangeHash,validateMembershipAtomicPlan,validateMembershipAtomicPage} from '../app/e2ee/membership-atomic-contract.ts';
 
@@ -32,6 +33,22 @@ function parity(snapshot,operation){
  assert.equal(remote.fingerprint,membershipOperationFingerprint(snapshot,operation));assert.deepEqual(snapshot,before);return local;
 }
 const changed=(plan,table,predicate)=>plan.changes.filter(row=>row.table===table&&predicate(row));
+
+test('Android and Web role edits reach the same protected membership review',()=>{
+ const project={kind:'project',resourceId:'project-a'},space={kind:'space',resourceId:spaceId};
+ const path='members/'+member;
+ for(const method of ['POST','PATCH']){
+  assert.deepEqual(membershipOperationForSharedRequest(project,method,path,{role:'viewer',requestId:'role-change'}),
+   {kind:'project-role',projectId:'project-a',userId:member,role:'viewer'});
+  assert.deepEqual(membershipOperationForSharedRequest(space,method,path,{role:'guest',canOrganizeTasks:false}),
+   {kind:'space-role',spaceId,userId:member,role:'guest',canOrganizeTasks:false});
+ }
+ assert.deepEqual(membershipOperationForSharedRequest(project,'DELETE',path,{}),
+  {kind:'project-remove',projectId:'project-a',userId:member});
+ assert.throws(()=>membershipOperationForSharedRequest(project,'POST',path,{role:'viewer',skipReview:true}));
+ assert.equal(membershipOperationForSharedRequest(space,'POST',path+'/permissions',{}),null);
+ assert.equal(membershipOperationForSharedRequest(space,'POST',path+'/project-access',{}),null);
+});
 
 test('project removal removes membership, assignments and invitations and requires the project rotation',()=>{
  const plan=parity(fixture(),{kind:'project-remove',projectId:'project-a',userId:member});
