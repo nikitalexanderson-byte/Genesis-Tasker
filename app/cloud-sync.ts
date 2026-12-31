@@ -4944,7 +4944,9 @@ export async function e2eeRequest<T>(path:'/status'|'/bootstrap'|'/command'|'/re
       if(isRateRetryableMigrationCommand(body))throw new E2eeMigrationRateError(error.retryAfterSeconds);
     }
     const code=error instanceof GenesisApiError?e2eeHttpErrorCode(error.status,error.payload):null;
-    if(code==='E2EE_REAUTH_REQUIRED')throw error;
+    // Recovery replacement uses the HTTP status to distinguish a definitive
+    // server conflict from an interruption that should leave the operation pending.
+    if(code==='E2EE_REAUTH_REQUIRED'||path==='/recovery-replace'&&error instanceof GenesisApiError&&error.status===409)throw error;
     if(!code&&error instanceof GenesisApiError&&error.status===404&&e2eeWirePath(path,body)!==path)throw new Error('E2EE_ENROLLMENT_SERVER_UPDATE');
     if(code)throw new Error(code);throw error;
   }

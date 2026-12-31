@@ -105,7 +105,7 @@ function ReplacementDialog({ownerId,language,onClose}:{ownerId:string;language:L
   <label className="workspace-recovery-field"><span>{vault.secret}</span><input id={id} type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64} value={credential.secret} onChange={event=>update({...credential,secret:event.target.value})}/></label>
  </fieldset>;
  return <PrivateReviewModal titleId="recovery-replacement-title" descriptionId="recovery-replacement-description" language={language} onRequestClose={()=>{if(!busy)onClose();}}>
-  <div className="workspace-recovery-dialog private-vault-dialog">
+  <div className="workspace-recovery-dialog private-vault-dialog private-migration-dialog">
    <div className="workspace-recovery-heading"><h2 id="recovery-replacement-title">{text.title}</h2><p id="recovery-replacement-description">{text.notice}</p></div>
    {!loaded?<button type="button" disabled={busy} onClick={()=>void run(load)}>{text.load}</button>:null}
    {loaded&&pending&&status?<>
