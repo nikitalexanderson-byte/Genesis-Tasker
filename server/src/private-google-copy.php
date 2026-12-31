@@ -24,7 +24,7 @@ function genesisPrivateGoogleCopyApi(string $owner,string $accountId,string $pro
     $calendar=$provider==='google-calendar';$scope=$calendar?GENESIS_GOOGLE_CALENDAR_SCOPE:GENESIS_GOOGLE_TASKS_SCOPE;
     if(!genesisGoogleScopeGranted($account,$scope))throw new DomainException('E2EE_EXTERNAL_COPY_GOOGLE_PERMISSION');
     if($calendar){if(!preg_match('~\A/calendars/primary/events(?:/[a-f0-9]{64})?\z~D',$path)||!in_array($method,['GET','POST'],true))throw new LogicException('E2EE_EXTERNAL_COPY_INVALID');}
-    elseif(!preg_match('~\A/lists/@default/tasks(?:\?maxResults=100&showCompleted=true&showHidden=true&fields=items%28id%2Cnotes%29%2CnextPageToken(?:&pageToken=[A-Za-z0-9%_.~-]+)?)?\z~D',$path)||!in_array($method,['GET','POST'],true))throw new LogicException('E2EE_EXTERNAL_COPY_INVALID');
+    elseif(!preg_match('#\A/lists/@default/tasks(?:\?maxResults=100&showCompleted=true&showHidden=true&fields=items%28id%2Cnotes%29%2CnextPageToken(?:&pageToken=[A-Za-z0-9%_.~-]+)?)?\z#D',$path)||!in_array($method,['GET','POST'],true))throw new LogicException('E2EE_EXTERNAL_COPY_INVALID');
     $kind=$calendar?'calendar':'tasks';genesisGoogleQuotaCheck($kind);
     $url=($calendar?'https://www.googleapis.com/calendar/v3':'https://tasks.googleapis.com/tasks/v1').$path.(str_contains($path,'?')?'&':'?').'quotaUser='.substr(genesisGoogleCacheKey($account),0,40);
     $options=[CURLOPT_CUSTOMREQUEST=>$method,CURLOPT_HTTPHEADER=>['Authorization: Bearer '.genesisGoogleStoredAccessToken($account),'Accept: application/json']];

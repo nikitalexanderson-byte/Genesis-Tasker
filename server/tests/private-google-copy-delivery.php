@@ -24,6 +24,32 @@ $db->prepare('INSERT INTO users (id,google_sub,email,granted_scopes,created_at,u
 $db->prepare("INSERT INTO e2ee_scopes (scope_id,owner_id,kind,resource_id,state,directory_revision,crypto_epoch,security_epoch,key_id,generation,recovery_signing_key,recovery_receiving_key,recovery_kit,recovery_capsule,checkpoint_hash,created_at,updated_at) VALUES (?,?,'personal',?,'active',1,1,1,'fixture',1,'fixture','fixture','fixture','fixture','fixture',?,?)")
     ->execute(['personal:'.$owner,$owner,$owner,$now,$now]);
 
+// The fixture has the Tasks scope but no OAuth tokens, so valid requests stop
+// at the credential check before any network call. Exercise the actual adapter.
+$tasksListPath = '/lists/@default/tasks';
+$tasksReadPath = $tasksListPath.'?maxResults=100&showCompleted=true&showHidden=true&fields=items%28id%2Cnotes%29%2CnextPageToken';
+foreach ([
+    ['POST', $tasksListPath],
+    ['GET', $tasksReadPath],
+    ['GET', $tasksReadPath.'&pageToken=next~page%2B'],
+] as [$method, $path]) {
+    try {
+        genesisPrivateGoogleCopyApi($owner, $owner, 'google-tasks', $method, $path);
+        throw new RuntimeException('The account has no usable OAuth credential.');
+    } catch (RuntimeException $error) {
+        copyExpect($error->getMessage()==='Google Calendar authorization must be renewed.',
+            'A valid Tasks request must reach the credential check.');
+    }
+}
+try {
+    genesisPrivateGoogleCopyApi($owner, $owner, 'google-tasks', 'GET', '/lists/unrelated/tasks');
+    throw new RuntimeException('An unexpected Tasks list was accepted.');
+} catch (LogicException $error) {
+    copyExpect($error->getMessage()==='E2EE_EXTERNAL_COPY_INVALID',
+        'Unexpected Tasks lists must be rejected during request validation.');
+}
+
+
 function copyInput(string $operationId, string $owner): array
 {
     return ['operationId'=>$operationId,'provider'=>'google-tasks','accountId'=>$owner,'consentVersion'=>'external-copy-336-v1',
