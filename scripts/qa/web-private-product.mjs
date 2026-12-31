@@ -1048,6 +1048,7 @@ try{
    await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).click();
    await page.locator('[data-settings-tab=account]').click();
    await page.getByRole('button',{name:copy.open,exact:true}).click();
+   await dialog.getByText(copy.compatibility,{exact:true}).waitFor({state:'visible'});
    await press(copy.load);
   };
   const upload=(label,value)=>dialog.getByRole('group',{name:label,exact:true}).locator('input[type=file]')

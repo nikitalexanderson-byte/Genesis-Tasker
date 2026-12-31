@@ -248,6 +248,7 @@ private typealias ForegroundWork = suspend (()->Unit)->Unit
                 verticalArrangement=Arrangement.spacedBy(14.dp)){
                 UntranslatedText(text.getString("title"),style=MaterialTheme.typography.headlineMedium,modifier=Modifier.semantics{heading()})
                 UntranslatedText(text.getString("notice"))
+                UntranslatedText(text.getString("compatibility"))
                 if(!loaded)OutlinedButton(::load,button,enabled=!busy){UntranslatedText(text.getString("load"))}
                 if(loaded&&pending){
                     val operation=requireNotNull(status)

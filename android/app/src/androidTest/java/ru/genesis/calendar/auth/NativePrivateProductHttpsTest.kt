@@ -357,7 +357,8 @@ class NativePrivateProductHttpsTest {
         }}
         compose.waitUntil(20000){compose.onAllNodesWithText(labels.getString("open")).fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText(labels.getString("open")).performClick()
-        compose.onNodeWithText(labels.getString("load")).performClick()
+        compose.onNodeWithText(labels.getString("compatibility")).assertIsDisplayed()
+        compose.onNodeWithText(labels.getString("load")).performScrollTo().performClick()
         compose.waitUntil(20000){compose.onAllNodesWithText("Create recovery kit").fetchSemanticsNodes().isNotEmpty()}
         compose.onNodeWithText("Back",useUnmergedTree=true).performClick()
         host.scenario.onActivity{it.setContent{}}
