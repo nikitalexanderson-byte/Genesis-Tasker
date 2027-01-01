@@ -128,10 +128,7 @@ async function checkLinkPreview(protectedAccount) {
  } finally {await page.unroute(endpoint);}
 }
 await context.route(/https?:\/\//,route=>new URL(route.request().url()).origin===baseURL?route.continue():route.abort());
-async function confirmThroughForm(dialog){
- const pattern='**/api/auth/google/start?*';
- const confirm=dialog.getByRole('button',{name:migration.reauth,exact:true});
- await confirm.waitFor();
+async function hideRecoveryTab(){
  await page.evaluate(()=>{
   const previous=Object.getOwnPropertyDescriptor(document,'visibilityState');
   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
@@ -142,6 +139,12 @@ async function confirmThroughForm(dialog){
   }
   document.dispatchEvent(new Event('visibilitychange'));
  });
+}
+async function confirmThroughForm(dialog){
+ const pattern='**/api/auth/google/start?*';
+ const confirm=dialog.getByRole('button',{name:migration.reauth,exact:true});
+ await confirm.waitFor();
+ await hideRecoveryTab();
  await confirm.waitFor({timeout:3000});
  assert.equal(await dialog.locator('input[type=file]').inputValue(),'','A hidden tab discards its chosen recovery file');
  assert.equal(await dialog.locator('input[type=password]').inputValue(),'','A hidden tab discards its recovery secret');
@@ -529,6 +532,21 @@ try{
   secret=(await downloadBytes(await secretDownload)).toString('utf8').trim();assert.match(secret,/^[A-Za-z0-9_-]{43}$/);
   if(largeInitial)retainRecoveryMaterial();
   await dialog.getByRole('button',{name:migration.saved,exact:true}).click();assert(await dialog.getByRole('button',{name:migration.begin,exact:true}).isDisabled());
+ });
+ if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='backup')await check('a hidden tab clears both inputs without losing the saved-kit verification step before transfer',async()=>{
+  const dialog=page.locator('.private-migration-dialog');
+  await recoveryInput(dialog);
+  const begin=dialog.getByRole('button',{name:migration.begin,exact:true});
+  await dialog.locator('button[type=submit]:enabled').first().waitFor({timeout:5000});
+  assert(await begin.isEnabled());
+  await hideRecoveryTab();
+  await dialog.locator('input[type=file]').waitFor({timeout:3000});
+  assert.equal(await dialog.locator('input[type=file]').inputValue(),'');
+  assert.equal(await dialog.locator('input[type=password]').inputValue(),'');
+  assert(await begin.isDisabled());
+  assert.equal(await dialog.getByRole('button',{name:migration.generate,exact:true}).count(),0);
+  assert.equal(await dialog.getByRole('alert').count(),0);
+  assert.equal((await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.length,0);
  });
  await check('recovery confirmation has no horizontal overflow at all required widths',async()=>{
   for(const width of [360,390,768,1440]){

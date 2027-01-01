@@ -1,5 +1,5 @@
 'use client';
-import {useEffect,useRef,useState,useSyncExternalStore,type FormEvent} from 'react';
+import {useEffect,useEffectEvent,useRef,useState,useSyncExternalStore,type FormEvent} from 'react';
 import {currentPrivateMigrationStatus,prepareCurrentPrivateMigration,prepareCurrentSharedPrivateMigration,finishCurrentSharedPrivateMigration,completeCurrentPrivateSpaceCreation,completeCurrentPrivateProjectCreation,previewCurrentPrivateProjectCreation,confirmCurrentPrivateProjectCreationReview,resolveCurrentPrivateProjectCreation,loadGenesisSession,unlockCurrentPrivateAccount,signOutFromGoogle,signInWithGoogle,confirmPrivateEnrollment,GenesisApiError,type GenesisUser} from './cloud-sync';
 import {privateMigrationUi,subscribePrivateMigrationUi,showPrivateMigration,closePrivateMigrationUi,completePrivateResourceCreation,replacePrivateResourceCreation,type PrivateMigrationUi} from './private-migration-ui';
 import {PRIVATE_VAULT_COPY} from './private-vault-copy';
@@ -49,12 +49,18 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  const [projectReview,setProjectReview]=useState<Awaited<ReturnType<typeof previewCurrentPrivateProjectCreation>>|null>(null),[reviewBusy,setReviewBusy]=useState(false);
  const [reviewReload,setReviewReload]=useState(0),[resolving,setResolving]=useState(false),retryText=projectRetryCopy[language];
  const creationReady=!projectCreation||Boolean(projectReview?.intent.review);
- const controller=useRef<WebProductMigration|null>(null),alive=useRef(true),started=useRef(false),fileRequest=useRef(0),ownerId=state.ownerId;
+ const controller=useRef<WebProductMigration|null>(null),alive=useRef(true),fileRequest=useRef(0),ownerId=state.ownerId;
  const attempt=useRef<{stopping:boolean;drained:Promise<void>}|null>(null);
  const dialogRef=useDialogAccessibility<HTMLFormElement>(()=>{}),dialogNode=useRef<HTMLFormElement|null>(null);
  const recoveryFile=useRef<HTMLInputElement|null>(null);
  const current=()=>{if(!alive.current||privateMigrationUi()?.id!==state.id)throw new Error('E2EE_ACCOUNT_CHANGED');};
  const frozen=()=>{current();if(attempt.current?.stopping)throw new Error('E2EE_OPERATION_STOPPED');const content=document.getElementById('genesis-app-content');if(!content?.inert||!document.contains(dialogNode.current)||document.visibilityState!=='visible')throw new Error('E2EE_EDITOR_FENCE_REQUIRED');};
+ // Hiding the tab clears credentials. Keep a saved kit usable without forcing
+ // the owner to generate a second pair or displaying a transfer error on setup.
+ const onRecoveryHidden=useEffectEvent(()=>{
+  if(phase==='generated')setPhase(savedFile&&savedSecret?'confirm':'intro');
+  if(phase==='running'){setPhase('confirm');setError(copy.error);}
+ });
  useEffect(()=>{
   alive.current=true;const releaseFence=holdPrivateEditorFence();
   const clearSecrets=()=>{
@@ -64,13 +70,12 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
    controller.current?.close();controller.current=null;
    setSecret('');setKit(undefined);setFileBusy(false);setGenerated(null);
    setSavedFile(false);setSavedSecret(false);setCancelConfirmed(false);
-   setPhase(state.target||started.current?'confirm':'intro');
-   setError(current=>current===copy.reauthRequired?current:copy.error);
+   onRecoveryHidden();
   };
   document.addEventListener('visibilitychange',clearSecrets);
   return()=>{alive.current=false;fileRequest.current++;controller.current?.close();controller.current=null;document.removeEventListener('visibilitychange',clearSecrets);
    releaseFence();};
- },[copy.error,copy.reauthRequired]);
+ },[]);
  useEffect(()=>{let live=true;if(!state.target&&state.reason==='setup')void new IndexedDbDeviceKeyStorage().get(ownerId).then(record=>{if(live)setPhase(record?'confirm':'intro');}).catch(()=>{if(live){setError(copy.error);setPhase('confirm');}});return()=>{live=false;};},[ownerId,state.reason,state.target,copy.error]);
  const failure=(reason:unknown)=>{
   const code=reason instanceof Error?reason.message:'';
@@ -97,7 +102,7 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
   }).catch(reason=>{if(live&&alive.current)setError(failure(reason));}).finally(()=>{if(live&&alive.current)setReviewBusy(false);});return()=>{live=false;};
  },[state.id,reviewReload]);
  const submit=async(event:FormEvent,cancel=false,resolve=false)=>{
-  event.preventDefault();if(busy||fileBusy||reviewBusy||!creationReady||!kit||attempt.current||cancel&&!cancelConfirmed||resolve&&(!projectCreation||!projectReview?.intent.started||projectReview.intent.preparation))return;setBusy(true);setCancelling(cancel);setResolving(resolve);setCancelConfirmed(false);setError('');started.current=true;setHasStarted(true);let held:Uint8Array|undefined;
+  event.preventDefault();if(busy||fileBusy||reviewBusy||!creationReady||!kit||attempt.current||cancel&&!cancelConfirmed||resolve&&(!projectCreation||!projectReview?.intent.started||projectReview.intent.preparation))return;setBusy(true);setCancelling(cancel);setResolving(resolve);setCancelConfirmed(false);setError('');setHasStarted(true);let held:Uint8Array|undefined;
   let drained!:()=>void;const active={stopping:false,drained:new Promise<void>(resolve=>{drained=resolve;})};attempt.current=active;
   try{
    frozen();held=decodeE2eeBytes(secret.trim(),32);setSecret('');setPhase('running');
@@ -132,9 +137,11 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
   <form ref={element=>{dialogNode.current=element;dialogRef(element);}} className="workspace-recovery-dialog private-vault-dialog private-migration-dialog" tabIndex={-1} onSubmit={submit}>
    <div className="workspace-recovery-heading"><h2 id="private-migration-title">{copy.title}</h2><p id="private-migration-description">{copy.intro}</p></div>
    {phase==='loading'?<p role="status">{vaultCopy.busy}</p>:null}
-   {phase==='intro'?<button type="button" className="primary-button" disabled={busy} onClick={async()=>{if(busy)return;setBusy(true);setError('');let bytes:Uint8Array|undefined;
-    try{current();const recovery=await createRecoveryKit(ownerId);bytes=recovery.secret;current();setGenerated({kit:recovery.kit,secret:encodeE2eeBytes(bytes)});setSavedFile(false);setSavedSecret(false);setPhase('generated');}
-    catch(reason){if(alive.current)setError(failure(reason));}finally{bytes?.fill(0);if(alive.current)setBusy(false);}
+   {phase==='intro'?<button type="button" className="primary-button" disabled={busy} onClick={async()=>{if(busy)return;setBusy(true);setError('');const request=++fileRequest.current;let bytes:Uint8Array|undefined;
+    try{current();const recovery=await createRecoveryKit(ownerId);bytes=recovery.secret;current();
+     if(request!==fileRequest.current||document.visibilityState!=='visible')return;
+     setGenerated({kit:recovery.kit,secret:encodeE2eeBytes(bytes)});setSavedFile(false);setSavedSecret(false);setPhase('generated');}
+    catch(reason){if(alive.current&&request===fileRequest.current)setError(failure(reason));}finally{bytes?.fill(0);if(alive.current)setBusy(false);}
    }}>{copy.generate}</button>:null}
    {phase==='generated'&&generated?<>
     <p>{copy.generated}</p><p>{copy.secretNote}</p>
