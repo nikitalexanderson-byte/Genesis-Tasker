@@ -674,6 +674,37 @@ try{
   });
  }else{
  let personalStart=migration.begin;
+ if(compatibility==='backup')await check('tab hidden during the opening status read stops setup until explicit retry',async()=>{
+  const dialog=page.locator('.private-migration-dialog');
+  await recoveryInput(dialog);
+  const statusPattern=baseURL+'/api/e2ee/v1/status',enrollment=baseURL+'/api/e2ee/v1/enrollment-bootstrap';
+  let hidden=false,attempts=0;
+  const blockWrite=route=>{attempts++;return route.fulfill({status:503,json:{error:'QA_UNEXPECTED_SETUP'}});};
+  const hideDuringStatus=async route=>{
+   if(hidden||!await dialog.getByRole('status').isVisible())return route.continue();
+   hidden=true;
+   await hideRecoveryTab();
+   await route.continue();
+  };
+  await page.route(enrollment,blockWrite);
+  await page.route(statusPattern,hideDuringStatus);
+  try{
+   await dialog.getByRole('button',{name:migration.begin,exact:true}).click();
+   await dialog.locator('input[type=file]:enabled').waitFor({timeout:30000});
+   assert(hidden);
+   assert.equal(await dialog.locator('input[type=file]').inputValue(),'');
+   assert.equal(await dialog.locator('input[type=password]').inputValue(),'');
+   assert(await dialog.getByRole('button',{name:migration.resume,exact:true}).isDisabled());
+   assert.equal((await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.length,0);
+   report.hiddenOnOpeningStatus={hidden,attempts,cleared:true,noScopes:true};save();
+   assert.equal(attempts,0,'A pending opening read must not continue enrollment after the tab was hidden');
+  }finally{
+   await page.unroute(statusPattern,hideDuringStatus);
+   await page.unroute(enrollment,blockWrite);
+  }
+  personalStart=migration.resume;
+ });
+
  const commitLoss=['commit-before','commit-after'].includes(compatibility)?compatibility.slice('commit-'.length):null;
  let cutCommit;
  if(commitLoss)await check('a lost migration commit response survives a cold browser restart',async()=>{

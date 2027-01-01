@@ -50,11 +50,11 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  const [reviewReload,setReviewReload]=useState(0),[resolving,setResolving]=useState(false),retryText=projectRetryCopy[language];
  const creationReady=!projectCreation||Boolean(projectReview?.intent.review);
  const controller=useRef<WebProductMigration|null>(null),alive=useRef(true),fileRequest=useRef(0),ownerId=state.ownerId;
- const attempt=useRef<{stopping:boolean;drained:Promise<void>}|null>(null);
+ const attempt=useRef<{stopping:boolean;hidden:boolean;drained:Promise<void>}|null>(null);
  const dialogRef=useDialogAccessibility<HTMLFormElement>(()=>{}),dialogNode=useRef<HTMLFormElement|null>(null);
  const recoveryFile=useRef<HTMLInputElement|null>(null);
  const current=()=>{if(!alive.current||privateMigrationUi()?.id!==state.id)throw new Error('E2EE_ACCOUNT_CHANGED');};
- const frozen=()=>{current();if(attempt.current?.stopping)throw new Error('E2EE_OPERATION_STOPPED');const content=document.getElementById('genesis-app-content');if(!content?.inert||!document.contains(dialogNode.current)||document.visibilityState!=='visible')throw new Error('E2EE_EDITOR_FENCE_REQUIRED');};
+ const frozen=()=>{current();if(attempt.current?.stopping||attempt.current?.hidden)throw new Error('E2EE_OPERATION_STOPPED');const content=document.getElementById('genesis-app-content');if(!content?.inert||!document.contains(dialogNode.current)||document.visibilityState!=='visible')throw new Error('E2EE_EDITOR_FENCE_REQUIRED');};
  // Hiding the tab clears credentials. Keep a saved kit usable without forcing
  // the owner to generate a second pair or displaying a transfer error on setup.
  const onRecoveryHidden=useEffectEvent(()=>{
@@ -65,6 +65,9 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
   alive.current=true;const releaseFence=holdPrivateEditorFence();
   const clearSecrets=()=>{
    if(document.visibilityState==='visible')return;
+   // The opening status request can finish after the tab is visible again,
+   // before a controller exists to close. Invalidate this attempt permanently.
+   if(attempt.current)attempt.current.hidden=true;
    fileRequest.current++;
    if(recoveryFile.current)recoveryFile.current.value='';
    controller.current?.close();controller.current=null;
@@ -103,7 +106,7 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  },[state.id,reviewReload]);
  const submit=async(event:FormEvent,cancel=false,resolve=false)=>{
   event.preventDefault();if(busy||fileBusy||reviewBusy||!creationReady||!kit||attempt.current||cancel&&!cancelConfirmed||resolve&&(!projectCreation||!projectReview?.intent.started||projectReview.intent.preparation))return;setBusy(true);setCancelling(cancel);setResolving(resolve);setCancelConfirmed(false);setError('');setHasStarted(true);let held:Uint8Array|undefined;
-  let drained!:()=>void;const active={stopping:false,drained:new Promise<void>(resolve=>{drained=resolve;})};attempt.current=active;
+  let drained!:()=>void;const active={stopping:false,hidden:false,drained:new Promise<void>(resolve=>{drained=resolve;})};attempt.current=active;
   try{
    frozen();held=decodeE2eeBytes(secret.trim(),32);setSecret('');setPhase('running');
    if(resolve&&state.creationId){const replacement=await resolveCurrentPrivateProjectCreation(state.creationId,held,kit,frozen);frozen();setKit(undefined);replacePrivateResourceCreation(state.id,replacement.target,replacement.creationId);return;}
