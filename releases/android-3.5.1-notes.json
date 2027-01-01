@@ -1,0 +1,56 @@
+{
+  "en": [
+    "For shared projects without end-to-end encryption, you can now review unsent task drafts on this device even if you lose access to the project."
+  ],
+  "ru": [
+    "В общих проектах без сквозного шифрования теперь можно просмотреть неотправленные черновики задач на этом устройстве, даже если доступ к проекту потерян."
+  ],
+  "el": [
+    "Στα κοινόχρηστα έργα χωρίς διατερματική κρυπτογράφηση, μπορείτε πλέον να δείτε σε αυτή τη συσκευή τα πρόχειρα εργασιών που δεν στάλθηκαν, ακόμη κι αν χάσετε την πρόσβαση στο έργο."
+  ],
+  "de": [
+    "Bei gemeinsamen Projekten ohne Ende-zu-Ende-Verschlüsselung können Sie nicht gesendete Aufgabenentwürfe auf diesem Gerät jetzt auch dann ansehen, wenn Sie den Zugriff auf das Projekt verlieren."
+  ],
+  "fr": [
+    "Pour les projets partagés sans chiffrement de bout en bout, vous pouvez désormais consulter les brouillons de tâches non envoyés sur cet appareil, même si vous perdez l’accès au projet."
+  ],
+  "es": [
+    "En proyectos compartidos sin cifrado de extremo a extremo, ahora puedes consultar en este dispositivo los borradores de tareas sin enviar, incluso si pierdes el acceso al proyecto."
+  ],
+  "it": [
+    "Nei progetti condivisi senza crittografia end-to-end, ora puoi visualizzare su questo dispositivo le bozze delle attività non ancora inviate anche se perdi l’accesso al progetto."
+  ],
+  "pt": [
+    "Em projetos compartilhados sem criptografia de ponta a ponta, agora você pode consultar neste dispositivo os rascunhos de tarefas não enviados, mesmo que perca o acesso ao projeto."
+  ],
+  "pl": [
+    "W projektach współdzielonych bez szyfrowania end-to-end możesz teraz na tym urządzeniu przeglądać niewysłane wersje robocze zadań nawet po utracie dostępu do projektu."
+  ],
+  "sr": [
+    "За заједничке пројекте без шифровања с краја на крај сада можете на овом уређају да прегледате непослате нацрте задатака чак и ако изгубите приступ пројекту."
+  ],
+  "uk": [
+    "У спільних проєктах без наскрізного шифрування тепер можна переглянути ненадіслані чернетки завдань на цьому пристрої, навіть якщо доступ до проєкту втрачено."
+  ],
+  "zh": [
+    "对于未使用端到端加密的共享项目，即使失去了项目的访问权限，你现在仍可在此设备上查看未发送的任务草稿。"
+  ],
+  "tr": [
+    "Uçtan uca şifreleme kullanılmayan paylaşılan projelerde artık projeye erişiminizi kaybetseniz bile gönderilmemiş görev taslaklarını bu cihazda görüntüleyebilirsiniz."
+  ],
+  "ja": [
+    "エンドツーエンド暗号化を使用していない共有プロジェクトでは、アクセス権を失っても、この端末で未送信のタスクの下書きを確認できるようになりました。"
+  ],
+  "he": [
+    "בפרויקטים משותפים ללא הצפנה מקצה לקצה, כעת אפשר לעיין במכשיר הזה בטיוטות של משימות שלא נשלחו גם לאחר אובדן הגישה לפרויקט."
+  ],
+  "ar": [
+    "في المشاريع المشتركة التي لا تستخدم التشفير التام بين الطرفين، يمكنك الآن مراجعة مسودات المهام غير المرسلة على هذا الجهاز حتى إذا فقدت إمكانية الوصول إلى المشروع."
+  ],
+  "ko": [
+    "종단 간 암호화를 사용하지 않는 공유 프로젝트에서는 프로젝트 접근 권한을 잃어도 이제 이 기기에서 전송하지 않은 작업 초안을 확인할 수 있습니다."
+  ],
+  "nl": [
+    "Bij gedeelde projecten zonder end-to-endversleuteling kun je nu op dit apparaat niet-verzonden taakconcepten bekijken, ook als je de toegang tot het project verliest."
+  ]
+}

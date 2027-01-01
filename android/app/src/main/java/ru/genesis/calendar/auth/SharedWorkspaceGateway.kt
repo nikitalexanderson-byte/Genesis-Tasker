@@ -140,6 +140,7 @@ interface SharedWorkspaceGateway : SharedTaskLifecycleGateway, SharedTaskFilesGa
     suspend fun inviteSharedSpaceMember(spaceId: String, email: String, role: String): JSONObject = throw UnsupportedOperationException("inviteSharedSpaceMember")
     suspend fun moveSharedTask(projectId: String, taskId: String, changes: JSONObject): JSONObject = throw UnsupportedOperationException("moveSharedTask")
     suspend fun queuedSharedTasks(projectId: String): List<JSONObject> = throw UnsupportedOperationException("queuedSharedTasks")
+    suspend fun queuedLegacySharedTasks(): List<JSONObject> = emptyList()
     suspend fun rejectSharedInvitation(id: String): JSONObject = throw UnsupportedOperationException("rejectSharedInvitation")
     suspend fun removeSharedMember(projectId: String, userId: String): JSONObject = throw UnsupportedOperationException("removeSharedMember")
     suspend fun saveSharedSpaceUi(spaceId: String, ids: List<String>): JSONObject = throw UnsupportedOperationException("saveSharedSpaceUi")

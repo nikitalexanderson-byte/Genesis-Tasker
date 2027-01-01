@@ -136,6 +136,10 @@ private class WorkspaceFixture(val available: Boolean = true, val withTasks: Boo
     override suspend fun sharedProjectAccessDraft(spaceId: String, userId: String) = requireNotNull(access).sharedProjectAccessDraft(spaceId, userId)
     override suspend fun sharedProjectAccessCopies(spaceId: String, userId: String) = requireNotNull(access).sharedProjectAccessCopies(spaceId, userId)
     override suspend fun saveSharedProjectAccessDraft(spaceId: String, userId: String, stamp: String?, edit: JSONObject) = requireNotNull(access).saveSharedProjectAccessDraft(spaceId, userId, stamp, edit)
+    override suspend fun queuedLegacySharedTasks() = queue.map { JSONObject(it.toString()) }
+    override suspend fun discardFailedSharedMutation(requestId: String) {
+        check(queue.removeAll { it.getString("requestId") == requestId && it.optString("error").isNotBlank() })
+    }
     override suspend fun queuedSharedTasks(projectId: String) = queue.map { JSONObject(it.toString()) }
     override suspend fun flushSharedOfflineTasks() = 0
     override suspend fun createSharedTask(projectId: String, fields: JSONObject): JSONObject {
@@ -228,6 +232,35 @@ private class WorkspaceFixture(val available: Boolean = true, val withTasks: Boo
 
 class SharedWorkspaceUiTest {
     @get:Rule val compose = createAndroidComposeRule<PagerTestActivity>()
+
+    @Test fun rejectedDraftStaysVisibleWithoutAProjectUntilExplicitDiscard() {
+        val fixture = WorkspaceFixture(available = false)
+        val body = JSONObject().put("title", "Offline change").put("requestId", "unavailable-create")
+        fixture.queue.add(JSONObject().put("kind", "create").put("projectId", projectFixture)
+            .put("requestId", body.getString("requestId")).put("title", body.getString("title"))
+            .put("body", body).put("error", "SERVER"))
+        fixture.rejectNextRetry = true
+        compose.setContent {
+            CompositionLocalProvider(LocalGenesisLanguage provides "ru") {
+                MaterialTheme { SharedProjectsScreen(fixture, "ru") }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("shared-pending-tasks").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Offline change", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Подробнее").performClick()
+        compose.onNodeWithTag("shared-pending-retry").assertIsEnabled()
+        assertTrue(fixture.retries.isEmpty())
+        val original = body.toString()
+        compose.onNodeWithTag("shared-pending-retry").performClick()
+        compose.waitUntil(5_000) { fixture.retries.size == 1 }
+        compose.onNodeWithTag("shared-pending-retry").assertIsEnabled()
+        assertEquals(original, fixture.queue.single().getJSONObject("body").toString())
+        compose.onNodeWithContentDescription("Удалить локальный черновик").performClick()
+        compose.waitUntil(5_000) { fixture.queue.isEmpty() }
+        compose.onNodeWithTag("shared-pending-tasks").assertDoesNotExist()
+        assertEquals(listOf(original), fixture.retries)
+        assertEquals(0, fixture.creates)
+    }
 
     private fun customId(type: String) = importRows(JSONArray(workspaceCustomFile("fields"))).first { it.getString("type") == type && !it.getBoolean("archived") }.getString("id")
     private fun customInput(type: String) = compose.onNodeWithTag("shared-custom-${customId(type)}")

@@ -240,6 +240,13 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
     var messageIsError by remember { mutableStateOf(true) }
     var offlineSnapshot by remember { mutableStateOf(false) }
     var pendingTasks by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var workspacePendingTasks by remember { mutableStateOf(emptyList<JSONObject>()) }
+    val visiblePendingTasks = if (projectId.isBlank()) workspacePendingTasks else pendingTasks
+
+    suspend fun refreshDraftsAfterAction() {
+        if (projectId.isBlank()) workspacePendingTasks = controller.queuedLegacySharedTasks()
+        else pendingTasks = controller.queuedSharedTasks(projectId)
+    }
     var failedDraft by remember { mutableStateOf<JSONObject?>(null) }
     var busy by remember { mutableStateOf(false) }
 
@@ -373,13 +380,22 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
     }
     LaunchedEffect(projectId, pageActive) {
         if (!pageActive) return@LaunchedEffect
-        if (projectId.isBlank()) { snapshot = null; return@LaunchedEffect }
+        if (projectId.isBlank()) snapshot = null
         while (isActive) {
             try {
-                controller.flushSharedOfflineTasks()
-                pendingTasks = controller.queuedSharedTasks(projectId)
-                refreshProject(projectId)
-                if (spaceId.isNotBlank()) refreshProjects(spaceId)
+                if (projectId.isBlank()) {
+                    val drafts = controller.queuedLegacySharedTasks()
+                    workspacePendingTasks = drafts
+                    if (drafts.any { it.optString("error").isBlank() }) {
+                        controller.flushSharedOfflineTasks()
+                        workspacePendingTasks = controller.queuedLegacySharedTasks()
+                    }
+                } else {
+                    controller.flushSharedOfflineTasks()
+                    pendingTasks = controller.queuedSharedTasks(projectId)
+                    refreshProject(projectId)
+                    if (spaceId.isNotBlank()) refreshProjects(spaceId)
+                }
             } catch (error: Exception) { if (error is kotlinx.coroutines.CancellationException) throw error; message = error.message ?: "Ошибка сервера" }
             delay(5_000)
         }
@@ -1079,13 +1095,13 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
         confirmButton = { DialogActionRow(
             DialogIconAction("Повторить", AffairsAction.REFRESH, { run {
                 controller.retryFailedSharedMutation(draft.getString("requestId"))
-                pendingTasks = controller.queuedSharedTasks(projectId)
+                refreshDraftsAfterAction()
                 failedDraft = null
-                refreshProject(projectId)
+                if (projectId.isNotBlank()) refreshProject(projectId)
             } }, enabled = !busy, modifier = Modifier.testTag("shared-pending-retry")),
             DialogIconAction("Удалить локальный черновик", AffairsAction.DELETE, { run {
                 controller.discardFailedSharedMutation(draft.getString("requestId"))
-                pendingTasks = controller.queuedSharedTasks(projectId)
+                refreshDraftsAfterAction()
                 failedDraft = null
             } }, enabled = !busy, destructive = true),
             DialogIconAction("Закрыть", AffairsAction.BACK, { failedDraft = null }, enabled = !busy)
@@ -1607,12 +1623,15 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
             else "Нет связи: показана последняя защищённая копия команды.",
             modifier = Modifier.fillMaxWidth().testTag("shared-offline-status"),
             color = MaterialTheme.colorScheme.secondary)
-        if (pendingTasks.isNotEmpty()) Surface(Modifier.fillMaxWidth().testTag("shared-pending-tasks"),
+        if (visiblePendingTasks.isNotEmpty()) Surface(Modifier.fillMaxWidth().testTag("shared-pending-tasks"),
             shape = AffairsLayout.shape, color = MaterialTheme.colorScheme.surfaceVariant) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(if (en) "Waiting to send · ${pendingTasks.size}" else "Ожидают отправки · ${pendingTasks.size}",
-                    style = MaterialTheme.typography.titleSmall)
-                pendingTasks.forEach { item -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (visiblePendingTasks.all { it.optString("error").isNotBlank() }) "Нужна проверка"
+                        else "Ожидают отправки", style = MaterialTheme.typography.titleSmall)
+                    Text(visiblePendingTasks.size.toString(), style = MaterialTheme.typography.titleSmall)
+                }
+                visiblePendingTasks.forEach { item -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text(item.optString("title") + if (item.optString("error").isBlank()) "" else
                         if (en) " · Needs attention" else " · Нужна проверка", Modifier.weight(1f))
                     if (item.optString("error").isNotBlank()) TextButton(onClick = { failedDraft = item }) { Text("Подробнее") }
