@@ -1,56 +1,74 @@
 {
   "en": [
+    "All accounts can opt in to end-to-end encryption for personal data. Keep the recovery file and secret separate. Signing in with Google alone cannot recover your data.",
     "For shared projects without end-to-end encryption, you can now review unsent task drafts on this device even if you lose access to the project."
   ],
   "ru": [
+    "Для всех аккаунтов доступно сквозное шифрование личных данных по выбору пользователя. Храните файл восстановления и секрет отдельно. Одного входа через Google для восстановления данных недостаточно.",
     "В общих проектах без сквозного шифрования теперь можно просмотреть неотправленные черновики задач на этом устройстве, даже если доступ к проекту потерян."
   ],
   "el": [
+    "Όλοι οι λογαριασμοί μπορούν να ενεργοποιήσουν την κρυπτογράφηση από άκρο σε άκρο για τα προσωπικά δεδομένα. Φυλάξτε χωριστά το αρχείο ανάκτησης και τον μυστικό κωδικό. Η σύνδεση μέσω Google από μόνη της δεν αρκεί για την ανάκτηση των δεδομένων.",
     "Στα κοινόχρηστα έργα χωρίς διατερματική κρυπτογράφηση, μπορείτε πλέον να δείτε σε αυτή τη συσκευή τα πρόχειρα εργασιών που δεν στάλθηκαν, ακόμη κι αν χάσετε την πρόσβαση στο έργο."
   ],
   "de": [
+    "Die Ende-zu-Ende-Verschlüsselung persönlicher Daten lässt sich für jedes Konto aktivieren. Bewahren Sie die Wiederherstellungsdatei und den Geheimcode getrennt auf. Die Anmeldung über Google allein reicht zur Wiederherstellung nicht aus.",
     "Bei gemeinsamen Projekten ohne Ende-zu-Ende-Verschlüsselung können Sie nicht gesendete Aufgabenentwürfe auf diesem Gerät jetzt auch dann ansehen, wenn Sie den Zugriff auf das Projekt verlieren."
   ],
   "fr": [
+    "Tous les comptes peuvent activer le chiffrement de bout en bout des données personnelles. Conservez le fichier de récupération et le code secret séparément. La connexion à Google seule ne suffit pas pour récupérer vos données.",
     "Pour les projets partagés sans chiffrement de bout en bout, vous pouvez désormais consulter les brouillons de tâches non envoyés sur cet appareil, même si vous perdez l’accès au projet."
   ],
   "es": [
+    "Todas las cuentas pueden activar el cifrado de extremo a extremo de los datos personales. Guarda el archivo de recuperación y el código secreto por separado. Iniciar sesión con Google no basta para recuperar los datos.",
     "En proyectos compartidos sin cifrado de extremo a extremo, ahora puedes consultar en este dispositivo los borradores de tareas sin enviar, incluso si pierdes el acceso al proyecto."
   ],
   "it": [
+    "Tutti gli account possono attivare la crittografia end-to-end dei dati personali. Conserva separatamente il file di recupero e il codice segreto. L’accesso con Google da solo non basta per recuperare i dati.",
     "Nei progetti condivisi senza crittografia end-to-end, ora puoi visualizzare su questo dispositivo le bozze delle attività non ancora inviate anche se perdi l’accesso al progetto."
   ],
   "pt": [
+    "Todas as contas podem ativar a criptografia de ponta a ponta dos dados pessoais. Guarde o arquivo de recuperação e o código secreto separadamente. Fazer login com o Google não basta para recuperar os dados.",
     "Em projetos compartilhados sem criptografia de ponta a ponta, agora você pode consultar neste dispositivo os rascunhos de tarefas não enviados, mesmo que perca o acesso ao projeto."
   ],
   "pl": [
+    "Na każdym koncie można włączyć szyfrowanie end-to-end danych osobistych. Plik odzyskiwania i tajny kod przechowuj osobno. Samo logowanie przez Google nie wystarczy do odzyskania danych.",
     "W projektach współdzielonych bez szyfrowania end-to-end możesz teraz na tym urządzeniu przeglądać niewysłane wersje robocze zadań nawet po utracie dostępu do projektu."
   ],
   "sr": [
+    "На сваком налогу можете да укључите шифровање личних података с краја на крај. Датотеку за опоравак и тајни код чувајте одвојено. Сама пријава преко Google налога није довољна за опоравак података.",
     "За заједничке пројекте без шифровања с краја на крај сада можете на овом уређају да прегледате непослате нацрте задатака чак и ако изгубите приступ пројекту."
   ],
   "uk": [
+    "Для всіх облікових записів можна ввімкнути наскрізне шифрування особистих даних. Зберігайте файл відновлення й секретний код окремо. Самого входу через Google для відновлення даних недостатньо.",
     "У спільних проєктах без наскрізного шифрування тепер можна переглянути ненадіслані чернетки завдань на цьому пристрої, навіть якщо доступ до проєкту втрачено."
   ],
   "zh": [
+    "所有账号都可以选择为个人数据开启端到端加密。请分开保管恢复文件和密钥。仅凭 Google 登录无法恢复数据。",
     "对于未使用端到端加密的共享项目，即使失去了项目的访问权限，你现在仍可在此设备上查看未发送的任务草稿。"
   ],
   "tr": [
+    "Tüm hesaplarda kişisel veriler için uçtan uca şifreleme isteğe bağlı olarak açılabilir. Kurtarma dosyasını ve gizli kodu ayrı yerlerde saklayın. Verileri kurtarmak için yalnızca Google ile oturum açmak yeterli değildir.",
     "Uçtan uca şifreleme kullanılmayan paylaşılan projelerde artık projeye erişiminizi kaybetseniz bile gönderilmemiş görev taslaklarını bu cihazda görüntüleyebilirsiniz."
   ],
   "ja": [
+    "すべてのアカウントで個人データのエンドツーエンド暗号化を選択できます。復元用ファイルとシークレットは別々に保管してください。Google でログインするだけではデータを復元できません。",
     "エンドツーエンド暗号化を使用していない共有プロジェクトでは、アクセス権を失っても、この端末で未送信のタスクの下書きを確認できるようになりました。"
   ],
   "he": [
+    "בכל החשבונות ניתן להפעיל הצפנה מקצה לקצה של נתונים אישיים. יש לשמור את קובץ השחזור ואת הקוד הסודי בנפרד. כניסה באמצעות Google בלבד לא מספיקה לשחזור הנתונים.",
     "בפרויקטים משותפים ללא הצפנה מקצה לקצה, כעת אפשר לעיין במכשיר הזה בטיוטות של משימות שלא נשלחו גם לאחר אובדן הגישה לפרויקט."
   ],
   "ar": [
+    "يمكن لجميع الحسابات تفعيل التشفير التام بين الطرفين للبيانات الشخصية اختياريًا. احتفظ بملف الاسترداد والرمز السري في مكانين منفصلين. لا يكفي تسجيل الدخول باستخدام Google وحده لاسترداد بياناتك.",
     "في المشاريع المشتركة التي لا تستخدم التشفير التام بين الطرفين، يمكنك الآن مراجعة مسودات المهام غير المرسلة على هذا الجهاز حتى إذا فقدت إمكانية الوصول إلى المشروع."
   ],
   "ko": [
+    "모든 계정에서 개인 데이터의 종단 간 암호화를 선택할 수 있습니다. 복구 파일과 비밀 코드는 따로 보관하세요. Google 로그인만으로는 데이터를 복구할 수 없습니다.",
     "종단 간 암호화를 사용하지 않는 공유 프로젝트에서는 프로젝트 접근 권한을 잃어도 이제 이 기기에서 전송하지 않은 작업 초안을 확인할 수 있습니다."
   ],
   "nl": [
+    "Je kunt nu voor elk account end-to-endversleuteling van persoonlijke gegevens inschakelen. Bewaar het herstelbestand en de geheime code apart. Alleen inloggen met Google is niet genoeg om je gegevens te herstellen.",
     "Bij gedeelde projecten zonder end-to-endversleuteling kun je nu op dit apparaat niet-verzonden taakconcepten bekijken, ook als je de toegang tot het project verliest."
   ]
 }
