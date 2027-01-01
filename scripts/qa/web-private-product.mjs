@@ -548,6 +548,39 @@ try{
   assert.equal(await dialog.getByRole('alert').count(),0);
   assert.equal((await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.length,0);
  });
+ if(process.env.GENESIS_QA_FOLLOWUP_SCOPE==='backup')await check('an unavailable worker sends nothing and the same saved kit can be reopened after reload',async()=>{
+  const dialog=page.locator('.private-migration-dialog');
+  const begin=dialog.getByRole('button',{name:migration.begin,exact:true});
+  const workerCopy=JSON.parse(readFileSync('app/private-migration-worker-copy.json','utf8')).ru;
+  const requests=[];
+  const observed=request=>{if(new URL(request.url()).pathname.startsWith('/api/e2ee/v1/'))requests.push(request.method());};
+  await recoveryInput(dialog);
+  await page.evaluate(()=>Object.defineProperty(navigator.serviceWorker,'controller',{configurable:true,value:null}));
+  page.on('request',observed);
+  try{
+   await begin.click();
+   await dialog.getByRole('alert').filter({hasText:workerCopy}).waitFor({timeout:5000});
+   assert.equal(await dialog.locator('input[type=file]').inputValue(),'');
+   assert.equal(await dialog.locator('input[type=password]').inputValue(),'');
+   assert.equal(await dialog.getByRole('checkbox').count(),0);
+   await dialog.locator('input[type=password]').fill(secret);
+   assert(await begin.isDisabled(),'An empty file field must never reuse a previously parsed kit');
+   await dialog.locator('input[type=password]').fill('');
+   assert.deepEqual(requests,[]);
+  }finally{
+   page.off('request',observed);
+   await page.evaluate(()=>Reflect.deleteProperty(navigator.serviceWorker,'controller'));
+  }
+  await page.reload();
+  await page.getByRole('button',{name:'Открыть личный кабинет и настройки',exact:true}).click();
+  await page.locator('[data-settings-tab=account]').click();
+  await page.getByRole('button',{name:migration.title,exact:true}).click();
+  await dialog.getByRole('button',{name:migration.saved,exact:true}).click();
+  await begin.waitFor();
+  assert(await begin.isDisabled());
+  assert.equal((await(await context.request.get('/api/e2ee/v1/status')).json()).scopes.length,0);
+  report.workerRecovery={requests:requests.length,noStaleKit:true,reopenedWithoutGeneration:true};save();
+ });
  await check('recovery confirmation has no horizontal overflow at all required widths',async()=>{
   for(const width of [360,390,768,1440]){
    await page.setViewportSize({width,height:1000});

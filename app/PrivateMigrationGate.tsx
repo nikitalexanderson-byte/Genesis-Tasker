@@ -3,6 +3,7 @@ import {useEffect,useEffectEvent,useRef,useState,useSyncExternalStore,type FormE
 import {currentPrivateMigrationStatus,prepareCurrentPrivateMigration,prepareCurrentSharedPrivateMigration,finishCurrentSharedPrivateMigration,completeCurrentPrivateSpaceCreation,completeCurrentPrivateProjectCreation,previewCurrentPrivateProjectCreation,confirmCurrentPrivateProjectCreationReview,resolveCurrentPrivateProjectCreation,loadGenesisSession,unlockCurrentPrivateAccount,signOutFromGoogle,signInWithGoogle,confirmPrivateEnrollment,GenesisApiError,type GenesisUser} from './cloud-sync';
 import {privateMigrationUi,subscribePrivateMigrationUi,showPrivateMigration,closePrivateMigrationUi,completePrivateResourceCreation,replacePrivateResourceCreation,type PrivateMigrationUi} from './private-migration-ui';
 import {PRIVATE_VAULT_COPY} from './private-vault-copy';
+import workerNotReady from './private-migration-worker-copy.json';
 import migrationCopy from '../contracts/e2ee/migration-copy-v1.json' with {type:'json'};
 import cancelCopy from '../contracts/e2ee/migration-cancel-copy-v1.json';
 import sharedCopy from '../contracts/e2ee/shared-migration-copy-v1.json';
@@ -80,9 +81,11 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
    releaseFence();};
  },[]);
  useEffect(()=>{let live=true;if(!state.target&&state.reason==='setup')void new IndexedDbDeviceKeyStorage().get(ownerId).then(record=>{if(live)setPhase(record?'confirm':'intro');}).catch(()=>{if(live){setError(copy.error);setPhase('confirm');}});return()=>{live=false;};},[ownerId,state.reason,state.target,copy.error]);
+ const workerUnavailable=(reason:unknown)=>reason instanceof Error&&['E2EE_SERVICE_WORKER_REQUIRED','E2EE_WORKER_UPGRADE_REQUIRED'].includes(reason.message);
  const failure=(reason:unknown)=>{
   const code=reason instanceof Error?reason.message:'';
   if(code==='E2EE_ENROLLMENT_SERVER_UPDATE')return copy.serverUpdate;
+  if(workerUnavailable(reason))return workerNotReady[language];
   if(code==='E2EE_REAUTH_REQUIRED'){
    confirmationIntent.current=reason instanceof GenesisApiError&&typeof reason.payload?.intent==='string'?reason.payload.intent:null;
    return copy.reauthRequired;
@@ -108,7 +111,9 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
   event.preventDefault();if(busy||fileBusy||reviewBusy||!creationReady||!kit||attempt.current||cancel&&!cancelConfirmed||resolve&&(!projectCreation||!projectReview?.intent.started||projectReview.intent.preparation))return;setBusy(true);setCancelling(cancel);setResolving(resolve);setCancelConfirmed(false);setError('');setHasStarted(true);let held:Uint8Array|undefined;
   let drained!:()=>void;const active={stopping:false,hidden:false,drained:new Promise<void>(resolve=>{drained=resolve;})};attempt.current=active;
   try{
-   frozen();held=decodeE2eeBytes(secret.trim(),32);setSecret('');setPhase('running');
+   frozen();held=decodeE2eeBytes(secret.trim(),32);
+   // The file input unmounts while running. Only this attempt owns its parsed kit.
+   setSecret('');setKit(undefined);setPhase('running');
    if(resolve&&state.creationId){const replacement=await resolveCurrentPrivateProjectCreation(state.creationId,held,kit,frozen);frozen();setKit(undefined);replacePrivateResourceCreation(state.id,replacement.target,replacement.creationId);return;}
    if(state.creationId&&!cancel){
     const finish=projectCreation?completeCurrentPrivateProjectCreation:completeCurrentPrivateSpaceCreation;
@@ -128,7 +133,15 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
    const identity=await loadGenesisSession();current();if(identity?.uid!==ownerId)throw new Error('E2EE_ACCOUNT_CHANGED');
    privateAccountRequired(ownerId,language);await unlockCurrentPrivateAccount(encodeE2eeBytes(held),kit);current();
    setKit(undefined);window.dispatchEvent(new Event('genesis-private-migration-complete'));closePrivateMigrationUi(state.id);
-  }catch(reason){if(alive.current&&privateMigrationUi()?.id===state.id){if(reason instanceof Error&&reason.message==='E2EE_PROJECT_TOPOLOGY_CHANGED')setProjectReview(null);setError(active.stopping?'':failure(reason));setPhase('confirm');}}
+  }catch(reason){
+   if(alive.current&&privateMigrationUi()?.id===state.id){
+    if(reason instanceof Error&&reason.message==='E2EE_PROJECT_TOPOLOGY_CHANGED')setProjectReview(null);
+    // Initial personal setup checks the worker before any bootstrap. A later
+    // worker failure must still leave an existing migration resumable.
+    if(!hasStarted&&!state.target&&state.reason==='setup'&&!controller.current&&workerUnavailable(reason))setHasStarted(false);
+    setError(active.stopping?'':failure(reason));setPhase('confirm');
+   }
+  }
   finally{held?.fill(0);controller.current?.close();controller.current=null;if(attempt.current===active)attempt.current=null;drained();if(alive.current){setCancelling(false);setResolving(false);if(projectCreation)setReviewReload(value=>value+1);if(!active.stopping)setBusy(false);}}
  };
  const pause=async()=>{
@@ -146,6 +159,7 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
      setGenerated({kit:recovery.kit,secret:encodeE2eeBytes(bytes)});setSavedFile(false);setSavedSecret(false);setPhase('generated');}
     catch(reason){if(alive.current&&request===fileRequest.current)setError(failure(reason));}finally{bytes?.fill(0);if(alive.current)setBusy(false);}
    }}>{copy.generate}</button>:null}
+   {phase==='intro'?<button type="button" className="text-button" disabled={busy} onClick={()=>{setError('');setPhase('confirm');}}>{copy.saved}</button>:null}
    {phase==='generated'&&generated?<>
     <p>{copy.generated}</p><p>{copy.secretNote}</p>
     <div className="workspace-recovery-actions"><button type="button" className="text-button" onClick={()=>{download('genesis-recovery.json',JSON.stringify(generated.kit,null,2),'application/json');setSavedFile(true);}}>{copy.saveFile}</button>

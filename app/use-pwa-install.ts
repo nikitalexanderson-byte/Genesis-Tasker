@@ -44,12 +44,21 @@ export function usePwaInstall() {
 
   useEffect(() => {
     const isLocalPreview = ["localhost", "127.0.0.1", "::1"].includes(window.location.hostname);
-    if (process.env.NODE_ENV === "production" && !isLocalPreview && "serviceWorker" in navigator) {
+    const registerWorker = () => {
+      if (process.env.NODE_ENV !== "production" || isLocalPreview || !("serviceWorker" in navigator)) return;
       void navigator.serviceWorker.register(`${APP_BASE}/sw.js`, {
         scope: `${APP_BASE || ""}/`,
         updateViaCache: "none",
+      }).catch(() => {
+        // A failed precache can leave a new tab uncontrolled until connectivity returns.
+        // Transfer still requires a live worker handshake and an explicit user action.
       });
-    }
+    };
+    const retryWorker = () => {
+      if (!navigator.serviceWorker?.controller) registerWorker();
+    };
+    registerWorker();
+    window.addEventListener("online", retryWorker);
 
     const capture = (event: Event) => {
       event.preventDefault();
@@ -65,6 +74,7 @@ export function usePwaInstall() {
     return () => {
       window.removeEventListener("beforeinstallprompt", capture);
       window.removeEventListener("appinstalled", installed);
+      window.removeEventListener("online", retryWorker);
     };
   }, []);
 
