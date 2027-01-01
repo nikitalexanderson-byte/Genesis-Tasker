@@ -2590,6 +2590,18 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         if(ru.genesis.calendar.security.NativePrivateProducts.isProtected(CloudAccountSnapshot.scopeFor(userId)))return@withContext ru.genesis.calendar.security.NativePrivateProducts.sharedPending(CloudAccountSnapshot.scopeFor(userId),projectId).map{item->val request=item.getJSONObject("request");val body=request.getJSONObject("body");JSONObject().put("requestId",request.get("id")).put("projectId",item.get("resourceId")).put("kind",if(request.getString("method")=="POST")"create"else"update").put("title",body.optString("title")).put("body",body).put("queuedAt",java.time.Instant.parse(request.getString("createdAt")).toEpochMilli())}
         sharedOffline.queued(userId).filter { it.optString("projectId") == projectId }
     }
+    override suspend fun queuedLegacySharedTasks(): List<JSONObject> = withContext(Dispatchers.IO) {
+        val userId = mutableState.value.user?.uid ?: return@withContext emptyList()
+        val account = CloudAccountSnapshot.scopeFor(userId)
+        if (app.workspaceScope != account || ru.genesis.calendar.security.NativePrivateProducts.isProtected(account)) {
+            return@withContext emptyList()
+        }
+        val drafts = sharedOffline.queued(userId)
+        if (mutableState.value.user?.uid != userId || app.workspaceScope != account ||
+            ru.genesis.calendar.security.NativePrivateProducts.isProtected(account)
+        ) emptyList() else drafts
+    }
+
     fun pendingSharedMutationsCount(): Int = mutableState.value.user?.uid?.let { if(ru.genesis.calendar.security.NativePrivateProducts.isProtected(CloudAccountSnapshot.scopeFor(it))) {if(ru.genesis.calendar.security.NativePrivateProducts.isOpen(CloudAccountSnapshot.scopeFor(it)))ru.genesis.calendar.security.NativePrivateProducts.sharedPendingCount(CloudAccountSnapshot.scopeFor(it))else 0}else sharedOffline.queued(it).size } ?: 0
     override suspend fun discardFailedSharedMutation(requestId: String): Unit = withContext(Dispatchers.IO) {
         val userId = mutableState.value.user?.uid ?: throw AuthFailure(AuthFailure.Kind.UNAUTHORIZED)
