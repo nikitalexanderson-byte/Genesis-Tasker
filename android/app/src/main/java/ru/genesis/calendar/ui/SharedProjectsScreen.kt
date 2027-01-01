@@ -1632,9 +1632,10 @@ private fun SharedProjectsContent(controller: SharedWorkspaceGateway, language: 
                     Text(visiblePendingTasks.size.toString(), style = MaterialTheme.typography.titleSmall)
                 }
                 visiblePendingTasks.forEach { item -> Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(item.optString("title") + if (item.optString("error").isBlank()) "" else
-                        if (en) " · Needs attention" else " · Нужна проверка", Modifier.weight(1f))
-                    if (item.optString("error").isNotBlank()) TextButton(onClick = { failedDraft = item }) { Text("Подробнее") }
+                    val failed = item.optString("error").isNotBlank()
+                    val status = if (failed) " · " + genesisTranslate("Нужна проверка") else ""
+                    Text(item.optString("title") + status, Modifier.weight(1f), translate = false)
+                    if (failed) TextButton(onClick = { failedDraft = item }) { Text("Подробнее") }
                 } }
             }
         }

@@ -233,6 +233,20 @@ private class WorkspaceFixture(val available: Boolean = true, val withTasks: Boo
 class SharedWorkspaceUiTest {
     @get:Rule val compose = createAndroidComposeRule<PagerTestActivity>()
 
+    @Test fun draftTitlesStayVerbatimWhenOnlyTheStatusShouldBeTranslated() {
+        val fixture = WorkspaceFixture(available = false)
+        fixture.queue.add(JSONObject().put("title", "Сегодня").put("error", "SERVER"))
+        fixture.queue.add(JSONObject().put("title", "Календарь"))
+        compose.setContent {
+            CompositionLocalProvider(LocalGenesisLanguage provides "en") {
+                MaterialTheme { SharedProjectsScreen(fixture, "en") }
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("shared-pending-tasks").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Сегодня · Needs attention").assertIsDisplayed()
+        compose.onNodeWithText("Календарь").assertIsDisplayed()
+    }
+
     @Test fun rejectedDraftStaysVisibleWithoutAProjectUntilExplicitDiscard() {
         val fixture = WorkspaceFixture(available = false)
         val body = JSONObject().put("title", "Offline change").put("requestId", "unavailable-create")
