@@ -22,6 +22,7 @@ import {privateUserCacheRequired,privateUserProfile} from './last-user-cache';
 import {protectPrivateWorkspaceOwner,installPrivateWorkspaceStorage,retirePrivateWorkspaceStorage} from './private-workspace-storage';
 import type { Language } from "./i18n";
 import directionCopy from "./calendar-direction-copy.json";
+import enrollmentAuthCopy from "./private-enrollment-auth-copy.json";
 import { apiUnavailableMessage, billingApiErrorMessage, isTemporaryApiStatus } from "./api-availability";
 import type { SharedChecklist, SharedTaskDetailsDraft } from "./shared-task-details";
 import { legacyReminderMinutes, normalizeTaskReminders, type TaskReminder } from "./task-reminders";
@@ -2295,6 +2296,7 @@ export function consumeGoogleAuthError(language: Language = "en") {
   url.searchParams.delete("auth_error");
   window.history.replaceState(window.history.state, "", cleanGenesisAppUrl(url));
   if (code === "calendar_direction_unavailable") return directionCopy[language][4];
+  if (code === "e2ee_fresh_login_required") return enrollmentAuthCopy[language];
   const messages: Record<string, string> = {
     access_denied: "Вы отменили вход или подключение сервисов Google. Доступ к данным не был предоставлен.",
     invalid_state: "Защитная проверка входа истекла. Пожалуйста, начните вход заново.",

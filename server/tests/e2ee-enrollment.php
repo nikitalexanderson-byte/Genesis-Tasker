@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require_once dirname(__DIR__) . '/src/e2ee-api.php';
+require_once dirname(__DIR__) . '/src/resource-limits.php';
+require_once dirname(__DIR__) . '/src/google.php';
 
 $pilot = ['e2ee_v1_enabled' => true, 'e2ee_v1_pilot_users' => ['existing']];
 $all = ['e2ee_v1_allow_all_authenticated' => true];
@@ -24,3 +26,21 @@ foreach ($cases as $name => [$config, $userId, $expected]) {
     }
 }
 echo count($cases) . " E2EE enrollment decisions passed\n";
+
+$freshness = new GenesisResourceLimitException(403, 'GOOGLE_FRESH_AUTH_NOT_PROVEN');
+$callbackCases = [
+    ['e2ee-confirm', $freshness, 'e2ee_fresh_login_required'],
+    ['login', $freshness, 'oauth_failed'],
+    ['reauth', $freshness, 'oauth_failed'],
+    ['recovery', $freshness, 'oauth_failed'],
+    ['e2ee-confirm', new GenesisResourceLimitException(403, 'GOOGLE_IDENTITY_NOT_LINKED'), 'oauth_failed'],
+    ['e2ee-confirm', new GenesisResourceLimitException(409, 'E2EE_CONFIRMATION_STALE'), 'oauth_failed'],
+    ['e2ee-confirm', new GenesisResourceLimitException(500, $freshness->getMessage()), 'oauth_failed'],
+    ['e2ee-confirm', new RuntimeException($freshness->getMessage()), 'oauth_failed'],
+];
+foreach ($callbackCases as [$purpose, $error, $expected]) {
+    if (genesisGoogleCallbackError($purpose, $error) !== $expected) {
+        throw new RuntimeException("Unexpected public callback error for $purpose");
+    }
+}
+echo count($callbackCases) . " OAuth callback error decisions passed\n";

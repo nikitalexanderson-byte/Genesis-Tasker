@@ -50,6 +50,16 @@ function genesisGoogleRedirectUri(): string
     return genesisRelocationWebOrigin(genesisConfig(), $_SERVER) . '/api/auth/google/callback';
 }
 
+function genesisGoogleCallbackError(string $purpose, Throwable $error): string
+{
+    // Expose only the retry instruction. Never forward provider details or claim values.
+    if ($purpose === 'e2ee-confirm' && $error instanceof GenesisResourceLimitException
+        && $error->status === 403 && $error->getMessage() === 'GOOGLE_FRESH_AUTH_NOT_PROVEN') {
+        return 'e2ee_fresh_login_required';
+    }
+    return 'oauth_failed';
+}
+
 function genesisGoogleAuthUrl(string $state, string $challenge, string $purpose = 'login', ?string $loginHint = null, ?string $nonce = null): string
 {
     $config = genesisConfig();

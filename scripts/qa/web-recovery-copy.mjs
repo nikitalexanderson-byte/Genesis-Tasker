@@ -11,8 +11,11 @@ const priorCopy=process.env.GENESIS_QA_COPY_REVISION;
 if(priorCopy)assert.match(priorCopy,/^[a-f0-9]{40}$/);
 const copyPath='contracts/e2ee/migration-copy-v1.json';
 const copy=JSON.parse(priorCopy?execFileSync('git',['show',priorCopy+':'+copyPath],{encoding:'utf8'}):readFileSync(copyPath,'utf8'));
-const reviewedLocales=new Set(['he','ar','nl']);
 const baseline = process.env.GENESIS_QA_RECOVERY_BASELINE === '1';
+const current = !baseline && !priorCopy;
+const reviewedLocales=new Set(current ? ['ru','en','he','ar','nl'] : ['he','ar','nl']);
+const authCopy = JSON.parse(readFileSync('app/private-enrollment-auth-copy.json','utf8'));
+if (current) assert.deepEqual(Object.keys(authCopy).sort(), Object.keys(copy).sort());
 const browser = await chromium.launch();
 const result = { browser: browser.version(), baseline, cases: [] };
 const save = () => writeFileSync(path.join(output, 'visual.json'), JSON.stringify(result, null, 2));
@@ -61,8 +64,29 @@ async function inspectScreen(language, labels, theme) {
     const code=(await response.json().catch(()=>({}))).error;
     (result.refusals??=[]).push({path:url.pathname,status:response.status(),code:typeof code==='string'&&/^[A-Z_]{1,70}$/.test(code)?code:null});save();
   });
-  await page.goto('/?lang=' + language + '#today');
+  await page.goto('/?lang=' + language + (current ? '&auth_error=e2ee_fresh_login_required' : '') + '#today');
   await page.waitForFunction(t => document.documentElement.dataset.genesisTheme === t, theme);
+  if(current){
+    const notice=page.locator('.oauth-callback-error');
+    await notice.waitFor();
+    await page.locator('.account-chip .account-open').waitFor();
+    await page.locator('.workspace-startup-gate').waitFor({state:'hidden'});
+    assert.equal(await notice.textContent(), authCopy[language]);
+    assert(!new URL(page.url()).searchParams.has('auth_error'));
+    for (const width of [360,390,768,1440]) {
+      await page.setViewportSize({width,height:980});
+      await page.evaluate(()=>document.fonts.ready);
+      const bounds=await notice.evaluate(el=>{
+        const rect=el.getBoundingClientRect();
+        return {overflow:el.scrollWidth-el.clientWidth,clipped:el.scrollHeight-el.clientHeight,
+          visible:el.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))};
+      });
+      const shot=[language,theme,width,'fresh-login'].join('-')+'.png';
+      if(reviewedLocales.has(language))await page.screenshot({path:path.join(output,shot),animations:'disabled'});
+      (result.authCases??=[]).push({language,theme,width,...bounds});save();
+      assert(bounds.visible&&bounds.overflow<=1&&bounds.clipped<=1,'Hidden or clipped sign-in message in '+shot);
+    }
+  }
   await page.locator('.account-chip .account-open').click();
   await page.locator('[data-settings-tab=account]').click();
   await page.getByRole('button', {name: labels.title, exact: true}).click();
@@ -97,7 +121,9 @@ async function inspectScreen(language, labels, theme) {
       await alert.waitFor({timeout:60000});
       await trace?.send('Debugger.setPauseOnExceptions',{state:'none'});
       assert.equal(await alert.innerText(),labels.reauthRequired);
-      await dialog.getByRole('button',{name:labels.reauth,exact:true}).waitFor();
+      const confirm=dialog.getByRole('button',{name:labels.reauth,exact:true});
+      await confirm.waitFor();
+      if(current)assert.equal(await dialog.locator('input').count(),0);
       for(const width of [360,390,768,1440]){
         await page.setViewportSize({width,height:980});
         const overflow=await dialog.evaluate(el=>Math.max(el.scrollWidth-el.clientWidth,document.documentElement.scrollWidth-document.documentElement.clientWidth));
@@ -105,6 +131,13 @@ async function inspectScreen(language, labels, theme) {
         await page.screenshot({path:path.join(output,shot),animations:'disabled',mask:[dialog.locator('input')]});
         (result.confirmationCases??=[]).push({language,theme,width,overflow,shot});save();
         assert(overflow<=1,'Horizontal overflow in '+shot);
+      }
+      if(current){
+        await dialog.getByRole('button',{name:labels.close,exact:true}).click();
+        assert.equal(await dialog.locator('input[type=file]').inputValue(),'');
+        assert.equal(await dialog.locator('input[type=password]').inputValue(),'');
+        assert(await dialog.getByRole('button',{name:labels.resume,exact:true}).isDisabled());
+        assert.equal(await confirm.count(),0);
       }
     }finally{kit.fill(0);secret.fill(0);}
   }

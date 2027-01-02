@@ -751,7 +751,7 @@ try {
             genesisPartnerFinishOAuth($request['partner_invitation'] ?? null);
             genesisReferralFinishOAuth($request['consumer_invitation'] ?? null);
             genesisLogError('Google OAuth callback failed.', $oauthError);
-            genesisOAuthRedirect($returnTo, 'oauth_failed');
+            genesisOAuthRedirect($returnTo, genesisGoogleCallbackError((string)($request['purpose'] ?? ''), $oauthError));
         }
         genesisPartnerFinishOAuth($request['partner_invitation'] ?? null);
             genesisReferralFinishOAuth($request['consumer_invitation'] ?? null);

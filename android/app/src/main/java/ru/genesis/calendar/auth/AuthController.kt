@@ -15,6 +15,7 @@ import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.NoCredentialException
+import com.google.android.libraries.identity.googleid.Claim
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
@@ -38,6 +39,13 @@ import kotlinx.coroutines.flow.first
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import java.util.UUID
+
+internal fun googleChallengeOption(clientId: String, nonce: String, enrollment: Boolean): GetSignInWithGoogleOption {
+    val builder = GetSignInWithGoogleOption.Builder(clientId).setNonce(nonce)
+    // Only the enrollment verifier requires the time of the last Google authentication.
+    if (enrollment) builder.setClaims(listOf(Claim("auth_time", true)))
+    return builder.build()
+}
 
 private val syncDiagnosticCodes = setOf(
     "E2EE_ACCOUNT_BINDING_REQUIRED", "E2EE_UPGRADE_REQUIRED", "E2EE_LOCAL_STORAGE_UNAVAILABLE",
@@ -2740,7 +2748,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         resetCredentialProvider()
         val challenge = withContext(Dispatchers.IO) { AuthProtocol.challenge(client.challenge(generation)) }
         if (!client.isCurrent(generation)) throw CancellationException()
-        val token = googleChallengeToken(activity, challenge.serverClientId, challenge.nonce)
+        val token = googleChallengeToken(activity, challenge.serverClientId, challenge.nonce, enrollment = false)
         if (!client.isCurrent(generation)) throw CancellationException()
         AuthDiagnostics.event("GOOGLE_AUTH_SUCCESS")
         AuthDiagnostics.event("GOOGLE_ID_TOKEN_RECEIVED")
@@ -2755,8 +2763,8 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
             preferredLanguage, newAccount)
     }
 
-    private suspend fun googleChallengeToken(activity: Activity, clientId: String, nonce: String): String {
-        val option = GetSignInWithGoogleOption.Builder(clientId).setNonce(nonce).build()
+    private suspend fun googleChallengeToken(activity: Activity, clientId: String, nonce: String, enrollment: Boolean): String {
+        val option = googleChallengeOption(clientId, nonce, enrollment)
         val result = credentials.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(option).build())
         val credential = result.credential
         if (credential !is CustomCredential || credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
@@ -2773,7 +2781,7 @@ class AuthController private constructor(context: Context) : SharedWorkspaceGate
         current()
         val challenge = withContext(Dispatchers.IO) { AuthProtocol.challenge(client.enrollmentChallenge(generation, intent)) }
         current()
-        val token = googleChallengeToken(activity, challenge.serverClientId, challenge.nonce)
+        val token = googleChallengeToken(activity, challenge.serverClientId, challenge.nonce, enrollment = true)
         current()
         val receipt = withContext(Dispatchers.IO) { client.confirmEnrollment(generation, intent, token) }
         current()

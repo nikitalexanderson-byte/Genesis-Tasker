@@ -46,10 +46,15 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
  const [cancelConfirmed,setCancelConfirmed]=useState(false),[cancelling,setCancelling]=useState(false);
  const [error,setError]=useState(''),[progress,setProgress]=useState<'snapshot'|'sources'|'reconciliation'|'uploading'|'active'>('snapshot');
  const confirmationIntent=useRef<string|null>(null);
+ const reauthButton=useRef<HTMLButtonElement|null>(null);
+ const needsReauth=phase==='confirm'&&error===copy.reauthRequired;
  const projectCreation=Boolean(state.creationId&&state.target?.kind==='project'),projectText=projectCreationCopy[language];
  const [projectReview,setProjectReview]=useState<Awaited<ReturnType<typeof previewCurrentPrivateProjectCreation>>|null>(null),[reviewBusy,setReviewBusy]=useState(false);
  const [reviewReload,setReviewReload]=useState(0),[resolving,setResolving]=useState(false),retryText=projectRetryCopy[language];
  const creationReady=!projectCreation||Boolean(projectReview?.intent.review);
+ useEffect(()=>{
+  if(needsReauth&&!busy&&!reviewBusy)reauthButton.current?.focus();
+ },[needsReauth,busy,reviewBusy]);
  const controller=useRef<WebProductMigration|null>(null),alive=useRef(true),fileRequest=useRef(0),ownerId=state.ownerId;
  const attempt=useRef<{stopping:boolean;hidden:boolean;drained:Promise<void>}|null>(null);
  const dialogRef=useDialogAccessibility<HTMLFormElement>(()=>{}),dialogNode=useRef<HTMLFormElement|null>(null);
@@ -166,7 +171,14 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
      <button type="button" className="text-button" onClick={()=>{download('genesis-recovery-secret.txt',generated.secret+'\n','text/plain');setSavedSecret(true);}}>{copy.saveSecret}</button></div>
     <button type="button" className="primary-button" disabled={!savedFile||!savedSecret} onClick={()=>{setGenerated(null);setSecret('');setKit(undefined);setPhase('confirm');}}>{copy.saved}</button>
    </>:null}
-   {phase==='confirm'?<>
+   {needsReauth?<>
+    <p id="private-reauth-description" role="alert" className="workspace-recovery-hint">{copy.reauthRequired}</p>
+    <button ref={reauthButton} type="button" className="primary-button" aria-describedby="private-reauth-description" disabled={busy||fileBusy||reviewBusy} onClick={()=>{
+     setSecret('');setKit(undefined);setGenerated(null);
+     if(confirmationIntent.current)confirmPrivateEnrollment(confirmationIntent.current);
+     else void signInWithGoogle().catch(()=>setError(copy.error));
+    }}>{copy.reauth}</button>
+   </>:phase==='confirm'?<>
     {projectCreation?<section className="account-preferences" aria-labelledby="project-creation-review-title">
      <h3 id="project-creation-review-title">{projectText.title}</h3><p>{projectText.intro}</p>
      {reviewBusy?<p role="status">{vaultCopy.busy}</p>:null}
@@ -194,13 +206,11 @@ function MigrationForm({state}:{state:PrivateMigrationUi}){
    {phase==='running'?<p role="status" aria-live="polite">{resolving?retryText.action:cancelling?cancellation.action:progress==='active'?copy.done:copy[progress]}</p>:null}
    {phase==='cancelled'?<><p role="status">{cancellation.done}</p><button type="button" className="text-button" disabled={busy} onClick={()=>closePrivateMigrationUi(state.id)}>{copy.close}</button></>:null}
    {phase==='running'?<button type="button" className="text-button" disabled={stopping} onClick={()=>{void pause();}}>{stopping?vaultCopy.busy:copy.stop}</button>:null}
-   {error?<p role="alert" className="workspace-recovery-error">{error}</p>:null}
-   {error===copy.reauthRequired?<button type="button" className="primary-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);
-    if(confirmationIntent.current)confirmPrivateEnrollment(confirmationIntent.current);
-    else void signInWithGoogle().catch(()=>setError(copy.error));}}>{copy.reauth}</button>:null}
+   {error&&!needsReauth?<p role="alert" className="workspace-recovery-error">{error}</p>:null}
    <p className="workspace-recovery-hint">{copy.kept}</p>
    <div className="workspace-recovery-actions">
-    {state.target||state.reason==='setup'&&!hasStarted?<button type="button" className="text-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);closePrivateMigrationUi(state.id);}}>{copy.close}</button>:null}
+    {needsReauth?<button type="button" className="text-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{confirmationIntent.current=null;setError('');}}>{copy.close}</button>
+     :state.target||state.reason==='setup'&&!hasStarted?<button type="button" className="text-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);closePrivateMigrationUi(state.id);}}>{copy.close}</button>:null}
     <button type="button" className="text-button" disabled={busy||fileBusy||reviewBusy} onClick={()=>{setSecret('');setKit(undefined);setGenerated(null);void signOutFromGoogle().catch(()=>{if(alive.current)setError(copy.error);});}}>{vaultCopy.exit}</button>
    </div><small className="workspace-recovery-privacy">{vaultCopy.privacy}</small>
   </form>

@@ -144,10 +144,11 @@ async function confirmThroughForm(dialog){
  const pattern='**/api/auth/google/start?*';
  const confirm=dialog.getByRole('button',{name:migration.reauth,exact:true});
  await confirm.waitFor();
+ await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-describedby')==='private-reauth-description');
+ assert.equal(await dialog.locator('input').count(),0,'Only the Google confirmation step should be visible');
  await hideRecoveryTab();
  await confirm.waitFor({timeout:3000});
- assert.equal(await dialog.locator('input[type=file]').inputValue(),'','A hidden tab discards its chosen recovery file');
- assert.equal(await dialog.locator('input[type=password]').inputValue(),'','A hidden tab discards its recovery secret');
+ assert.equal(await dialog.locator('input').count(),0,'A hidden tab must not restore recovery inputs');
  let delivered=false;
  const provider=async route=>{
   const url=new URL(route.request().url()),intent=url.searchParams.get('intent');assert.equal(url.searchParams.get('purpose'),'e2ee-confirm');assert.match(intent,/^[a-f0-9]{48}$/);
